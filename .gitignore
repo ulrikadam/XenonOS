@@ -1,0 +1,10 @@
+/build/
+/tools/zig/
+__pycache__/
+*.pyc
+# The full working log of the project: kept on the author's PC only.
+AGENTS.local.md
+# Saved data: a Wi-Fi store holds what is needed to join a network.
+*.SAV
+# An abandoned side study, unrelated to the kernel: kept locally.
+docs/PORTAGE-17349.md

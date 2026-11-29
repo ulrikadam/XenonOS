@@ -1,0 +1,125 @@
+#include "app.h"
+
+/* Loader for XenonOS programs. The file comes from removable media and is
+ * treated as untrusted data: every offset, size and address is checked
+ * before any byte of memory is written. This protects the kernel from a
+ * damaged or wrong file (xenon.elf itself is refused: wrong addresses); it
+ * does not make running a program safe, since a loaded program has full
+ * control of the machine.
+ */
+#define IMAGE_END (XO_APP_END - XO_APP_STACK_BYTES)
+#define MAX_SEGMENTS 8u
+#define CHUNK 4096u
+
+static u32 be16(const u8 *p) { return ((u32)p[0] << 8) | p[1]; }
+static u32 be32(const u8 *p) { return (be16(p) << 16) | be16(p + 2); }
+
+static char upper(char ch) { return (ch >= 'a' && ch <= 'z') ? (char)(ch - 'a' + 'A') : ch; }
+
+u32 xo_app_is_program(const char *name) {
+    u32 length = 0;
+    if (!name) return 0;
+    while (name[length]) ++length;
+    return length > 4u && name[length - 4u] == '.' && upper(name[length - 3u]) == 'X'
+           && upper(name[length - 2u]) == 'O' && upper(name[length - 1u]) == 'A';
+}
+
+u32 xo_app_find(struct xo_fat *fs, u32 directory, const char *name, struct xo_fat_entry *out) {
+    struct xo_fat_entry page[8];
+    if (!fs || !name || !out || !name[0]) return 1;
+    for (u32 skip = 0;;) {
+        u32 count = 0, more = 0;
+        if (xo_fat_list(fs, directory, skip, page, 8, &count, &more)) return 1;
+        for (u32 i = 0; i < count; ++i) {
+            u32 k = 0;
+            while (name[k] && upper(name[k]) == upper(page[i].name[k])) ++k;
+            if (name[k] || page[i].name[k] || page[i].directory) continue;
+            for (u32 n = 0; n < XO_FAT_NAME_BYTES; ++n) out->name[n] = page[i].name[n];
+            out->directory = 0;
+            out->size = page[i].size;
+            out->cluster = page[i].cluster;
+            out->attributes = page[i].attributes;
+            return 0;
+        }
+        if (!more || !count) return 1;
+        skip += count;
+    }
+}
+
+struct segment { u32 offset, address, file_bytes, memory_bytes; };
+
+static u32 fetch(struct xo_fat *fs, const struct xo_fat_entry *file, u32 offset, u8 *out, u32 bytes) {
+    u32 done = 0;
+    if (xo_fat_read(fs, file->cluster, file->size, offset, out, bytes, &done) || done != bytes)
+        return XO_APP_READ_ERROR;
+    return XO_APP_OK;
+}
+
+u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 *entry) {
+    u8 head[52u + MAX_SEGMENTS * 32u];
+    struct segment load[MAX_SEGMENTS];
+    if (!fs || !file || !entry || file->directory) return XO_APP_BAD_ARGUMENT;
+    *entry = 0;
+    if (file->size < 52u + 32u || file->size > IMAGE_END - XO_APP_BASE) return XO_APP_NOT_PROGRAM;
+    u32 have = file->size < sizeof(head) ? file->size : (u32)sizeof(head);
+    if (fetch(fs, file, 0, head, have)) return XO_APP_READ_ERROR;
+    /* ELF32, big-endian, version 1, executable, PowerPC. */
+    if (head[0] != 0x7f || head[1] != 'E' || head[2] != 'L' || head[3] != 'F')
+        return XO_APP_NOT_PROGRAM;
+    if (head[4] != 1 || head[5] != 2 || head[6] != 1 || be16(head + 16) != 2u
+        || be16(head + 18) != 20u) return XO_APP_BAD_FORMAT;
+    u32 table = be32(head + 28), size = be16(head + 42), number = be16(head + 44);
+    if (size != 32u || !number || number > MAX_SEGMENTS || table < 52u
+        || table > have || number * 32u > have - table) return XO_APP_BAD_FORMAT;
+
+    u32 count = 0;
+    for (u32 i = 0; i < number; ++i) {
+        const u8 *p = head + table + i * 32u;
+        if (be32(p) != 1u) continue;                         /* Only PT_LOAD matters. */
+        struct segment s = {be32(p + 4), be32(p + 12), be32(p + 16), be32(p + 20)};
+        if (be32(p + 8) != s.address) return XO_APP_BAD_FORMAT;
+        if (!s.memory_bytes || s.file_bytes > s.memory_bytes) return XO_APP_BAD_FORMAT;
+        if (s.offset > file->size || s.file_bytes > file->size - s.offset) return XO_APP_BAD_FORMAT;
+        /* Entirely inside the program area, below its stack; no wrap-around. */
+        if (s.address < XO_APP_BASE || s.address >= IMAGE_END
+            || s.memory_bytes > IMAGE_END - s.address) return XO_APP_BAD_ADDRESS;
+        for (u32 k = 0; k < count; ++k)
+            if (s.address < load[k].address + load[k].memory_bytes
+                && load[k].address < s.address + s.memory_bytes) return XO_APP_BAD_ADDRESS;
+        load[count++] = s;
+    }
+    if (!count) return XO_APP_BAD_FORMAT;
+
+    /* The header is read from the file, so it is judged before any copy. */
+    u8 header[16];
+    u32 found = 0;
+    for (u32 k = 0; k < count && !found; ++k) {
+        if (load[k].address != XO_APP_BASE || load[k].file_bytes < 16u) continue;
+        if (fetch(fs, file, load[k].offset, header, 16)) return XO_APP_READ_ERROR;
+        found = 1;
+    }
+    if (!found || be32(header) != XO_APP_MAGIC) return XO_APP_BAD_HEADER;
+    /* Services are only ever added: older programs keep working. */
+    if (!be32(header + 4) || be32(header + 4) > XO_API_VERSION) return XO_APP_BAD_VERSION;
+    u32 start = be32(header + 8), inside = 0;
+    for (u32 k = 0; k < count; ++k)
+        if (start >= load[k].address && start - load[k].address < load[k].file_bytes) inside = 1;
+    if (!inside || (start & 3u) || start < XO_APP_BASE + 16u) return XO_APP_BAD_HEADER;
+
+    for (u32 k = 0; k < count; ++k) {
+        u8 *memory = xo_app_memory(load[k].address, load[k].memory_bytes);
+        if (!memory) return XO_APP_BAD_ADDRESS;
+        for (u32 done = 0; done < load[k].file_bytes;) {
+            u32 chunk = load[k].file_bytes - done;
+            if (chunk > CHUNK) chunk = CHUNK;
+            if (fetch(fs, file, load[k].offset + done, memory + done, chunk)) return XO_APP_READ_ERROR;
+            done += chunk;
+        }
+        for (u32 i = load[k].file_bytes; i < load[k].memory_bytes; ++i) memory[i] = 0;
+        /* Instructions were written as data: publish them to the CPU. */
+        u32 first = load[k].address & ~127u;
+        xo_flush_code(first, ((load[k].address + load[k].memory_bytes + 127u) & ~127u) - first);
+    }
+    *entry = start;
+    return XO_APP_OK;
+}

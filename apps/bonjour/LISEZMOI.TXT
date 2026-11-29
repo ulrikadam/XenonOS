@@ -1,0 +1,2 @@
+Bonjour ! Ce texte vient de la cle USB.
+Il est lu par le programme BONJOUR.XOA.

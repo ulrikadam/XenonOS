@@ -1,0 +1,38 @@
+OUTPUT_FORMAT(elf32-powerpc)
+OUTPUT_ARCH(powerpc)
+ENTRY(_start)
+PHDRS {
+    text PT_LOAD FLAGS(5);
+    data PT_LOAD FLAGS(6);
+}
+SECTIONS {
+    . = 0x00100000;
+    __image_start = .;
+    .boot : { KEEP(*(.boot)) } :text
+    .text ALIGN(16) : { *(.text .text.*) } :text
+    .rodata ALIGN(16) : { *(.rodata .rodata.*) } :text
+    . = ALIGN(0x1000);
+    .data : { *(.data .data.*) } :data
+    .forbidden : { *(.sdata* .sbss* .got* .plt* .toc* .opd*) } :data
+    .bss (NOLOAD) : {
+        . = ALIGN(128);
+        __bss_start = .;
+        KEEP(*(.bss.mailbox))
+        *(.bss .bss.*) *(COMMON)
+        . = ALIGN(16);
+        __bss_end = .;
+    } :data
+    .stack (NOLOAD) : {
+        . = ALIGN(16);
+        __stack_bottom = .;
+        . += 0x4000;
+        __stack_top = .;
+    } :data
+    __image_end = .;
+    /DISCARD/ : { *(.comment .note* .eh_frame* .llvm_addrsig) }
+    ASSERT(_start == 0x00100000, "entry moved")
+    ASSERT(_argv_reserved == _start + 8, "XeLL argv reservation moved")
+    ASSERT(_secondary_start == _start + 0x60, "XeLL secondary entry moved")
+    ASSERT(SIZEOF(.forbidden) == 0, "unsupported ABI section")
+    ASSERT(__image_end < 0x00200000, "milestone 0 RAM budget exceeded")
+}

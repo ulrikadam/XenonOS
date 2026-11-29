@@ -1,0 +1,282 @@
+#include "net.h"
+
+/* Ethernet II, ARP (RFC 826), IPv4 (RFC 791), ICMP echo (RFC 792) and UDP
+ * (RFC 768), reduced to what one cable between the console and a PC needs.
+ */
+static u8 own_mac[6];
+/* Who answers ARP and ping: the wired side by default, or the identity
+ * given to xo_net_answer for the time of one call. */
+static const u8 *me_mac = own_mac;
+static u32 me_address = XO_NET_ADDRESS;
+
+static u32 be16(const u8 *p) { return ((u32)p[0] << 8) | p[1]; }
+static u32 be32(const u8 *p) { return (be16(p) << 16) | be16(p + 2); }
+
+static void put16(u8 *p, u32 v) {
+    p[0] = (u8)(v >> 8);
+    p[1] = (u8)v;
+}
+
+static void put32(u8 *p, u32 v) {
+    put16(p, v >> 16);
+    put16(p + 2, v);
+}
+
+static void copy(u8 *to, const u8 *from, u32 count) {
+    for (u32 i = 0; i < count; ++i) to[i] = from[i];
+}
+
+/* Internet checksum over `count` bytes, added to `sum`; not yet folded. */
+static u32 add(u32 sum, const u8 *data, u32 count) {
+    for (u32 i = 0; i + 1u < count; i += 2u) sum += be16(data + i);
+    if (count & 1u) sum += (u32)data[count - 1u] << 8;
+    return sum;
+}
+
+static u32 fold(u32 sum) {
+    while (sum >> 16) sum = (sum & 0xffffu) + (sum >> 16);
+    return (~sum) & 0xffffu;
+}
+
+void xo_net_configure(const u8 mac[6]) {
+    copy(own_mac, mac, 6);
+}
+
+static u32 arp(const u8 *f, u32 length, u8 *reply, u32 capacity) {
+    const u8 *a = f + 14;
+    if (length < 42u || capacity < 42u) return 0;
+    /* Ethernet/IPv4 request for our address; anything else is ignored. */
+    if (be16(a) != 1u || be16(a + 2) != 0x0800u || a[4] != 6u || a[5] != 4u || be16(a + 6) != 1u)
+        return 0;
+    if (be32(a + 24) != me_address) return 0;
+    copy(reply, a + 8, 6);                  /* To the asker. */
+    copy(reply + 6, me_mac, 6);
+    put16(reply + 12, 0x0806);
+    u8 *r = reply + 14;
+    put16(r, 1);
+    put16(r + 2, 0x0800);
+    r[4] = 6;
+    r[5] = 4;
+    put16(r + 6, 2);                        /* Reply. */
+    copy(r + 8, me_mac, 6);
+    put32(r + 14, me_address);
+    copy(r + 18, a + 8, 6);
+    copy(r + 24, a + 14, 4);
+    return 42;
+}
+
+static void ip_header(u8 *ip, u32 total, u32 protocol, u32 source, u32 destination) {
+    ip[0] = 0x45;
+    ip[1] = 0;
+    put16(ip + 2, total);
+    put16(ip + 4, 0);
+    put16(ip + 6, 0x4000);                  /* Do not fragment. */
+    ip[8] = 64;
+    ip[9] = (u8)protocol;
+    put16(ip + 10, 0);
+    put32(ip + 12, source);
+    put32(ip + 16, destination);
+    put16(ip + 10, fold(add(0, ip, 20)));
+}
+
+u32 xo_net_input(const u8 *f, u32 length, u8 *reply, u32 capacity, struct xo_net_command *command) {
+    if (command) command->length = 0;
+    if (!f || !reply || length < 14u || length > XO_NET_FRAME_MAX + 4u) return 0;
+    u32 kind = be16(f + 12);
+    if (kind == 0x0806u) return arp(f, length, reply, capacity);
+    if (kind != 0x0800u || length < 34u) return 0;
+
+    const u8 *ip = f + 14;
+    u32 header = (ip[0] & 15u) * 4u, total = be16(ip + 2);
+    if ((ip[0] >> 4) != 4u || header < 20u || total < header || total > length - 14u) return 0;
+    if (fold(add(0, ip, header)) != 0u) return 0;           /* Damaged header. */
+    if (be16(ip + 6) & 0x3fffu) return 0;                   /* Fragments are not handled. */
+    u32 source = be32(ip + 12), destination = be32(ip + 16);
+    u32 for_us = destination == me_address;
+    u32 broadcast = destination == 0xffffffffu || destination == 0xa9feffffu;
+    if (!for_us && !broadcast) return 0;
+    const u8 *body = ip + header;
+    u32 body_bytes = total - header;
+
+    if (ip[9] == 1u) {                                      /* ICMP: answer a ping. */
+        if (!for_us || body_bytes < 8u || body[0] != 8u || body[1] != 0u) return 0;
+        if (fold(add(0, body, body_bytes)) != 0u) return 0;
+        if (capacity < 34u + body_bytes) return 0;
+        copy(reply, f + 6, 6);
+        copy(reply + 6, me_mac, 6);
+        put16(reply + 12, 0x0800);
+        ip_header(reply + 14, 20u + body_bytes, 1, me_address, source);
+        u8 *echo = reply + 34;
+        copy(echo, body, body_bytes);
+        echo[0] = 0;                                        /* Echo reply. */
+        put16(echo + 2, 0);
+        put16(echo + 2, fold(add(0, echo, body_bytes)));
+        return 34u + body_bytes;
+    }
+
+    if (ip[9] == 17u && command) {                          /* UDP: a command. */
+        if (body_bytes < 8u) return 0;
+        u32 udp_bytes = be16(body + 4);
+        if (udp_bytes < 8u || udp_bytes > body_bytes || be16(body + 2) != XO_NET_COMMAND_PORT) return 0;
+        if (be16(body + 6)) {                               /* Checksum present: verified. */
+            u32 sum = add(0, ip + 12, 8) + 17u + udp_bytes;
+            if (fold(add(sum, body, udp_bytes)) != 0u) return 0;
+        }
+        u32 payload = udp_bytes - 8u;
+        if (!payload || payload > XO_NET_COMMAND_MAX) return 0;
+        copy(command->text, body + 8, payload);
+        copy(command->sender_mac, f + 6, 6);
+        command->sender_address = source;
+        command->sender_port = be16(body);
+        command->length = payload;
+    }
+    return 0;
+}
+
+u32 xo_net_is_local(u32 address) {
+    return (address >> 24) == 10u || (address >> 20) == 0xac1u || (address >> 16) == 0xc0a8u
+        || (address >> 16) == 0xa9feu;
+}
+
+/* `mac` zero: broadcast. */
+static u32 datagram(u8 *frame, u32 capacity, const u8 *mac, u32 address, u32 port,
+                    const u8 *data, u32 length) {
+    if (!frame || (length && !data) || length > 1400u || capacity < 42u + length) return 0;
+    for (u32 i = 0; i < 6u; ++i) frame[i] = mac ? mac[i] : 0xff;
+    copy(frame + 6, me_mac, 6);
+    put16(frame + 12, 0x0800);
+    ip_header(frame + 14, 28u + length, 17, me_address, address);
+    if (mac) {                                              /* Never beyond the first hop. */
+        frame[22] = 1;
+        put16(frame + 24, 0);
+        put16(frame + 24, fold(add(0, frame + 14, 20)));
+    }
+    u8 *udp = frame + 34;
+    put16(udp, XO_NET_LOG_PORT);
+    put16(udp + 2, port);
+    put16(udp + 4, 8u + length);
+    put16(udp + 6, 0);
+    copy(udp + 8, data, length);
+    u32 sum = add(0, frame + 26, 8) + 17u + 8u + length;
+    sum = fold(add(sum, udp, 8u + length));
+    put16(udp + 6, sum ? sum : 0xffffu);                    /* Zero would mean "none". */
+    return 42u + length;
+}
+
+u32 xo_net_broadcast(u8 *frame, u32 capacity, u32 port, const u8 *data, u32 length) {
+    return datagram(frame, capacity, 0, 0xffffffffu, port, data, length);
+}
+
+u32 xo_net_direct(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port,
+                  const u8 *data, u32 length) {
+    if (!mac || (mac[0] & 1u) || !xo_net_is_local(address) || address == me_address) return 0;
+    return datagram(frame, capacity, mac, address, port, data, length);
+}
+
+void xo_net_identity(const u8 *mac, u32 address) {
+    me_mac = mac && address ? mac : own_mac;
+    me_address = mac && address ? address : XO_NET_ADDRESS;
+}
+
+u32 xo_net_input_as(const u8 mac[6], u32 address, const u8 *frame, u32 length, u8 *reply, u32 capacity,
+                    struct xo_net_command *command) {
+    if (command) command->length = 0;
+    if (!mac || !address) return 0;
+    xo_net_identity(mac, address);
+    u32 answered = xo_net_input(frame, length, reply, capacity, command);
+    xo_net_identity(0, 0);
+    return answered;
+}
+
+u32 xo_net_answer(const u8 mac[6], u32 address, const u8 *frame, u32 length, u8 *reply, u32 capacity) {
+    return xo_net_input_as(mac, address, frame, length, reply, capacity, 0);
+}
+
+/* ---- DHCP client messages (RFC 2131, RFC 2132) ---- */
+
+#define BOOTP_BYTES 300u                    /* The minimum some servers insist on. */
+
+u32 xo_dhcp_build(u8 *frame, u32 capacity, const u8 mac[6], u32 xid, u32 kind, u32 requested, u32 server) {
+    if (!frame || !mac || capacity < 42u + BOOTP_BYTES || (kind != XO_DHCP_DISCOVER && kind != XO_DHCP_REQUEST))
+        return 0;
+    for (u32 i = 0; i < 42u + BOOTP_BYTES; ++i) frame[i] = 0;
+    for (u32 i = 0; i < 6u; ++i) frame[i] = 0xff;
+    copy(frame + 6, mac, 6);
+    put16(frame + 12, 0x0800);
+    ip_header(frame + 14, 28u + BOOTP_BYTES, 17, 0, 0xffffffffu);
+    u8 *udp = frame + 34, *b = udp + 8;
+    put16(udp, 68);
+    put16(udp + 2, 67);
+    put16(udp + 4, 8u + BOOTP_BYTES);
+    b[0] = 1;                               /* Request. */
+    b[1] = 1;                               /* Ethernet. */
+    b[2] = 6;
+    put32(b + 4, xid);
+    put16(b + 10, 0x8000);                  /* Answer by broadcast: we have no address yet. */
+    copy(b + 28, mac, 6);
+    put32(b + 236, 0x63825363u);            /* Options follow. */
+    u8 *o = b + 240;
+    *o++ = 53;                              /* Message type. */
+    *o++ = 1;
+    *o++ = (u8)kind;
+    if (kind == XO_DHCP_REQUEST) {
+        *o++ = 50;                          /* The address offered. */
+        *o++ = 4;
+        put32(o, requested);
+        o += 4;
+        *o++ = 54;                          /* The server that offered it. */
+        *o++ = 4;
+        put32(o, server);
+        o += 4;
+    }
+    *o++ = 55;                              /* We ask for: mask, router, lease time. */
+    *o++ = 3;
+    *o++ = 1;
+    *o++ = 3;
+    *o++ = 51;
+    *o++ = 255;
+    u32 sum = add(0, frame + 26, 8) + 17u + 8u + BOOTP_BYTES;
+    sum = fold(add(sum, udp, 8u + BOOTP_BYTES));
+    put16(udp + 6, sum ? sum : 0xffffu);
+    return 42u + BOOTP_BYTES;
+}
+
+u32 xo_dhcp_parse(const u8 *f, u32 length, const u8 mac[6], u32 xid, struct xo_dhcp_lease *out) {
+    if (!f || !mac || !out || length < 14u + 20u + 8u + 240u || be16(f + 12) != 0x0800u) return 0;
+    const u8 *ip = f + 14;
+    u32 header = (ip[0] & 15u) * 4u, total = be16(ip + 2);
+    if ((ip[0] >> 4) != 4u || header < 20u || total < header + 8u + 240u || total > length - 14u) return 0;
+    if (fold(add(0, ip, header)) != 0u || ip[9] != 17u || (be16(ip + 6) & 0x3fffu)) return 0;
+    const u8 *udp = ip + header;
+    u32 udp_bytes = be16(udp + 4);
+    if (be16(udp) != 67u || be16(udp + 2) != 68u || udp_bytes < 8u + 240u || udp_bytes > total - header) return 0;
+    if (be16(udp + 6)) {
+        u32 sum = add(0, ip + 12, 8) + 17u + udp_bytes;
+        if (fold(add(sum, udp, udp_bytes)) != 0u) return 0;
+    }
+    const u8 *b = udp + 8;
+    u32 bootp = udp_bytes - 8u;
+    if (b[0] != 2u || b[1] != 1u || b[2] != 6u || be32(b + 4) != xid || be32(b + 236) != 0x63825363u) return 0;
+    for (u32 i = 0; i < 6u; ++i)
+        if (b[28 + i] != mac[i]) return 0;
+    out->kind = out->server = out->mask = out->router = out->seconds = 0;
+    out->address = be32(b + 16);
+    for (u32 at = 240; at < bootp;) {
+        u32 option = b[at];
+        if (option == 255u) break;
+        if (option == 0u) {
+            ++at;
+            continue;
+        }
+        if (at + 2u > bootp || b[at + 1] > bootp - at - 2u) return 0;
+        u32 size = b[at + 1];
+        const u8 *value = b + at + 2;
+        if (option == 53u && size == 1u) out->kind = value[0];
+        else if (option == 54u && size == 4u) out->server = be32(value);
+        else if (option == 51u && size == 4u) out->seconds = be32(value);
+        else if (option == 1u && size == 4u) out->mask = be32(value);
+        else if (option == 3u && size >= 4u) out->router = be32(value);
+        at += 2u + size;
+    }
+    return out->kind;
+}
