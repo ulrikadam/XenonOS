@@ -8,3 +8,5 @@ AGENTS.local.md
 *.SAV
 # An abandoned side study, unrelated to the kernel: kept locally.
 docs/PORTAGE-17349.md
+# Written by the local packaging tool.
+SHA256SUMS.txt
