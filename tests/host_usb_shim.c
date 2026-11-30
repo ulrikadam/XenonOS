@@ -4,6 +4,7 @@
 #include "app.h"
 #include "sound.h"
 #include "enet.h"
+#include "dvd.h"
 
 static u32 (*read_hook)(u32);
 static void (*write_hook)(u32, u32);
@@ -18,6 +19,20 @@ void xo_test_set_hooks(u32 (*r)(u32), void (*w)(u32, u32), void (*d)(u32)) {
 u32 xo_mmio_read32le(u32 address) { return read_hook(address); }
 void xo_mmio_write32le(u32 address, u32 value) { write_hook(address, value); }
 void xo_delay_ms(u32 milliseconds) { delay_hook(milliseconds); }
+/* Byte-wide registers have their own pair of hooks. The four bytes of a
+ * data word are given to the 32-bit hooks first byte lowest, like every
+ * other register value of the simulator. */
+static u32 (*read8_hook)(u32);
+static void (*write8_hook)(u32, u32);
+void xo_test_set_hooks8(u32 (*r)(u32), void (*w)(u32, u32)) {
+    read8_hook = r;
+    write8_hook = w;
+}
+static u32 swap(u32 v) { return (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24); }
+u32 xo_mmio_read8(u32 address) { return read8_hook ? read8_hook(address) & 0xffu : 0xffu; }
+void xo_mmio_write8(u32 address, u32 value) { if (write8_hook) write8_hook(address, value & 0xffu); }
+u32 xo_mmio_read32be(u32 address) { return swap(read_hook(address)); }
+void xo_mmio_write32be(u32 address, u32 value) { write_hook(address, swap(value)); }
 /* Fake bus address of the pool; the simulator maps it back to PC memory. */
 u32 xo_bus_address(const void *memory) {
     const u8 *p = memory;

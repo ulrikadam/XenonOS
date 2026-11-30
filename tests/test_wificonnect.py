@@ -87,6 +87,33 @@ class ConnectTests(unittest.TestCase):
         self.key_still_works()
         self.assertEqual(self.key.written, [])
 
+    def test_key_calculated_by_another_thread(self):
+        # The processor threads are there for the whole process once they
+        # have arrived: the key then goes to one of them, never to thread 1
+        # (the kernel's own core) while another is free.
+        for thread in range(1, 6):
+            self.lib.xo_smp_arrive(thread)
+        module = self.listed()
+        self.lib.xo_console_tap(self.lib.xo_netlog_char)
+        try:
+            self.assertEqual(self.lib.xo_wifi_connect_page(0, PHRASE, len(PHRASE)), OK)
+        finally:
+            self.lib.xo_console_tap(None)
+        helper = self.lib.xo_wifi_key_thread()
+        self.assertIn(helper, (2, 3, 4, 5))
+        self.assertIn("WIFI : CLE CALCULEE PAR LE FIL %d EN 0 MS" % helper, self.log())
+        self.assertEqual(self.lib.xo_smp_busy(), 0)
+        # OK above means the simulated access point accepted the proof made
+        # with that key: it is the right one.
+
+    def test_wrong_passphrase_with_a_helper_thread(self):
+        for thread in range(1, 6):
+            self.lib.xo_smp_arrive(thread)
+        self.listed()
+        out = self.connect(phrase=b"pas le bon mot de passe")
+        self.assertNotEqual(out.outcome, OK)
+        self.assertEqual(self.lib.xo_smp_busy(), 0)                 # The helper is free again.
+
     def test_twice_in_a_row(self):
         module = self.listed()
         first = self.connect()
@@ -427,13 +454,15 @@ class ConnectTests(unittest.TestCase):
             self.lib.xo_console_tap(None)
         point = module.ap
         log, screen = self.log(), self.lines()
+        # Present or not depending on whether other tests brought helper threads up.
+        log = [line for line in log if not line.startswith("WIFI : CLE CALCULEE PAR LE FIL ")]
         self.assertEqual(log, ["WIFI : ASSOCIATION, RESULTAT 0000, CAPACITES 0011, IDENTIFIANT 5",
                                "WIFI : POIGNEE DE MAIN, RECUS 1 ET 1, ENVOYES 1 ET 1",
                                "WIFI : CLES 2, RESULTATS 0000 0000, TRAMES ENSUITE 3",
                                "WIFI : PAS D'ADRESSE, DHCP 0",
                                "WIFI : CONNEXION, ISSUE 0, CODE 00000000",
                                "WIFI : DECONNEXION, RESULTAT 0000"])
-        self.assertEqual(screen, ["CONNEXION AU RESEAU WIFI", "MAISON-TEST", "ASSOCIATION ACCEPTEE PAR LA BOX.",
+        self.assertEqual(screen, ["CONNEXION AU RESEAU WIFI", "Maison-Test", "ASSOCIATION ACCEPTEE PAR LA BOX.",
                                   "MOT DE PASSE ACCEPTE : POIGNEE DE MAIN TERMINEE.",
                                   "CLES INSTALLEES DANS LE MODULE : LIAISON CHIFFREE ETABLIE.",
                                   "LA BOX N'A PAS DONNE D'ADRESSE.", "DECONNEXION FAITE.",
@@ -462,7 +491,7 @@ class ConnectTests(unittest.TestCase):
                                            "WIFI : CONNEXION, ISSUE 4, CODE 00000000",
                                            "WIFI : DECONNEXION, RESULTAT 0000"])
         self.assertEqual(self.lib.xo_wifi_connect_page(1, PHRASE, len(PHRASE)), UNFIT)
-        self.assertEqual(self.lines()[1:4], ["GROUPE ANCIEN",
+        self.assertEqual(self.lines()[1:4], ["groupe ancien",
                                              "CONNEXION IMPOSSIBLE A CE RESEAU : IL FAUT UN NOM VISIBLE, UNE",
                                              "SECURITE WPA2 (AES) ET UN MOT DE PASSE DE 8 A 63 CARACTERES."])
         module.join_status = 17
@@ -488,7 +517,7 @@ class ConnectTests(unittest.TestCase):
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         info = MenuInfo(0, 0x1000, 0, c)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(4):
+        for _ in range(5):
             self.press(PAD_UP)
         self.press(PAD_A)
         self.assertEqual(self.press(PAD_A), 7)
@@ -533,7 +562,7 @@ class ConnectTests(unittest.TestCase):
         self.assertEqual(self.press(PAD_B), 0)
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_list_row()), (MENU_WIFI_LIST, 1))
         self.assertEqual(self.lib.xo_keyboard_length(), 0)          # What was typed is gone.
-        self.assertTrue([l for l in self.lines() if l.startswith(">")][0].startswith("> GROUPE ANCIEN"))
+        self.assertTrue([l for l in self.lines() if l.startswith(">")][0].startswith("> groupe ancien"))
         self.assertEqual(module.joins, [])
         self.press(PAD_UP)
         self.assertEqual(self.press(PAD_X), ACTION_WIFI_JOIN)       # The test without passphrase is still there.

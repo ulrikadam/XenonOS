@@ -3,6 +3,7 @@
 #include "usb.h"
 #include "keyboard.h"
 #include "wifi.h"
+#include "launcher.h"
 
 /* Stick pushed past half its travel counts as the cross, in these extra bits. */
 #define STICK_UP 0x10000u
@@ -10,10 +11,12 @@
 
 static const char *const items[] = {
     "ESSAI DE LA MANETTE", "INFORMATIONS", "ESSAI DE L'ECRAN D'ERREUR",
-    "FICHIERS DE LA CLE USB", "ESSAI DU SON", "ESSAI DU MODULE WIFI", "RESEAUX WIFI",
-    "ESSAI DU CLAVIER", "OUBLIER LES RESEAUX WIFI", "ETEINDRE LA CONSOLE"
+    "FICHIERS DE LA CLE USB", "FICHIERS DU DISQUE", "ESSAI DU SON", "ESSAI DU MODULE WIFI", "RESEAUX WIFI",
+    "ESSAI DU CLAVIER", "OUBLIER LES RESEAUX WIFI", "ESSAI DES COEURS",
+    "ETEINDRE LA CONSOLE"
 };
 #define ITEM_COUNT (sizeof(items) / sizeof(items[0]))
+_Static_assert(ITEM_COUNT == XO_MENU_ITEMS, "menu.h and the launcher count the entries");
 
 static struct {
     struct xo_menu_info info;
@@ -85,7 +88,7 @@ static void show(u32 screen) {
     menu.screen = screen;
     switch (screen) {
     case XO_MENU_MAIN:
-        title("XENONOS M26");
+        title("XENONOS M35");
         for (u32 i = 0; i < ITEM_COUNT; ++i) {
             xo_console_color(i == menu.selection ? XO_TITLE : XO_WHITE);
             xo_console_puts(i == menu.selection ? "> " : "  ");
@@ -103,7 +106,7 @@ static void show(u32 screen) {
         xo_console_home();
         xo_screen_boot(menu.info.selftest_error, &menu.info.video, menu.info.msr, menu.info.pir);
         usb_inventory();
-        hint("B : RETOUR AU MENU");
+        hint("Y : REPOS DES FILS, OUI OU NON     B : RETOUR AU MENU");
         break;
     case XO_MENU_ASK_FAULT:
         title("ESSAI DE L'ECRAN D'ERREUR");
@@ -205,16 +208,27 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         } else if (pressed & (XO_PAD_DOWN | STICK_DOWN)) {
             menu.selection = (menu.selection + 1u) % ITEM_COUNT;
             show(XO_MENU_MAIN);
+        } else if (pressed & (XO_PAD_LEFT | XO_PAD_RIGHT)) {
+            /* A column of the graphical menu: three entries at once. */
+            u32 jump = (pressed & XO_PAD_RIGHT) ? XO_LAUNCHER_ROWS : ITEM_COUNT - XO_LAUNCHER_ROWS;
+            menu.selection = (menu.selection + jump) % ITEM_COUNT;
+            show(XO_MENU_MAIN);
         } else if ((pressed & XO_PAD_A) && menu.selection == 4u) {
+            menu.screen = XO_MENU_FILES;             /* Same browser, other source. */
+            xo_files_open_disc();
+        } else if ((pressed & XO_PAD_A) && menu.selection == 5u) {
             return XO_ACTION_SOUND;                  /* Stays on the menu. */
+        } else if ((pressed & XO_PAD_A) && menu.selection == 10u) {
+            menu.screen = XO_MENU_CORES;             /* The caller draws the page. */
+            return XO_ACTION_CORES;
         } else if (pressed & XO_PAD_A) {
             show(menu.selection == 0 ? XO_MENU_PAD : menu.selection == 1 ? XO_MENU_INFO
                  : menu.selection == 2 ? XO_MENU_ASK_FAULT
                  : menu.selection == 3 ? XO_MENU_FILES
-                 : menu.selection == 5 ? XO_MENU_ASK_WIFI
-                 : menu.selection == 6 ? XO_MENU_ASK_SCAN
-                 : menu.selection == 7 ? XO_MENU_KEYBOARD
-                 : menu.selection == 8 ? XO_MENU_ASK_FORGET : XO_MENU_ASK_OFF);
+                 : menu.selection == 6 ? XO_MENU_ASK_WIFI
+                 : menu.selection == 7 ? XO_MENU_ASK_SCAN
+                 : menu.selection == 8 ? XO_MENU_KEYBOARD
+                 : menu.selection == 9 ? XO_MENU_ASK_FORGET : XO_MENU_ASK_OFF);
         }
         break;
     case XO_MENU_PAD:
@@ -226,6 +240,10 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         }
         break;
     case XO_MENU_INFO:
+        if (pressed & XO_PAD_Y) return XO_ACTION_REST;      /* The caller switches and says so. */
+        if (pressed & XO_PAD_B) show(XO_MENU_MAIN);
+        break;
+    case XO_MENU_CORES:
         if (pressed & XO_PAD_B) show(XO_MENU_MAIN);
         break;
     case XO_MENU_FILES: {

@@ -1,4 +1,6 @@
 #include "wifi.h"
+#include "smp.h"
+#include "crypto.h"
 #include "usb.h"
 #include "console.h"
 #include "net.h"
@@ -1124,6 +1126,32 @@ void xo_wifi_counters(u32 out[5]) {
     out[4] = link.logged;
 }
 
+/* The master key from the passphrase: four thousand rounds of hashing, the
+ * one long calculation of a connection. It is handed to another processor
+ * thread while this one talks to the access point (docs/COEURS.md). The
+ * job reads the passphrase and the name, writes `key`, and touches nothing
+ * else. */
+static struct {
+    const u8 *passphrase, *name;
+    u32 bytes, name_bytes;
+    u8 key[32];
+} key_work;
+static u32 key_thread, key_ms;              /* Who calculated the last key, and how long. */
+
+static u32 key_job(void *argument) {
+    (void)argument;
+    xo_pbkdf2_sha1(key_work.passphrase, key_work.bytes, key_work.name, key_work.name_bytes, 4096,
+                   key_work.key, 32);
+    return 1;
+}
+
+static void key_work_erase(void) {
+    for (u32 i = 0; i < sizeof(key_work); ++i) ((volatile u8 *)&key_work)[i] = 0;
+}
+
+u32 xo_wifi_key_thread(void) { return key_thread; }
+u32 xo_wifi_key_ms(void) { return key_ms; }
+
 /* With `key`, the passphrase is not needed. */
 static u32 connect(u32 row, const u8 *passphrase, u32 bytes, const u8 *key, struct xo_wifi_link *out) {
     u8 reply[XO_WPA_REPLY_MAX], offer[22], entropy[16];
@@ -1149,9 +1177,34 @@ static u32 connect(u32 row, const u8 *passphrase, u32 bytes, const u8 *key, stru
     for (u32 i = 0; i < 4u; ++i) offer[4 + i] = heard[row].group_cipher[i];
     for (u32 i = 0; i < sizeof(offer_tail); ++i) offer[8 + i] = offer_tail[i];
     xo_wifi_entropy(entropy);
+    u32 helper = 0, unused = 0;
+    key_thread = key_ms = 0;
+    if (!key) {
+        key_work.passphrase = passphrase;
+        key_work.bytes = bytes;
+        key_work.name = list.network[row].name;
+        key_work.name_bytes = list.network[row].name_bytes;
+        helper = xo_smp_run(key_job, 0);
+    }
     if (key) xo_wpa_start_key(&wpa, key, heard[row].bssid, own, offer, entropy);
-    else xo_wpa_start(&wpa, passphrase, bytes, list.network[row].name, list.network[row].name_bytes,
-                      heard[row].bssid, own, offer, entropy);
+    else if (!helper) xo_wpa_start(&wpa, passphrase, bytes, list.network[row].name, list.network[row].name_bytes,
+                                   heard[row].bssid, own, offer, entropy);
+
+    u32 refused = associate(row, &out->join);
+    if (helper) {
+        /* The key is being calculated meanwhile; it is needed now. If the
+         * helper never answers, its memory is left alone and this thread
+         * does the calculation itself. */
+        if (xo_smp_wait(helper, &unused, 10000)) {
+            xo_wpa_start_key(&wpa, key_work.key, heard[row].bssid, own, offer, entropy);
+            key_thread = helper;
+            key_ms = xo_smp_last_ms(helper);
+            key_work_erase();
+        } else {
+            xo_wpa_start(&wpa, passphrase, bytes, list.network[row].name, list.network[row].name_bytes,
+                         heard[row].bssid, own, offer, entropy);
+        }
+    }
     for (u32 i = 0; i < 32u; ++i) {             /* Dropped below unless the link is kept. */
         kept.key[i] = wpa.pmk[i];
         kept.name[i] = list.network[row].name[i];
@@ -1159,7 +1212,7 @@ static u32 connect(u32 row, const u8 *passphrase, u32 bytes, const u8 *key, stru
     kept.name_bytes = list.network[row].name_bytes;
     for (u32 i = 0; i < sizeof(entropy); ++i) entropy[i] = 0;
 
-    if (associate(row, &out->join)) {
+    if (refused) {
         xo_wpa_forget(&wpa);
         return out->outcome = XO_WIFI_LINK_ASSOCIATION;
     }
@@ -1232,6 +1285,15 @@ u32 xo_wifi_connect_page(u32 row, const u8 *passphrase, u32 bytes) {
     u32 outcome = xo_wifi_connect(row, passphrase, bytes, &link);
 
     if (outcome != XO_WIFI_LINK_UNFIT) log_join(&link.join, 1);
+    if (key_thread) {
+        t.n = 0;
+        add(&t, "WIFI : CLE CALCULEE PAR LE FIL ");
+        add_dec(&t, key_thread, 1);
+        add(&t, " EN ");
+        add_dec(&t, key_ms, 1);
+        add(&t, " MS");
+        xo_netlog_line(t.s);
+    }
     t.n = 0;
     add(&t, "WIFI : POIGNEE DE MAIN, RECUS ");
     add_dec(&t, link.first, 1);

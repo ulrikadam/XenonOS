@@ -19,6 +19,11 @@
 #include "crypto.h"
 #include "keyboard.h"
 #include "wifistore.h"
+#include "smp.h"
+#include "spread.h"
+#include "dvd.h"
+#include "iso.h"
+#include "launcher.h"
 
 volatile struct xo_mailbox xenonos_mailbox
     __attribute__((section(".bss.mailbox"), aligned(128)));
@@ -47,6 +52,7 @@ static struct {
     u32 last_poll, last_pad, last_time, time_rest, uptime_ms;
     u32 action;             /* Menu action waiting for the outer loop. */
     u32 app_running, app_directory;
+    u32 app_remote, app_stop, app_lost;     /* Program on another thread; stop asked; thread not given back. */
     char app_save[XO_FAT_NAME_BYTES];   /* Save file of the running program; "" = none. */
     u32 net_checked, net_link, net_beats;
     u32 net_line_at;        /* When the last log line left. */
@@ -132,6 +138,13 @@ static const struct xo_pad_state *effective_pad(void) {
 }
 
 static void sound_test(void);
+static u32 threads_alive(void);
+#define XO_BACK_BASE 0x00800000u
+#define XO_BACK_BYTES 0x00900000u
+static u32 hidden_image(void);
+static void drawing_test(void);
+static void disc_report(void);
+static void launcher_update(void);
 
 static void log_number(char *out, const char *label, u32 value, const char *tail) {
     u32 n = 0;
@@ -196,7 +209,31 @@ static void remote_command(const struct xo_net_command *received) {
         loop.remote_changed = 1;
         break;
     case XO_COMMAND_INFO:
-        xo_netlog_line("XENONOS M26");
+        xo_netlog_line("XENONOS M35");
+        xo_netlog_line(xo_smp_rest_on() ? "REPOS DES FILS : OUI" : "REPOS DES FILS : NON");
+        log_number(line, "COEURS : ", threads_alive(), " FILS ACTIFS SUR 6");
+        xo_netlog_line(line);
+        for (u32 t = 1; t < XO_SMP_THREADS; ++t) {
+            static char label[] = "COEURS : TACHES FAITES PAR LE FIL 0 : ";
+            label[34] = (char)('0' + t);
+            log_number(line, label, xo_smp_jobs(t), "");
+            xo_netlog_line(line);
+        }
+        {
+            u32 degrees[4];
+            if (xo_smc_sensors(degrees)) {
+                xo_netlog_line("TEMPERATURES NON LUES");
+            } else {
+                log_number(line, "TEMPERATURE PROCESSEUR ", degrees[0], " C");
+                xo_netlog_line(line);
+                log_number(line, "TEMPERATURE PUCE GRAPHIQUE ", degrees[1], " C");
+                xo_netlog_line(line);
+                log_number(line, "TEMPERATURE MEMOIRE ", degrees[2], " C");
+                xo_netlog_line(line);
+                log_number(line, "TEMPERATURE CARTE ", degrees[3], " C");
+                xo_netlog_line(line);
+            }
+        }
         xo_netlog_line(xo_wifi_online() ? "WIFI CONNECTE" : "WIFI NON CONNECTE");
         {
             u32 counters[5];
@@ -214,6 +251,12 @@ static void remote_command(const struct xo_net_command *received) {
         }
         /* The same code as on the PC, but on this processor: its byte order
          * and compiler are the ones that count. */
+        if (xo_wifi_key_thread()) {
+            log_number(line, "WIFI : CLE CALCULEE PAR LE FIL ", xo_wifi_key_thread(), "");
+            xo_netlog_line(line);
+            log_number(line, "WIFI : CALCUL DE LA CLE ", xo_wifi_key_ms(), " MS");
+            xo_netlog_line(line);
+        }
         log_number(line, "CHIFFREMENT : AUTOTEST ", xo_crypto_selftest(), " (0 = BON)");
         xo_netlog_line(line);
         log_number(line, "ALLUME DEPUIS ", loop.uptime_ms / 1000u, " S");
@@ -372,6 +415,7 @@ static void step(void) {
             if (!loop.app_running) {
                 u32 action = xo_menu_input(state);
                 if (action) loop.action = action;
+                if (xo_disk_disc_tried()) disc_report();
             }
             /* Sticks and triggers live on the status row. */
             xo_screen_status(loop.ticker.count, loop.ticker.fallback, state);
@@ -380,13 +424,17 @@ static void step(void) {
         if (!state && !loop.app_running) xo_menu_input(0);
         /* Way out of a program that does not end: four buttons held. */
         const u32 stop = XO_PAD_BACK | XO_PAD_START | XO_PAD_LB | XO_PAD_RB;
-        if (loop.app_running && xo_app_saved_stack && state && state->connected
-            && (state->buttons & stop) == stop) {
-            loop.refresh = xo_ticker_step(&loop.ticker, now);
-            xo_app_abort(0xffffffffu);
+        if (loop.app_running && state && state->connected && (state->buttons & stop) == stop) {
+            if (loop.app_remote) {
+                loop.app_stop = 1;              /* The program's own thread leaves it. */
+            } else if (xo_app_saved_stack) {
+                loop.refresh = xo_ticker_step(&loop.ticker, now);
+                xo_app_abort(0xffffffffu);
+            }
         }
     }
     network();
+    launcher_update();
     xo_sound_pump();
     if (loop.sound_report && loop.uptime_ms >= loop.sound_report && !loop.app_running) {
         /* Tells apart "controller not consuming" from "nothing audible". */
@@ -524,6 +572,192 @@ static void sound_test(void) {
     xo_console_color(XO_WHITE);
 }
 
+static u32 threads_alive(void) {
+    u32 count = 0;
+    for (u32 mask = xo_smp_alive(); mask; mask >>= 1) count += mask & 1u;
+    return count;
+}
+
+/* Temperatures as the controller reports them, on one line. Returns the
+ * processor's, or 0 when the controller did not answer. */
+static u32 show_temperatures(void) {
+    u32 degrees[4];
+    if (xo_smc_sensors(degrees)) {
+        xo_console_puts("  TEMPERATURES NON LUES");
+        return 0;
+    }
+    for (u32 i = 0; i < 4u; ++i) {
+        xo_console_puts(i ? " " : "  ");
+        xo_console_dec(degrees[i]);
+    }
+    xo_console_puts(" C");
+    return degrees[0];
+}
+
+/* How long twenty full images take, first by this thread alone, then
+ * shared between the free threads: filling the hidden image, then copying
+ * it to the screen. The copy shows nothing new: the hidden image is first
+ * loaded with what the screen already shows. */
+static void drawing_line(const char *what, u32 fill) {
+    volatile u32 *back = (volatile u32 *)XO_BACK_BASE, *front = (volatile u32 *)video.base;
+    u32 words = video.bytes / 4u, ms[2], threads = 1;
+    for (u32 pass = 0; pass < 2u; ++pass) {
+        xo_spread_limit(pass ? 4u : 0u);
+        u32 start = timebase_low();
+        for (u32 i = 0; i < 20u; ++i) {
+            if (fill) xo_spread_fill(back, words, 0);
+            else xo_spread_copy(front, (const u32 *)back, words);
+        }
+        ms[pass] = (timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u);
+        if (pass) threads = xo_spread_last();
+    }
+    xo_console_puts(what);
+    xo_console_dec(ms[0]);
+    xo_console_puts(" MS, ");
+    xo_console_dec(threads);
+    xo_console_puts(" FILS ");
+    xo_console_dec(ms[1]);
+    xo_console_puts(" MS\n");
+}
+
+static void drawing_test(void) {
+    u32 words = video.bytes / 4u;
+    xo_console_puts("20 IMAGES ENTIERES :\n");
+    publish();
+    xo_spread_copy((volatile u32 *)XO_BACK_BASE, (const u32 *)video.base, words);
+    drawing_line("COPIER A L'ECRAN, 1 FIL ", 0);
+    drawing_line("REMPLIR, 1 FIL ", 1);
+    xo_spread_limit(4);
+    xo_flush_framebuffer(video.base, video.bytes);
+}
+
+/* The same calculation once on this thread alone, then, round after round,
+ * once on every thread at the same time. If the threads really run side by
+ * side, a round is close to the single calculation, not six times longer.
+ * The temperatures are read after each round; the test stops by itself if
+ * the processor gets hot, or after three rounds if they cannot be read. */
+#define CORES_TEST_LIMIT 300000u
+#define CORES_TEST_ROUNDS 6u
+#define CORES_TEST_TOO_HOT 85u
+static void cores_test(void) {
+    xo_console_home();
+    xo_console_color(XO_TITLE);
+    xo_console_puts("ESSAI DES COEURS\n\n");
+    xo_console_color(XO_WHITE);
+    xo_console_puts("FILS ACTIFS : ");
+    xo_console_dec(threads_alive());
+    xo_console_puts(" SUR 6\n");
+    xo_console_puts("TEMPERATURES (C) : PROCESSEUR, PUCE GRAPHIQUE, MEMOIRE, CARTE\n");
+    xo_console_puts("AU REPOS :");
+    u32 hottest = show_temperatures(), readable = hottest != 0;
+    xo_console_putc('\n');
+    xo_console_clear_below();
+    publish();
+
+    u32 start = timebase_low();
+    u32 expected = xo_smp_work(CORES_TEST_LIMIT);
+    xo_console_puts("UN CALCUL SUR UN FIL : ");
+    xo_console_dec((timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u));
+    xo_console_puts(" MS\n");
+    xo_console_dec(threads_alive());
+    xo_console_puts(" CALCULS ENSEMBLE, SIX FOIS :\n");
+    publish();
+
+    u32 stopped = 0;
+    for (u32 round = 1; round <= CORES_TEST_ROUNDS && !stopped; ++round) {
+        u32 posted = 0, right = 0, turns = 0;
+        start = timebase_low();
+        for (u32 t = 1; t < XO_SMP_THREADS; ++t)
+            if (xo_smp_post(t, CORES_TEST_LIMIT)) posted |= 1u << t;
+        if (xo_smp_work(CORES_TEST_LIMIT) == expected) right++;
+        /* Bounded twice: ten seconds, and a turn count if the clock is stopped. */
+        u32 waiting = posted;
+        for (; waiting && turns < 200000000u; ++turns) {
+            for (u32 t = 1; t < XO_SMP_THREADS; ++t) {
+                u32 result = 0;
+                if ((waiting & (1u << t)) && xo_smp_done(t, &result)) {
+                    waiting &= ~(1u << t);
+                    if (result == expected) right++;
+                }
+            }
+            if (timebase_low() - start >= 10u * XO_TIMEBASE_HZ) break;
+        }
+        u32 together = (timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u);
+        xo_console_puts("TOUR ");
+        xo_console_dec(round);
+        xo_console_puts(" : ");
+        xo_console_dec(together);
+        xo_console_puts(" MS, ");
+        xo_console_dec(right);
+        xo_console_puts(" JUSTES");
+        u32 processor = show_temperatures();
+        xo_console_putc('\n');
+        if (processor > hottest) hottest = processor;
+        if (waiting) {
+            xo_console_color(XO_AMBER);
+            xo_console_puts("ARRET : UN FIL N'A PAS REPONDU EN DIX SECONDES\n");
+            stopped = 1;
+        } else if (processor >= CORES_TEST_TOO_HOT) {
+            xo_console_color(XO_AMBER);
+            xo_console_puts("ARRET : PROCESSEUR A 85 C OU PLUS\n");
+            stopped = 1;
+        } else if (!readable && round >= 3u) {
+            xo_console_color(XO_AMBER);
+            xo_console_puts("ARRET APRES TROIS TOURS : TEMPERATURES NON LUES\n");
+            stopped = 1;
+        }
+        publish();
+    }
+    xo_console_color(XO_WHITE);
+    if (!stopped && display && hidden_image()) drawing_test();
+    if (!stopped) xo_console_puts("ESSAI TERMINE\n");
+    xo_console_color(XO_GREY);
+    xo_console_puts("\nB : RETOUR AU MENU\n");
+    xo_console_color(XO_WHITE);
+    xo_console_clear_below();
+}
+
+/* What the drive and the disc answered, for the log: nothing here names
+ * the files of the disc. */
+static void disc_report(void) {
+    char line[XO_NETLOG_WIDTH];
+    const struct xo_dvd_report *r = xo_dvd_report();
+    u32 n = 0;
+    const char *label = "LECTEUR : ";
+    while (*label) line[n++] = *label++;
+    for (u32 i = 0; r->present && r->model[i]; ++i) line[n++] = r->model[i];
+    if (!r->present) for (label = "PAS DE REPONSE"; *label;) line[n++] = *label++;
+    else if (!r->model[0]) for (label = "PRESENT, SANS NOM"; *label;) line[n++] = *label++;
+    line[n] = 0;
+    xo_netlog_line(line);
+    if (r->asked) {
+        log_number(line, "LECTEUR : NOM REFUSE, CLE ", r->asked_sense >> 16, "");
+        xo_netlog_line(line);
+        log_number(line, "LECTEUR : NOM REFUSE, CODE ", (r->asked_sense >> 8) & 0xffu, "");
+        xo_netlog_line(line);
+    }
+    log_number(line, "LECTEUR : ISSUE ", r->outcome, "");
+    xo_netlog_line(line);
+    log_number(line, "LECTEUR : ETAT ", r->status, "");
+    xo_netlog_line(line);
+    log_number(line, "LECTEUR : ERREUR ", r->error, "");
+    xo_netlog_line(line);
+    log_number(line, "LECTEUR : REFUS, CLE ", r->sense >> 16, "");
+    xo_netlog_line(line);
+    log_number(line, "LECTEUR : REFUS, CODE ", (r->sense >> 8) & 0xffu, "");
+    xo_netlog_line(line);
+    log_number(line, "LECTEUR : LECTURES REDEMANDEES ", r->retries, "");
+    xo_netlog_line(line);
+    log_number(line, "LECTEUR : SECTEURS LUS ", r->reads, "");
+    xo_netlog_line(line);
+    if (!xo_disk_disc_problem()) {
+        log_number(line, "DISQUE : ISO 9660, SECTEURS ", xo_iso_sectors(), xo_iso_wide() ? ", NOMS LONGS" : ", NOMS COURTS");
+    } else {
+        log_number(line, "DISQUE : NON LU, CODE ", xo_disk_disc_problem(), "");
+    }
+    xo_netlog_line(line);
+}
+
 static void api_sound_note(u32 hz, u32 ms, u32 volume) {
     xo_sound_note(hz, ms, volume);
 }
@@ -562,7 +796,7 @@ static void api_sleep_ms(u32 milliseconds) {
     /* Bounded like xo_delay_ms: a stopped time base cannot hang the program. */
     for (u32 turns = 0; turns < milliseconds * 4000u + 100u; ++turns) {
         step();
-        if (timebase_low() - start >= ticks) return;
+        if (timebase_low() - start >= ticks || loop.app_stop) return;
     }
 }
 
@@ -574,19 +808,35 @@ static u32 api_uptime_ms(void) {
 static u32 api_file_read(const char *name, u32 offset, void *out, u32 bytes) {
     struct xo_fat_entry file;
     u32 problem = 0, done = 0;
-    struct xo_fat *fs = xo_disk_volume(&problem);
+    struct xo_fat *fs = xo_disk_current(&problem);
     if (!fs || !out || xo_app_find(fs, loop.app_directory, name, &file)) return 0;
     if (xo_fat_read(fs, file.cluster, file.size, offset, out, bytes, &done)) return 0;
     return done;
 }
 
+/* Pictures are drawn in a hidden image, in ordinary memory after the
+ * program area, and copied to the screen when they are complete: the
+ * screen never shows a half-drawn picture (docs/VIDEO.md). The hidden
+ * image has the same layout as the screen, so the copy is word for word.
+ * Images too large for the reserve are drawn straight on the screen, as
+ * before M30. */
+
+static u32 hidden_image(void) { return video.bytes <= XO_BACK_BYTES; }
+
+static volatile u32 *drawing_target(void) {
+    return (volatile u32 *)(hidden_image() ? XO_BACK_BASE : video.base);
+}
+
 static void api_gfx_present(void) {
     u32 offset = 0, bytes = 0;
-    if (xo_gfx_dirty(&offset, &bytes)) xo_flush_framebuffer(video.base + offset, bytes);
+    if (!xo_gfx_dirty(&offset, &bytes)) return;
+    if (hidden_image())
+        xo_spread_copy((volatile u32 *)(video.base + offset), (const u32 *)(XO_BACK_BASE + offset), bytes / 4u);
+    xo_flush_framebuffer(video.base + offset, bytes);
 }
 
 static void api_gfx_start(u32 rgb) {
-    if (!display || xo_gfx_begin(&video, (volatile u32 *)video.base, video.bytes)) return;
+    if (!display || xo_gfx_begin(&video, drawing_target(), video.bytes)) return;
     xo_console_hold(1);
     xo_gfx_clear(rgb);
     api_gfx_present();
@@ -599,12 +849,83 @@ static void api_gfx_end(void) {
     publish();
 }
 
+/* ---- the graphical main menu (docs/LANCEUR.md) ----
+ * While the main menu is on screen and no program runs, the text screen is
+ * frozen and the launcher is drawn instead, in the hidden image. The text
+ * menu underneath is still kept up to date: it is what the PC reads, and
+ * what comes back when the kernel leaves the main menu. */
+static struct {
+    u32 on, refreshed, sensors_at, degrees;
+} face;
+
+static u32 put(char *out, u32 n, const char *text) {
+    while (*text && n < XO_LAUNCHER_TEXT - 1u) out[n++] = *text++;
+    out[n] = 0;
+    return n;
+}
+
+static void launcher_update(void) {
+    u32 want = display && hidden_image() && !loop.app_running && xo_menu_screen() == XO_MENU_MAIN;
+#ifdef XO_CRASH_TEST
+    want = 0;                                   /* That build has no menu: its text stays. */
+#endif
+    if (!want) {
+        if (face.on) {
+            face.on = 0;
+            xo_gfx_stop();
+            xo_console_hold(0);                 /* The text screen comes back, redrawn. */
+            publish();
+        }
+        return;
+    }
+    if (!face.on) {
+        if (xo_gfx_begin(&video, drawing_target(), video.bytes)) return;
+        xo_console_hold(1);
+        xo_launcher_forget();
+        face.on = 1;
+        face.refreshed = 0;
+    } else if (loop.uptime_ms - face.refreshed < 100u) {
+        return;                                 /* Ten looks a second are plenty. */
+    }
+    face.refreshed = loop.uptime_ms | 1u;
+
+    /* The processor's temperature, asked every five seconds. */
+    if (!face.sensors_at || loop.uptime_ms - face.sensors_at >= 5000u) {
+        u32 degrees[4];
+        face.sensors_at = loop.uptime_ms | 1u;
+        face.degrees = xo_smc_sensors(degrees) ? 0 : degrees[0];
+    }
+    char status[XO_LAUNCHER_TEXT], notice[XO_LAUNCHER_TEXT];
+    u32 n = put(status, 0, "M35   ");
+    n = put(status, n, xo_wifi_online() ? "Wifi connect\xe9" : "Wifi non connect\xe9");
+    if (face.degrees) {
+        char digits[4];
+        u32 value = face.degrees, count = 0;
+        do { digits[count++] = (char)('0' + value % 10u); value /= 10u; } while (value && count < 3u);
+        n = put(status, n, "   ");
+        while (count && n < XO_LAUNCHER_TEXT - 1u) status[n++] = digits[--count];
+        status[n] = 0;
+        put(status, n, " \xb0" "C");
+    }
+    /* The last message the kernel wrote below the text menu. */
+    notice[0] = 0;
+    for (u32 row = xo_console_rows(); row-- > XO_MENU_MESSAGE_ROW && !notice[0];) {
+        u32 end = 0;
+        for (u32 column = 0; column < xo_console_cols() && column < XO_LAUNCHER_TEXT - 1u; ++column) {
+            notice[column] = (char)xo_console_peek(row, column);
+            if (notice[column] != ' ') end = column + 1u;
+        }
+        notice[end] = 0;
+    }
+    if (xo_launcher_show(video.width, video.height, xo_menu_selection(), status, notice)) api_gfx_present();
+}
+
 static struct xo_image picture;        /* One picture at a time: 1 KiB of palette. */
 
 static u32 api_image_load(const char *name, u32 *pixels, u32 capacity, u32 *width, u32 *height) {
     struct xo_fat_entry file;
     u32 problem = 0;
-    struct xo_fat *fs = xo_disk_volume(&problem);
+    struct xo_fat *fs = xo_disk_current(&problem);
     if (!fs || !pixels || !width || !height || xo_app_find(fs, loop.app_directory, name, &file)) return 0;
     if (xo_image_open(fs, &file, &picture) || xo_image_load(&picture, pixels, capacity)) return 0;
     *width = picture.width;
@@ -628,10 +949,10 @@ static u32 picture_progress(void) {
 /* Displays the picture chosen in the file browser until B is pressed. */
 static void view_picture(void) {
     u32 problem = 0;
-    struct xo_fat *fs = xo_disk_volume(&problem);
+    struct xo_fat *fs = xo_disk_current(&problem);
     const struct xo_fat_entry *file = xo_files_selected();
     u32 error = (fs && file) ? xo_image_open(fs, file, &picture) : XO_IMAGE_READ_ERROR;
-    if (!error && (!display || xo_gfx_begin(&video, (volatile u32 *)video.base, video.bytes)))
+    if (!error && (!display || xo_gfx_begin(&video, drawing_target(), video.bytes)))
         error = XO_IMAGE_BAD_ARGUMENT;
     if (error) {
         xo_files_after_picture(error);
@@ -676,18 +997,233 @@ static struct xo_api api = {
     api_sound_note, xo_sound_stop, api_image_load, api_save_read, api_save_write
 };
 
+/* ---- a program on another processor thread (docs/COEURS.md) ----
+ * The program's code runs on a helper thread. It is given `remote_api`:
+ * the same services, but each one only sends a request to thread 0 and
+ * waits. Thread 0 carries the request out with the real service above, so
+ * the screen, USB, sound and the key are still touched by thread 0 alone.
+ * Addresses in a request point into the program's memory, which the
+ * program does not touch while it waits. */
+enum {
+    CALL_CLEAR = 1, CALL_LOCATE, CALL_COLOR, CALL_PUTS, CALL_DEC, CALL_HEX, CALL_PAD, CALL_SLEEP,
+    CALL_UPTIME, CALL_FILE_READ, CALL_GFX_START, CALL_GFX_FILL, CALL_GFX_BLIT, CALL_GFX_TEXT,
+    CALL_GFX_PRESENT, CALL_GFX_END, CALL_NOTE, CALL_SOUND_STOP, CALL_IMAGE_LOAD, CALL_SAVE_READ,
+    CALL_SAVE_WRITE
+};
+
+/* Runs on the program's thread. No answer means "stop": the program is
+ * left at once, on its own thread, as if it had returned. */
+static u32 relay(u32 call, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) {
+    u32 values[XO_SMP_ASK_VALUES] = {a, b, c, d, e, f}, answer = 0;
+    if (!xo_smp_ask(call, values, &answer)) xo_app_abort(0xffffffffu);
+    return answer;
+}
+
+static void remote_clear(void) { relay(CALL_CLEAR, 0, 0, 0, 0, 0, 0); }
+static void remote_locate(u32 row, u32 column) { relay(CALL_LOCATE, row, column, 0, 0, 0, 0); }
+static void remote_color(u32 index) { relay(CALL_COLOR, index, 0, 0, 0, 0, 0); }
+static void remote_puts(const char *text) { relay(CALL_PUTS, (u32)text, 0, 0, 0, 0, 0); }
+static void remote_dec(u32 value) { relay(CALL_DEC, value, 0, 0, 0, 0, 0); }
+static void remote_hex(u32 value) { relay(CALL_HEX, value, 0, 0, 0, 0, 0); }
+static u32 remote_pad(struct xo_pad_state *state) { return relay(CALL_PAD, (u32)state, 0, 0, 0, 0, 0); }
+static void remote_sleep(u32 ms) { relay(CALL_SLEEP, ms, 0, 0, 0, 0, 0); }
+static u32 remote_uptime(void) { return relay(CALL_UPTIME, 0, 0, 0, 0, 0, 0); }
+static u32 remote_file_read(const char *name, u32 offset, void *out, u32 bytes) {
+    return relay(CALL_FILE_READ, (u32)name, offset, (u32)out, bytes, 0, 0);
+}
+static void remote_gfx_start(u32 rgb) { relay(CALL_GFX_START, rgb, 0, 0, 0, 0, 0); }
+static void remote_gfx_fill(u32 x, u32 y, u32 w, u32 h, u32 rgb) { relay(CALL_GFX_FILL, x, y, w, h, rgb, 0); }
+static void remote_gfx_blit(u32 x, u32 y, u32 w, u32 h, const u32 *rgb) {
+    relay(CALL_GFX_BLIT, x, y, w, h, (u32)rgb, 0);
+}
+static void remote_gfx_text(u32 x, u32 y, u32 scale, u32 rgb, u32 background, const char *text) {
+    relay(CALL_GFX_TEXT, x, y, scale, rgb, background, (u32)text);
+}
+static void remote_gfx_present(void) { relay(CALL_GFX_PRESENT, 0, 0, 0, 0, 0, 0); }
+static void remote_gfx_end(void) { relay(CALL_GFX_END, 0, 0, 0, 0, 0, 0); }
+static void remote_note(u32 hz, u32 ms, u32 volume) { relay(CALL_NOTE, hz, ms, volume, 0, 0, 0); }
+static void remote_sound_stop(void) { relay(CALL_SOUND_STOP, 0, 0, 0, 0, 0, 0); }
+static u32 remote_image_load(const char *name, u32 *pixels, u32 capacity, u32 *width, u32 *height) {
+    return relay(CALL_IMAGE_LOAD, (u32)name, (u32)pixels, capacity, (u32)width, (u32)height, 0);
+}
+static u32 remote_save_read(void *out, u32 capacity) { return relay(CALL_SAVE_READ, (u32)out, capacity, 0, 0, 0, 0); }
+static u32 remote_save_write(const void *data, u32 bytes) {
+    return relay(CALL_SAVE_WRITE, (u32)data, bytes, 0, 0, 0, 0);
+}
+
+static struct xo_api remote_api = {
+    XO_API_VERSION, 0, 0, remote_clear, remote_locate, remote_color, remote_puts,
+    remote_dec, remote_hex, remote_pad, remote_sleep, remote_uptime, remote_file_read,
+    0, 0, remote_gfx_start, remote_gfx_fill, remote_gfx_blit, remote_gfx_text, remote_gfx_present,
+    remote_gfx_end, remote_note, remote_sound_stop, remote_image_load, remote_save_read,
+    remote_save_write
+};
+
+/* Runs on thread 0: one request of the program, with the real service. */
+static u32 serve(u32 call, const u32 *v) {
+    switch (call) {
+    case CALL_CLEAR: api_clear(); return 0;
+    case CALL_LOCATE: xo_console_goto(v[0], v[1]); return 0;
+    case CALL_COLOR: xo_console_color(v[0]); return 0;
+    case CALL_PUTS: xo_console_puts((const char *)v[0]); return 0;
+    case CALL_DEC: xo_console_dec(v[0]); return 0;
+    case CALL_HEX: xo_console_hex(v[0]); return 0;
+    case CALL_PAD: return api_pad((struct xo_pad_state *)v[0]);
+    case CALL_SLEEP: api_sleep_ms(v[0]); return 0;
+    case CALL_UPTIME: return api_uptime_ms();
+    case CALL_FILE_READ: return api_file_read((const char *)v[0], v[1], (void *)v[2], v[3]);
+    case CALL_GFX_START: api_gfx_start(v[0]); return 0;
+    case CALL_GFX_FILL: xo_gfx_fill(v[0], v[1], v[2], v[3], v[4]); return 0;
+    case CALL_GFX_BLIT: xo_gfx_blit(v[0], v[1], v[2], v[3], (const u32 *)v[4]); return 0;
+    case CALL_GFX_TEXT: xo_gfx_text(v[0], v[1], v[2], v[3], v[4], (const char *)v[5]); return 0;
+    case CALL_GFX_PRESENT: api_gfx_present(); return 0;
+    case CALL_GFX_END: api_gfx_end(); return 0;
+    case CALL_NOTE: api_sound_note(v[0], v[1], v[2]); return 0;
+    case CALL_SOUND_STOP: xo_sound_stop(); return 0;
+    case CALL_IMAGE_LOAD:
+        return api_image_load((const char *)v[0], (u32 *)v[1], v[2], (u32 *)v[3], (u32 *)v[4]);
+    case CALL_SAVE_READ: return api_save_read((void *)v[0], v[1]);
+    case CALL_SAVE_WRITE: return api_save_write((const void *)v[0], v[1]);
+    default: return 0;
+    }
+}
+
+/* The job: on its own thread, the program from its first instruction to
+ * its last. The program's instructions were written by thread 0: they are
+ * published again from here, for this core. */
+static u32 program_job(void *entry) {
+    xo_flush_code(XO_APP_BASE, XO_APP_END - XO_APP_STACK_BYTES - XO_APP_BASE);
+    return xo_app_call((u32)entry, &remote_api, XO_APP_END);
+}
+
+/* Thread 0 while the program runs elsewhere: it answers the program's
+ * requests and keeps the kernel going (pad, USB, network, sound) whether
+ * the program asks for anything or not. Returns the program's result,
+ * 0xffffffff when it was stopped from the pad, or 0xfffffffe when it was
+ * asked to stop and did not: its thread is then lost until power-off. */
+/* ---- the system panel (docs/LANCEUR.md) ----
+ * Guide button while a program runs on its own thread: thread 0 stops
+ * answering the program, which simply waits at its next request, and
+ * shows a panel over the program's picture. The picture is copied aside
+ * first and put back afterwards, so the program finds it as it left it.
+ * Returns 1 when the user chose to stop the program. */
+#define XO_ASIDE_BASE (XO_BACK_BASE + XO_BACK_BYTES)
+
+static u32 pad_buttons(void) {
+    const struct xo_pad_state *state = effective_pad();
+    return (state && state->connected) ? state->buttons & 0xffffu : 0;
+}
+
+static u32 system_panel(u32 helper) {
+    static const char *const choices[2] = {"Reprendre le programme", "Arr\xeater le programme"};
+    u32 words = video.bytes / 4u, was_drawing = xo_gfx_active(), choice = 0, stop = 0, result = 0;
+    if (!display || !hidden_image()) return 0;
+    if (was_drawing) {
+        xo_spread_copy((volatile u32 *)XO_ASIDE_BASE, (const u32 *)XO_BACK_BASE, words);
+    } else {
+        /* A program in text: the text screen is frozen and comes back as it was. */
+        if (xo_gfx_begin(&video, drawing_target(), video.bytes)) return 0;
+        xo_console_hold(1);
+        xo_gfx_clear(0x000b1026u);
+    }
+    char line1[XO_LAUNCHER_TEXT], line2[XO_LAUNCHER_TEXT];
+    u32 n = put(line1, 0, "Programme sur le fil ");
+    line1[n++] = (char)('0' + helper);
+    line1[n] = 0;
+    n = put(line2, 0, xo_wifi_online() ? "Wifi connect\xe9" : "Wifi non connect\xe9");
+    {
+        u32 degrees[4];
+        if (!xo_smc_sensors(degrees) && degrees[0] < 200u) {
+            n = put(line2, n, "   ");
+            if (degrees[0] >= 100u) line2[n++] = (char)('0' + degrees[0] / 100u);
+            if (degrees[0] >= 10u) line2[n++] = (char)('0' + degrees[0] / 10u % 10u);
+            line2[n++] = (char)('0' + degrees[0] % 10u);
+            line2[n] = 0;
+            put(line2, n, " \xb0" "C");
+        }
+    }
+    u32 previous = 0xffffu;                     /* Buttons held on the way in do not count. */
+    for (u32 redraw = 1; !stop;) {
+        if (redraw) {
+            xo_launcher_panel(video.width, video.height, line1, line2, choices, 2, choice);
+            api_gfx_present();
+            redraw = 0;
+        }
+        step();
+        if (loop.app_stop || xo_smp_done(helper, &result)) break;   /* Four buttons, or it ended. */
+        u32 now = pad_buttons(), pressed = now & ~previous;
+        previous = now;
+        if (pressed & (XO_PAD_UP | XO_PAD_DOWN)) {
+            choice ^= 1u;
+            redraw = 1;
+        } else if (pressed & XO_PAD_A) {
+            stop = 1 + choice;                  /* 1: resume, 2: stop the program. */
+        } else if (pressed & (XO_PAD_B | XO_PAD_GUIDE)) {
+            stop = 1;
+        }
+    }
+    if (was_drawing) {
+        xo_spread_copy((volatile u32 *)XO_BACK_BASE, (const u32 *)XO_ASIDE_BASE, words);
+        xo_gfx_touch_all();
+        api_gfx_present();
+    } else {
+        xo_gfx_stop();
+        xo_console_hold(0);
+        publish();
+    }
+    /* The button that closed the panel must not reach the program. */
+    for (u32 start = loop.uptime_ms; pad_buttons() && loop.uptime_ms - start < 2000u;) step();
+    return stop == 2u;
+}
+
+static u32 attend_program(u32 helper) {
+    u32 result = 0, served = 0, stop_since = 0, guide_before = 1;
+    for (;;) {
+        u32 call = 0, values[XO_SMP_ASK_VALUES];
+        if (xo_smp_asked(&call, values)) {
+            xo_smp_answer(serve(call, values));
+            /* A program that never stops asking must not starve the kernel. */
+            if (++served % 256u) continue;
+        }
+        if (xo_smp_done(helper, &result)) return result;
+        step();
+        u32 guide = (pad_buttons() & XO_PAD_GUIDE) != 0;
+        if (guide && !guide_before && !loop.app_stop && system_panel(helper)) loop.app_stop = 1;
+        guide_before = guide;
+        if (loop.app_stop) {
+            xo_smp_ask_stop(1);
+            if (!stop_since) stop_since = loop.uptime_ms | 1u;
+            else if (loop.uptime_ms - stop_since >= 3000u) {
+                loop.app_lost = helper;
+                return 0xfffffffeu;
+            }
+        }
+    }
+}
+
 /* Loads the program chosen in the file browser and runs it to its end. */
 static void run_program(void) {
     u32 problem = 0, entry = 0;
-    struct xo_fat *fs = xo_disk_volume(&problem);
+    struct xo_fat *fs = xo_disk_current(&problem);
     const struct xo_fat_entry *file = xo_files_selected();
+    if (loop.app_lost && !(xo_smp_busy() >> loop.app_lost & 1u)) loop.app_lost = 0;   /* It came back. */
+    if (loop.app_lost) {
+        /* Its code is still running in the program area: nothing may be loaded there. */
+        xo_files_resume(1, XO_APP_READ_ERROR);
+        xo_console_color(XO_AMBER);
+        xo_console_puts("UN PROGRAMME BLOQUE OCCUPE ENCORE LA MEMOIRE : ETEINS LA CONSOLE.\n");
+        xo_console_color(XO_WHITE);
+        return;
+    }
     u32 error = (fs && file) ? xo_app_load(fs, file, &entry) : XO_APP_READ_ERROR;
     if (error) {
         xo_files_resume(1, error);
         return;
     }
     loop.app_directory = xo_files_directory();
-    if (xo_save_name(file->name, loop.app_save)) loop.app_save[0] = 0;
+    /* A program started from a disc has no save file: nothing can be
+     * written there, and its folder number means nothing on the key. */
+    if (xo_disk_on_disc() || xo_save_name(file->name, loop.app_save)) loop.app_save[0] = 0;
     api.columns = xo_console_cols();
     api.rows = xo_console_rows();
     api.width = video.width;
@@ -696,7 +1232,24 @@ static void run_program(void) {
     publish();
     xenonos_mailbox.stage = 6;
     loop.app_running = 1;
-    u32 result = xo_app_call(entry, &api, XO_APP_END);
+    loop.app_stop = 0;
+    xo_smp_ask_stop(0);
+    remote_api.columns = api.columns;
+    remote_api.rows = api.rows;
+    remote_api.width = api.width;
+    remote_api.height = api.height;
+    u32 helper = xo_smp_run(program_job, (void *)entry), result;
+    if (helper) {
+        char line[XO_NETLOG_WIDTH];
+        log_number(line, "PROGRAMME : LANCE SUR LE FIL ", helper, "");
+        xo_netlog_line(line);
+        loop.app_remote = 1;
+        result = attend_program(helper);
+        loop.app_remote = 0;
+    } else {
+        xo_netlog_line("PROGRAMME : LANCE SUR LE FIL DU NOYAU");
+        result = xo_app_call(entry, &api, XO_APP_END);
+    }
     loop.app_running = 0;
     loop.app_save[0] = 0;                   /* No program, no save file. */
     api_gfx_end();                          /* Whatever the program left behind. */
@@ -705,7 +1258,14 @@ static void run_program(void) {
     xo_console_color(XO_WHITE);
     /* Buttons still held when the program ends must be released first. */
     xo_menu_input(0);
-    xo_files_resume(0, result);
+    xo_files_resume(0, result == 0xfffffffeu ? 0xffffffffu : result);
+    if (result == 0xfffffffeu) {
+        xo_console_color(XO_AMBER);
+        xo_console_puts("LE PROGRAMME NE REPOND PLUS : IL RESTE BLOQUE SUR SON FIL.\n");
+        xo_console_puts("AUCUN AUTRE PROGRAMME AVANT D'AVOIR ETEINT LA CONSOLE.\n");
+        xo_console_color(XO_WHITE);
+        xo_netlog_line("PROGRAMME : NE REPOND PLUS, FIL PERDU");
+    }
 }
 
 __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
@@ -742,6 +1302,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
     vectors_install();
     xenonos_mailbox.stage = display ? 4 : 0xfe;
     xo_console_puts("VECTEURS D'EXCEPTION INSTALLES\n");
+    xo_smp_start();                         /* Threads 1 to 5 may now enter C. */
 #ifdef XO_CRASH_TEST
     xo_console_color(XO_AMBER);
     xo_console_puts("VERSION D'ESSAI : FAUTE VOLONTAIRE A 10 SECONDES\n");
@@ -780,6 +1341,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         step();
         u32 action = loop.action;
         loop.action = XO_ACTION_NONE;
+        if (!action) xo_smp_rest_main();        /* Nothing asked this turn. */
         if (!loop.wifi_auto_done && !action && xo_menu_screen() == XO_MENU_MAIN && loop.uptime_ms >= 4000u
             && loop.uptime_ms - loop.wifi_auto_tried >= 1000u) {
             u32 problem = 0;
@@ -809,6 +1371,15 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             publish();
         } else if (action == XO_ACTION_SOUND) {
             sound_test();
+            publish();
+        } else if (action == XO_ACTION_CORES) {
+            cores_test();
+            publish();
+        } else if (action == XO_ACTION_REST) {
+            xo_smp_rest_set(!xo_smp_rest_on());
+            xo_console_color(XO_GREY);
+            xo_console_puts(xo_smp_rest_on() ? "REPOS DES FILS : OUI\n" : "REPOS DES FILS : NON\n");
+            xo_console_color(XO_WHITE);
             publish();
         } else if (action == XO_ACTION_WIFI) {
             xo_wifi_report(1);

@@ -49,6 +49,53 @@ xo_mmio_write32le:
     LEAVE64
     blr
 .size xo_mmio_write32le, .-xo_mmio_write32le
+/* Byte-wide registers and the data port of the disc drive (kernel/dvd.c):
+ * four bytes in the order of the data stream, so no byte reversal.
+ */
+.globl xo_mmio_read8
+.type xo_mmio_read8,@function
+xo_mmio_read8:
+    ENTER64
+    sync
+    lbzx 3, 0, 7
+    eieio
+    LEAVE64
+    blr
+.size xo_mmio_read8, .-xo_mmio_read8
+
+.globl xo_mmio_write8
+.type xo_mmio_write8,@function
+xo_mmio_write8:
+    ENTER64
+    stbx 4, 0, 7
+    eieio
+    sync
+    LEAVE64
+    blr
+.size xo_mmio_write8, .-xo_mmio_write8
+
+.globl xo_mmio_read32be
+.type xo_mmio_read32be,@function
+xo_mmio_read32be:
+    ENTER64
+    sync
+    lwzx 3, 0, 7
+    eieio
+    LEAVE64
+    blr
+.size xo_mmio_read32be, .-xo_mmio_read32be
+
+.globl xo_mmio_write32be
+.type xo_mmio_write32be,@function
+xo_mmio_write32be:
+    ENTER64
+    stwx 4, 0, 7
+    eieio
+    sync
+    LEAVE64
+    blr
+.size xo_mmio_write32be, .-xo_mmio_write32be
+
 /* void xo_dma_flush_lines(u32 address, u32 bytes): both multiples of 128.
  * dcbf writes a modified line to RAM and drops it from the cache, so the
  * next read comes from RAM, where a USB controller may have written.

@@ -63,6 +63,30 @@ static const u8 digits[10][7] = {
     {14,17,17,15,1,2,12}
 };
 
+/* Small letters: eight rows, the last one for the tails of g j p q y. */
+static const u8 small[26][8] = {
+    {0,0,14,1,15,17,15,0}, {16,16,22,25,17,17,30,0}, {0,0,14,16,16,17,14,0},
+    {1,1,13,19,17,17,15,0}, {0,0,14,17,31,16,14,0}, {6,9,8,28,8,8,8,0},
+    {0,0,15,17,17,15,1,14}, {16,16,22,25,17,17,17,0}, {4,0,12,4,4,4,14,0},
+    {2,0,6,2,2,2,18,12}, {16,16,18,20,24,20,18,0}, {12,4,4,4,4,4,14,0},
+    {0,0,26,21,21,17,17,0}, {0,0,22,25,17,17,17,0}, {0,0,14,17,17,17,14,0},
+    {0,0,30,17,17,30,16,16}, {0,0,13,19,17,15,1,1}, {0,0,22,25,16,16,16,0},
+    {0,0,14,16,14,1,30,0}, {8,8,28,8,8,9,6,0}, {0,0,17,17,17,19,13,0},
+    {0,0,17,17,17,10,4,0}, {0,0,17,17,21,21,10,0}, {0,0,17,10,4,10,17,0},
+    {0,0,17,17,17,15,1,14}, {0,0,31,2,4,8,31,0}
+};
+
+/* Accented small letters of French (ISO 8859-1 codes): the letter above,
+ * with its two top rows replaced by the accent, or a cedilla below. */
+enum { GRAVE, ACUTE, CIRCUMFLEX, DIAERESIS, CEDILLA };
+static const struct { u8 code; char base; u8 accent; } accented[] = {
+    {0xe0, 'a', GRAVE}, {0xe2, 'a', CIRCUMFLEX}, {0xe4, 'a', DIAERESIS}, {0xe7, 'c', CEDILLA},
+    {0xe8, 'e', GRAVE}, {0xe9, 'e', ACUTE}, {0xea, 'e', CIRCUMFLEX}, {0xeb, 'e', DIAERESIS},
+    {0xee, 'i', CIRCUMFLEX}, {0xef, 'i', DIAERESIS}, {0xf4, 'o', CIRCUMFLEX}, {0xf6, 'o', DIAERESIS},
+    {0xf9, 'u', GRAVE}, {0xfb, 'u', CIRCUMFLEX}, {0xfc, 'u', DIAERESIS}
+};
+static const u8 accents[4][2] = {{8, 4}, {2, 4}, {4, 10}, {10, 0}};
+
 /* Original punctuation, same 5x7 convention. Unknown characters draw a box. */
 static const struct { char ch; u8 rows[7]; } marks[] = {
     {' ', {0,0,0,0,0,0,0}}, {'.', {0,0,0,0,0,12,12}}, {',', {0,0,0,0,12,4,8}},
@@ -70,16 +94,42 @@ static const struct { char ch; u8 rows[7]; } marks[] = {
     {'/', {1,1,2,4,8,16,16}}, {'(', {2,4,8,8,8,4,2}}, {')', {8,4,2,2,2,4,8}},
     {'*', {0,21,14,31,14,21,0}}, {'\'', {4,4,8,0,0,0,0}}, {'?', {14,17,1,2,4,0,4}},
     {'+', {0,4,4,31,4,4,0}}, {'_', {0,0,0,0,0,0,31}}, {'%', {24,25,2,4,8,19,3}},
-    {'!', {4,4,4,4,4,0,4}}, {'>', {8,4,2,1,2,4,8}}, {'<', {2,4,8,16,8,4,2}}
+    {'!', {4,4,4,4,4,0,4}}, {'>', {8,4,2,1,2,4,8}}, {'<', {2,4,8,16,8,4,2}},
+    {'"', {10,10,10,0,0,0,0}}, {'#', {10,10,31,10,31,10,10}}, {'$', {4,15,20,14,5,30,4}},
+    {'&', {12,18,20,8,21,18,13}}, {';', {0,12,12,0,12,4,8}}, {'@', {14,17,1,13,21,21,14}},
+    {'[', {14,8,8,8,8,8,14}}, {'\\', {16,16,8,4,2,1,1}}, {']', {14,2,2,2,2,2,14}},
+    {'^', {4,10,17,0,0,0,0}}, {'`', {8,4,2,0,0,0,0}}, {'{', {2,4,4,8,4,4,2}},
+    {'|', {4,4,4,4,4,4,4}}, {'}', {8,4,4,2,4,4,8}}, {'~', {0,0,8,21,2,0,0}},
+    {(char)0xb0, {6,9,9,6,0,0,0}}, {(char)0xab, {0,5,10,20,10,5,0}}, {(char)0xbb, {0,20,10,5,10,20,0}}
 };
 
-static u8 glyph(char ch, u32 row) {
-    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+/* Row 0 to 7 of a character; row 7 is below the base line. */
+static u8 glyph(char character, u32 row) {
+    u8 ch = (u8)character;
+    if (ch >= 'a' && ch <= 'z') return small[ch - 'a'][row];
+    if (ch >= 0xc0 && ch <= 0xdf) {         /* Accented capitals: drawn without the accent. */
+        for (u32 i = 0; i < sizeof(accented) / sizeof(accented[0]); ++i)
+            if (accented[i].code == ch + 0x20u) ch = (u8)(accented[i].base - 'a' + 'A');
+    }
+    for (u32 i = 0; ch >= 0xe0 && i < sizeof(accented) / sizeof(accented[0]); ++i) {
+        if (accented[i].code != ch) continue;
+        if (accented[i].accent == CEDILLA) return row == 7 ? 12 : small[accented[i].base - 'a'][row];
+        return row < 2 ? accents[accented[i].accent][row] : small[accented[i].base - 'a'][row];
+    }
+    if (row == 7) return 0;
     if (ch >= 'A' && ch <= 'Z') return font[ch - 'A'][row];
     if (ch >= '0' && ch <= '9') return digits[ch - '0'][row];
     for (u32 i = 0; i < sizeof(marks) / sizeof(marks[0]); ++i)
-        if (marks[i].ch == ch) return marks[i].rows[row];
+        if ((u8)marks[i].ch == ch) return marks[i].rows[row];
     return (row == 0 || row == 6) ? 31 : 17;
+}
+
+u32 xo_video_printable(u32 code) {
+    if (code >= ' ' && code <= '~') return 1;
+    if (code == 0xb0u || code == 0xabu || code == 0xbbu) return 1;
+    for (u32 i = 0; i < sizeof(accented) / sizeof(accented[0]); ++i)
+        if (accented[i].code == code || accented[i].code == code + 0x20u) return 1;
+    return 0;
 }
 
 u32 xo_video_check(const struct xo_video_config *c, u32 capacity_bytes) {
@@ -97,7 +147,7 @@ void xo_video_fill(const struct xo_video_config *c, volatile u32 *fb, u32 color)
 void xo_video_cell(const struct xo_video_config *c, volatile u32 *fb,
                    u32 x, u32 y, u32 scale, char ch, u32 color, u32 background) {
     for (u32 row = 0; row < XO_CELL_HEIGHT; ++row) {
-        u8 bits = (row >= 1 && row <= 7) ? glyph(ch, row - 1) : 0;
+        u8 bits = row >= 1 ? glyph(ch, row - 1) : 0;
         for (u32 col = 0; col < XO_CELL_WIDTH; ++col) {
             u32 value = (bits & (16u >> col)) ? color : background;
             for (u32 dy = 0; dy < scale; ++dy) {

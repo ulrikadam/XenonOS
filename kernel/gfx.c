@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "spread.h"
 
 /* The framebuffer is made of 32 x 32 pixel tiles; inside a tile the pixels
  * are stored in a scrambled order (see xo_video_offset). Two consequences
@@ -87,8 +88,7 @@ void xo_gfx_clear(u32 rgb) {
     if (!g.active) return;
     /* Rows below the image up to the tile boundary are cleared too: they are
      * part of the reservation and are never displayed. */
-    u32 color = word(rgb), words = g.video.bytes / 4u;
-    for (u32 i = 0; i < words; ++i) g.pixels[i] = color;
+    xo_spread_fill(g.pixels, g.video.bytes / 4u, word(rgb));    /* Shared between free threads. */
     g.dirty_first = 0;
     g.dirty_last = (g.video.height - 1u) / 32u;
 }
@@ -130,4 +130,10 @@ u32 xo_gfx_dirty(u32 *offset_bytes, u32 *bytes) {
     g.dirty_first = 1;
     g.dirty_last = 0;
     return 1;
+}
+
+void xo_gfx_touch_all(void) {
+    if (!g.active) return;
+    g.dirty_first = 0;
+    g.dirty_last = (g.video.height - 1u) / 32u;
 }

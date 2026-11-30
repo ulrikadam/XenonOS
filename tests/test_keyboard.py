@@ -76,7 +76,7 @@ class KeyboardTests(unittest.TestCase):
     def test_empty_keyboard(self):
         self.assertEqual(self.lines(), [
             "MOT DE PASSE", "<", "0 CARACTERE",
-            "[A] B  C  D  E  F  G  H  I  J  K  L  M", " N  O  P  Q  R  S  T  U  V  W  X  Y  Z",
+            "[a] b  c  d  e  f  g  h  i  j  k  l  m", " n  o  p  q  r  s  t  u  v  w  x  y  z",
             " 0  1  2  3  4  5  6  7  8  9  _  .  -",
             "MINUSCULES", "MINUSCULES EN BLANC, MAJUSCULES EN COULEUR, _ = ESPACE",
             "CROIX : CHOISIR   A : AJOUTER   X : EFFACER   Y : AUTRES SIGNES", "START : VALIDER   B : ANNULER"])
@@ -96,7 +96,7 @@ class KeyboardTests(unittest.TestCase):
         self.type(phrase)
         self.assertEqual(self.text(), phrase.encode())
         lines = self.lines()
-        self.assertEqual(lines[1], "MA_PHRASE-SECRETE_42_!{~}<")     # Capitals only: colours tell the case.
+        self.assertEqual(lines[1], "Ma_phrase-Secrete_42_!{~}<")     # The font has small letters since M30.
         self.assertEqual(lines[2], "25 CARACTERES")
         self.assertEqual(lines[6], "SIGNES")
         self.assertTrue(all(len(line) <= 64 for line in lines))
@@ -104,12 +104,12 @@ class KeyboardTests(unittest.TestCase):
 
     def test_moving_wraps_and_pages_cycle(self):
         self.send(LEFT)
-        self.assertIn("[M]", self.lines()[3])
+        self.assertIn("[m]", self.lines()[3])
         self.send(UP)
         self.assertIn("[-]", self.lines()[5])
         self.send(RIGHT)
         self.send(DOWN)
-        self.assertTrue(self.lines()[3].startswith("[A]"))
+        self.assertTrue(self.lines()[3].startswith("[a]"))
         for name in ("MAJUSCULES", "SIGNES", "MINUSCULES"):
             self.send(PAGE)
             self.assertEqual(self.lines()[6], name)
@@ -194,7 +194,8 @@ class KeyboardTests(unittest.TestCase):
         self.press(PAD_UP)
         self.press(PAD_UP)
         self.press(PAD_UP)
-        self.assertEqual(self.lines()[8], "> ESSAI DU CLAVIER")
+        self.press(PAD_UP)
+        self.assertEqual(self.lines()[9], "> ESSAI DU CLAVIER")
         self.assertEqual(self.lib.xo_menu_private(), 0)
         self.assertEqual(self.press(PAD_A), 0)
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_private()), (MENU_KEYBOARD, 1))
@@ -223,7 +224,7 @@ class KeyboardTests(unittest.TestCase):
         for _ in range(10):
             self.press(PAD_A)
         self.assertEqual(self.press(PAD_B), 0)
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MENU_MAIN, 7))
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MENU_MAIN, 8))
         self.assertEqual(self.lines()[-1], "CLAVIER : SAISIE ANNULEE, TEXTE EFFACE")
         self.assertEqual(self.text(), b"")
 

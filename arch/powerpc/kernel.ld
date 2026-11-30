@@ -27,6 +27,10 @@ SECTIONS {
         __stack_bottom = .;
         . += 0x4000;
         __stack_top = .;
+        /* Five stacks of 8 KiB for threads 1 to 5; not part of BSS. */
+        __smp_stacks = .;
+        . += 0xa000;
+        __smp_stacks_end = .;
     } :data
     __image_end = .;
     /DISCARD/ : { *(.comment .note* .eh_frame* .llvm_addrsig) }

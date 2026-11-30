@@ -23,7 +23,7 @@ sont copiés à `e_entry + 8`. Le noyau réserve donc explicitement ces emplacem
 | Entrée physique et virtuelle | `0x00100000` |
 | Fenêtre de l'image | `[0x00100000, 0x00200000)` |
 | Segments | Un RX pour le code et les constantes ; un RW pour données/BSS/pile |
-| Secondaires | Branche à `entry + 0x60`, aucune pile partagée, boucle d'attente |
+| Secondaires | Branche à `entry + 0x60` ; depuis M27, attente d'une porte puis une pile de 8 Kio par fil ([COEURS.md](COEURS.md)) |
 | Arguments | Réserve de `+8` à `+0x5f`, actuellement ignorée |
 | Pile | 16 Kio, alignée sur 16 octets, incluse dans `p_memsz` |
 | Accès persistants | Aucun pilote de stockage, commande NAND/eFuse ou appel firmware |
@@ -60,8 +60,9 @@ Depuis M3 le noyau installe ses propres vecteurs d'exception en RAM
 est fatale. Pas de récupération après faute, d'interruptions, d'allocateur,
 de gestion thermique, d'UART ou de protocole réseau. Un vidage explicite des
 lignes de cache couvre le framebuffer ; cela ne rend pas la boîte diagnostic
-accessible depuis le PC. Les cinq threads secondaires
-ne participent pas au noyau. Le chargement modélisé dans les tests ne constitue
+accessible depuis le PC. Jusqu'à M26 les cinq threads secondaires
+ne participaient pas au noyau ; M27 les fait entrer en C pour des calculs
+([COEURS.md](COEURS.md)), le noyau restant sur le thread 0. Le chargement modélisé dans les tests ne constitue
 pas une émulation des six threads, des privilèges ou des périphériques.
 
 Le pilote d'affichage hérité est décrit dans [VIDEO.md](VIDEO.md).

@@ -1,5 +1,8 @@
 # Programmes chargés depuis la clé USB (M8, graphisme en M9)
 
+> Depuis M29, un programme tourne sur un autre fil du processeur que le
+> noyau, sans rien changer à son interface : voir [COEURS.md](COEURS.md).
+
 ## Principe
 
 Jusqu'à M7, tout ce que fait XenonOS était compilé dans le noyau. M8 permet

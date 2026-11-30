@@ -140,8 +140,7 @@ void xo_console_putc(char ch) {
         return;
     }
     if (con.col >= con.cols) newline();
-    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-    if (ch < ' ' || ch > '~') ch = '?';
+    if (!xo_video_printable((u8)ch)) ch = '?';
     set(con.row, con.col++, (u8)ch, (u8)con.color);
 }
 
@@ -177,8 +176,7 @@ void xo_console_status(const char *text, u32 index) {
             if (text[k]) ch = text[k];
             else end = 1;
         }
-        if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-        if (ch < ' ' || ch > '~') ch = '?';
+        if (!xo_video_printable((u8)ch)) ch = '?';
         set(con.rows, k, (u8)ch, (u8)index);
     }
 }

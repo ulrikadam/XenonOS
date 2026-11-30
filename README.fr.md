@@ -12,11 +12,11 @@ libxenon liée. XenonOS est chargé par
 *English version: [README.md](README.md). La documentation détaillée est dans
 [`docs/`](docs).*
 
-> **État : projet de loisir, défi technique.** Il a tourné sur une seule
-> console (Xbox 360 S « Trinity »). Il ne remplace ni Linux ni le système
+> **État : projet de loisir, défi technique.** Il a tourné sur deux
+> consoles (cartes « Trinity » et « Corona »). Il ne remplace ni Linux ni le système
 > d'origine, et ne fait pas tourner les jeux Xbox 360.
 
-![Menu principal (simulation sur PC)](docs/images/menu.png)
+![Lanceur graphique (simulation sur PC)](docs/images/lanceur.png)
 
 *Toutes les images de cette page sont produites par le vrai code du noyau,
 compilé pour un PC et dessinant dans une mémoire d'écran simulée. Ce ne sont
@@ -27,9 +27,11 @@ compilé pour un PC et dessinant dans une mémoire d'écran simulée. Ce ne sont
 | Domaine | Ce qui fonctionne sur le vrai matériel |
 | --- | --- |
 | Démarrage | Chargé par XeLL, prise en main du processeur, écran d'erreur fatale |
+| Fils du processeur | Les six fils matériels entrent dans le noyau ; les cinq secondaires font des calculs d'essai à la demande (pas encore de répartition du travail). Températures lues auprès du contrôleur d'alimentation |
 | Affichage | Console texte et dessin de pixels dans la mémoire d'écran laissée par XeLL (sans accélération) |
 | USB (OHCI) | Identification des appareils, manette sans fil Xbox 360 par le récepteur interne |
 | Stockage | Clé USB, FAT32, explorateur de fichiers en lecture seule |
+| Lecteur de disque | Lecture seule : CD de données (ISO 9660, noms longs Joliet) dans l'explorateur. Pas de disques de jeux |
 | Programmes | Chargement et lancement de petits programmes (`.XOA`) depuis la clé ; un jeu d'exemple |
 | Son | Notes par le contrôleur audio de la console |
 | Images | Visionneuse BMP |
@@ -147,16 +149,22 @@ Voir [docs/RESEAU.md](docs/RESEAU.md).
 
 Les mêmes fichiers C sont compilés pour Windows et exécutés contre des
 simulateurs écrits en Python (contrôleurs USB, clé FAT32, audio, Ethernet,
-module wifi, et une box WPA2 écrite à part du noyau). 347 tests. Cela prouve
+module wifi, et une box WPA2 écrite à part du noyau, un lecteur de disque et ses images
+ISO 9660). 406 tests. Cela prouve
 la logique, pas le matériel : [docs/VALIDATION.md](docs/VALIDATION.md) tient
 donc deux comptes séparés, ce que couvrent les tests et ce qui a été observé
 sur la console.
 
 ## Limites connues
 
-- Un cœur sur six, pas de multitâche, pas de protection mémoire.
+- Le noyau lui-même tourne sur un seul fil ; les cinq autres ne font qu'un
+  calcul d'essai ([docs/COEURS.md](docs/COEURS.md)). Pas de multitâche, pas
+  de protection mémoire.
+- La vitesse du ventilateur et les tensions ne sont ni lues ni commandées :
+  le contrôleur de la console continue de gérer le ventilateur.
 - Pas d'accélération graphique ; pas de TCP.
-- Ni disque dur interne, ni lecteur DVD, ni clavier.
+- Ni disque dur interne, ni clavier. Le lecteur ne lit que des disques de
+  données (essayé avec un CD ; pas de jeux, pas de DVD au seul format UDF).
 - Wifi : le renouvellement des clés de groupe et du bail d'adresse n'est pas
   géré ; quelques lignes du journal se perdent encore.
 - Une seule manette, un seul modèle de console essayé.

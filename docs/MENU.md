@@ -1,5 +1,9 @@
 # Menu à la manette (M6, complété en M7)
 
+> Depuis M34 le menu principal s'affiche comme une grille de cases :
+> voir [LANCEUR.md](LANCEUR.md). Ce qui suit décrit le menu de texte, qui
+> existe toujours dessous et garde les mêmes entrées dans le même ordre.
+
 > M7 ajoute l'entrée « FICHIERS DE LA CLE USB », décrite dans
 > [FICHIERS.md](FICHIERS.md). Le reste de cette page est inchangé.
 >
@@ -9,6 +13,10 @@
 > question au module wifi interne et affiche sa réponse sous le menu.
 > « RESEAUX WIFI » (M18) demande aussi une confirmation, puis affiche une
 > page de résultats que B referme.
+> « FICHIERS DU DISQUE » (M32, [DISQUE.md](DISQUE.md)) ouvre le même
+> explorateur sur le disque du lecteur.
+> « ESSAI DES COEURS » (M27, [COEURS.md](COEURS.md)) ouvre tout de suite
+> une page d'essai que B referme.
 
 ## Ce que fait M6
 

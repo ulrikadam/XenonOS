@@ -1,4 +1,650 @@
-# Validation — 29 novembre 2026
+# Validation — 29 et 30 novembre 2026
+
+## Essai M35 sur la console Corona : rapporté par l'utilisateur, et vu depuis le PC
+
+Le 30 novembre 2026, seconde console (Corona) en M35 (empreinte
+`63C7D53F…`), reliée par le câble.
+
+Rapporté par l'utilisateur : **le volet s'ouvre** sur le bouton guide
+pendant le jeu d'exemple.
+
+Vu depuis le PC : « XENONOS M35 », « REPOS DES FILS : OUI », six fils
+actifs, « PROGRAMME : LANCE SUR LE FIL 2 », et le noyau répond à `INFO`
+pendant que le programme tourne. Le noyau démarre et fonctionne donc avec
+les instructions de repos sur ce processeur.
+
+Ce que cela confirme : le bouton guide de la manette sans fil arrive bien
+au noyau, et le volet se dessine. Ce que l'agent n'a pas vu : la reprise du
+jeu avec son image intacte, l'arrêt par le volet, le cas d'un programme en
+texte.
+
+**La reconnexion wifi du démarrage a de nouveau échoué sur cette console,
+et cette fois son journal est capté :**
+
+```text
+WIFI : RECHERCHE D'UN RESEAU RETENU...
+WIFI : RECONNEXION ECHOUEE, ISSUE 0 SANS ADRESSE
+```
+
+« Issue 0 » veut dire que l'association et la poignée de main WPA2 ont
+réussi avec la clé retenue ; c'est **l'adresse qui n'a pas été obtenue**
+(aucune réponse à la demande DHCP). La connexion à la main, sur la même
+console et le même jour, avait obtenu une adresse. La différence entre les
+deux n'est pas établie. Une piste, non vérifiée : l'écoute montre deux
+bornes portant un nom de même longueur, sur les canaux 1 et 11 ; la
+reconnexion choisit la borne elle-même, alors qu'à la main l'utilisateur
+la choisit.
+
+### Le gain du repos des fils, mesuré
+
+Même console (Corona), même démarrage, page « INFORMATIONS » affichée,
+personne à la manette. L'agent a basculé le repos à distance (touche Y) et
+relevé `INFO` toutes les demi-minutes, trois minutes par phase. Températures
+en °C : processeur, puce graphique, mémoire, carte.
+
+| Phase | Début | Fin | Tendance du processeur |
+| --- | --- | --- | --- |
+| Repos en service | 61 72 54 35 | 62 73 55 36 | stable à 62 |
+| Repos coupé | 65 74 55 36 | 68 76 57 36 | monte, pas encore stabilisé |
+| Repos remis | 65 76 58 37 | 64 74 56 37 | redescend |
+
+**Le repos fait baisser la température du processeur** : sans lui elle a
+pris 6 degrés en trois minutes et montait encore ; remis, elle est
+redescendue de 4 degrés en trois minutes. La puce graphique suit, de 2 à
+3 degrés. L'effet apparaît et disparaît avec la bascule, dans la même
+séance : ce n'est pas une dérive de la console.
+
+Limites de cette mesure : une seule console, trois minutes par phase, des
+phases trop courtes pour atteindre l'équilibre (l'écart réel au repos
+prolongé est donc au moins celui-ci, sans doute plus), capteurs lus au
+degré près. Le relevé lui-même fait travailler le noyau un instant, de la
+même façon dans les trois phases.
+
+## Une seconde console (M34) : rapporté par l'utilisateur, et vu depuis le PC
+
+Le 30 novembre 2026, l'utilisateur a branché la même clé sur **une autre
+Xbox 360** et rapporte : XenonOS y fonctionne aussi, sauf le wifi. C'est la
+première fois que le noyau tourne sur une autre machine que la Trinity des
+essais.
+
+Vu depuis le PC, par le câble Ethernet (adresse fixe du noyau) :
+
+```text
+XENONOS M34
+COEURS : 6 FILS ACTIFS SUR 6
+TEMPERATURE PROCESSEUR 57 C
+TEMPERATURE PUCE GRAPHIQUE 65 C
+TEMPERATURE MEMOIRE 47 C
+TEMPERATURE CARTE 25 C
+WIFI NON CONNECTE
+WIFI : TRAMES RECUES 0
+WIFI : TRAMES ENVOYEES 4
+```
+
+et la liste de ses appareils USB : le récepteur des manettes (`045E:02A9`)
+sur le port 1 du second contrôleur, **le module wifi `045E:0765` sur le
+port 4**, la clé sur le port 5. Sur la Trinity des essais, le récepteur est
+sur le port 4 et la clé sur le port 1.
+
+Ce que cela confirme sur cette seconde console : démarrage, six fils,
+répartiteur (plusieurs dizaines de tâches faites par les fils 2 à 5),
+lanceur, son, lecture des températures, réseau par câble, commandes à
+distance.
+
+Ce qui n'a pas marché d'abord : **la reconnexion wifi du démarrage**. Elle
+a envoyé 4 trames sans en recevoir aucune ; son journal n'a pas été capté,
+la cause n'est pas connue.
+
+Suite, le même jour, sans redémarrer. À distance (l'utilisateur ne touchant
+plus à la manette) : l'essai du module répond « MICROLOGICIEL DEJA EN
+MARCHE », initialisation `0000`, module sur le port 4 ; l'écoute passive
+entend 9 puis 10 réseaux, le plus fort à -27 dBm. Puis l'utilisateur s'est
+connecté à la main, mot de passe tapé sur la console :
+
+```text
+WIFI : ASSOCIATION, RESULTAT 0000, CAPACITES 1411, IDENTIFIANT 23
+WIFI : CLE CALCULEE PAR LE FIL 2 EN 143 MS
+WIFI : POIGNEE DE MAIN, RECUS 1 ET 1, ENVOYES 1 ET 1
+WIFI : CLES 2, RESULTATS 0000 0000, TRAMES ENSUITE 3
+WIFI : ADRESSE 192.168.0.x, BAIL 86400 S, LIAISON GARDEE
+WIFI : CONNEXION, ISSUE 0, CODE 00000000
+WIFI : RESEAU RETENU SUR LA CLE. RESEAUX RETENUS : 1
+```
+
+la dernière ligne étant arrivée par le wifi. Donc :
+
+- **le wifi fonctionne aussi sur cette seconde console** : module,
+  micrologiciel, écoute, association, WPA2, adresse, journal par le wifi ;
+- **le calcul de la clé par un autre fil prend 143 ms** : c'est la durée
+  que la ligne perdue de M28 n'avait pas donnée. Ce calcul n'était donc pas
+  la cause des longs gels de l'écran pendant une connexion ;
+- l'échec de la reconnexion du démarrage sur cette console reste
+  inexpliqué. Un prochain démarrage, journal écouté, le dira.
+
+**Modèle de cette seconde console**, d'après l'écran de XeLL photographié
+par l'utilisateur : **« Corona »** (PVR `00710800`), dashboard 17559, XeLL
+dans sa version « Corona & Winchester ». Elle a un disque dur interne de
+250 Go, vu par XeLL à l'adresse `0xea001300`, et un lecteur PLDS DG-16D5S.
+XenonOS tourne donc sur deux révisions de carte mère : Trinity et Corona.
+Les clés, numéros de série et adresses matérielles visibles sur ces photos
+ne sont recopiés nulle part.
+
+Incident à retenir : l'agent a voulu lancer l'essai du module wifi à
+distance pendant que l'utilisateur se servait de la manette. Le choix
+avait bougé entre-temps et l'appui est tombé sur « ETEINDRE LA CONSOLE ».
+L'écran de confirmation a été relu avant toute validation et la demande
+annulée : rien ne s'est éteint. Les températures « d'une console tout
+juste rallumée » notées plus tôt ce jour-là venaient de cette seconde
+console, pas de la première : elles ne disent donc rien de la première.
+
+## Jalon M35 (repos des fils, volet système) : tests PC
+
+411 tests passent sur PC. Nouveaux : quatre tests du volet et de la
+remise à neuf de l'image (`tests/test_launcher.py`), un test du repos
+(`tests/test_smp.py`).
+
+Ce que les tests PC couvrent :
+
+- le dessin du volet : une boîte au milieu, rien de touché autour, la
+  ligne choisie marquée, trop de choix coupés, dans trois tailles d'image ;
+- le repos ne change pas la tenue des comptes : un fil au repos prend un
+  travail aussitôt, en service comme hors service ;
+- le code produit pour la console contient bien les instructions
+  d'attente (vérifié dans le fichier compilé).
+
+Ce qu'ils ne couvrent pas :
+
+- **sur PC le repos ne fait rien** : ces instructions n'existent que sur le
+  processeur de la console. Ni leur effet, ni leur innocuité sur ce
+  processeur précis, ni le moindre gain de température ne sont établis ;
+- **l'ouverture du volet, la suspension du programme, la copie de son
+  image et sa remise sont dans `kernel/main.c`, non exécuté sur PC** ; la
+  zone de mémoire où l'image est mise de côté (`0x01100000`) n'a jamais été
+  utilisée sur la console ;
+- que le bouton guide de la manette sans fil arrive bien au noyau.
+
+**Console : voir l'essai M35 ci-dessus.**
+
+## Essai M34 : rapporté par l'utilisateur, et vu depuis le PC
+
+Le 30 novembre 2026, console en M34 (empreinte `8DFF25B4…`).
+
+Rapporté par l'utilisateur, à l'écran : la grille s'affiche et tout
+fonctionne.
+
+Vu depuis le PC, par le wifi : le noyau répond « XENONOS M34 », le wifi
+s'est reconnecté seul, les six fils sont actifs, et le menu de texte sous
+le lanceur se lit toujours par `TEXTE` (c'est lui qui a montré que le choix
+avait été déplacé). L'essai des cœurs a été lancé depuis la grille (80
+tâches par fil).
+
+Ce que l'agent n'a pas vu : la grille elle-même. `TEXTE` lit l'écran de
+texte, pas l'image : l'aspect du lanceur ne repose que sur le rapport de
+l'utilisateur.
+
+**À surveiller : les températures.** Relevées trois fois de suite pendant
+cet essai : processeur 72 à 73 °C, puce graphique 68, mémoire 62, carte 40.
+Plus tôt le même jour : 53 à 66 pour le processeur, 31 à 35 pour la carte.
+Les quatre capteurs ont monté ensemble de 7 à 10 degrés, carte comprise,
+ce qui fait penser à une console chaude après une longue séance plutôt
+qu'à un effet du lanceur ; **ce n'est pas établi**. Ce qui est sûr : depuis
+toujours, le noyau fait tourner ses six fils à plein régime même quand il
+n'a rien à faire. Les mettre au repos quand ils attendent est la suite
+logique.
+
+## Jalon M34 (lanceur graphique) : tests PC
+
+406 tests passent sur PC. Nouveaux : `tests/test_launcher.py` (7 tests).
+Détail dans [LANCEUR.md](LANCEUR.md).
+
+Ce que les tests PC couvrent : le dessin du lanceur relu point par point
+(bonne case choisie, chaque case son dessin, rien hors des cases, un
+déplacement ne retouche que deux cases, textes coupés), dans trois tailles
+d'image ; les sauts de colonne du menu. Les 399 tests précédents passent
+sans changement : le menu de texte sous le lanceur est intact.
+
+Ce qu'ils ne couvrent pas : **le passage entre lanceur et écran de texte,
+le rafraîchissement dix fois par seconde et la lecture de la température
+toutes les cinq secondes sont dans `kernel/main.c`, non exécuté sur PC.**
+L'aspect sur un téléviseur ne se teste pas.
+
+Avec M34 part aussi la correction du message pour un CD audio (voir M32B).
+
+**Console : voir l'essai M34 ci-dessus.**
+
+## Essai M32B : observé directement depuis le PC
+
+Le 30 novembre 2026, console en M32B (empreinte `5E351CED…`). Journal :
+
+```text
+LECTEUR : PLDS    DG-16D4S
+LECTEUR : ISSUE 4
+LECTEUR : REFUS, CLE 2
+LECTEUR : REFUS, CODE 58
+DISQUE : NON LU, CODE 102
+```
+
+puis, un disque dans le lecteur :
+
+```text
+LECTEUR : PLDS    DG-16D4S
+LECTEUR : ISSUE 3
+LECTEUR : ERREUR 84
+LECTEUR : REFUS, CLE 5
+LECTEUR : REFUS, CODE 100
+LECTEUR : LECTURES REDEMANDEES 4
+LECTEUR : SECTEURS LUS 0
+DISQUE : NON LU, CODE 103
+```
+
+Ce que cela confirme :
+
+- **le lecteur se nomme** quand la question est posée comme libxenon : la
+  correction de M32B était la bonne ;
+- **sans disque, le lecteur répond « pas de disque »** (clé 2, code 58,
+  soit `0x3A`) et l'écran l'annonce : le chemin des refus fonctionne ;
+- avec un disque, le lecteur dit d'abord « pas encore prêt » quatre fois,
+  et le noyau redemande comme prévu.
+
+Ce qui ne marche pas : **la lecture du disque est refusée** (clé 5, code
+100, soit `0x64`). Dans la norme, ce code veut dire « mode illégal pour
+cette piste » : la commande de lecture de données ne convient pas à ce
+qui est gravé là. C'est la réponse normale d'un lecteur à qui l'on demande
+des données sur un CD audio. Ce peut aussi être la façon qu'a ce lecteur de
+refuser tant qu'il n'a pas reçu la clé de la console.
+
+L'utilisateur a précisé ensuite que ce premier disque était **un CD
+audio** : le refus était donc la réponse normale. Il a alors mis **un CD de
+données**, sans redémarrer. Journal :
+
+```text
+LECTEUR : PLDS    DG-16D4S
+LECTEUR : ISSUE 0
+DISQUE : ISO 9660, SECTEURS 11030, NOMS LONGS
+```
+
+et l'écran, relu par le réseau, montrait « FICHIERS DU DISQUE », « DOSSIER :
+RACINE DU DISQUE », puis la liste : plus de vingt fichiers avec leur taille,
+un dossier, et la pagination (« ELEMENTS 15 A 24 »). Les noms des fichiers
+ne sont pas recopiés ici.
+
+Ce que cela confirme :
+
+- **le lecteur de la Xbox 360 S lit un CD de données ordinaire sans aucun
+  échange de clé** : c'était la grande inconnue de ce jalon ;
+- le contrôleur laissé par XeLL est utilisable tel quel ;
+- la lecture ISO 9660 avec noms longs (Joliet) fonctionne sur un vrai
+  disque, ainsi que l'explorateur et sa pagination ;
+- changer de disque sans redémarrer fonctionne : la réouverture relit le
+  nouveau disque.
+
+Ce que cela ne dit pas :
+
+- un seul disque de données, un CD : aucun DVD de données n'a été essayé ;
+- l'agent n'a pas vu ouvrir de fichier du disque (texte, image, programme) ;
+- la vitesse de lecture n'est pas mesurée.
+
+Suite donnée : un CD audio affiche désormais « CE N'EST PAS UN DISQUE DE
+DONNEES » au lieu de « LE LECTEUR A REFUSE LA LECTURE » (dans le prochain
+noyau, pas dans M32B).
+
+## Essai M32 : observé directement depuis le PC (premier essai, échec utile)
+
+Le 30 novembre 2026, console en M32 (empreinte `419DCC99…`). À chaque
+ouverture de « FICHIERS DU DISQUE », le journal a donné :
+
+```text
+LECTEUR : PAS DE REPONSE
+LECTEUR : ISSUE 3
+LECTEUR : ETAT 81
+LECTEUR : ERREUR 84
+LECTEUR : SECTEURS LUS 0
+DISQUE : NON LU, CODE 103
+```
+
+Lecture de ces nombres (en décimal dans le journal) : l'état `0x51` est
+celui d'un lecteur présent et prêt qui signale une erreur ; l'erreur `0x54`
+veut dire « demande illégale ». Donc :
+
+- **le lecteur est bien là et répond par les nouveaux accès aux registres**
+  (lecture et écriture d'un octet) : ils fonctionnent ;
+- **il a refusé la question « qui es-tu ? » telle que M32 la posait.**
+  libxenon la pose avec un octet particulier en fin de paquet (`0xC0`), que
+  M32 avait laissé à zéro ;
+- M32 s'arrêtait là : aucune lecture de disque n'a été tentée. Le message
+  « PAS DE REPONSE » du journal était donc faux.
+
+Rien n'est su de la lecture d'un disque. Corrigé en M32B : question posée
+comme libxenon, et un refus de se nommer n'empêche plus de lire.
+
+## Jalon M32 (lecteur de disque) : tests PC
+
+398 tests passent sur PC. Nouveaux : `tests/test_disc.py` (25 tests).
+Détail dans [DISQUE.md](DISQUE.md).
+
+Ce que les tests PC couvrent : la lecture d'un disque ISO 9660 fabriqué
+pour l'occasion (noms courts et longs, dossiers, fichiers), le refus des
+disques abîmés, le comportement face à un lecteur absent, vide, lent ou
+bloqué, l'explorateur sur un disque, et, après chaque test, que seuls
+trois paquets de lecture sont partis et que le contrôleur du disque dur
+n'a reçu aucun accès.
+
+Ce qu'ils ne couvrent pas : **le lecteur simulé se comporte comme le
+pilote de libxenon le suppose ; rien de son comportement n'a été observé
+sur une console.** Les quatre nouveaux accès aux registres (un octet, et
+quatre octets sans inversion) ne sont exécutés nulle part sur PC. Aucun
+vrai disque n'a été lu.
+
+**Console : pas encore essayé.**
+
+## Essai M30 et M31 : observé directement depuis le PC
+
+Le 30 novembre 2026, console en M31 (empreinte `566A1905…`), reliée par le
+wifi seul. L'utilisateur a lancé un programme puis « ESSAI DES COEURS » ;
+l'agent a relancé cette page une seconde fois à distance. Page relue :
+
+```text
+FILS ACTIFS : 6 SUR 6
+UN CALCUL SUR UN FIL : 337 MS
+TOUR 1 : 574 MS, 6 JUSTES  61 57 52 31 C
+...
+20 IMAGES ENTIERES :
+COPIER A L'ECRAN, 1 FIL 229 MS, 5 FILS 109 MS
+REMPLIR, 1 FIL 112 MS, 5 FILS 104 MS
+ESSAI TERMINE
+```
+
+La première fois, la copie avait donné 249 ms à un fil et 150 ms à cinq.
+`INFO` comptait ensuite 71 à 98 tâches faites par chacun des fils 2 à 5, et
+6 par le fil 1.
+
+Ce que cela confirme :
+
+- le noyau M31 démarre, le wifi se reconnecte, un programme tourne et se
+  termine (« AU REVOIR. ») ;
+- **la zone de mémoire de l'image cachée (`0x00800000`) est utilisable** :
+  la page l'a remplie et recopiée quatre-vingts fois sans faute ;
+- **le partage du travail entre les fils 2 à 5 fonctionne**, et le fil 1
+  n'y participe pas (ses 6 tâches sont celles des tours de calcul) ;
+- **copier une image entière à l'écran prend 11 à 12 ms à un fil, et 5,5 à
+  7,5 ms à cinq** : le partage fait gagner entre 1,7 et 2,1 fois, pas 5 ;
+- **remplir une image entière prend 5,6 ms, et le partage n'y gagne
+  presque rien** (5,2 ms). Écrire en mémoire est limité par la mémoire
+  elle-même, pas par le processeur : plus de fils n'y changent rien.
+
+Ce que cela veut dire pour la suite : une image présentée en plein écran
+coûte au moins 5,5 ms de copie, soit un tiers du temps d'une image à 60 par
+seconde. La copie n'est donc pas gratuite ; la vraie bascule d'image par la
+puce graphique la supprimerait entièrement.
+
+Rapporté par l'utilisateur le même jour, à l'écran : tout s'affiche
+correctement ; le jeu d'exemple ne montre pas de différence visible et
+n'est pas plus lent qu'avant.
+
+Ce que cela ne dit pas :
+
+- le jeu d'exemple n'a pas été chronométré : « pas plus lent » est une
+  impression, aucune mesure d'images par seconde n'existe ;
+- deux mesures seulement, qui diffèrent de 40 % pour la copie partagée : ce
+  ne sont pas des chiffres précis.
+
+## Jalons M30 et M31 (police, image cachée, dessin réparti) : tests PC
+
+373 tests passent sur PC. Nouveaux : `tests/test_spread.py` (6 tests) et
+deux tests de la police dans `tests/test_console.py` ; dix-sept tests qui
+attendaient des majuscules à l'écran ont été adaptés.
+
+Ce que les tests PC couvrent :
+
+- la police : chaque caractère affichable a un dessin relu point par point
+  dans l'image, différent de tous les autres et de la boîte des caractères
+  inconnus ; les capitales accentuées sont dessinées comme la capitale
+  simple ; les codes hors de la liste deviennent `?` ;
+- l'écran garde la casse ; l'afficheur de fichiers et les pages wifi
+  montrent les noms tels qu'ils sont ;
+- le dessin réparti : pour des tailles choisies autour des coupures, chaque
+  mot est juste et rien n'est écrit hors du bloc ; les fils occupés ne sont
+  pas dérangés ; le fil 1 n'est jamais pris ; la limite de fils est tenue.
+
+Ce qu'ils ne couvrent pas :
+
+- **l'image cachée et sa copie à l'écran sont dans `kernel/main.c`, non
+  exécuté sur PC** ; l'adresse choisie pour l'image cachée (`0x00800000`)
+  n'a jamais été utilisée sur la console ;
+- sur PC les parts sont écrites l'une après l'autre : **aucun gain de
+  vitesse n'y est mesurable** ;
+- l'aspect de la police sur un vrai téléviseur.
+
+**Console : voir l'essai M30 et M31 ci-dessus.**
+
+## Essai M29 : observé directement depuis le PC
+
+Un premier essai, le 29 novembre au soir, n'a rien donné d'observable :
+l'utilisateur a vu les programmes se lancer, mais aucune ligne de journal
+n'est arrivée au PC. Il ne compte pas.
+
+Le 30 novembre 2026, console en M29 (empreinte `91209423…`), reliée par le
+wifi seul, reconnectée d'elle-même au démarrage. Journal reçu :
+
+```text
+PROGRAMME : LANCE SUR LE FIL 2
+BONJOUR DEPUIS UN PROGRAMME !
+CE PROGRAMME A ETE LU SUR LA CLE USB PUIS LANCE PAR XENONOS.
+SERVICES DU NOYAU, VERSION 5 - ECRAN DE 64 X 23
+...
+PROGRAMME : LANCE SUR LE FIL 3
+```
+
+Entre les deux, `INFO` comptait une tâche faite par le fil 2 et zéro par
+les autres. Après le second programme (le jeu d'exemple), l'écran relu par
+le réseau montrait de nouveau l'explorateur de fichiers.
+
+Ce que cela confirme :
+
+- **un programme lancé depuis la clé tourne sur un autre fil que le noyau**
+  (fil 2, puis fil 3 pour le suivant : le répartiteur prend le fil qui a le
+  moins travaillé) ;
+- **ses demandes arrivent au fil du noyau et y sont exécutées** : le texte
+  du premier programme s'est affiché, et le noyau l'a recopié dans le
+  journal ;
+- le fil est rendu à la fin du programme (une tâche comptée) et le noyau
+  revient à l'explorateur ;
+- **le noyau reste joignable pendant ce temps** : il a répondu à `INFO` et
+  à la relecture d'écran par le réseau ;
+- la reconnexion automatique au wifi fonctionne en M29.
+
+Ce que cela ne dit pas :
+
+- si le jeu est plus lent, pareil ou plus fluide qu'avant : aucune mesure ;
+- si l'arrêt par les quatre boutons a été utilisé et a fonctionné : le
+  journal reçu ne le montre pas ;
+- l'abandon d'un programme bloqué (trois secondes) n'a pas été déclenché :
+  aucun programme d'essai ne tourne en rond exprès.
+
+## Jalon M29 (un programme sur un autre fil) : tests PC
+
+365 tests passent sur PC. Nouveaux : deux tests du guichet des demandes
+(`tests/test_smp.py`).
+
+Ce que les tests PC couvrent :
+
+- le guichet lui-même : une demande et ses six valeurs arrivent intactes au
+  fil 0, la réponse revient, rien n'est servi après un ordre d'arrêt, une
+  demande restée sans réponse est oubliée à la reprise.
+
+Ce qu'ils ne couvrent pas, et c'est l'essentiel de ce jalon :
+
+- **le lancement du programme sur un autre fil, la boucle du fil 0 qui le
+  sert, l'arrêt depuis la manette et l'abandon après trois secondes sont
+  dans `kernel/main.c`, qui n'est pas exécuté sur PC** ;
+- sur PC, celui qui demande et celui qui répond sont le même fil, l'un
+  après l'autre : rien n'y prouve le comportement de deux fils réels ;
+- la republication des instructions du programme pour un autre cœur n'est
+  testable que sur la console.
+
+**Console : voir l'essai M29 ci-dessus.**
+
+## Essai M28 : observé directement depuis le PC
+
+Le 29 novembre 2026, console en M28 (empreinte `3388418F…`), reliée par le
+wifi seul. L'utilisateur a d'abord effacé les réseaux retenus, puis s'est
+connecté en tapant le mot de passe. Journal reçu :
+
+```text
+XENONOS M28
+WIFI : RESEAUX OUBLIES. RESEAUX RETENUS : 0
+WIFI : POIGNEE DE MAIN, RECUS 1 ET 1, ENVOYES 1 ET 1
+WIFI : CLES 2, RESULTATS 0000 0000, TRAMES ENSUITE 7
+WIFI : ADRESSE 192.168.0.x, BAIL 86400 S, LIAISON GARDEE
+WIFI : CONNEXION, ISSUE 0, CODE 00000000
+WIFI : RESEAU RETENU SUR LA CLE. RESEAUX RETENUS : 1
+```
+
+puis la réponse à `INFO` :
+
+```text
+COEURS : 6 FILS ACTIFS SUR 6
+COEURS : TACHES FAITES PAR LE FIL 1 : 0
+COEURS : TACHES FAITES PAR LE FIL 2 : 1
+COEURS : TACHES FAITES PAR LE FIL 3 : 0
+COEURS : TACHES FAITES PAR LE FIL 4 : 0
+COEURS : TACHES FAITES PAR LE FIL 5 : 0
+```
+
+Ce que cela confirme :
+
+- **le répartiteur a confié le calcul de la clé au fil 2**, le premier
+  choix prévu par sa règle (un cœur entièrement libre) ;
+- **la clé calculée par ce fil est la bonne** : la box a accepté la
+  poignée de main et donné une adresse ;
+- le nouvel ordre (s'adresser à la box avant d'avoir la clé) fonctionne
+  avec cette box ;
+- « OUBLIER LES RESEAUX WIFI », jamais essayé jusque-là, efface bien les
+  réseaux retenus (compteur revenu à 0), et un réseau peut être retenu de
+  nouveau ensuite.
+
+Ce que cela ne dit pas :
+
+- **la durée du calcul n'est pas connue** : la ligne « WIFI : CLE CALCULEE
+  PAR LE FIL … EN … MS » s'est perdue en route (cinq trous dans le journal
+  de cette connexion). On ne sait donc pas ce que ce changement fait
+  gagner ;
+- un seul essai, une seule box ; le repli sur le fil 0 (aucun fil libre,
+  ou pas de réponse en dix secondes) n'a pas été déclenché.
+
+## Jalon M28 (répartiteur de tâches) : tests PC
+
+363 tests passent sur PC. Nouveaux : deux tests du répartiteur
+(`tests/test_smp.py`) et deux tests de connexion wifi avec des fils
+présents (`tests/test_wificonnect.py`).
+
+Ce que les tests PC couvrent :
+
+- le choix du fil, comparé à la même règle écrite une seconde fois en
+  Python : un cœur entier d'abord, le fil 1 en dernier, le moins utilisé à
+  égalité ; refus quand aucun fil n'est libre ; chaque travail reçoit sa
+  donnée et rend son résultat ;
+- une connexion wifi dont la clé est calculée par un fil secondaire : la
+  box simulée accepte la preuve faite avec cette clé, donc la clé est la
+  bonne ; avec un mauvais mot de passe la connexion échoue et le fil
+  redevient libre ;
+- sans fil secondaire (cas de tous les anciens tests lancés seuls), le
+  noyau calcule lui-même, comme avant.
+
+Ce qu'ils ne couvrent pas : sur PC, c'est l'attente du résultat qui joue le
+tour du fil secondaire. **Le calcul n'y est donc pas fait en même temps que
+l'échange avec la box**, et la durée affichée y vaut toujours zéro.
+L'abandon après dix secondes sans réponse n'est pas testé. Changer l'ordre
+(s'adresser à la box avant d'avoir la clé) n'est éprouvé que contre la box
+simulée.
+
+**Console : voir l'essai M28 ci-dessus.**
+
+## Essai M27 : observé directement depuis le PC
+
+Le 29 novembre 2026, console en M27 (empreinte `CAD20B5D…`), reliée par le
+wifi seul. Réponse à `INFO` une minute après le démarrage :
+
+```text
+XENONOS M27
+COEURS : 6 FILS ACTIFS SUR 6
+TEMPERATURE PROCESSEUR 65 C
+TEMPERATURE PUCE GRAPHIQUE 61 C
+TEMPERATURE MEMOIRE 56 C
+TEMPERATURE CARTE 34 C
+```
+
+Puis l'utilisateur a lancé « ESSAI DES COEURS ». Page relue par le réseau :
+
+```text
+FILS ACTIFS : 6 SUR 6
+AU REPOS :  66 62 57 34 C
+UN CALCUL SUR UN FIL : 337 MS
+6 CALCULS ENSEMBLE, DIX FOIS :
+TOUR 1 : 573 MS, 6 JUSTES  65 62 57 34 C
+...
+TOUR 10 : 573 MS, 6 JUSTES  64 61 57 35 C
+ESSAI TERMINE
+```
+
+Les dix tours ont duré 573 ms (574 pour l'un), tous avec 6 résultats justes.
+
+Ce que cela confirme :
+
+- **les cinq autres fils arrivent bien à `entrée + 0x60`, passent la porte,
+  prennent leur pile et entrent en C** ; le noyau démarre et fonctionne
+  normalement avec eux (menu, manette, reconnexion wifi) ;
+- **les six fils calculent en même temps** : six calculs prennent 573 ms,
+  contre 337 ms pour un seul, soit 1,7 fois le temps d'un calcul au lieu
+  de 6 fois (2 022 ms l'un après l'autre) ; le travail est fait environ
+  3,5 fois plus vite ;
+- chaque fil rend le bon résultat, sur dix tours ;
+- **le contrôleur d'alimentation répond à la demande des températures**,
+  dans le format supposé.
+
+Ce que cela ne dit pas :
+
+- l'ordre des capteurs n'est pas prouvé. Les valeurs sont compatibles avec
+  l'ordre supposé (le processeur est le plus chaud, la carte la plus
+  froide), sans plus ;
+- les températures n'ont pas monté pendant l'essai (elles ont même baissé
+  d'un degré) : six secondes sont trop courtes pour conclure sur la chauffe,
+  et les fils tournaient déjà à vide avant l'essai. Aucun essai long n'a été
+  fait ;
+- l'arrêt à 85 °C et l'arrêt sur fil muet n'ont pas été déclenchés ;
+- pendant l'essai, deux lignes du journal se sont perdues en route (la page
+  a été relue ensuite par `TEXTE`).
+
+## Jalon M27 (les six fils du processeur) : tests PC
+
+359 tests passent sur PC. Nouveaux : `tests/test_smp.py` (7 tests), un
+test du menu pour la page « ESSAI DES COEURS » et quatre tests de la
+lecture des températures.
+
+Ce que les tests PC couvrent :
+
+- le calcul d'essai, comparé à un décompte indépendant fait en Python ;
+- la tenue des comptes entre le fil 0 et les autres : un fil absent ne
+  reçoit pas de demande, chaque fil rend son propre résultat, une seule
+  demande à la fois, les numéros hors de 1 à 5 sont refusés ;
+- la lecture des températures contre un contrôleur simulé : message
+  envoyé, réponse en degrés entiers, autres messages ignorés, abandon sans
+  réponse (100 ms au plus), valeurs invraisemblables refusées ;
+- la page d'essai ne réagit qu'à B (A ne peut y déclencher aucune action) ;
+- la forme du fichier produit (`scripts/verify_elf.py`) : branche à
+  `entrée + 0x60`, cinq piles de 8 Kio hors de la mémoire effacée au
+  démarrage, porte fermée dans le fichier et hors de cette mémoire.
+
+Ce qu'ils ne couvrent pas : le PC joue les fils l'un après l'autre. **Rien
+n'y prouve que les cinq autres fils arrivent bien à `entrée + 0x60`, que le
+passage en mode 32 bits et les piles fonctionnent sur eux, ni que six fils
+tournent ensemble.** Le code d'entrée en assembleur n'est exécuté nulle
+part sur PC. Le contrôleur simulé répond comme libxenon le suppose :
+**le format de la réponse et l'ordre des capteurs sont supposés, pas
+observés.** La page d'essai elle-même (dans `kernel/main.c`) n'est pas
+exécutée sur PC.
+
+**Console : voir l'essai M27 ci-dessus.**
 
 ## Essai M26 (et M25) : observé directement depuis le PC
 

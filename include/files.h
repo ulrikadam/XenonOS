@@ -10,6 +10,9 @@
 
 /* Read-only browser for the USB key: folders, file sizes, start of a file. */
 void xo_files_open(void);
+/* The same browser on the disc in the drive (docs/DISQUE.md). Reading a
+ * disc that has just been closed in can take about ten seconds. */
+void xo_files_open_disc(void);
 /* Returns 1 when the user left the browser (BACK at the top level), 2 when
  * the user confirmed the launch of the selected program, 3 when the user
  * opened a picture (.BMP) that the caller should display. */

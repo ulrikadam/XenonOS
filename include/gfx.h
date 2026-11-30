@@ -21,5 +21,7 @@ void xo_gfx_text(u32 x, u32 y, u32 scale, u32 rgb, u32 background, const char *t
 /* Returns 1 when pixels changed since the last call, with the byte range of
  * the framebuffer to publish (a multiple of 128 bytes), and forgets it. */
 u32 xo_gfx_dirty(u32 *offset_bytes, u32 *bytes);
+/* The whole image was changed from outside: all of it is to be published. */
+void xo_gfx_touch_all(void);
 
 #endif

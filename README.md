@@ -11,11 +11,11 @@ then runs alone on the machine.
 *Version française : [README.fr.md](README.fr.md). The detailed documentation
 in [`docs/`](docs) is in French.*
 
-> **Status: hobby project / technical challenge.** It has been run on exactly
-> one console (Xbox 360 S "Trinity"). It is not a replacement for Linux or
+> **Status: hobby project / technical challenge.** It has been run on two
+> consoles (Xbox 360 S "Trinity" and "Corona" boards). It is not a replacement for Linux or
 > for the original system, and it cannot run Xbox 360 games.
 
-![Main menu (PC simulation)](docs/images/menu.png)
+![Graphical launcher (PC simulation)](docs/images/lanceur.png)
 
 *All images on this page are produced by the real kernel code compiled for a
 PC and drawn into a simulated framebuffer. They are **not** photographs of a
@@ -26,9 +26,11 @@ console.*
 | Area | What works on real hardware |
 | --- | --- |
 | Boot | Loaded by XeLL, takes over the Xenon CPU in real mode, fatal exception screen |
+| CPU threads | All six hardware threads enter the kernel; the five secondary ones run test calculations on request (no scheduler yet). Temperatures read from the system management controller |
 | Display | Text console and pixel graphics in the framebuffer left by XeLL (no GPU acceleration) |
 | USB (OHCI) | Device enumeration, Xbox 360 wireless controller through the internal receiver |
 | Storage | USB mass storage, FAT32, read-only file browser |
+| Disc drive | Read-only: data CDs (ISO 9660, Joliet names) from the console's own drive, in the file browser. No game discs |
 | Programs | Loads and runs small programs (`.XOA`) from the USB key; sample game included |
 | Sound | Square-wave notes through the console's audio controller |
 | Pictures | BMP viewer |
@@ -167,7 +169,8 @@ See [docs/RESEAU.md](docs/RESEAU.md).
 The same C files are compiled for Windows x64 and run against simulators
 written in Python: OHCI/EHCI controllers, a FAT32 key, the audio and Ethernet
 controllers, the Wi-Fi module, and a WPA2 access point implemented
-independently of the kernel (`tests/wpa_ap.py`). 347 tests.
+independently of the kernel (`tests/wpa_ap.py`), and a disc drive with its
+ISO 9660 images (`tests/dvd_sim.py`). 406 tests.
 
 This proves the logic, not the hardware: PC tests cannot prove PowerPC
 execution, and a simulated device only behaves as it was assumed to.
@@ -189,10 +192,14 @@ console.
 
 ## Known limits
 
-- One CPU core out of six, no multitasking, no memory protection: a loaded
-  program has every right.
+- The kernel itself runs on one hardware thread; the other five only run a
+  test calculation ([docs/COEURS.md](docs/COEURS.md)). No multitasking, no
+  memory protection: a loaded program has every right.
+- Fan speed and voltages are neither read nor driven: the console's own
+  controller keeps managing the fans.
 - No GPU acceleration, no TCP/IP beyond ARP, ICMP echo, UDP and DHCP.
-- No internal hard disk, DVD drive or keyboard support.
+- No internal hard disk or keyboard support. The disc drive reads data discs
+  only (tested with one CD; no game discs, no UDF-only DVDs).
 - Wi-Fi: group-key renewal and DHCP lease renewal are not handled, so a link
   may degrade after some hours; a few log lines are still lost over Wi-Fi.
 - One controller, one console model tested.

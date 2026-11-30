@@ -230,18 +230,18 @@ class JoinTests(unittest.TestCase):
     def test_cursor_on_the_list(self):
         self.listed()
         self.assertEqual(self.lib.xo_wifi_listed(), 4)
-        self.assertTrue(self.lines()[2].startswith("> MAISON-TEST"))
+        self.assertTrue(self.lines()[2].startswith("> Maison-Test"))
         self.lib.xo_wifi_list_draw(2)
         marked = [line for line in self.lines() if line.startswith(">")]
         self.assertEqual(len(marked), 1)
-        self.assertTrue(marked[0].startswith("> INVITES"))
+        self.assertTrue(marked[0].startswith("> Invites"))
         self.assertEqual(self.lines()[0], "RESEAUX WIFI")
         self.assertIn("CROIX : CHOISIR   A : SE CONNECTER   X : ESSAI SANS MOT DE PASSE", self.lines())
 
     def test_result_page_and_masked_log(self):
         self.listed()
         self.assertEqual(self.lib.xo_wifi_join_page(0), OK)
-        self.assertEqual(self.lines(), ["ESSAI D'ASSOCIATION", "MAISON-TEST", "ASSOCIATION ACCEPTEE PAR LA BOX.",
+        self.assertEqual(self.lines(), ["ESSAI D'ASSOCIATION", "Maison-Test", "ASSOCIATION ACCEPTEE PAR LA BOX.",
                                         "PREMIER MESSAGE DE SECURITE RECU.", "DECONNEXION FAITE.",
                                         "ESSAI SANS MOT DE PASSE : IL S'ARRETE AVANT LA CONNEXION.",
                                         "B : RETOUR AU MENU"])
@@ -262,7 +262,7 @@ class JoinTests(unittest.TestCase):
         self.assertEqual(self.lines()[2], "ASSOCIATION REFUSEE, CODE 00000011")
         self.assertEqual(self.log(), ["WIFI : ASSOCIATION, RESULTAT 0011, CAPACITES 0011, IDENTIFIANT 5"])
         self.assertEqual(self.lib.xo_wifi_join_page(2), UNFIT)       # The open network.
-        self.assertEqual(self.lines()[1:4], ["INVITES", "CE RESEAU NE PEUT PAS ETRE ESSAYE : IL FAUT UN NOM VISIBLE",
+        self.assertEqual(self.lines()[1:4], ["Invites", "CE RESEAU NE PEUT PAS ETRE ESSAYE : IL FAUT UN NOM VISIBLE",
                                              "ET UNE SECURITE WPA2 A MOT DE PASSE."])
         module.join_status = 0
         module.sends_first_message = False
@@ -296,16 +296,16 @@ class JoinTests(unittest.TestCase):
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         info = MenuInfo(0, 0x1000, 0, c)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(4):
+        for _ in range(5):
             self.press(PAD_UP)
-        self.assertEqual(self.lines()[7], "> RESEAUX WIFI")
+        self.assertEqual(self.lines()[8], "> RESEAUX WIFI")
         self.press(PAD_A)
         self.assertEqual(self.press(PAD_A), ACTION_WIFI_SCAN)
         self.assertEqual(self.lib.xo_wifi_scan_page(), 0)           # What the kernel does for that action.
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_list_row()), (MENU_WIFI_LIST, 0))
         self.assertEqual(self.press(PAD_UP), 0)                     # Wraps to the last row.
         self.assertEqual(self.lib.xo_menu_list_row(), 3)
-        self.assertTrue([l for l in self.lines() if l.startswith(">")][0].startswith("> ATELIER"))
+        self.assertTrue([l for l in self.lines() if l.startswith(">")][0].startswith("> atelier"))
         self.press(PAD_DOWN)
         self.press(PAD_DOWN)
         self.assertEqual(self.lib.xo_menu_list_row(), 1)
@@ -326,7 +326,7 @@ class JoinTests(unittest.TestCase):
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         info = MenuInfo(0, 0x1000, 0, c)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(4):
+        for _ in range(5):
             self.press(PAD_UP)
         self.press(PAD_A)
         self.press(PAD_A)

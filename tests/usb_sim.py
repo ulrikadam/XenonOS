@@ -739,6 +739,10 @@ class Smc:
 
     def __init__(self):
         self.ready, self.writes = True, []
+        self.sensors = None              # Four values of 1/256 degree, or None: no answer.
+        self.inbox, self.outgoing = [], []   # Messages waiting for the kernel; words being sent.
+        self.reading = None
+        self.queries = 0
         self.sound = {}                  # Last value written to each audio register.
         self.sound_writes = []
         self.position = 0                # Byte position of the reader in the ring.
@@ -789,6 +793,10 @@ class Smc:
     def read(self, off):
         if 0x400 <= off < 0x480: return self.net.get(off, 0)
         if off == 0x84: return 4 if self.ready else 0
+        if off == 0x94: return 4 if self.inbox else 0
+        if off == 0x90:
+            if not self.reading: return 0
+            return self.reading.pop(0)
         if off == 0x600: return self.sound.get(0x600, 0)
         if off == 0x604:
             if self.position == self.end():
@@ -822,6 +830,20 @@ class Smc:
             if off == 0x604: self.last_valid = (value >> 8) & 0x1f
             if off == 0x608 and value & 0x01000000: self.playing = True
             return
+        if off == 0x94:
+            if value == 4 and self.inbox:
+                self.reading = list(struct.unpack("<4I", self.inbox[0]))
+            elif value == 0 and self.reading is not None:
+                self.inbox.pop(0)
+                self.reading = None
+            return
+        if off == 0x80: self.outgoing.append(value)
+        if off == 0x84 and value == 0:
+            message, self.outgoing = struct.pack("<%dI" % len(self.outgoing), *self.outgoing), []
+            if message[:1] == b"\x07":
+                self.queries += 1
+                if self.sensors is not None:
+                    self.inbox.append(b"\x07" + struct.pack("<4H", *self.sensors) + bytes(7))
         self.writes.append((off, value))
 
     def tick(self):
@@ -843,6 +865,8 @@ class Simulator:
         self.devices = {OHCI[0]: Ohci(self), OHCI[1]: Ohci(self, ports=5),
                         EHCI[0]: Ehci(), EHCI[1]: Ehci(ports=5)}
         self.devices[SMC] = Smc()
+        self.drive = None                # dvd_sim.Drive at 0xea001200, when a test adds one.
+        self.reads8, self.writes8 = [], []
         for index, base in enumerate(PCI):
             self.devices[base] = PciConfig(self.devices[OHCI[index]])
 
@@ -869,13 +893,29 @@ class Simulator:
     def find(self, address):
         return self.devices.get(address & ~0xfff), address & 0xfff
 
+    def is_drive(self, address):
+        return 0xea001200 <= address < 0xea001240
+
+    def read8(self, address):
+        self.reads8.append(address)
+        return self.drive.read8(address & 0x3f) if self.drive and self.is_drive(address) else 0xff
+
+    def write8(self, address, value):
+        self.writes8.append((address, value))
+        if self.drive and self.is_drive(address): self.drive.write8(address & 0x3f, value)
+
     def read(self, address):
         self.reads.append(address)
+        if self.is_drive(address):
+            return self.drive.read32() if self.drive and address == 0xea001200 else 0xffffffff
         device, off = self.find(address)
         return device.read(off) & 0xffffffff if device else 0xffffffff
 
     def write(self, address, value):
         self.writes.append((address, value, self.time))
+        if self.is_drive(address):
+            if self.drive and address == 0xea001200: self.drive.write32(value)
+            return
         device, off = self.find(address)
         if device: device.write(off, value)
 

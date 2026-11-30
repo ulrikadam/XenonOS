@@ -89,3 +89,48 @@ XeLL : `source/lv2/linux/xenon.dts` au commit
 
 Il reste à valider sur matériel la lecture MMIO en mode réel, l'état de
 translation hérité, la visibilité des écritures et l'image réellement affichée.
+
+## Police complète (M30)
+
+Jusqu'à M29 la police n'avait que les majuscules, les chiffres et dix-huit
+signes ; l'écran transformait les minuscules en majuscules. Depuis M30 :
+
+- les 95 caractères ASCII ont chacun leur dessin, dont les minuscules ;
+- les lettres accentuées du français (à â ä ç è é ê ë î ï ô ö ù û ü), le
+  degré et les guillemets, au code ISO 8859-1 ;
+- les capitales accentuées sont dessinées sans leur accent ;
+- la case reste de 6 × 9 points : la neuvième ligne, vide jusque-là, sert
+  aux jambages de g j p q y et à la cédille. Rien ne change de place à
+  l'écran.
+
+Coût : environ 500 octets. L'écran ne met plus rien en majuscules : les
+noms de fichiers et de réseaux apparaissent tels qu'ils sont. L'afficheur de
+fichiers texte comprend les lettres accentuées écrites en UTF-8. Les
+messages du noyau restent en majuscules sans accents pour l'instant.
+
+Limite : `œ` et les caractères hors de cette liste s'affichent `?`.
+
+## Image cachée (M30)
+
+Un programme en mode graphique ne dessine plus dans l'image affichée. Il
+dessine dans une image cachée, en mémoire ordinaire (à partir de
+`0x00800000`, 9 Mio réservés, juste après la zone des programmes), et
+`gfx_present` recopie à l'écran la partie modifiée, puis la publie comme
+avant. L'écran ne montre donc plus un dessin en cours.
+
+- L'image cachée a la même disposition en pavés que l'écran : la copie se
+  fait mot pour mot, sans calcul.
+- Seules les bandes modifiées sont copiées.
+- **Aucun registre de la puce graphique n'est touché.** La vraie bascule
+  d'image (changer l'adresse affichée) est décrite dans
+  [SUITE.md](SUITE.md) ; elle demande de savoir se caler sur le balayage de
+  l'écran, ce qui n'est pas encore le cas. La copie peut donc encore tomber
+  au milieu d'un balayage : c'est moins visible qu'un dessin en cours, pas
+  parfait.
+- Une image de plus de 9 Mio est dessinée directement à l'écran, comme
+  avant.
+- Les programmes ne changent pas.
+
+Coût : une copie par image présentée. C'est ce que mesure la page « ESSAI
+DES COEURS », et c'est ce que le dessin réparti (M31) allège.
+

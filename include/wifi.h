@@ -175,6 +175,11 @@ void xo_wifi_watch(void);
 void xo_wifi_counters(u32 out[5]);               /* About once a second: has the access point cut the link? */
 void xo_wifi_disconnect(void);          /* Tells the access point, and forgets the link. */
 
+/* Which processor thread calculated the master key of the last connection
+ * by passphrase (0: this one), and how long it took. */
+u32 xo_wifi_key_thread(void);
+u32 xo_wifi_key_ms(void);
+
 /* ---- Known networks (M26, at the user's request) ----
  * After a connection that stays up, the network's name and master key are
  * held until the result page is left, for the user to have them written to

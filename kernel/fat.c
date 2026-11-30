@@ -123,6 +123,7 @@ u32 xo_fat_list(struct xo_fat *fs, u32 directory, u32 skip,
     if (count) *count = 0;
     if (more) *more = 0;
     if (!fs || !fs->mounted || !count || !more || (max && !out)) return XO_FAT_READ_ERROR;
+    if (fs->list) return fs->list(fs, directory, skip, out, max, count, more);
     u32 cluster = directory ? directory : fs->root_cluster;
     if (!valid(fs, cluster)) return XO_FAT_BAD_CHAIN;
     char longname[XO_FAT_NAME_BYTES];
@@ -191,7 +192,7 @@ u32 xo_fat_list(struct xo_fat *fs, u32 directory, u32 skip,
 }
 
 u32 xo_fat_file_sector(struct xo_fat *fs, u32 cluster, u32 *lba) {
-    if (!fs || !fs->mounted || !lba || !valid(fs, cluster)) return XO_FAT_BAD_CHAIN;
+    if (!fs || !fs->mounted || fs->list || !lba || !valid(fs, cluster)) return XO_FAT_BAD_CHAIN;
     *lba = fs->data_lba + (cluster - 2u) * fs->sectors_per_cluster;
     return XO_FAT_OK;
 }
@@ -204,6 +205,7 @@ u32 xo_fat_read(struct xo_fat *fs, u32 cluster, u32 size, u32 offset,
                 u8 *out, u32 bytes, u32 *done) {
     if (done) *done = 0;
     if (!fs || !fs->mounted || !out || !done) return XO_FAT_READ_ERROR;
+    if (fs->file) return fs->file(fs, cluster, size, offset, out, bytes, done);
     if (offset >= size) return XO_FAT_OK;
     if (bytes > size - offset) bytes = size - offset;
     if (!bytes) return XO_FAT_OK;

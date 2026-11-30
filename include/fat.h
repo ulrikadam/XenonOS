@@ -14,8 +14,19 @@ enum {
     XO_FAT_BAD_GEOMETRY, XO_FAT_BAD_CHAIN
 };
 
+struct xo_fat;
+struct xo_fat_entry;
+/* A volume that is not FAT32 (a disc, kernel/iso.c) supplies these two, and
+ * xo_fat_list / xo_fat_read hand the work over to them. */
+typedef u32 (*xo_volume_list)(struct xo_fat *, u32 directory, u32 skip, struct xo_fat_entry *out,
+                              u32 max, u32 *count, u32 *more);
+typedef u32 (*xo_volume_file)(struct xo_fat *, u32 first, u32 size, u32 offset, u8 *out, u32 bytes,
+                              u32 *done);
+
 struct xo_fat {
     xo_sector_read read;
+    xo_volume_list list;                /* 0 on a FAT32 volume. */
+    xo_volume_file file;
     u32 mounted;
     u32 fat_lba, data_lba, sectors_per_cluster, cluster_count, root_cluster;
     u32 fat_cached, data_cached;        /* LBA held in each buffer; 0 = none. */

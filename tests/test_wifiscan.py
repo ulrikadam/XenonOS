@@ -350,10 +350,10 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(self.lines(), [
             "RESEAUX WIFI",
             "  NOM                               CANAL  SIGNAL    SECURITE",
-            ">" + self.row("MAISON-TEST", 6, 48, "WPA2")[1:], self.row("BUREAU 2", 6, 55, "WPA2"),
-            self.row("INVITES", 11, 60, "OUVERT"), self.row("(NOM CACHE)", 9, 62, "WPA"),
-            self.row("ATELIER", 1, 71, "WPA"), self.row("VIEUX ROUTEUR", 13, 83, "WEP"),
-            self.row("CAF?? DU COIN", 4, 90, "OUVERT"),
+            ">" + self.row("Maison-Test", 6, 48, "WPA2")[1:], self.row("Bureau 2", 6, 55, "WPA2"),
+            self.row("Invites", 11, 60, "OUVERT"), self.row("(NOM CACHE)", 9, 62, "WPA"),
+            self.row("atelier", 1, 71, "WPA"), self.row("vieux routeur", 13, 83, "WEP"),
+            self.row("caf?? du coin", 4, 90, "OUVERT"),
             "ECOUTE SEULE : LE MODULE N'A RIEN EMIS.", "CROIX : CHOISIR   A : SE CONNECTER   X : ESSAI SANS MOT DE PASSE",
             "B : RETOUR AU MENU"])
         self.assertTrue(all(len(line) <= 64 for line in self.lines()))
@@ -389,8 +389,8 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(self.lib.xo_wifi_scan_page(), OK)
         lines = self.lines()
         self.assertEqual(lines[:3], ["RESEAUX WIFI", "  NOM                               CANAL  SIGNAL    SECURITE",
-                                     ">" + self.row("RESEAU 00", 1, 30, "WPA2")[1:]])   # The page did not scroll.
-        self.assertEqual(len([line for line in lines if line[2:].startswith("RESEAU ")]), 13)
+                                     ">" + self.row("reseau 00", 1, 30, "WPA2")[1:]])   # The page did not scroll.
+        self.assertEqual(len([line for line in lines if line[2:].startswith("reseau ")]), 13)
         self.assertIn("ET 32 AUTRES", lines)
         self.assertEqual(lines[-1], "B : RETOUR AU MENU")
         # Exactly as many as fit: fewer networks leave no "others" line.
@@ -398,7 +398,7 @@ class ScanTests(unittest.TestCase):
         self.start([ap(100 + i, b"reseau %02d" % i, 1 + i % 13, 30 + i) for i in range(13)])
         self.assertEqual(self.lib.xo_wifi_scan_page(), OK)
         lines = self.lines()
-        self.assertEqual((lines[0], len([line for line in lines if line[2:].startswith("RESEAU ")])),
+        self.assertEqual((lines[0], len([line for line in lines if line[2:].startswith("reseau ")])),
                          ("RESEAUX WIFI", 13))
         self.assertFalse(any("AUTRES" in line for line in lines))
         self.log()

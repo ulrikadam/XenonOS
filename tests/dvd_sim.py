@@ -1,0 +1,200 @@
+"""A data disc and the drive that reads it, for the PC tests.
+
+IsoImage writes an ISO 9660 volume (and, on request, its Joliet twin) from
+a tree of folders, independently of the kernel's reader. Drive behaves as
+libxenon's driver assumes the console's ATAPI drive does: registers one
+byte wide at 0x200-0x207 of the 0xea001000 page, a data port four bytes
+wide. Only that assumed behaviour is modelled: nothing here was observed on
+a console.
+"""
+import struct
+
+SECTOR = 2048
+
+
+def both32(value):
+    return struct.pack("<I", value) + struct.pack(">I", value)
+
+
+def both16(value):
+    return struct.pack("<H", value) + struct.pack(">H", value)
+
+
+class IsoImage:
+    """tree: {name: bytes for a file, dict for a folder}."""
+
+    def __init__(self, tree, joliet=False, block=SECTOR):
+        self.sectors = [bytes(SECTOR)] * 16 + [None] * (3 if joliet else 2)
+        self.reads = []
+        plain = self._folder(tree, False, {})
+        wide = self._folder(tree, True, self.placed) if joliet else None
+        total = len(self.sectors)
+        self.sectors[16] = self._descriptor(1, plain, total, block, b"")
+        if joliet:
+            self.sectors[17] = self._descriptor(2, wide, total, block, b"%/E")
+        self.sectors[17 + bool(joliet)] = (b"\xffCD001\x01" + bytes(SECTOR))[:SECTOR]
+
+    placed = None
+
+    def _add(self, data):
+        first = len(self.sectors)
+        data = bytes(data)
+        for at in range(0, max(len(data), 1), SECTOR):
+            self.sectors.append(data[at:at + SECTOR].ljust(SECTOR, b"\0"))
+        return first
+
+    @staticmethod
+    def _record(first, size, folder, name):
+        body = (both32(first) + both32(size) + bytes(7) + bytes([2 if folder else 0, 0, 0])
+                + both16(1) + bytes([len(name)]) + name)
+        if len(name) % 2 == 0:
+            body += b"\0"
+        return bytes([len(body) + 2, 0]) + body
+
+    def _name(self, name, folder, wide):
+        if wide:
+            return (name if folder else name + ";1").encode("utf-16-be")
+        return (name.upper() if folder else name.upper() + ";1").encode("ascii")
+
+    def _folder(self, tree, wide, files, parent=None):
+        """Returns (first sector, bytes) of the folder. Files are stored
+        once and shared by the plain and the Joliet trees."""
+        if self.placed is None:
+            self.placed = {}
+        children = []
+        first = len(self.sectors)
+        self.sectors.append(None)                       # One sector per folder is enough here.
+        for name, content in tree.items():
+            if isinstance(content, dict):
+                place = self._folder(content, wide, files, first)
+                children.append(self._record(place[0], place[1], True, self._name(name, True, wide)))
+            else:
+                key = id(content)
+                if key not in self.placed:
+                    self.placed[key] = self._add(content) if len(content) else 0
+                children.append(self._record(self.placed[key], len(content), False, self._name(name, False, wide)))
+        body = self._record(first, SECTOR, True, b"\0")
+        body += self._record(parent if parent is not None else first, SECTOR, True, b"\1")
+        body += b"".join(children)
+        assert len(body) <= SECTOR, "test tree too large for one folder sector"
+        self.sectors[first] = body.ljust(SECTOR, b"\0")
+        return first, SECTOR
+
+    def _descriptor(self, kind, root, total, block, escape):
+        data = bytearray(SECTOR)
+        data[0:7] = bytes([kind]) + b"CD001\x01"
+        data[80:88] = both32(total)
+        data[88:88 + len(escape)] = escape
+        data[120:124] = both16(1)
+        data[124:128] = both16(1)
+        data[128:132] = both16(block)
+        data[156:190] = self._record(root[0], root[1], True, b"\0")
+        return bytes(data)
+
+    def read(self, sector):
+        self.reads.append(sector)
+        return self.sectors[sector] if sector < len(self.sectors) else None
+
+    def patch(self, sector, offset, data):
+        raw = bytearray(self.sectors[sector])
+        raw[offset:offset + len(data)] = data
+        self.sectors[sector] = bytes(raw)
+
+    def find(self, sector, name):
+        """Offset of the record called `name` in a folder sector."""
+        raw, at = self.sectors[sector], 0
+        while raw[at]:
+            if raw[at + 33:at + 33 + raw[at + 32]] == name:
+                return at
+            at += raw[at]
+        raise KeyError(name)
+
+
+class Drive:
+    """ATAPI drive. disc: an IsoImage or None (tray empty)."""
+
+    def __init__(self, sim, disc=None, model=b"TESTDRV DVD-ROM XO-1    "):
+        self.sim, self.disc, self.model = sim, disc, model
+        self.packets = []                   # Every 12-byte packet received.
+        self.other_commands = []            # Anything written to the command register but PACKET.
+        self.not_ready = 0                  # Reads refused with "becoming ready" before the first good one.
+        self.attention = False              # One "disc changed" refusal pending.
+        self.busy_ms = 0                    # How long each packet keeps the drive busy.
+        self.stuck = False                  # Busy for ever.
+        self.picky = True                   # Answers the question only as libxenon asks it.
+        self.mute = False                   # Never names itself, whatever the question.
+        self.status, self.error, self.sense = 0x40, 0, (0, 0, 0)
+        self.incoming, self.outgoing = None, b""
+        self.free_at = 0
+        self.registers = {}
+
+    def busy(self):
+        return self.stuck or self.sim.time < self.free_at
+
+    def read8(self, off):
+        if off == 7:
+            if self.busy(): return 0x80
+            return self.status
+        if off == 1: return self.error
+        return self.registers.get(off, 0)
+
+    def write8(self, off, value):
+        self.registers[off] = value
+        if off != 7: return
+        if value != 0xa0:
+            self.other_commands.append(value)
+            self.status, self.error = 0x41, 0x04
+            return
+        self.incoming, self.outgoing = b"", b""
+        self.status = 0x48                  # Ready, asking for the packet.
+
+    def write32(self, value):
+        if self.incoming is None: return
+        self.incoming += struct.pack("<I", value)
+        if len(self.incoming) < 12: return
+        packet, self.incoming = self.incoming[:12], None
+        self.packets.append(packet)
+        self.free_at = self.sim.time + self.busy_ms
+        self.run(packet)
+
+    def refuse(self, key, code, qualifier=0):
+        self.sense = (key, code, qualifier)
+        self.status, self.error, self.outgoing = 0x41, key << 4 | 4, b""
+
+    def give(self, data):
+        self.outgoing, self.status, self.error = bytes(data), 0x48, 0
+
+    def run(self, packet):
+        code = packet[0]
+        if code == 0x03:
+            key, reason, qualifier = self.sense
+            data = bytearray(24)
+            data[0], data[2], data[7], data[12], data[13] = 0x70, key, 16, reason, qualifier
+            self.sense = (0, 0, 0)
+            self.give(data[:packet[4]].ljust(24, b"\0"))
+        elif code == 0x12:
+            # Observed on a Trinity: the plain question is an illegal request.
+            # Assumed from libxenon: with 0xc0 in the last byte it is answered.
+            if self.mute or (self.picky and packet[5] != 0xc0): return self.refuse(5, 0x24)
+            self.give((b"\x05\x80\x00\x32\x1f\x00\x00\x00" + self.model.ljust(24)[:24] + b"1.00").ljust(36, b"\0"))
+        elif code == 0x28:
+            sector, count = struct.unpack(">I", packet[2:6])[0], struct.unpack(">H", packet[7:9])[0]
+            if self.disc is None: return self.refuse(2, 0x3a)
+            if self.disc == "audio": return self.refuse(5, 0x64)    # Observed with an audio CD.
+            if self.attention:
+                self.attention = False
+                return self.refuse(6, 0x28)
+            if self.not_ready:
+                self.not_ready -= 1
+                return self.refuse(2, 0x04, 1)
+            data = b"".join(self.disc.read(sector + i) or b"" for i in range(count))
+            if len(data) != count * SECTOR: return self.refuse(5, 0x21)
+            self.give(data)
+        else:
+            self.refuse(5, 0x20)
+
+    def read32(self):
+        if self.busy() or not self.outgoing: return 0xffffffff
+        word, self.outgoing = self.outgoing[:4].ljust(4, b"\0"), self.outgoing[4:]
+        if not self.outgoing: self.status = 0x40
+        return struct.unpack("<I", word)[0]

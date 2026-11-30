@@ -40,6 +40,116 @@ aussi les autres supports que XeLL peut parcourir et retirer les configurations
 Pour sortir de ce prototype, éteindre normalement la console avec son bouton
 d'alimentation. Il faudra relancer l'exploit au prochain démarrage.
 
+## Repos des fils et volet système (M35)
+
+Le lanceur doit afficher « M35 » en haut à droite.
+
+Le volet :
+
+1. Lance `COMETE.XOA`, puis appuie sur le **bouton guide** (le gros bouton
+   central) : un volet doit s'ouvrir au milieu de l'écran, le jeu figé
+   derrière.
+2. « Reprendre le programme » (A, ou B) : le jeu doit reprendre, image
+   intacte.
+3. Guide de nouveau, bas, A sur « Arrêter le programme » : retour à
+   l'explorateur.
+4. Même essai avec `BONJOUR.XOA` (un programme en texte).
+
+Le repos : rien à faire, c'est moi qui mesure par le réseau. Laisse
+simplement la console allumée sur le lanceur une dizaine de minutes quand
+je te le demande.
+
+Si la console se fige à l'ouverture ou à la fermeture du volet, dis-le-moi.
+
+## Lanceur graphique (M34)
+
+1. Au démarrage, après le journal de texte, une grille de douze cases doit
+   apparaître, avec « XenonOS » en haut à gauche et « M34 » à droite.
+2. Haut et bas passent d'une case à la suivante ; gauche et droite sautent
+   une colonne. La case choisie est bleu vif, bordée de blanc.
+3. Quelques secondes après, la bande du bas doit annoncer la reconnexion
+   wifi, et la barre du haut « Wifi connecté » et une température.
+4. Ouvre « Clé USB » (A) : l'explorateur en texte doit apparaître ; B
+   ramène à la grille.
+5. Lance un programme, puis reviens : la grille doit se redessiner.
+
+Si l'écran reste noir ou si la grille ne revient pas, dis-le-moi. Tout le
+reste doit marcher comme avant.
+
+## Lecteur de disque (M32)
+
+Le titre du menu est « XENONOS M32 ». Il faut si possible un CD ou un DVD
+**de données** gravé sur un PC (quelques fichiers, par exemple ceux de la
+clé). Pas un disque de jeu, pas un DVD de film.
+
+1. Sans disque d'abord : menu « FICHIERS DU DISQUE », A. Attendu :
+   « PAS DE DISQUE LISIBLE DANS LE LECTEUR ». B.
+2. Mets le disque avec le bouton du lecteur, attends que le tiroir soit
+   fermé, puis « FICHIERS DU DISQUE », A. L'écran peut rester figé une
+   dizaine de secondes. Attendu : la liste des fichiers du disque.
+3. Ouvre un fichier texte ou une image du disque.
+
+Quel que soit le message, dis-le-moi tel quel : même un refus du lecteur
+m'apprend ce qu'il faut. Tout le reste doit marcher comme avant.
+
+## Police, image cachée, dessin réparti (M30 et M31)
+
+Un seul démarrage pour les deux jalons. Le titre du menu est « XENONOS M31 ».
+
+1. « FICHIERS DE LA CLE USB » : les noms apparaissent avec leurs minuscules
+   (`xenon.elf`, `Content`). Ouvre `LISEZMOI.TXT`.
+2. Lance `COMETE.XOA` et joue un moment. Dis-moi si l'image est plus nette
+   en mouvement, pareille, ou si le jeu est devenu plus lent.
+3. Ouvre une image (`MIRE.BMP`) : elle doit s'afficher comme avant.
+4. Menu « ESSAI DES COEURS » : après les six tours, trois lignes donnent le
+   temps de vingt images copiées et de vingt images remplies, par un fil
+   puis par plusieurs.
+
+Si un programme ou une image donne un écran noir ou figé, éteins la console
+et dis-le-moi : c'est l'image cachée qui serait en cause.
+
+## Un programme sur un autre fil (M29)
+
+Le titre du menu est « XENONOS M29 ».
+
+1. « FICHIERS DE LA CLE USB », lance `BONJOUR.XOA` : il doit s'afficher et
+   se terminer comme avant.
+2. Lance `COMETE.XOA` et joue un moment : image, manette, son et record
+   doivent marcher comme avant. Dis-moi si le jeu te paraît plus lent,
+   pareil ou plus fluide.
+3. Pendant le jeu, tiens BACK + START + LB + RB : retour à l'explorateur
+   avec « PROGRAMME INTERROMPU DEPUIS LA MANETTE ».
+
+Si l'écran reste noir ou figé au lancement d'un programme, éteins la
+console et dis-le-moi : c'est le point risqué de ce jalon.
+
+## Répartiteur de tâches (M28)
+
+Le titre du menu est « XENONOS M28 ». La console doit se reconnecter seule
+au wifi comme avant (ce chemin ne change pas).
+
+Pour essayer le nouveau chemin, il faut une connexion **avec le mot de
+passe** : « RESEAUX WIFI », A, A, ton réseau, le mot de passe, START. La
+connexion doit réussir comme avant. Le journal contient en plus une ligne
+« WIFI : CLE CALCULEE PAR LE FIL n EN x MS ».
+
+« ESSAI DES COEURS » doit donner les mêmes résultats qu'en M27.
+
+## Les six fils du processeur (M27)
+
+1. Démarre XenonOS comme d'habitude : le titre du menu est « XENONOS M27 ».
+   Si le menu n'apparaît pas, ou si un écran rouge s'affiche, dis-le-moi :
+   c'est le démarrage des autres fils qui serait en cause.
+2. Descends sur « ESSAI DES COEURS » (avant-dernière ligne), appuie sur A.
+3. Une page se remplit en une dizaine de secondes : le nombre de fils
+   actifs (6 attendu), les températures au repos, le temps d'un calcul seul,
+   puis dix tours de six calculs faits ensemble, chacun avec sa durée, le
+   nombre de résultats justes (6 attendu) et les températures.
+4. L'essai s'arrête seul si le processeur atteint 85 °C. B revient au menu.
+
+Tout le reste doit marcher comme avant (manette, wifi, fichiers).
+Explications : [COEURS.md](COEURS.md).
+
 ## Réseaux retenus (M26)
 
 La clé contient maintenant `WIFI.SAV`, un fichier vide de 512 octets.

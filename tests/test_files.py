@@ -171,25 +171,25 @@ class FilesTests(unittest.TestCase):
         self.open_browser()
         lines = self.lines()
         self.assertEqual(lines[:2], ["FICHIERS DE LA CLE USB", "DOSSIER : RACINE DE LA CLE"])
-        self.assertEqual(self.entries(), [(True, "BADUPDATEPAYLOAD", "<DOSSIER>"),
-                                          (False, "CONTENT", "<DOSSIER>"),
-                                          (False, "XENON.ELF", "3004"),
+        self.assertEqual(self.entries(), [(True, "BadUpdatePayload", "<DOSSIER>"),
+                                          (False, "Content", "<DOSSIER>"),
+                                          (False, "xenon.elf", "3004"),
                                           (False, "LISEZMOI.TXT", str(len(TEXT)))])
         self.assertEqual(lines[-1], "A : OUVRIR     B : RETOUR")
         self.press(DOWN)
         self.press(A)
-        self.assertEqual(self.lines()[1], "DOSSIER : CONTENT")
+        self.assertEqual(self.lines()[1], "DOSSIER : Content")
         self.press(A)
         self.press(A)
         self.assertEqual(self.lines()[1], "DOSSIER : FFED2000")
         self.assertEqual(self.entries(), [(True, "SAVE.DAT", "400")])
-        for expected in ("DOSSIER : 0000000000000000", "DOSSIER : CONTENT", "DOSSIER : RACINE DE LA CLE"):
+        for expected in ("DOSSIER : 0000000000000000", "DOSSIER : Content", "DOSSIER : RACINE DE LA CLE"):
             self.press(B)
             self.assertEqual(self.lines()[1], expected)
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
         self.press(B)
         self.assertEqual(self.lib.xo_menu_screen(), MAIN)
-        self.assertEqual(self.lines()[0], "XENONOS M26")
+        self.assertEqual(self.lines()[0], "XENONOS M35")
 
     def test_view_text_and_binary_files(self):
         self.plug()
@@ -199,7 +199,7 @@ class FilesTests(unittest.TestCase):
             self.press(DOWN)
         self.press(A)
         self.assertEqual(self.lines(), ["LISEZMOI.TXT", "TAILLE : %d OCTETS" % len(TEXT),
-                                        "BONJOUR DEPUIS LA CLE USB.", "DEUXIEME LIGNE.", " FIN.",
+                                        "Bonjour depuis la cle USB.", "Deuxieme ligne.", " Fin.",
                                         "B : RETOUR"])
         self.press(A)                                               # Ignored while viewing.
         self.press(B)
@@ -207,7 +207,7 @@ class FilesTests(unittest.TestCase):
         self.press(UP)
         self.press(A)
         lines = self.lines()
-        self.assertEqual(lines[:3], ["XENON.ELF", "TAILLE : 3004 OCTETS", ".ELF" + "." * 60])
+        self.assertEqual(lines[:3], ["xenon.elf", "TAILLE : 3004 OCTETS", ".ELF" + "." * 60])
         self.assertEqual(lines[-2:], ["(DEBUT DU FICHIER SEULEMENT)", "B : RETOUR"])
         self.assertLessEqual(len(lines), 2 + 12 + 2)
 
@@ -220,21 +220,21 @@ class FilesTests(unittest.TestCase):
         self.assertIn("ELEMENTS 1 A 14, LA SUITE EN DESCENDANT", self.lines())
         for _ in range(14):
             self.press(DOWN)
-        self.assertEqual(self.entries()[0], (True, "PHOTO DE VACANCES 14.JPG", "14"))
+        self.assertEqual(self.entries()[0], (True, "Photo de vacances 14.jpg", "14"))
         self.assertIn("ELEMENTS 15 A 28, LA SUITE EN DESCENDANT", self.lines())
         for _ in range(14 + 4):
             self.press(DOWN)
         self.assertEqual(len(self.entries()), 5)
-        self.assertEqual(self.entries()[-1], (True, "PHOTO DE VACANCES 32.JPG", "32"))
+        self.assertEqual(self.entries()[-1], (True, "Photo de vacances 32.jpg", "32"))
         self.assertIn("ELEMENTS 29 A 33", self.lines())
         self.press(DOWN)                                            # Already at the end.
         self.assertEqual(self.entries()[-1][0], True)
         for _ in range(5):
             self.press(UP)
-        self.assertEqual(self.entries()[-1], (True, "PHOTO DE VACANCES 27.JPG", "27"))
+        self.assertEqual(self.entries()[-1], (True, "Photo de vacances 27.jpg", "27"))
         for _ in range(40):
             self.press(UP)
-        self.assertEqual(self.entries()[0], (True, "PHOTO DE VACANCES 00.JPG", "0"))
+        self.assertEqual(self.entries()[0], (True, "Photo de vacances 00.jpg", "0"))
 
     def test_pictures_are_handed_to_the_viewer(self):
         self.plug({"PHOTO.BMP": b"BM" + bytes(200), "NOTES.TXT": b"texte"})

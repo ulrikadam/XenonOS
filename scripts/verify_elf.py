@@ -69,7 +69,7 @@ def verify(data):
             require(not (index == 0 and info >> 4 in (1, 2) and label), "undefined symbol: " + label)
             if label:
                 symbols[label] = value
-    for key in ("_start", "_argv_reserved", "_secondary_start", "kernel_main", "__bss_start", "__bss_end", "__stack_bottom", "__stack_top", "xenonos_mailbox"):
+    for key in ("_start", "_argv_reserved", "_secondary_start", "kernel_main", "__bss_start", "__bss_end", "__stack_bottom", "__stack_top", "__smp_stacks", "__smp_stacks_end", "xo_smp_gate", "xo_smp_entry", "xenonos_mailbox"):
         require(key in symbols, "missing symbol: " + key)
     require(symbols["_start"] == entry and symbols["_argv_reserved"] == entry + 8 and symbols["_secondary_start"] == entry + 0x60, "invalid boot symbols")
     require(entry + 0x64 <= symbols["kernel_main"] < entry + segments[0]["file_size"], "C entry outside executable bytes")
@@ -81,6 +81,14 @@ def verify(data):
     require(snapshot + 40 <= symbols["__bss_start"], "BSS would erase video snapshot")
     require(symbols["__stack_top"] - symbols["__stack_bottom"] == 0x4000 and symbols["__stack_top"] % 16 == 0, "invalid stack")
     require(symbols["__stack_top"] <= rw["address"] + rw["memory_size"], "stack outside load segment")
+    # Five 8 KiB stacks for threads 1 to 5, after BSS so thread 0 never clears them.
+    require(symbols["__smp_stacks"] >= symbols["__stack_top"] and symbols["__smp_stacks"] % 16 == 0
+            and symbols["__smp_stacks_end"] - symbols["__smp_stacks"] == 5 * 0x2000, "invalid secondary stacks")
+    require(symbols["__smp_stacks_end"] <= rw["address"] + rw["memory_size"], "secondary stacks outside load segment")
+    # The gate is read before BSS is cleared: it must be loaded data, zero in the file.
+    require(not symbols["__bss_start"] <= symbols["xo_smp_gate"] < symbols["__smp_stacks_end"], "secondary gate is not loaded data")
+    gate = symbols["xo_smp_gate"] - rw["address"]
+    require(0 <= gate <= rw["file_size"] - 4 and data[rw["offset"] + gate:rw["offset"] + gate + 4] == bytes(4), "secondary gate not closed in the file")
     # Exception path: template, entry and crash stack must all be present,
     # and the stub's absolute branch must reach the entry it names.
     for key in ("xo_vector_stub", "xo_exception_entry", "xo_crash_main", "xo_crash_frame", "xo_crash_stack", "xo_mmio_read32le", "xo_mmio_write32le"):

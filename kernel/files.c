@@ -37,6 +37,16 @@ static void footer(const char *text) {
 }
 
 static const char *explain(u32 problem) {
+    if (xo_disk_on_disc()) {
+        if (problem == XO_DISK_NO_DRIVE) return "LE LECTEUR DE DISQUE NE REPOND PAS";
+        if (problem == XO_DISK_NO_DISC) return "PAS DE DISQUE LISIBLE DANS LE LECTEUR";
+        if (problem == XO_DISK_DRIVE_ERROR) return "LE LECTEUR A REFUSE LA LECTURE DE CE DISQUE";
+        switch (problem % 100u) {
+        case XO_FAT_READ_ERROR: return "ERREUR DE LECTURE DU DISQUE";
+        case XO_FAT_NO_PARTITION: return "CE N'EST PAS UN DISQUE DE DONNEES (ISO 9660)";
+        default: return "LE CONTENU DU DISQUE EST INCOHERENT OU NON GERE";
+        }
+    }
     if (problem == XO_DISK_NO_KEY) return "AUCUNE CLE USB LISIBLE N'EST BRANCHEE";
     switch (problem % 100u) {
     case XO_FAT_READ_ERROR: return "ERREUR DE LECTURE DE LA CLE";
@@ -48,7 +58,7 @@ static const char *explain(u32 problem) {
 
 static void load(void) {
     files.count = files.more = 0;
-    struct xo_fat *fs = xo_disk_volume(&files.problem);
+    struct xo_fat *fs = xo_disk_current(&files.problem);
     if (!fs) {
         if (!files.problem) files.problem = XO_FAT_READ_ERROR;
         return;
@@ -60,7 +70,7 @@ static void load(void) {
 }
 
 static void draw_list(void) {
-    heading("FICHIERS DE LA CLE USB");
+    heading(xo_disk_on_disc() ? "FICHIERS DU DISQUE" : "FICHIERS DE LA CLE USB");
     if (files.problem) {
         xo_console_color(XO_AMBER);
         xo_console_puts(explain(files.problem));
@@ -70,7 +80,8 @@ static void draw_list(void) {
     }
     xo_console_color(XO_GREY);
     xo_console_puts("DOSSIER : ");
-    xo_console_puts(files.depth ? files.name[files.depth] : "RACINE DE LA CLE");
+    xo_console_puts(files.depth ? files.name[files.depth]
+                    : xo_disk_on_disc() ? "RACINE DU DISQUE" : "RACINE DE LA CLE");
     xo_console_putc('\n');
     u32 columns = xo_console_cols();
     u32 width = columns > 30u ? columns - 16u : 14u;        /* Room for the size. */
@@ -110,7 +121,7 @@ static void draw_file(const struct xo_fat_entry *entry) {
     xo_console_puts(" OCTETS\n\n");
     xo_console_color(XO_WHITE);
     u32 done = 0, problem = 0;
-    struct xo_fat *fs = xo_disk_volume(&problem);
+    struct xo_fat *fs = xo_disk_current(&problem);
     u32 error = fs ? xo_fat_read(fs, entry->cluster, entry->size, 0, data, PREVIEW_BYTES, &done)
                    : XO_FAT_READ_ERROR;
     u32 columns = xo_console_cols(), column = 0, lines = 0, shown = 0;
@@ -123,8 +134,14 @@ static void draw_file(const struct xo_fat_entry *entry) {
             lines++;
             continue;
         }
-        /* Anything that is not plain text shows as a dot. */
-        xo_console_putc(byte == '\t' ? ' ' : (byte >= 0x20 && byte <= 0x7e) ? (char)byte : '.');
+        /* Accented letters written the usual way of today's text files
+         * (UTF-8, two bytes) become the one-byte code the font knows. */
+        if ((byte == 0xc2u || byte == 0xc3u) && shown + 1u < done && (data[shown + 1u] & 0xc0u) == 0x80u) {
+            byte = (u8)((byte == 0xc3u ? 0xc0u : 0x80u) | (data[shown + 1u] & 0x3fu));
+            shown++;
+        }
+        /* Anything the font cannot draw shows as a dot. */
+        xo_console_putc(byte == '\t' ? ' ' : xo_video_printable(byte) ? (char)byte : '.');
         if (++column >= columns) {
             column = 0;
             lines++;
@@ -208,12 +225,16 @@ void xo_files_after_picture(u32 problem) {
     footer("B : RETOUR");
 }
 
-void xo_files_open(void) {
+static void open(u32 disc) {
+    xo_disk_select(disc);
     files.depth = files.top = files.cursor = files.viewing = 0;
     files.cluster[0] = 0;
     load();
     draw_list();
 }
+
+void xo_files_open(void) { open(0); }
+void xo_files_open_disc(void) { open(1); }
 
 u32 xo_files_input(u32 keys) {
     if (files.viewing == CONFIRM && (keys & XO_KEY_OK)) return 2;

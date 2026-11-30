@@ -47,18 +47,19 @@ class MenuTests(unittest.TestCase):
         return action
 
     def test_main_menu_replaces_the_log(self):
-        self.assertEqual(self.lines(), ["XENONOS M26", "> ESSAI DE LA MANETTE", "  INFORMATIONS",
+        self.assertEqual(self.lines(), ["XENONOS M35", "> ESSAI DE LA MANETTE", "  INFORMATIONS",
                                         "  ESSAI DE L'ECRAN D'ERREUR", "  FICHIERS DE LA CLE USB",
+                                        "  FICHIERS DU DISQUE",
                                         "  ESSAI DU SON", "  ESSAI DU MODULE WIFI", "  RESEAUX WIFI",
                                         "  ESSAI DU CLAVIER", "  OUBLIER LES RESEAUX WIFI",
-                                        "  ETEINDRE LA CONSOLE",
+                                        "  ESSAI DES COEURS", "  ETEINDRE LA CONSOLE",
                                         "CROIX OU STICK GAUCHE : CHOISIR     A : VALIDER"])
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 0))
 
     def test_cross_and_stick_move_and_wrap(self):
         for buttons, ly, expected in ((DOWN, 0, 1), (DOWN, 0, 2), (0, 0x9000, 3), (DOWN, 0, 4),
                                       (DOWN, 0, 5), (DOWN, 0, 6), (DOWN, 0, 7), (DOWN, 0, 8), (DOWN, 0, 9),
-                                      (DOWN, 0, 0), (UP, 0, 9), (UP, 0, 8), (UP, 0, 7), (UP, 0, 6), (UP, 0, 5),
+                                      (DOWN, 0, 10), (DOWN, 0, 11), (DOWN, 0, 0), (UP, 0, 11), (UP, 0, 10), (UP, 0, 9), (UP, 0, 8), (UP, 0, 7), (UP, 0, 6), (UP, 0, 5),
                                       (UP, 0, 4),
                                       (0, 0x7000, 3), (UP, 0, 2),
                                       (0, 0x3fff, 2), (0, 0xc001, 2)):
@@ -79,9 +80,12 @@ class MenuTests(unittest.TestCase):
         self.press(DOWN)
         self.assertEqual(self.press(A), NONE)
         self.assertEqual(self.lib.xo_menu_screen(), INFO)
-        self.assertEqual(self.lines(), ["XENONOS M26", "BONJOUR ! NOYAU DEMARRE", "TEST MEMOIRE OK",
+        self.assertEqual(self.lines(), ["XENONOS M35", "BONJOUR ! NOYAU DEMARRE", "TEST MEMOIRE OK",
                                         "VIDEO 1280X720 PAS 1280  TEXTE 64X23", "MSR 00001000  PIR 0",
-                                        "APPAREILS USB", "AUCUN APPAREIL IDENTIFIE", "B : RETOUR AU MENU"])
+                                        "APPAREILS USB", "AUCUN APPAREIL IDENTIFIE",
+                                        "Y : REPOS DES FILS, OUI OU NON     B : RETOUR AU MENU"])
+        self.assertEqual(self.press(0x8000), 13)                    # Y: XO_ACTION_REST, still on the page.
+        self.assertEqual(self.lib.xo_menu_screen(), INFO)
         self.assertEqual(self.press(A), NONE)
         self.assertEqual(self.lib.xo_menu_screen(), INFO)
         self.press(B)
@@ -105,7 +109,7 @@ class MenuTests(unittest.TestCase):
                                             "USB1 PORT 2 : 0951:1666  CLE USB",
                                             "USB1 PORT 3 : 045E:0765  MODULE WIFI (NON GERE)",
                                             "USB1 PORT 4 : 045E:0291  RECEPTEUR DES MANETTES",
-                                            "B : RETOUR AU MENU"])
+                                            "Y : REPOS DES FILS, OUI OU NON     B : RETOUR AU MENU"])
         # The raw descriptors of each device are kept exactly as it sent them.
         device, config, size = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_uint32()
         self.assertEqual(self.lib.xo_usb_descriptors(1, 2, ctypes.byref(device), ctypes.byref(config),
@@ -150,7 +154,7 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.lib.xo_menu_screen(), PAD)
         self.press(BACK | START)
         self.assertEqual(self.lib.xo_menu_screen(), MAIN)
-        self.assertEqual(len(self.lines()), 12)                     # Test lines are gone.
+        self.assertEqual(len(self.lines()), 14)                     # Test lines are gone.
 
     def test_fault_needs_confirmation(self):
         self.press(DOWN)
@@ -169,7 +173,8 @@ class MenuTests(unittest.TestCase):
     def test_forgetting_networks_needs_confirmation(self):
         self.press(UP)
         self.press(UP)
-        self.assertEqual(self.lines()[9], "> OUBLIER LES RESEAUX WIFI")
+        self.press(UP)
+        self.assertEqual(self.lines()[10], "> OUBLIER LES RESEAUX WIFI")
         self.assertEqual(self.press(A), NONE)
         self.assertEqual(self.lib.xo_menu_screen(), ASK_FORGET)
         self.assertEqual(self.lines(), ["OUBLIER LES RESEAUX WIFI",
@@ -177,7 +182,7 @@ class MenuTests(unittest.TestCase):
                                         "ETRE EFFACES. LA CONSOLE NE S'Y RECONNECTERA PLUS SEULE.",
                                         "A : EFFACER     B : ANNULER"])
         self.assertEqual(self.press(B), NONE)
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 8))
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 9))
         self.press(A)
         self.assertEqual(self.press(A), WIFI_FORGET)
         self.assertEqual(self.lib.xo_menu_screen(), MAIN)
@@ -188,8 +193,9 @@ class MenuTests(unittest.TestCase):
         self.press(UP)
         self.press(UP)
         self.press(UP)
-        self.assertEqual(self.lib.xo_menu_selection(), 6)
-        self.assertEqual(self.lines()[7], "> RESEAUX WIFI")
+        self.press(UP)
+        self.assertEqual(self.lib.xo_menu_selection(), 7)
+        self.assertEqual(self.lines()[8], "> RESEAUX WIFI")
         self.assertEqual(self.lib.xo_menu_private(), 0)
         self.assertEqual(self.press(A), NONE)
         self.assertEqual(self.lib.xo_menu_screen(), ASK_SCAN)
@@ -201,7 +207,7 @@ class MenuTests(unittest.TestCase):
                                         "L'ECRAN PEUT RESTER FIGE UNE DIZAINE DE SECONDES.",
                                         "A : CONTINUER     B : ANNULER"])
         self.assertEqual(self.press(B), NONE)                       # Cancelled.
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 6))
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 7))
         self.press(A)
         held = PadState(1, A, 0, 0, 0, 0, 0, 0)
         self.assertEqual(self.lib.xo_menu_input(ctypes.byref(held)), WIFI_SCAN)
@@ -216,7 +222,7 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(self.press(buttons), NONE)
             self.assertEqual(self.lib.xo_menu_screen(), WIFI_LIST)
         self.assertEqual(self.press(B), NONE)
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 6))
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 7))
 
     def test_wifi_probe_needs_confirmation(self):
         self.press(UP)
@@ -224,8 +230,9 @@ class MenuTests(unittest.TestCase):
         self.press(UP)
         self.press(UP)
         self.press(UP)
-        self.assertEqual(self.lib.xo_menu_selection(), 5)
-        self.assertEqual(self.lines()[6], "> ESSAI DU MODULE WIFI")
+        self.press(UP)
+        self.assertEqual(self.lib.xo_menu_selection(), 6)
+        self.assertEqual(self.lines()[7], "> ESSAI DU MODULE WIFI")
         self.assertEqual(self.press(A), NONE)
         self.assertEqual(self.lib.xo_menu_screen(), ASK_WIFI)
         self.assertEqual(self.lines(), ["ESSAI DU MODULE WIFI",
@@ -237,7 +244,7 @@ class MenuTests(unittest.TestCase):
                                         "A : CONTINUER     B : ANNULER"])
         self.assertEqual(self.press(X | START | DOWN), NONE)
         self.assertEqual(self.press(B), NONE)                       # Cancelled.
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 5))
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MAIN, 6))
         self.press(A)
         self.assertEqual(self.press(A), WIFI)
         self.assertEqual(self.lib.xo_menu_screen(), MAIN)
@@ -248,6 +255,60 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(self.lib.xo_menu_input(ctypes.byref(held)), NONE)
         self.assertEqual(self.lib.xo_menu_screen(), ASK_WIFI)
 
+    def test_cores_test_stays_on_the_menu(self):
+        self.press(UP)
+        self.press(UP)
+        self.assertEqual(self.lib.xo_menu_selection(), 10)
+        self.assertEqual(self.lines()[11], "> ESSAI DES COEURS")
+        self.assertEqual(self.press(A), 12)                         # XO_ACTION_CORES
+        self.assertEqual(self.lib.xo_menu_screen(), 13)             # Its own page, drawn by the caller.
+        self.assertEqual(self.lib.xo_menu_private(), 0)
+        # On that page nothing but B acts: A must never reach another action.
+        for buttons in (A, UP, DOWN, 0x0010, 0x4000, 0x8000):
+            self.assertEqual(self.press(buttons), NONE)
+            self.assertEqual(self.lib.xo_menu_screen(), 13)
+        self.assertEqual(self.press(0x2000), NONE)                  # B
+        self.assertEqual(self.lib.xo_menu_screen(), MAIN)
+        self.assertEqual(self.lib.xo_menu_selection(), 10)
+
+    # ---- temperature sensors
+    def sensors(self):
+        out = (ctypes.c_uint32 * 4)(999, 999, 999, 999)
+        return self.lib.xo_smc_sensors(out), list(out)
+
+    def test_sensors_are_read_in_whole_degrees(self):
+        smc = self.sim.devices[SMC]
+        smc.sensors = [62 * 256 + 200, 55 * 256, 49 * 256 + 1, 38 * 256 + 255]
+        self.assertEqual(self.sensors(), (0, [62, 55, 49, 38]))
+        self.assertEqual([(a - SMC, v) for a, v, _ in self.sim.writes],
+                         [(0x84, 4), (0x80, 0x00000007), (0x80, 0), (0x80, 0), (0x80, 0), (0x84, 0),
+                          (0x94, 4), (0x94, 0)])              # Query, then the answer taken.
+        self.assertEqual(smc.inbox, [])
+
+    def test_sensors_skip_other_messages(self):
+        smc = self.sim.devices[SMC]
+        smc.sensors = [70 * 256, 60 * 256, 50 * 256, 40 * 256]
+        smc.inbox = [b"\x83\x11" + bytes(14), b"\x83\x01" + bytes(14)]   # Arrived before the query.
+        self.assertEqual(self.sensors(), (0, [70, 60, 50, 40]))
+        self.assertEqual(smc.inbox, [])
+
+    def test_sensors_give_up_without_answer(self):
+        smc = self.sim.devices[SMC]
+        self.assertEqual(self.sensors()[0], 2)                      # Never answers.
+        self.assertLessEqual(self.sim.time, 101)
+        self.assertEqual(smc.queries, 1)
+        smc.ready = False
+        self.sim.writes.clear()
+        self.assertEqual(self.sensors()[0], 1)                      # Not ready: nothing is written.
+        self.assertEqual(self.sim.writes, [])
+
+    def test_unbelievable_sensor_values_are_refused(self):
+        smc = self.sim.devices[SMC]
+        for values in ([0, 50 * 256, 50 * 256, 50 * 256], [60 * 256, 151 * 256, 50 * 256, 50 * 256],
+                       [60 * 256, 50 * 256, 50 * 256, 0xffff]):
+            smc.sensors = values
+            self.assertEqual(self.sensors()[0], 3, values)
+
     def test_sound_test_stays_on_the_menu(self):
         self.press(UP)
         self.press(UP)
@@ -255,11 +316,12 @@ class MenuTests(unittest.TestCase):
         self.press(UP)
         self.press(UP)
         self.press(UP)
-        self.assertEqual(self.lib.xo_menu_selection(), 4)
+        self.press(UP)
+        self.assertEqual(self.lib.xo_menu_selection(), 5)
         self.assertEqual(self.press(A), SOUND)
         self.assertEqual(self.lib.xo_menu_screen(), MAIN)
         self.assertEqual(self.press(A), SOUND)                      # Can be repeated at will.
-        self.assertEqual(self.lines()[5], "> ESSAI DU SON")
+        self.assertEqual(self.lines()[6], "> ESSAI DU SON")
 
     def test_power_off_needs_confirmation(self):
         self.press(UP)
@@ -301,7 +363,7 @@ class MenuTests(unittest.TestCase):
         self.assertIn("MESSAGE USB TARDIF", self.lines())
         self.press(DOWN)
         self.assertNotIn("MESSAGE USB TARDIF", self.lines())
-        self.assertEqual(len(self.lines()), 12)
+        self.assertEqual(len(self.lines()), 14)
 
     # ---- power controller
     def test_power_off_message(self):

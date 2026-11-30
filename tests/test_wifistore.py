@@ -214,7 +214,7 @@ class StoreTests(unittest.TestCase):
             action = self.lib.xo_menu_input(ctypes.byref(state))
             self.lib.xo_menu_input(ctypes.byref(PadState(1, 0, 0, 0, 0, 0, 0, 0)))
             return action
-        for _ in range(4):
+        for _ in range(5):
             press(PAD_UP)
         press(PAD_A)
         press(PAD_A)

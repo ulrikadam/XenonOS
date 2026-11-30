@@ -67,12 +67,12 @@ class ConsoleTests(unittest.TestCase):
         # Nothing was written in the rows rounded up to the 32-line tile.
         self.pixels()
 
-    def test_lines_wrap_and_uppercase(self):
+    def test_lines_wrap_and_keep_their_case(self):
         self.start()
         cols = self.lib.xo_console_cols()
         self.lib.xo_console_puts(b"abc\n" + b"x" * (cols + 3) + b"\nfin")
         lines = self.text()
-        self.assertEqual(lines[:4], ["ABC", "X" * cols, "XXX", "FIN"])
+        self.assertEqual(lines[:4], ["abc", "x" * cols, "xxx", "fin"])
 
     def test_numbers(self):
         self.start()
@@ -86,8 +86,54 @@ class ConsoleTests(unittest.TestCase):
 
     def test_unprintable_characters_become_question_marks(self):
         self.start()
-        self.lib.xo_console_puts(bytes([1, 127, 200, 65]))
-        self.assertEqual(self.text()[0], "???A")
+        self.lib.xo_console_puts(bytes([1, 127, 0x80, 0xa9, 0xc3, 0xf1, 65]))
+        self.assertEqual(self.text()[0], "??????A")
+
+    def test_french_accents_and_signs_are_kept(self):
+        self.start()
+        text = "\u00e0\u00e2\u00e4\u00e7\u00e8\u00e9\u00ea\u00eb\u00ee\u00ef\u00f4\u00f6\u00f9\u00fb\u00fc\u00c9\u00c0\u00c7\u00b0\u00ab\u00bb[]{}|~#@&;$^`\\\""
+        self.lib.xo_console_puts(text.encode("latin-1"))
+        self.assertEqual(self.text()[0], text)
+        for code in range(256):
+            wanted = 32 <= code <= 126 or chr(code) in text or chr(code) in text.upper()
+            self.assertEqual(self.lib.xo_video_printable(code), int(wanted), code)
+
+    def test_every_printable_character_has_its_own_drawing(self):
+        """Pixels of each character cell, read back from the image: no two
+        characters look the same, except accented capitals, which are drawn
+        as the plain capital, and none is the box of unknown characters."""
+        self.start()
+        cols = self.lib.xo_console_cols()
+        codes = [c for c in range(33, 256) if self.lib.xo_video_printable(c)]
+        shapes = {}
+        for start in range(0, len(codes), cols // 2 - 1):
+            chunk = codes[start:start + cols // 2 - 1]
+            self.lib.xo_console_home()
+            self.lib.xo_console_puts(b"H" + b"".join(bytes([c]) + b" " for c in chunk))
+            self.lib.xo_console_clear_below()
+            lit = set((x, y) for y, row in enumerate(untile(self.config, self.pixels())) for x, word in enumerate(row)
+                      if word != BACKGROUND)
+            left = min(x for x, _ in lit)
+            top = min(y for x, y in lit if x == left)       # Top left corner of the H.
+            run = 1
+            while (left, top + run) in lit: run += 1
+            scale = run // 7                                # Its left bar is seven rows high.
+            self.assertGreaterEqual(scale, 1)
+            for index, code in enumerate(chunk):
+                x0 = left + (1 + 2 * index) * 6 * scale
+                shapes[code] = tuple((r, c) for r in range(8) for c in range(5)
+                                     if (x0 + c * scale, top + r * scale) in lit)
+                self.assertTrue(shapes[code], code)
+        box_shape = tuple((r, c) for r in range(7) for c in range(5) if r in (0, 6) or c in (0, 4))
+        plain = {}
+        for code, shape in shapes.items():
+            self.assertNotEqual(shape, box_shape, code)
+            if 0xc0 <= code <= 0xdf:
+                continue                    # Drawn as the plain capital.
+            self.assertNotIn(shape, plain, (code, plain.get(shape)))
+            plain[shape] = code
+        self.assertEqual(shapes[0xc9], shapes[ord("E")])
+        self.assertEqual(shapes[0xc7], shapes[ord("C")])
 
     def test_scroll_equals_fresh_console_with_last_lines(self):
         c = self.start()
@@ -166,7 +212,7 @@ class ConsoleTests(unittest.TestCase):
         c = self.start(1280, 720, 1280)
         self.lib.xo_screen_boot(0, ctypes.byref(c), 0x00001000, 0)
         lines = self.text()
-        self.assertEqual(lines[0], "XENONOS M26")
+        self.assertEqual(lines[0], "XENONOS M35")
         self.assertEqual(lines[2:6], ["BONJOUR ! NOYAU DEMARRE", "TEST MEMOIRE OK",
                                       "VIDEO 1280X720 PAS 1280  TEXTE 64X23",
                                       "MSR 00001000  PIR 0"])
