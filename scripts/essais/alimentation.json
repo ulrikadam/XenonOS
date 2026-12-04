@@ -1,0 +1,22 @@
+{
+  "titre": "Le gestionnaire d'alimentation servi par interruption, dix secondes (M76, M77)",
+  "etapes": [
+    {"voir": "XENONOS", "ligne": 0},
+    {"choisir": "INFORMATIONS"},
+    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "BACK", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "CONTROLEUR D'ALIMENTATION"},
+    {"consigne": "quand la page dit « EN COURS », appuyer deux fois sur éjection (ouvrir, fermer), jamais sur l'allumage"},
+    {"appui": "A", "sur": "PAR INTERRUPTION (A)"},
+    {"journal": "ALIMENTATION : LE FIL 0 LA LAISSE ENTRER", "delai": 5},
+    {"journal": "ALIMENTATION : \\d+ INTERRUPTIONS EN 10 S, \\d+ MESSAGES", "delai": 25},
+    {"journal": "ALIMENTATION : ACQUITTEES \\d+", "delai": 5},
+    {"pas_dans_journal": "INTERRUPTIONS COUPEES|NUMERO INATTENDU|ESSAI ARRETE"},
+    {"voir": "MESSAGES LUS", "delai": 10},
+    {"noter": "PAR INTERRUPTION \\(A\\)"},
+    {"noter": "ACQUITTEES"},
+    {"appui": "B", "sur": "CONTROLEUR D'ALIMENTATION", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+  ]
+}

@@ -211,6 +211,104 @@ class FatTests(unittest.TestCase):
         self.assertEqual(self.listing(directory=1)[0], BAD_CHAIN)
         self.assertEqual(self.listing(directory=999999)[0], BAD_CHAIN)
 
+    # ---- several sectors with one request
+    def fast(self, limit=16, fail_at=None):
+        """Gives the mounted volume a run reader; `runs` records (lba, count)."""
+        self.runs = []
+
+        def run(lba, count, out):
+            self.runs.append((lba, count))
+            if not 1 <= count <= limit or (fail_at is not None and lba + count > fail_at):
+                return 1
+            ctypes.memmove(out, b"".join(self.image.read(lba + i) for i in range(count)), 512 * count)
+            del self.image.reads[-count:]                           # `reads` keeps the single sectors only.
+            return 0
+        self.run_hook = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)(run)
+        self.lib.xo_fat_fast(self.fs, ctypes.cast(self.run_hook, ctypes.c_void_p))
+
+    def test_runs_give_the_same_bytes_in_every_layout(self):
+        import random
+        rng = random.Random(3)
+        data = bytes(rng.randrange(256) for _ in range(70000))
+        for per_cluster in (1, 2, 8, 64):
+            for fragmented in (False, True):
+                self.mount(FatImage({"GROS.BIN": data, "PETIT.TXT": b"abc"}, sectors_per_cluster=per_cluster,
+                                    fragmented=fragmented))
+                self.fast()
+                entry = self.find("GROS.BIN")
+                self.assertEqual(self.content(entry), (OK, data))
+                self.assertTrue(all(1 <= count <= 16 for _, count in self.runs))
+                for _ in range(60):
+                    offset = rng.randrange(0, 70000)
+                    length = rng.choice((1, 100, 511, 512, 513, 4096, 8192, 8193, 20000, 70000))
+                    self.assertEqual(self.content(entry, offset, length),
+                                     (OK, data[offset:offset + length]), (per_cluster, fragmented, offset, length))
+                self.assertEqual(self.content(self.find("PETIT.TXT")), (OK, b"abc"))
+
+    def test_a_file_in_one_piece_is_read_sixteen_sectors_at_a_time(self):
+        data = bytes(range(256)) * 400                              # 102 400 bytes: 200 sectors.
+        self.mount(FatImage({"GROS.BIN": data}, sectors_per_cluster=4))
+        self.fast()
+        entry = self.find("GROS.BIN")
+        before = len(self.image.reads)
+        self.assertEqual(self.content(entry), (OK, data))
+        self.assertEqual([count for _, count in self.runs], [16] * 12 + [8])
+        self.assertEqual([lba for lba, _ in self.runs], [self.runs[0][0] + 16 * i for i in range(13)])
+        self.assertLess(len(self.image.reads) - before, 4)          # Only the table of clusters, sector by sector.
+
+    def test_a_file_in_pieces_is_read_piece_by_piece(self):
+        data = bytes(range(256)) * 64                               # 32 sectors, every other cluster.
+        self.mount(FatImage({"GROS.BIN": data}, sectors_per_cluster=4, fragmented=True))
+        self.fast()
+        self.assertEqual(self.content(self.find("GROS.BIN")), (OK, data))
+        self.assertEqual([count for _, count in self.runs], [4] * 8)
+
+    def test_reading_on_does_not_walk_the_chain_again(self):
+        data = bytes(200 * 512)
+        image = FatImage({"GROS.BIN": data}, sectors_per_cluster=1, fragmented=True)
+        self.mount(image)
+        entry = self.find("GROS.BIN")
+        self.content(entry, 0, 512)
+        # The table of clusters holds 128 entries a sector: a walk from the
+        # start for each piece would read its sectors again and again.
+        before = len(image.reads)
+        for offset in range(512, 200 * 512, 512):
+            self.assertEqual(self.content(entry, offset, 512)[0], OK)
+        table = [lba for lba in image.reads[before:] if lba < image.cluster_lba(2)]
+        self.assertLessEqual(len(table), 8)
+        # Going back, or to another file, still gives the right bytes.
+        marked = bytes([7]) * 512 + bytes(199 * 512)
+        self.mount(FatImage({"A.BIN": marked, "B.BIN": b"autre" * 300}, fragmented=True))
+        a, b = self.find("A.BIN"), self.find("B.BIN")
+        self.assertEqual(self.content(a, 150 * 512, 512), (OK, bytes(512)))
+        self.assertEqual(self.content(b, 700, 10), (OK, (b"autre" * 300)[700:710]))
+        self.assertEqual(self.content(a, 0, 512), (OK, bytes([7]) * 512))
+        self.assertEqual(self.content(a, 151 * 512, 5), (OK, bytes(5)))
+
+    def test_a_failed_run_is_a_read_error(self):
+        data = bytes(40 * 512)
+        self.mount(FatImage({"GROS.BIN": data}, sectors_per_cluster=4))
+        entry = self.find("GROS.BIN")
+        self.fast(fail_at=self.image.cluster_lba(entry[3]) + 20)
+        self.assertEqual(self.content(entry)[0], READ_ERROR)
+        self.assertEqual(self.content(entry, 0, 512), (OK, bytes(512)))     # Still usable before the bad place.
+
+    def test_runs_never_leave_a_damaged_volume(self):
+        data = bytes(64 * 512)
+        image = FatImage({"GROS.BIN": data}, sectors_per_cluster=2)
+        self.mount(image)
+        self.fast()
+        entry = self.find("GROS.BIN")
+        for value in (0, 1, image.clusters + 2, 0x0ffffff7, entry[3]):       # Free, bad, outside, a loop.
+            image.set_fat(entry[3] + 3, value)
+            self.lib.xo_fat_forget(self.fs)
+            self.mount(image)
+            self.fast()
+            code, got = self.content(entry)
+            self.assertIn(code, (BAD_CHAIN, OK))
+            self.assertTrue(all(lba + count <= image.blocks for lba, count in self.runs))
+            self.assertLess(len(self.runs), 200)
+
     def test_bad_arguments(self):
         self.mount(FatImage(TREE))
         count, more = ctypes.c_uint32(), ctypes.c_uint32()

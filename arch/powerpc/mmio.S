@@ -2,13 +2,23 @@
  * C runs in 32-bit real mode and cannot form the 64-bit bus address, so each
  * access briefly sets MSR[SF], uses 0x8000020000000000 | address (bit 63
  * bypasses HRMOR, as in video_capture.S), then restores the caller's MSR.
- * Interrupts stay masked throughout. Registers are little-endian: byte-reversed
+ * A timer interrupt may fall in the middle: it puts every register back whole
+ * (arch/powerpc/cpu.S). Registers are little-endian: byte-reversed
  * load/store, equivalent to libxenon read32/write32.
+ *
+ * With address translation on (docs/PROTECTION.md, step 2) none of that is
+ * needed nor possible: the table of segments maps the devices where
+ * libxenon maps them, and the access is libxenon's own, a plain 32-bit
+ * address. The devices of the bus keep their address (0xD0000000 and
+ * above); the processor's own registers, which have addresses below
+ * 256 MiB here, are in segment 2, as in libxenon (0x20000000 | address).
  */
 .section .text.mmio,"ax",@progbits
 
 .macro ENTER64
     mfmsr 5
+    andi. 6, 5, 0x10            /* "Data relocate": translation is on. */
+    bne 8f
     li 6, 1
     rldicr 6, 6, 63, 0
     or 6, 5, 6
@@ -19,6 +29,13 @@
     sldi 7, 7, 32
     clrldi 3, 3, 32
     or 7, 7, 3
+    b 9f
+8:
+    clrldi 7, 3, 32
+    srwi. 6, 7, 28
+    bne 9f
+    oris 7, 7, 0x2000
+9:
 .endm
 .macro LEAVE64
     mtmsrd 5
@@ -95,6 +112,38 @@ xo_mmio_write32be:
     LEAVE64
     blr
 .size xo_mmio_write32be, .-xo_mmio_write32be
+
+/* void xo_mmio_write64be(u32 bus_address, u32 high, u32 low): a register
+ * 64 bits wide, as the processor's interrupt controller has them. */
+.globl xo_mmio_write64be
+.type xo_mmio_write64be,@function
+xo_mmio_write64be:
+    mr 8, 4
+    mr 9, 5
+    ENTER64
+    sldi 8, 8, 32
+    clrldi 9, 9, 32
+    or 8, 8, 9
+    std 8, 0(7)
+    eieio
+    sync
+    LEAVE64
+    blr
+.size xo_mmio_write64be, .-xo_mmio_write64be
+
+/* u32 xo_mmio_read64be_low(u32 bus_address): the low half of a register 64
+ * bits wide, read whole as XeLL reads the interrupt controller's. */
+.globl xo_mmio_read64be_low
+.type xo_mmio_read64be_low,@function
+xo_mmio_read64be_low:
+    ENTER64
+    sync
+    ld 3, 0(7)
+    eieio
+    clrldi 3, 3, 32
+    LEAVE64
+    blr
+.size xo_mmio_read64be_low, .-xo_mmio_read64be_low
 
 /* void xo_dma_flush_lines(u32 address, u32 bytes): both multiples of 128.
  * dcbf writes a modified line to RAM and drops it from the cache, so the

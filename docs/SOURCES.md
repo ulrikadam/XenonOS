@@ -21,6 +21,15 @@ Fichiers amont particulièrement utiles :
 - [Entrée de référence](https://github.com/Free60Project/libxenon/blob/1334a0ff48c467974b84cdf5927352196cc33eab/libxenon/startup/xenon/startup_from_xell.S)
 - [Recherche et chargement des fichiers XeLL](https://github.com/Free60Project/xell-reloaded/blob/b1bb00b51df8ec3da7aa18bafdd52b46a3306225/source/lv2/file.c)
 
+Lu pour les interruptions des appareils, jamais recopié ni livré
+([EXCEPTIONS.md](EXCEPTIONS.md)) :
+
+- [`2.6.21/linux-2.6.20-xenon.diff`](https://github.com/Free60Project/linux-kernel-xbox360/blob/master/2.6.21/linux-2.6.20-xenon.diff),
+  Linux pour Xbox 360, licence GPL v2 (ou suivantes pour une partie).
+  25 428 octets ; empreinte Git, la même que celle publiée par GitHub :
+  `1924faf5c530660f8c13dac650a1476b0a5356f9` ; SHA-256 :
+  `5db2ded08e05201c3653c4d1a755db5a48c209d6ea42fb3f34782179cbe897e5`.
+
 Le SHA-256 de l'archive Zig a été confronté au champ `shasum` de l'index
 officiel. Il s'agit d'une vérification d'intégrité via cette source HTTPS,
 pas d'une vérification de signature indépendante.

@@ -1,0 +1,25 @@
+{
+  "titre": "Le gestionnaire d'alimentation servi en continu (M78) : marche, vingt secondes, arrêt",
+  "etapes": [
+    {"voir": "XENONOS", "ligne": 0},
+    {"choisir": "INFORMATIONS"},
+    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "BACK", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "CONTROLEUR D'ALIMENTATION"},
+    {"voir": "EN CONTINU (Y) : ARRET"},
+    {"appui": "Y", "sur": "EN CONTINU (Y)", "puis_voir": "MARCHE DEPUIS"},
+    {"journal": "ALIMENTATION : EN CONTINU, MARCHE", "delai": 5},
+    {"consigne": "dans les vingt secondes, appuyer deux fois sur éjection (ouvrir, fermer), jamais sur l'allumage"},
+    {"attendre": 20},
+    {"voir": "MARCHE DEPUIS"},
+    {"noter": "DEMANDES"},
+    {"pas_dans_journal": "NUMERO INATTENDU|EN CONTINU, ARRET"},
+    {"appui": "Y", "sur": "MARCHE DEPUIS", "puis_voir": "ARRET (A LA DEMANDE)"},
+    {"journal": "ALIMENTATION : EN CONTINU, ARRET \\(A LA DEMANDE\\)", "delai": 5},
+    {"journal": "ALIMENTATION : CONTINU, DEMANDES \\d+, ACQUITTEES \\d+, MESSAGES [1-9]", "delai": 5},
+    {"noter": "DEMANDES"},
+    {"appui": "B", "sur": "CONTROLEUR D'ALIMENTATION", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+  ]
+}

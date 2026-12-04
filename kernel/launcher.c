@@ -26,8 +26,8 @@
 
 /* Same order as the text menu. Accents are ISO 8859-1 codes. */
 static const char *const labels[XO_MENU_ITEMS] = {
-    "Manette", "Informations", "Ecran d'erreur", "Cl\xe9 USB", "Disque", "Son",
-    "Module wifi", "R\xe9seaux wifi", "Clavier", "Oublier les r\xe9seaux", "Coeurs", "Eteindre"
+    "Manette", "Informations", "Ecran d'erreur", "Cl\xe9 USB", "Disque", "Disque dur", "Son",
+    "Module wifi", "R\xe9seaux wifi", "Clavier", "Oublier r\xe9seaux", "Coeurs", "Eteindre"
 };
 
 /* One byte per row, leftmost point in the high bit. */
@@ -37,6 +37,7 @@ static const u8 icons[XO_MENU_ITEMS][8] = {
     {0x18, 0x3c, 0x24, 0x66, 0x66, 0xff, 0xe7, 0xff},     /* Warning. */
     {0x3c, 0x24, 0x3c, 0x7e, 0x7e, 0x7e, 0x7e, 0x3c},     /* USB key. */
     {0x3c, 0x7e, 0xff, 0xe7, 0xe7, 0xff, 0x7e, 0x3c},     /* Disc. */
+    {0x7e, 0x81, 0x81, 0x81, 0xff, 0x85, 0x81, 0x7e},     /* Hard disk. */
     {0x0f, 0x09, 0x09, 0x09, 0x79, 0xfb, 0x73, 0x00},     /* Note. */
     {0x5a, 0xff, 0x42, 0xdb, 0xdb, 0x42, 0xff, 0x5a},     /* Chip. */
     {0x7e, 0x81, 0x3c, 0x42, 0x18, 0x24, 0x18, 0x00},     /* Waves. */

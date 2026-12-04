@@ -9,21 +9,29 @@ Jusqu'à M7, tout ce que fait XenonOS était compilé dans le noyau. M8 permet
 de lancer un **programme séparé**, lu sur la clé USB : un fichier `.XOA`
 choisi dans l'explorateur, chargé en mémoire, exécuté, puis retour au menu.
 
-**Avertissement.** Un programme s'exécute avec les mêmes droits que le noyau
-et sans protection mémoire : il peut tout faire sur la console, y compris ce
-que le noyau s'interdit (écrire librement sur un stockage, par exemple). Les
-limites d'écriture décrites ailleurs valent pour le noyau, pas pour les
-programmes qu'on lui demande de lancer. Ne lancer que des programmes dont on
-connaît la source ; l'explorateur le rappelle et demande confirmation.
+Depuis M59, un programme est construit **sans droits** par défaut : il
+ne voit que sa mémoire et demande tout au noyau, qui contrôle ses demandes
+([PROTECTION.md](PROTECTION.md)).
+
+**Avertissement.** Un programme **à tous les droits** (il les demande par
+`#define XO_APP_ALL_RIGHTS 1`, ou il a été construit avant M59 sans
+protection) s'exécute avec les mêmes droits que le noyau et sans
+protection mémoire : il peut tout faire sur la console, y compris ce que
+le noyau s'interdit (écrire librement sur un stockage, par exemple). Les
+garanties du noyau ne valent pas pour lui. Le noyau prévient et demande
+une confirmation de plus avant de le lancer. Dans tous les cas, ne lancer
+que des programmes dont on connaît la source.
 
 ## Format d'un programme
 
-- Fichier ELF32 PowerPC gros-boutiste, lié avec `apps/app.ld` à l'adresse
-  `0x00400000` (`XO_APP_BASE`), extension `.XOA`.
+- Fichier ELF32 PowerPC gros-boutiste, extension `.XOA`, lié avec
+  `apps/app_user.ld` à l'adresse `0x30400000` (sans droits), ou avec
+  `apps/app.ld` à `0x00400000` (`XO_APP_BASE`, tous les droits). En
+  mémoire, c'est le même endroit.
 - Zone des programmes : `0x00400000`–`0x007fffff` (4 Mio). Les 64 derniers
   Kio sont la pile du programme.
 - L'image commence par un en-tête de 16 octets (`struct xo_app_header`) :
-  signature `XOAP`, version des services attendue, adresse de la fonction
+  signature `XOAU` (sans droits) ou `XOAP` (tous les droits), version des services attendue, adresse de la fonction
   principale. La macro `XO_APP(fonction);` le produit.
 - La fonction principale reçoit un pointeur vers `struct xo_api` et renvoie un
   nombre, affiché par le noyau à la fin.
@@ -56,9 +64,10 @@ Les couleurs sont au format `0x00RRVVBB`. Tout dessin est découpé aux bords
 de l'image. Le framebuffer est fait de blocs de 32 × 32 pixels rangés dans un
 ordre particulier : un rectangle aligné sur des multiples de 32 est rempli
 bloc par bloc, bien plus vite qu'un rectangle quelconque. `gfx_present` ne
-publie que les bandes de 32 lignes touchées. Il n'y a ni double tampon ni
-synchronisation verticale : un programme qui efface puis redessine de grandes
-zones à chaque image scintillera ; mieux vaut ne redessiner que ce qui change.
+publie que les bandes de 32 lignes touchées. Depuis M46B il attend que
+l'écran soit entre deux images avant de les publier : un dessin n'apparaît
+plus à moitié fait. Il reste préférable de ne redessiner que ce qui change :
+chaque bande touchée est recopiée vers l'écran.
 
 Pendant une session graphique, le texte du noyau (ligne d'état, messages USB)
 est mémorisé sans être affiché ; il réapparaît à `gfx_end` ou à la fin du
@@ -93,6 +102,114 @@ pixels). Voir [IMAGES.md](IMAGES.md).
 `save_read` et `save_write` gardent jusqu'à 496 octets dans le fichier `.SAV`
 du programme, qui doit avoir été créé à l'avance. Voir
 [SAUVEGARDE.md](SAUVEGARDE.md).
+
+### Version 6 : mémoire à la demande
+
+`memory_take` prête un morceau de mémoire rempli de zéros, par blocs de
+64 Ko, pris sur 192 Mo ; `memory_give` le rend. Ce qu'un programme détient
+encore à sa fin lui est repris. Voir [MEMOIRE.md](MEMOIRE.md).
+
+### Version 7 : la 3D, dessinée par la puce graphique
+
+Cinq services ; l'histoire et les garde-fous sont dans [3D.md](3D.md).
+Essayés sur la console le 1er décembre 2026 avec CUBE3D.
+
+- `g3d_start(rgb)` prend l'image comme `gfx_start`, met la puce en route
+  si elle ne l'était pas et lui donne l'écran. `rgb` est le fond de toutes
+  les images. Rend 1 si la 3D est prête, 0 sinon : le programme continue
+  alors en 2D.
+- `g3d_mesh(coins, nombre, indices, nombre)` donne un objet. Chaque coin
+  tient en **douze nombres** : sa place (x, y, z), sa normale (x, y, z),
+  quatre nombres inutilisés, puis sa place dans l'image qu'il porte (u, v,
+  de 0 à 1, répétée au-delà). Les indices vont par trois, un triangle. Au
+  plus 8 objets, de 340 coins et 2 040 indices. Rend le numéro de l'objet,
+  à partir de 1, ou 0 s'il est refusé.
+- `g3d_draw(objet, position, lumière)` ajoute un objet à l'image en cours.
+  La position tient en 32 nombres : la matrice qui amène un coin à l'écran,
+  puis celle qui tourne sa normale. La lumière : une direction, puis 0. Au
+  plus 32 objets par image.
+- `g3d_show()` montre l'image, au moment où l'écran finit la sienne :
+  soixante par seconde. Rend 0 si la puce ne répond plus.
+- `g3d_end()` revient à ce que dessinent les services `gfx_`.
+
+Ce que portent les triangles, c'est **ce que le programme dessine avec les
+services 2D** : tant que la 3D est en route, ce dessin n'est pas montré et
+`gfx_present` ne fait rien.
+
+Les nombres sont des nombres à virgule de 32 bits. Un programme qui
+calcule avec écrit `#define XO_APP_FLOAT 1` avant d'inclure `xo_app.h` :
+il est alors compilé avec les calculs à virgule du processeur. Il n'a
+toujours pas de bibliothèque : `apps/cube3d/g3d_math.h` fournit sinus,
+racine et les matrices (perspective, déplacement, rotation), avec les
+conventions de l'exemple du cube de libxenon.
+
+### Version 9 : tâches sur plusieurs fils (M63)
+
+Pour les programmes sans droits. Le programme écrit
+`#define XO_APP_TASKS 3` (1 à 3) avant d'inclure `xo_app.h`.
+
+| Service | Rôle |
+| --- | --- |
+| `tasks` | Combien de tâches le noyau a données : peut-être moins que demandé, ou 0 |
+| `task_start(fonction, argument)` | Lance la fonction sur un autre fil. Rend le numéro de la tâche, ou 0 si aucun fil n'est libre |
+| `task_done(numéro)` | 1 quand la tâche a fini |
+| `task_wait(numéro)` | Attend la fin et rend le résultat de la fonction. Le fil n'est libre pour une autre tâche qu'après |
+
+- Les tâches partagent la mémoire du programme. Aucune ne doit utiliser
+  ce qu'une autre écrit avant que `task_done` ou `task_wait` ait dit
+  qu'elle a fini. Deux tâches ne devraient pas écrire dans le même bloc de
+  128 octets : ce serait juste, mais lent.
+- Une tâche n'a droit à **aucun service** du noyau. Pendant qu'une tâche
+  tourne, le programme n'a droit qu'à `pad`, `sleep_ms`, `uptime_ms` et
+  aux fonctions ci-dessus : **les autres services ne font rien et
+  répondent 0**, `memory_give` compris.
+- Les fils donnés restent réservés jusqu'à la fin du programme et n'aident
+  plus le noyau à copier l'image : n'en demander que ce qui sert.
+- Un résultat de `0xfffffff0` ou plus devient `0xffffffef`.
+
+`TACHES.XOA` (`apps/taches`) en est un exemple. Un programme à tous les
+droits reçoit `tasks` = 0. Les programmes construits avant M63 marchent
+sans changement.
+
+### Programmes sans droits (M57, par défaut depuis M59)
+
+`scripts/build.py` construit ainsi tout programme qui n'écrit pas
+`#define XO_APP_ALL_RIGHTS 1` avant d'inclure `xo_app.h`. Le code source
+est le même. Le programme a **tous les services** (version 9), avec
+quelques limites :
+
+- un texte fait au plus 4 095 caractères ;
+- un fichier `.SAV` ne se lit que par les services de sauvegarde, et
+  `WIFI.SAV` n'est jamais la sauvegarde d'un programme (ces deux règles
+  valent pour tous les programmes) ;
+- au plus 64 morceaux de mémoire prêtés à la fois ;
+- pas de calcul vectoriel ;
+- un résultat de `0xfffffff0` ou plus devient `0xffffffef` ;
+- il peut attendre derrière un autre programme (M67). Il ne le voit pas,
+  sinon que sa prochaine demande attend, puis trouve l'écran comme il
+  l'avait laissé. Depuis M69, l'heure, les attentes, ses fichiers, sa
+  sauvegarde et sa mémoire lui sont encore donnés pendant qu'il attend :
+  seul ce qui se voit ou s'entend attend son retour.
+
+`apps/garde` essaie ce qui doit être refusé. Tout est expliqué dans
+[PROTECTION.md](PROTECTION.md).
+
+### CHRONO, le programme qui travaille derrière (M69)
+
+`apps/chrono` : A lance soixante secondes de travail qui ne demandent au
+noyau que l'heure, des attentes de 100 ms, la lecture de `LIVRE.TXT` (512
+octets chaque seconde) et 64 Ko de mémoire pris puis rendus toutes les cinq
+secondes. L'écran n'est écrit qu'avant et après. Gardé ouvert pendant ce
+temps, il continue (M69) ; ramené devant après une minute, il montre déjà
+son résultat : la durée, le nombre d'attentes, **la plus longue** (un peu
+plus de 100 ms s'il n'a pas été retenu), les lectures et la mémoire. B
+quitte ; le résultat renvoyé est le nombre de travaux faits.
+
+### CUBE3D, l'exemple en 3D
+
+`apps/cube3d` : un cube qu'on tourne au stick gauche ; A le laisse tourner
+seul ou l'arrête, B quitte. Le résultat renvoyé est le nombre d'images
+montrées.
 
 ### COMETE, le jeu d'exemple
 
@@ -152,8 +269,9 @@ static u32 run(const struct xo_api *api) {
 XO_APP(run);
 ```
 
-Pas de bibliothèque C, pas de flottants, pas de variables dans les petites
-sections de données (mêmes options que le noyau). `apps/bonjour` est
+Pas de bibliothèque C, pas de variables dans les petites sections de
+données (mêmes options que le noyau). Pas de flottants non plus, sauf pour
+un programme qui le demande (version 7, `XO_APP_FLOAT`). `apps/bonjour` est
 l'exemple fourni : texte, heure, boutons, lecture de `LISEZMOI.TXT`.
 
 ## Limites
@@ -162,6 +280,9 @@ l'exemple fourni : texte, heure, boutons, lecture de `LISEZMOI.TXT`.
   (voir VALIDATION.md). Les tests PC, eux, chargent des programmes et
   comparent la mémoire octet par octet, et exécutent la logique de l'exemple
   compilée pour le PC ; ils n'exécutent aucun code PowerPC.
-- Un seul programme à la fois ; pas de mémoire dynamique ; pas de protection.
+- Deux programmes ouverts au plus, un seul devant (M67, [LANCEUR.md](LANCEUR.md)).
+  Celui qui attend derrière n'a de réponse, jusqu'à son retour, que pour
+  l'heure, les attentes, ses fichiers, sa sauvegarde et sa mémoire (M69), et
+  ne lit ses fichiers que sur le support d'où il a été lancé.
 - La zone `0x00400000`–`0x007fffff` est supposée libre : le noyau n'y met
   rien, mais son contenu laissé par le chargeur XeLL n'a pas été examiné.

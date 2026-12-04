@@ -1,0 +1,21 @@
+{
+  "titre": "Contrôle de santé : minuterie, signaux, mémoire du noyau, retour au menu",
+  "etapes": [
+    {"voir": "XENONOS", "ligne": 0},
+    {"choisir": "INFORMATIONS"},
+    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "Y", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
+    {"journal": "MINUTERIE : INTERRUPTIONS EN UNE SECONDE 100$", "delai": 10},
+    {"appui": "LB", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
+    {"journal": "SIGNAL : RECUS 100 SUR 100, PERDUS 0", "delai": 10},
+    {"appui": "B", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "X", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "MEMOIRE DE LA CONSOLE"},
+    {"voir": "KO DE LIBRES, INTACTS"},
+    {"noter": "NOYAU : \\d+ KO DE LIBRES"},
+    {"appui": "B", "sur": "MEMOIRE DE LA CONSOLE", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"},
+    {"pas_dans_journal": "INTERRUPTIONS COUPEES|NUMERO INATTENDU|\\(ARRETEE\\)", "depuis": "debut"}
+  ]
+}

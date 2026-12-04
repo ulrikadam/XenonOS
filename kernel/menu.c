@@ -11,7 +11,7 @@
 
 static const char *const items[] = {
     "ESSAI DE LA MANETTE", "INFORMATIONS", "ESSAI DE L'ECRAN D'ERREUR",
-    "FICHIERS DE LA CLE USB", "FICHIERS DU DISQUE", "ESSAI DU SON", "ESSAI DU MODULE WIFI", "RESEAUX WIFI",
+    "FICHIERS DE LA CLE USB", "FICHIERS DU DISQUE", "FICHIERS DU DISQUE DUR", "ESSAI DU SON", "ESSAI DU MODULE WIFI", "RESEAUX WIFI",
     "ESSAI DU CLAVIER", "OUBLIER LES RESEAUX WIFI", "ESSAI DES COEURS",
     "ETEINDRE LA CONSOLE"
 };
@@ -72,6 +72,7 @@ static void usb_inventory(void) {
             xo_console_puts(d.kind == XO_USB_KEY ? "  CLE USB"
                             : d.kind == XO_USB_PAD ? "  MANETTE FILAIRE"
                             : d.kind == XO_USB_PAD_RECEIVER ? "  RECEPTEUR DES MANETTES"
+                            : d.kind == XO_USB_KEYBOARD ? "  CLAVIER"
                             : (d.vendor == 0x045eu && d.product == 0x0765u) ? "  MODULE WIFI (NON GERE)"
                             : "  NON GERE");
             xo_console_putc('\n');
@@ -88,7 +89,7 @@ static void show(u32 screen) {
     menu.screen = screen;
     switch (screen) {
     case XO_MENU_MAIN:
-        title("XENONOS M35");
+        title("XENONOS M97");
         for (u32 i = 0; i < ITEM_COUNT; ++i) {
             xo_console_color(i == menu.selection ? XO_TITLE : XO_WHITE);
             xo_console_puts(i == menu.selection ? "> " : "  ");
@@ -106,7 +107,7 @@ static void show(u32 screen) {
         xo_console_home();
         xo_screen_boot(menu.info.selftest_error, &menu.info.video, menu.info.msr, menu.info.pir);
         usb_inventory();
-        hint("Y : REPOS DES FILS, OUI OU NON     B : RETOUR AU MENU");
+        hint("X : MATERIEL   Y : REPOS DES FILS   B : RETOUR AU MENU");
         break;
     case XO_MENU_ASK_FAULT:
         title("ESSAI DE L'ECRAN D'ERREUR");
@@ -129,6 +130,7 @@ static void show(u32 screen) {
         break;
     case XO_MENU_KEYBOARD:
         xo_keyboard_open("ESSAI DU CLAVIER (RIEN N'EST GARDE NI TRANSMIS)", 8);
+        xo_keyboard_accents(1);
         break;
     case XO_MENU_ASK_FORGET:
         title("OUBLIER LES RESEAUX WIFI");
@@ -167,6 +169,7 @@ void xo_menu_start(const struct xo_menu_info *info) {
 }
 
 u32 xo_menu_screen(void) { return menu.screen; }
+void xo_menu_files(void) { menu.screen = XO_MENU_FILES; }
 u32 xo_menu_selection(void) { return menu.selection; }
 u32 xo_menu_private(void) {
     return menu.screen == XO_MENU_KEYBOARD || menu.screen == XO_MENU_WIFI_LIST
@@ -183,6 +186,7 @@ static u32 keyboard_keys(u32 pressed) {
          | ((pressed & XO_PAD_X) ? XO_KB_ERASE : 0)
          | ((pressed & XO_PAD_Y) ? XO_KB_PAGE : 0)
          | ((pressed & XO_PAD_START) ? XO_KB_DONE : 0)
+         | ((pressed & XO_PAD_BACK) ? XO_KB_LAYOUT : 0)
          | ((pressed & XO_PAD_B) ? XO_KB_CANCEL : 0);
 }
 
@@ -217,18 +221,21 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             menu.screen = XO_MENU_FILES;             /* Same browser, other source. */
             xo_files_open_disc();
         } else if ((pressed & XO_PAD_A) && menu.selection == 5u) {
+            menu.screen = XO_MENU_FILES;
+            xo_files_open_hard();
+        } else if ((pressed & XO_PAD_A) && menu.selection == 6u) {
             return XO_ACTION_SOUND;                  /* Stays on the menu. */
-        } else if ((pressed & XO_PAD_A) && menu.selection == 10u) {
+        } else if ((pressed & XO_PAD_A) && menu.selection == 11u) {
             menu.screen = XO_MENU_CORES;             /* The caller draws the page. */
             return XO_ACTION_CORES;
         } else if (pressed & XO_PAD_A) {
             show(menu.selection == 0 ? XO_MENU_PAD : menu.selection == 1 ? XO_MENU_INFO
                  : menu.selection == 2 ? XO_MENU_ASK_FAULT
                  : menu.selection == 3 ? XO_MENU_FILES
-                 : menu.selection == 6 ? XO_MENU_ASK_WIFI
-                 : menu.selection == 7 ? XO_MENU_ASK_SCAN
-                 : menu.selection == 8 ? XO_MENU_KEYBOARD
-                 : menu.selection == 9 ? XO_MENU_ASK_FORGET : XO_MENU_ASK_OFF);
+                 : menu.selection == 7 ? XO_MENU_ASK_WIFI
+                 : menu.selection == 8 ? XO_MENU_ASK_SCAN
+                 : menu.selection == 9 ? XO_MENU_KEYBOARD
+                 : menu.selection == 10 ? XO_MENU_ASK_FORGET : XO_MENU_ASK_OFF);
         }
         break;
     case XO_MENU_PAD:
@@ -241,7 +248,116 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         break;
     case XO_MENU_INFO:
         if (pressed & XO_PAD_Y) return XO_ACTION_REST;      /* The caller switches and says so. */
+        if (pressed & XO_PAD_X) {
+            menu.screen = XO_MENU_HARDWARE;                 /* The caller draws the page. */
+            return XO_ACTION_HARDWARE;
+        }
         if (pressed & XO_PAD_B) show(XO_MENU_MAIN);
+        break;
+    case XO_MENU_HARDWARE:
+        if (pressed & XO_PAD_X) {
+            menu.screen = XO_MENU_MEMORY;                   /* The caller draws that page. */
+            return XO_ACTION_MEMORY;
+        }
+        if (pressed & XO_PAD_START) return XO_ACTION_USB_FAST;  /* The key at high speed: the caller's page. */
+        if (pressed & XO_PAD_BACK) {
+            menu.screen = XO_MENU_POWER;                    /* The controller's page, drawn by the caller. */
+            return XO_ACTION_POWER_PAGE;
+        }
+        if (pressed & XO_PAD_LB) {
+            menu.screen = XO_MENU_GPU;                      /* The graphics chip's page, drawn by the caller. */
+            return XO_ACTION_GPU_PAGE;
+        }
+        if (pressed & XO_PAD_Y) {
+            menu.screen = XO_MENU_PROCESSOR;                /* The caller draws that page too. */
+            return XO_ACTION_IRQ_TEST;
+        }
+        if (pressed & XO_PAD_B) show(XO_MENU_INFO);
+        break;
+    case XO_MENU_PROCESSOR:
+        if (pressed & XO_PAD_X) return XO_ACTION_IRQ_TEST;  /* Measures again. */
+        if (pressed & XO_PAD_LB) return XO_ACTION_SIGNAL;   /* Thread 0 sends itself a signal (row 1, M71). */
+        if (pressed & XO_PAD_RB) {
+            menu.screen = XO_MENU_BRIDGE;                   /* The bridge's lines, read only (row 1, M74). */
+            return XO_ACTION_BRIDGE;
+        }
+        if (pressed & XO_PAD_Y) return XO_ACTION_SLEEP;     /* Sleep of the idle threads, on or off. */
+        if (pressed & XO_PAD_START) {
+            menu.screen = XO_MENU_VM;                       /* Memory protection, step by step: the caller's page. */
+            return XO_ACTION_VM_PAGE;
+        }
+        if (pressed & XO_PAD_BACK) {
+            menu.screen = XO_MENU_COPIES;                   /* Copies eight bytes at a time: the caller's page. */
+            return XO_ACTION_COPIES_PAGE;
+        }
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_HARDWARE;
+            return XO_ACTION_HARDWARE;
+        }
+        break;
+    case XO_MENU_BRIDGE:
+        if (pressed & XO_PAD_X) return XO_ACTION_BRIDGE;        /* Read again. */
+        if (pressed & XO_PAD_A) return XO_ACTION_CLOCK;         /* The clock served a second (row 1, M75). */
+        if (pressed & XO_PAD_Y) return XO_ACTION_BRIDGE_ORIENT; /* One line to thread 0, then back (M80). */
+        if (pressed & XO_PAD_LB) return XO_ACTION_HDD_LOOK;     /* The hard disk looked at, read only (M81). */
+        if (pressed & XO_PAD_RB) return XO_ACTION_HDD_IRQ;      /* The hard disk served nine commands (M82). */
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_PROCESSOR;
+            return XO_ACTION_IRQ_TEST;
+        }
+        break;
+    case XO_MENU_COPIES:
+        if (pressed & XO_PAD_X) return XO_ACTION_COPIES_TRIAL;  /* Checks, then measures. */
+        if (pressed & XO_PAD_Y) return XO_ACTION_COPIES_SWITCH; /* The old way, or the new one again. */
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_PROCESSOR;
+            return XO_ACTION_IRQ_TEST;
+        }
+        break;
+    case XO_MENU_VM:
+        if (pressed & XO_PAD_X) return XO_ACTION_VM_STEP;       /* The trial. */
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_PROCESSOR;
+            return XO_ACTION_IRQ_TEST;
+        }
+        break;
+    case XO_MENU_GPU:
+        if (pressed & XO_PAD_X) return XO_ACTION_GPU_PAGE;      /* Measures again. */
+        if (pressed & XO_PAD_Y) return XO_ACTION_GPU_SYNC;      /* Waiting for the blank, on or off. */
+        if (pressed & XO_PAD_START) return XO_ACTION_GPU_FLIP;  /* The trial of another image: the caller's. */
+        if (pressed & XO_PAD_BACK) {
+            menu.screen = XO_MENU_GPU3D;                    /* The 3D steps, drawn by the caller. */
+            return XO_ACTION_GPU3D_PAGE;
+        }
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_HARDWARE;
+            return XO_ACTION_HARDWARE;
+        }
+        break;
+    case XO_MENU_GPU3D:
+        if (pressed & XO_PAD_X) return XO_ACTION_GPU3D_STEP;    /* The step, or one more round trip. */
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_GPU;
+            return XO_ACTION_GPU_PAGE;
+        }
+        break;
+    case XO_MENU_POWER:
+        if (pressed & XO_PAD_X) return XO_ACTION_POWER_PAGE;    /* Read again. */
+        if (pressed & XO_PAD_A) return XO_ACTION_SMC;           /* Served ten seconds by interrupt (row 1, M76). */
+        if (pressed & XO_PAD_Y) return XO_ACTION_SMC_SERVE;     /* Served by interrupt, on or off (row 1, M78). */
+        if (pressed & XO_PAD_LB) return XO_ACTION_HDD_SERVE;    /* The hard disk joined to it, on or off (M84). */
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_HARDWARE;
+            return XO_ACTION_HARDWARE;
+        }
+        break;
+    case XO_MENU_MEMORY:
+        if (pressed & XO_PAD_X) return XO_ACTION_RAM_TEST;      /* Its result takes the page; B leaves it. */
+        if (pressed & XO_PAD_Y) return XO_ACTION_HEAP_TRIAL;    /* The page again, with the trial's result. */
+        if (pressed & XO_PAD_B) {
+            menu.screen = XO_MENU_HARDWARE;
+            return XO_ACTION_HARDWARE;
+        }
         break;
     case XO_MENU_CORES:
         if (pressed & XO_PAD_B) show(XO_MENU_MAIN);
@@ -250,11 +366,24 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         u32 keys = ((pressed & (XO_PAD_UP | STICK_UP)) ? XO_KEY_UP : 0)
                  | ((pressed & (XO_PAD_DOWN | STICK_DOWN)) ? XO_KEY_DOWN : 0)
                  | ((pressed & XO_PAD_A) ? XO_KEY_OK : 0)
-                 | ((pressed & XO_PAD_B) ? XO_KEY_BACK : 0);
+                 | ((pressed & XO_PAD_B) ? XO_KEY_BACK : 0)
+                 | ((pressed & (XO_PAD_LEFT | XO_PAD_LB)) ? XO_KEY_PREVIOUS : 0)
+                 | ((pressed & (XO_PAD_RIGHT | XO_PAD_RB)) ? XO_KEY_NEXT : 0)
+                 | ((pressed & XO_PAD_Y) ? XO_KEY_MAKE : 0)
+                 | ((pressed & XO_PAD_X) ? XO_KEY_FOLDERS : 0)
+                 | ((pressed & XO_PAD_START) ? XO_KEY_MENU : 0);
         u32 outcome = keys ? xo_files_input(keys) : 0;
         if (outcome == 1u) show(XO_MENU_MAIN);
         if (outcome == 2u) return XO_ACTION_RUN;     /* The caller loads and runs it. */
         if (outcome == 3u) return XO_ACTION_PICTURE; /* The caller displays it. */
+        if (outcome == 4u) return XO_ACTION_TRACK;   /* The caller plays it. */
+        if (outcome == 5u) return XO_ACTION_SOUND_FILE;
+        if (outcome == 6u) return XO_ACTION_HDD_HOME;    /* The caller writes it (M88). */
+        if (outcome == 7u) return XO_ACTION_HDD_NOTE;    /* The caller writes it (M89). */
+        if (outcome == 8u) return XO_ACTION_HDD_FOLDERS; /* The caller writes them (M90). */
+        if (outcome == 9u) return XO_ACTION_HDD_COPY;    /* The caller copies it (M92). */
+        if (outcome == 10u) return XO_ACTION_HDD_DELETE; /* The caller deletes it (M97). */
+        if (outcome == 11u) return XO_ACTION_HDD_MOVE;   /* The caller moves it (M97). */
         break;
     }
     case XO_MENU_WIFI_LIST: {

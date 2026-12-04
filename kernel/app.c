@@ -55,9 +55,19 @@ static u32 fetch(struct xo_fat *fs, const struct xo_fat_entry *file, u32 offset,
     return XO_APP_OK;
 }
 
-u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 *entry) {
+_Static_assert(!(XO_APP_SECOND & 0xffffu) && XO_APP_SECOND >= XO_APP_END, "whole pages, after the first one's");
+
+u32 xo_app_base(u32 program) { return program == 0 ? XO_APP_BASE : program < XO_PROGRAMS ? XO_APP_SECOND : 0; }
+
+static u32 tasks[XO_PROGRAMS];
+
+u32 xo_app_tasks(u32 program) { return program < XO_PROGRAMS ? tasks[program] : 0; }
+
+u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 program, u32 *entry) {
     u8 head[52u + MAX_SEGMENTS * 32u];
     struct segment load[MAX_SEGMENTS];
+    if (program >= XO_PROGRAMS) return XO_APP_BAD_ARGUMENT;
+    tasks[program] = 0;
     if (!fs || !file || !entry || file->directory) return XO_APP_BAD_ARGUMENT;
     *entry = 0;
     if (file->size < 52u + 32u || file->size > IMAGE_END - XO_APP_BASE) return XO_APP_NOT_PROGRAM;
@@ -72,12 +82,20 @@ u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 *entry) 
     if (size != 32u || !number || number > MAX_SEGMENTS || table < 52u
         || table > have || number * 32u > have - table) return XO_APP_BAD_FORMAT;
 
-    u32 count = 0;
+    /* A program without rights is linked XO_APP_USER_SHIFT higher: that is
+     * where translation shows it its memory, which is the same program
+     * area. Every one of its segments must then be up there; from here on
+     * the addresses are the memory's. */
+    u32 count = 0, shift = 0, first = 1;
     for (u32 i = 0; i < number; ++i) {
         const u8 *p = head + table + i * 32u;
         if (be32(p) != 1u) continue;                         /* Only PT_LOAD matters. */
         struct segment s = {be32(p + 4), be32(p + 12), be32(p + 16), be32(p + 20)};
         if (be32(p + 8) != s.address) return XO_APP_BAD_FORMAT;
+        if (first && s.address >= XO_APP_USER_SHIFT) shift = XO_APP_USER_SHIFT;
+        first = 0;
+        if (s.address < shift) return XO_APP_BAD_ADDRESS;
+        s.address -= shift;
         if (!s.memory_bytes || s.file_bytes > s.memory_bytes) return XO_APP_BAD_FORMAT;
         if (s.offset > file->size || s.file_bytes > file->size - s.offset) return XO_APP_BAD_FORMAT;
         /* Entirely inside the program area, below its stack; no wrap-around. */
@@ -89,6 +107,8 @@ u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 *entry) 
         load[count++] = s;
     }
     if (!count) return XO_APP_BAD_FORMAT;
+    /* One with all rights only runs where it is linked. */
+    if (program && !shift) return XO_APP_NOT_ALONE;
 
     /* The header is read from the file, so it is judged before any copy. */
     u8 header[16];
@@ -98,16 +118,19 @@ u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 *entry) 
         if (fetch(fs, file, load[k].offset, header, 16)) return XO_APP_READ_ERROR;
         found = 1;
     }
-    if (!found || be32(header) != XO_APP_MAGIC) return XO_APP_BAD_HEADER;
+    if (!found || be32(header) != (shift ? XO_APP_USER_MAGIC : XO_APP_MAGIC)) return XO_APP_BAD_HEADER;
     /* Services are only ever added: older programs keep working. */
     if (!be32(header + 4) || be32(header + 4) > XO_API_VERSION) return XO_APP_BAD_VERSION;
     u32 start = be32(header + 8), inside = 0;
+    if (start < shift) return XO_APP_BAD_HEADER;
+    start -= shift;
     for (u32 k = 0; k < count; ++k)
         if (start >= load[k].address && start - load[k].address < load[k].file_bytes) inside = 1;
     if (!inside || (start & 3u) || start < XO_APP_BASE + 16u) return XO_APP_BAD_HEADER;
 
+    u32 move = xo_app_base(program) - XO_APP_BASE;      /* From where it is linked to where it is. */
     for (u32 k = 0; k < count; ++k) {
-        u8 *memory = xo_app_memory(load[k].address, load[k].memory_bytes);
+        u8 *memory = xo_app_memory(load[k].address + move, load[k].memory_bytes);
         if (!memory) return XO_APP_BAD_ADDRESS;
         for (u32 done = 0; done < load[k].file_bytes;) {
             u32 chunk = load[k].file_bytes - done;
@@ -117,9 +140,11 @@ u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 *entry) 
         }
         for (u32 i = load[k].file_bytes; i < load[k].memory_bytes; ++i) memory[i] = 0;
         /* Instructions were written as data: publish them to the CPU. */
-        u32 first = load[k].address & ~127u;
-        xo_flush_code(first, ((load[k].address + load[k].memory_bytes + 127u) & ~127u) - first);
+        u32 from = load[k].address & ~127u;
+        xo_flush_code(from + move, ((load[k].address + load[k].memory_bytes + 127u) & ~127u) - from);
     }
-    *entry = start;
+    /* That word was zero, "reserved", before version 9. */
+    if (shift) tasks[program] = be32(header + 12) < XO_TASKS_MOST ? be32(header + 12) : XO_TASKS_MOST;
+    *entry = start + shift;                 /* XO_APP_USER_SHIFT or above: to be run without rights. */
     return XO_APP_OK;
 }

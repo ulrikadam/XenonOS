@@ -14,7 +14,10 @@ each local network interface. Standard library only.
 A datagram can be lost on the way. Since M15 a command is sent with a number
 ("#n COMMAND") and repeated until the console answers "RECU n"; the console
 carries out a given number only once, so a repeat never presses a button
-twice. --simple sends the bare command once, as before M15.
+twice (since M83 it keeps the last sixteen numbers: with only the last one,
+a copy still waiting in a busy console was carried out again after a newer
+command). Copies are sent later and later (ATTEMPT_WAITS), so that fewer pile
+up. --simple sends the bare command once, as before M15.
 """
 import argparse
 import os
@@ -23,7 +26,8 @@ import sys
 import time
 
 LOG_PORT, COMMAND_PORT = 3600, 3601
-ATTEMPTS, ATTEMPT_SECONDS = 6, 0.6
+ATTEMPT_WAITS = (0.6, 1.0, 1.5, 2.0, 2.5, 3.0)    # Seconds before each copy is sent again (M83).
+ATTEMPTS, ATTEMPT_SECONDS = len(ATTEMPT_WAITS), ATTEMPT_WAITS[0]
 SEQUENCES, REORDER_SECONDS = 100000, 0.4
 
 
@@ -142,7 +146,7 @@ def main():
                     continue
                 attempts += 1
                 send("#%d %s" % (number, args.command))
-                next_attempt = time.monotonic() + ATTEMPT_SECONDS
+                next_attempt = time.monotonic() + ATTEMPT_WAITS[attempts - 1]
             try:
                 data, sender = sock.recvfrom(2048)
             except socket.timeout:

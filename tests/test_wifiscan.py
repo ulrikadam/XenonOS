@@ -353,7 +353,7 @@ class ScanTests(unittest.TestCase):
             ">" + self.row("Maison-Test", 6, 48, "WPA2")[1:], self.row("Bureau 2", 6, 55, "WPA2"),
             self.row("Invites", 11, 60, "OUVERT"), self.row("(NOM CACHE)", 9, 62, "WPA"),
             self.row("atelier", 1, 71, "WPA"), self.row("vieux routeur", 13, 83, "WEP"),
-            self.row("caf?? du coin", 4, 90, "OUVERT"),
+            self.row("caf\xc3? du coin", 4, 90, "OUVERT"),
             "ECOUTE SEULE : LE MODULE N'A RIEN EMIS.", "CROIX : CHOISIR   A : SE CONNECTER   X : ESSAI SANS MOT DE PASSE",
             "B : RETOUR AU MENU"])
         self.assertTrue(all(len(line) <= 64 for line in self.lines()))

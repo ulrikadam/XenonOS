@@ -54,6 +54,75 @@ Ces durées sont des estimations, pas des mesures.
 
 - Rapporté fonctionnel sur la console le 29 novembre 2026 pour la mire (voir
   VALIDATION.md) ; les durées ci-dessus restent des estimations.
-- Pas de JPEG ni de PNG : leur décodage est bien plus lourd.
+- Les BMP sont lus ligne par ligne ; les PNG et JPEG autrement, voir
+  ci-dessous.
 - Une seule image en mémoire du noyau à la fois ; pas de zoom ni de
   déplacement dans une image réduite.
+
+## PNG et JPEG (M38)
+
+Depuis M38 l'explorateur ouvre aussi les fichiers `.PNG`, `.JPG`, `.JPEG`
+et `.JPE`, sur la clé, un disque ou le disque dur. C'est le contenu du
+fichier qui décide du décodeur, pas son nom.
+
+Un BMP se lit ligne par ligne. Un PNG ou un JPEG, non : il faut le
+fichier entier, puis de la place pour l'image décompressée. Trois zones
+de mémoire fixes leur sont réservées, loin au-dessus du noyau, de ses
+programmes et de ses images :
+
+| Zone | Adresse | Taille | Contenu |
+| --- | --- | --- | --- |
+| Fichier | `0x02000000` | 32 Mo | le fichier tel qu'il est sur le support |
+| Travail | `0x04000000` | 64 Mo | données du PNG avant le dernier calcul |
+| Image | `0x08000000` | 128 Mo | l'image, quatre octets par point |
+
+Déroulement (`view_picture` dans `kernel/main.c`) :
+
+1. le fichier est lu par morceaux de 32 Ko, avec un pourcentage à
+   l'écran ; B arrête ;
+2. le décodage est confié à **un autre fil du processeur** quand il y en a
+   un de libre (`xo_smp_run`) : la manette, le réseau et l'horloge
+   continuent pendant ce temps ;
+3. l'image est dessinée, centrée, agrandie d'un facteur entier (jusqu'à
+   4) ou réduite d'un facteur entier ; réduite, chaque point de l'écran
+   est la **moyenne** du carré de points qu'il remplace ;
+4. B revient à la liste.
+
+Le journal donne le temps de lecture et le temps de décodage, en
+millisecondes.
+
+### Ce qui est lu
+
+- **PNG** (`kernel/png.c`, avec sa propre décompression « deflate ») :
+  gris, gris avec transparence, couleur, couleur avec transparence,
+  palette ; 1, 2, 4, 8 ou 16 bits (de 16 bits, seule la moitié forte est
+  gardée). La transparence est posée sur du noir.
+- **JPEG** (`kernel/jpeg.c`) : le JPEG ordinaire, dit « de base », en gris
+  ou en couleur, avec les réductions de couleur habituelles (4:4:4,
+  4:2:2, 4:2:0) et les marqueurs de reprise. C'est ce que produisent les
+  appareils photo.
+
+### Ce qui n'est pas lu
+
+- JPEG **progressif** (fréquent sur le web), JPEG à quatre couleurs
+  d'imprimerie, PNG **entrelacé** : refusés avec un message. Les
+  réenregistrer en JPEG ou PNG ordinaire.
+- Plus de 32 Mo de fichier, plus de 8192 points de côté, ou plus de
+  32 millions de points : refusé. Un PNG en couleur avec transparence
+  est limité à 16 millions de points environ par la zone de travail.
+- L'orientation notée par les appareils photo n'est pas suivie : une
+  photo prise téléphone debout s'affiche couchée.
+- Dans un JPEG à couleur réduite, la couleur est répétée d'un point à
+  l'autre au lieu d'être adoucie : les bords très colorés sont un peu
+  moins fins qu'avec un logiciel de PC (sur la mire d'exemple, 1,5 % des
+  points diffèrent visiblement de la référence).
+- GIF, WebP, TIFF : non.
+
+### Sûreté
+
+Un fichier image est une donnée qui ne mérite aucune confiance. Les deux
+décodeurs vérifient chaque longueur et chaque indice avant de s'en
+servir, refusent d'écrire au-delà de la place qu'on leur donne, et
+s'arrêtent sur un fichier incohérent. Les tests leur donnent des milliers
+de fichiers abîmés au hasard et vérifient qu'aucun octet n'est écrit hors
+des zones prévues.

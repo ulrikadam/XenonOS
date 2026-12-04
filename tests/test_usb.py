@@ -107,7 +107,9 @@ class UsbTests(unittest.TestCase):
             # All 32 periodic slots lead to one skipped, empty endpoint.
             table = self.sim.get32s(device.hcca, 32)
             self.assertEqual(set(table), {device.hcca + 256})
-            self.assertEqual(self.sim.get32s(device.hcca + 256, 4), (0x4000, 0, 0, 0))
+            # ...which leads to the keyboard's own skipped endpoint, the end of the list.
+            self.assertEqual(self.sim.get32s(device.hcca + 256, 4), (0x4000, 0, 0, device.hcca + 2304))
+            self.assertEqual(self.sim.get32s(device.hcca + 2304, 4), (0x4000, 0, 0, 0))
             self.assertEqual(device.fminterval & 0x3fff, 0x2edf)
             self.assertEqual(device.fminterval >> 31, 0)       # Toggled from 1.
             self.assertEqual((device.fminterval >> 16) & 0x7fff, (0x2edf - 210) * 6 // 7)
@@ -163,6 +165,7 @@ class UsbTests(unittest.TestCase):
 
     def test_halt_timeout_stops_before_reset(self):
         self.sim.devices[EHCI[0]].sts = 0
+        self.sim.devices[EHCI[0]].never_halts = True
         self.lib.xo_usb_start()
         self.assertEqual(self.lines()[0], "EHCI0 ECHEC DE LA REMISE A ZERO")
         self.assertFalse(any(a == EHCI[0] + 0x20 and v & 2 for a, v, t in self.sim.writes))
@@ -401,7 +404,7 @@ class UsbTests(unittest.TestCase):
         self.lib.xo_usb_poll()
         self.assertEqual(self.lines()[-2:], ["MANETTE DEBRANCHEE", "USB1 PORT 4 : DEBRANCHE"])
         self.assertIsNone(self.pad())
-        self.assertEqual(self.sim.get32(POOL_BUS + BLOCK + 256 + 12), 0)
+        self.assertEqual(self.sim.get32(POOL_BUS + BLOCK + 256 + 12), POOL_BUS + BLOCK + 2304)   # Back to the list's end.
         self.assertEqual(self.frames(3), [0, 0, 0])
         fresh = wired_pad()
         hub.plug(0, fresh)

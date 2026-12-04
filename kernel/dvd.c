@@ -8,7 +8,7 @@
  * without the reset XeLL does.
  *
  * Read only, by construction: the only packets ever sent are INQUIRY (12),
- * REQUEST SENSE (03) and READ (28). There is no command here that writes a
+ * REQUEST SENSE (03), READ (28), READ TOC (43) and READ CD (BE). There is no command here that writes a
  * disc, changes a drive setting or sends the drive a key, and no access to
  * the neighbouring controller of the internal hard disk (0xea001300).
  * Every wait is bounded.
@@ -83,6 +83,29 @@ static u32 answer(u8 *out, u32 bytes, u32 limit_ms) {
     return XO_DVD_OK;
 }
 
+/* An answer whose length the drive decides, up to `room` bytes (a multiple
+ * of 4): the drive says how many bytes it offers before handing them over.
+ * Returns the number of bytes taken, 0 on any failure. */
+static u32 answer_some(u8 *out, u32 room) {
+    if (wait(BUSY | READY, READY, 5000)) return 0;
+    if (xo_mmio_read8(STATUS) & FAILED) {
+        last.error = xo_mmio_read8(ERROR);
+        return 0;
+    }
+    if (wait(BUSY | REQUEST, REQUEST, 5000)) return 0;
+    u32 offered = xo_mmio_read8(MIDDLE) | (xo_mmio_read8(HIGH) << 8);
+    if (!offered || offered > room) offered = room;
+    offered = (offered + 3u) & ~3u;
+    for (u32 i = 0; i < offered; i += 4u) {
+        u32 word = xo_mmio_read32be(DATA);
+        out[i] = (u8)(word >> 24);
+        out[i + 1u] = (u8)(word >> 16);
+        out[i + 2u] = (u8)(word >> 8);
+        out[i + 3u] = (u8)word;
+    }
+    return (xo_mmio_read8(STATUS) & FAILED) ? 0 : offered;
+}
+
 /* Why the last packet was refused: key << 16 | code << 8 | qualifier, or
  * 0xffffffff when the drive does not say. */
 static u32 sense(void) {
@@ -150,6 +173,59 @@ u32 xo_dvd_read(u32 sector, u8 *out) {
         xo_delay_ms(500);
     }
     return last.outcome = XO_DVD_NOT_READY;
+}
+
+u32 xo_dvd_toc(struct xo_dvd_toc *out) {
+    /* Format 0, addresses as sector numbers, from the first track on. */
+    static const u8 command[12] = {0x43, 0, 0, 0, 0, 0, 0, 0x03, 0x24};
+    static u8 data[804];                    /* 4 + 100 entries of 8 bytes. */
+    if (!out) return XO_DVD_REFUSED;
+    out->tracks = 0;
+    if (!last.present && xo_dvd_probe()) return last.outcome;
+    for (u32 attempt = 0; attempt < 20u; ++attempt) {
+        u32 code = packet(command);
+        if (code) return last.outcome = code;
+        u32 got = answer_some(data, sizeof(data));
+        if (got >= 12u) {
+            /* Two bytes of length, first and last track, then per track:
+             * a kind byte (bit 2: data, not sound), its number, its start.
+             * Number 0xAA closes the list: the end of the last track. */
+            u32 listed = (((u32)data[0] << 8) | data[1]) + 2u;
+            if (listed > got) listed = got;
+            for (u32 at = 4; at + 8u <= listed; at += 8u) {
+                u32 start = ((u32)data[at + 4u] << 24) | ((u32)data[at + 5u] << 16)
+                          | ((u32)data[at + 6u] << 8) | data[at + 7u];
+                if (out->tracks && start < out->start[out->tracks - 1u]) break;     /* Not in order: damaged. */
+                out->start[out->tracks] = start;
+                if (data[at + 2u] == 0xaau) return last.outcome = out->tracks ? XO_DVD_OK : XO_DVD_REFUSED;
+                if (out->tracks >= XO_DVD_TRACKS) break;                            /* More than a CD can hold. */
+                out->data[out->tracks] = (data[at + 1u] & 0x04u) != 0;
+                out->tracks++;
+            }
+            out->tracks = 0;                /* No closing entry: not believed. */
+            return last.outcome = XO_DVD_REFUSED;
+        }
+        last.sense = sense();
+        u32 key = last.sense >> 16, reason = (last.sense >> 8) & 0xffu;
+        if (key == 2u && reason == 0x3au) return last.outcome = XO_DVD_NO_DISC;
+        if (!((key == 2u && reason == 0x04u) || key == 6u)) return last.outcome = XO_DVD_REFUSED;
+        last.retries++;
+        xo_delay_ms(500);
+    }
+    return last.outcome = XO_DVD_NOT_READY;
+}
+
+u32 xo_dvd_read_audio(u32 sector, u8 *out) {
+    /* Any kind of sector, user data only: on an audio CD, 2352 bytes of sound. */
+    u8 command[12] = {0xbe, 0, (u8)(sector >> 24), (u8)(sector >> 16), (u8)(sector >> 8), (u8)sector,
+                      0, 0, 1, 0x10, 0, 0};
+    if (!out) return XO_DVD_REFUSED;
+    if (!last.present && xo_dvd_probe()) return last.outcome;
+    u32 code = packet(command);
+    if (!code) code = answer(out, XO_DVD_AUDIO_BYTES, 5000);
+    if (code == XO_DVD_REFUSED) last.sense = sense();
+    if (!code) last.reads++;
+    return last.outcome = code;
 }
 
 const struct xo_dvd_report *xo_dvd_report(void) { return &last; }

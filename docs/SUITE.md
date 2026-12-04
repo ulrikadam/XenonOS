@@ -1,11 +1,16 @@
 # La suite : étude et proposition (30 novembre 2026)
 
+> Depuis M60, la fenêtre du noyau est de 3 Mo et non plus de 1 Mo
+> ([MEMOIRE.md](MEMOIRE.md)).
+
 > Depuis cette étude : M30 (police complète, image cachée) et M31 (dessin
 > réparti sur les fils) sont écrits. La bascule d'image par le registre de
 > la puce graphique, elle, n'est pas faite : M30 recopie l'image cachée à
 > l'écran sans toucher à la puce. M32 (lecteur de disque en lecture seule)
 > est écrit aussi : voir [DISQUE.md](DISQUE.md). M34 (lanceur) est écrit,
 > sans le volet système du bouton guide : voir [LANCEUR.md](LANCEUR.md).
+> M35 a ajouté ce volet et le repos des fils ; M36, les CD audio et le
+> disque dur en lecture seule ([DISQUE-DUR.md](DISQUE-DUR.md)).
 
 Ce document n'est pas un jalon : rien de ce qui suit n'est écrit ni essayé.
 C'est une étude des sources disponibles et une proposition d'ordre, faite à

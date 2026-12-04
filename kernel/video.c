@@ -76,16 +76,19 @@ static const u8 small[26][8] = {
     {0,0,17,17,17,15,1,14}, {0,0,31,2,4,8,31,0}
 };
 
-/* Accented small letters of French (ISO 8859-1 codes): the letter above,
- * with its two top rows replaced by the accent, or a cedilla below. */
-enum { GRAVE, ACUTE, CIRCUMFLEX, DIAERESIS, CEDILLA };
+/* Accented small letters (ISO 8859-1 codes): the letter above, with its
+ * two top rows replaced by the accent, or a cedilla below. */
+enum { GRAVE, ACUTE, CIRCUMFLEX, DIAERESIS, TILDE, CEDILLA };
 static const struct { u8 code; char base; u8 accent; } accented[] = {
     {0xe0, 'a', GRAVE}, {0xe2, 'a', CIRCUMFLEX}, {0xe4, 'a', DIAERESIS}, {0xe7, 'c', CEDILLA},
     {0xe8, 'e', GRAVE}, {0xe9, 'e', ACUTE}, {0xea, 'e', CIRCUMFLEX}, {0xeb, 'e', DIAERESIS},
     {0xee, 'i', CIRCUMFLEX}, {0xef, 'i', DIAERESIS}, {0xf4, 'o', CIRCUMFLEX}, {0xf6, 'o', DIAERESIS},
-    {0xf9, 'u', GRAVE}, {0xfb, 'u', CIRCUMFLEX}, {0xfc, 'u', DIAERESIS}
+    {0xf9, 'u', GRAVE}, {0xfb, 'u', CIRCUMFLEX}, {0xfc, 'u', DIAERESIS},
+    {0xe1, 'a', ACUTE}, {0xe3, 'a', TILDE}, {0xec, 'i', GRAVE}, {0xed, 'i', ACUTE}, {0xf1, 'n', TILDE},
+    {0xf2, 'o', GRAVE}, {0xf3, 'o', ACUTE}, {0xf5, 'o', TILDE}, {0xfa, 'u', ACUTE}, {0xfd, 'y', ACUTE},
+    {0xff, 'y', DIAERESIS}
 };
-static const u8 accents[4][2] = {{8, 4}, {2, 4}, {4, 10}, {10, 0}};
+static const u8 accents[5][2] = {{8, 4}, {2, 4}, {4, 10}, {10, 0}, {9, 22}};
 
 /* Original punctuation, same 5x7 convention. Unknown characters draw a box. */
 static const struct { char ch; u8 rows[7]; } marks[] = {
@@ -100,14 +103,21 @@ static const struct { char ch; u8 rows[7]; } marks[] = {
     {'[', {14,8,8,8,8,8,14}}, {'\\', {16,16,8,4,2,1,1}}, {']', {14,2,2,2,2,2,14}},
     {'^', {4,10,17,0,0,0,0}}, {'`', {8,4,2,0,0,0,0}}, {'{', {2,4,4,8,4,4,2}},
     {'|', {4,4,4,4,4,4,4}}, {'}', {8,4,4,2,4,4,8}}, {'~', {0,0,8,21,2,0,0}},
-    {(char)0xb0, {6,9,9,6,0,0,0}}, {(char)0xab, {0,5,10,20,10,5,0}}, {(char)0xbb, {0,20,10,5,10,20,0}}
+    {(char)0xb0, {6,9,9,6,0,0,0}}, {(char)0xab, {0,5,10,20,10,5,0}}, {(char)0xbb, {0,20,10,5,10,20,0}},
+    /* Signs of the other keyboards of Europe. */
+    {(char)0xa1, {4,0,4,4,4,4,4}}, {(char)0xbf, {4,0,4,8,16,17,14}}, {(char)0xa3, {6,9,8,28,8,8,31}},
+    {(char)0xa7, {14,16,14,17,14,1,14}}, {(char)0xb2, {12,18,4,8,30,0,0}}, {(char)0xb3, {28,2,12,2,28,0,0}},
+    {(char)0xb5, {0,17,17,17,25,22,16}}, {(char)0xac, {0,0,31,1,1,0,0}}, {(char)0xa6, {4,4,4,0,4,4,4}},
+    {(char)0xa4, {0,17,14,10,14,17,0}}, {(char)0xb7, {0,0,0,4,0,0,0}}, {(char)0xba, {6,9,9,6,0,15,0}},
+    {(char)0xaa, {6,1,7,9,7,0,15}}, {(char)0xb4, {2,4,8,0,0,0,0}}, {(char)0xa8, {10,0,0,0,0,0,0}},
+    {(char)0xdf, {12,18,18,22,17,17,22}}
 };
 
 /* Row 0 to 7 of a character; row 7 is below the base line. */
 static u8 glyph(char character, u32 row) {
     u8 ch = (u8)character;
     if (ch >= 'a' && ch <= 'z') return small[ch - 'a'][row];
-    if (ch >= 0xc0 && ch <= 0xdf) {         /* Accented capitals: drawn without the accent. */
+    if (ch >= 0xc0 && ch <= 0xde) {         /* Accented capitals: drawn without the accent. */
         for (u32 i = 0; i < sizeof(accented) / sizeof(accented[0]); ++i)
             if (accented[i].code == ch + 0x20u) ch = (u8)(accented[i].base - 'a' + 'A');
     }
@@ -126,9 +136,11 @@ static u8 glyph(char character, u32 row) {
 
 u32 xo_video_printable(u32 code) {
     if (code >= ' ' && code <= '~') return 1;
-    if (code == 0xb0u || code == 0xabu || code == 0xbbu) return 1;
+    if (code < 0xa0u || code > 0xffu) return 0;
+    for (u32 i = 0; i < sizeof(marks) / sizeof(marks[0]); ++i)
+        if ((u8)marks[i].ch == code) return 1;
     for (u32 i = 0; i < sizeof(accented) / sizeof(accented[0]); ++i)
-        if (accented[i].code == code || accented[i].code == code + 0x20u) return 1;
+        if (accented[i].code == code || (code <= 0xdeu && accented[i].code == code + 0x20u)) return 1;
     return 0;
 }
 

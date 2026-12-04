@@ -1,5 +1,4104 @@
 # Validation — 29 et 30 novembre 2026
 
+## Jalon M97 (le menu : effacer, déplacer, choisir le dossier d'une copie) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« ok pour tout », une touche
+pour choisir un autre dossier avant la copie, puis « Oui, écris M97 »).
+Dans `XENONOS` sur le disque dur, START ouvre EFFACER ou DÉPLACER VERS…,
+puis la confirmation ; sur la confirmation d'une copie, X choisit un autre
+dossier de `XENONOS` ([DISQUE-DUR.md](DISQUE-DUR.md)). Aucune nouvelle
+commande au disque dur. La réserve passe à **1 839 Ko** ; les six
+programmes sont identiques.
+
+1101 tests passent sur PC, dont 13 nouveaux : le menu de bout en bout
+sur le disque simulé, octet par octet (effacer un fichier, un dossier vide,
+refuser un dossier plein, déplacer puis ramener, un nom déjà pris, un
+disque qui refuse, B à chaque étape), la copie vers un dossier choisi, la
+règle des essais à distance (jamais START dans les pages des fichiers).
+Pendant l'écriture, un essai a trouvé un défaut, corrigé avant tout essai
+sur la console : dans la liste pour déplacer, la première ligne s'affichait
+toujours « XENONOS », même quand `XENONOS` en était retiré (le fichier y
+étant déjà) ; `XENONOS` est maintenant reconnu par sa grappe.
+
+**Console : réussi le 4 décembre 2026, par l'utilisateur** (sur la clé
+XENONOS, relu identique ; M97 contient aussi M95 et M96) :
+
+- une copie de la clé vers un autre dossier, choisi avec X : « COPIE
+  FAITE », le fichier dans ce dossier ;
+- ce fichier déplacé avec START : « FICHIER DEPLACE » ;
+- puis effacé avec START : « EFFACE DU DISQUE DUR » ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Le journal n'a reçu aucune ligne pendant l'essai (la console n'était
+sans doute pas reliée au réseau) : les codes et les secteurs écrits n'ont
+pas été vus depuis le PC, seulement les écrans, par l'utilisateur. Noyau
+gardé sur le PC (`XenonOS-m97-xenon.elf`).
+
+## Jalon M96 (effacer et déplacer dans XENONOS) : tests PC
+
+Demandé par l'utilisateur le 4 décembre 2026 (« on ne sait pas encore
+supprimer et déplacer un fichier du hdd », puis « ok pour tout »). Le code
+d'écriture sait effacer un fichier ou un dossier vide, et déplacer un
+fichier, à l'intérieur de `XENONOS` seulement
+([DISQUE-DUR.md](DISQUE-DUR.md)). Rien dans le noyau ne s'en sert encore :
+le menu est l'étape M97. La réserve passe à **1 851 Ko** ; les six
+programmes sont identiques.
+
+1088 tests passent sur PC, dont 11 nouveaux pour le code d'écriture
+(effacer, déplacer, refus, chaînes abîmées, deux entrées sur une chaîne,
+une chaîne changée entre-temps, le courant coupé à chaque écriture) et
+12 défauts volontaires de plus, chacun vu par l'essai prévu.
+
+**Console : non testé**, et rien à y essayer : le noyau ne s'en sert pas
+encore. Noyau gardé sur le PC (`XenonOS-m96-xenon.elf`), pas copié sur la
+clé.
+
+## Jalon M95 (113 extensions rangées par genre) : tests PC
+
+Demandé par l'utilisateur le 4 décembre 2026 (« oui ajoute une multitude
+d'extensions »), après M94 : un son `.m4a` était allé dans `XENONOS` et non
+dans `MUSIQUE`. La copie range maintenant 113 extensions dans IMAGES,
+MUSIQUE, VIDEOS et TEXTES ([DISQUE-DUR.md](DISQUE-DUR.md)). Rien d'autre ne
+change. La réserve passe à **1 856 Ko** ; les six programmes sont
+identiques.
+
+1077 tests passent sur PC : chaque extension, en majuscules, en
+minuscules et dans un nom avec espaces, va dans son dossier ; une double
+extension prend la dernière ; une archive ou une image de disque reste dans
+`XENONOS`.
+
+**Console : non testé.** Noyau gardé sur le PC (`XenonOS-m95-xenon.elf`),
+pas copié sur la clé.
+
+## Jalon M94 (une grappe par commande) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, annonce M94 », « Oui,
+écris M94 »). Le pilote lit et écrit jusqu'à 32 secteurs par commande,
+comme libxenon ; pendant une copie, chaque grappe pleine est écrite en une
+commande et relue en une autre ([DISQUE-DUR.md](DISQUE-DUR.md)). La
+réserve passe à **1 860 Ko** (1 876 avant : le tampon de relecture) ; les
+six programmes sont identiques.
+
+1077 tests passent sur PC (1075 avant). Cinq défauts volontaires de
+plus pour le pilote (la porte pour plusieurs secteurs, la fin de la plage,
+plus de 32 secteurs, une demande comptée par commande au lieu de par
+secteur, et celui de la demande de données, revu) et un pour le code
+d'écriture (une grappe pas relue), tous vus.
+
+**Console : réussi le 4 décembre 2026, par l'utilisateur**, la clé à l'avant
+(vitesse normale, sur le contrôleur du wifi) :
+
+- un son M4A de 6 017 284 octets : « COPIE FAITE, 12148 SECTEURS ECRITS
+  EN 13 S », « **467 KO/S** ECRITS, ATTENTES 42195, ETATS LUS 203958,
+  PAUSES 306 » : **40 % plus vite** qu'avec M93 (335 Ko/s) ;
+- 3,5 attentes par secteur au lieu de 6,3, et 4,8 lectures de l'état par
+  attente au lieu de 45 : **l'attente du disque n'est presque plus
+  rien**. Le reste : les mots de données passés un à un (écriture et
+  relecture), et la lecture de la clé elle-même, à l'avant en vitesse
+  normale (environ 700 Ko/s mesurés en M43B), qui freine sans doute
+  maintenant le plus ;
+- chaque grappe a été relue identique (sinon la copie se serait arrêtée).
+  Le fichier ne s'ouvre pas dans XenonOS : c'est un M4A, que XenonOS ne
+  sait pas lire ; et il est allé dans `XENONOS` et non dans `MUSIQUE`,
+  car M4A manque à la liste des sons ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Noyau gardé sur le PC (`XenonOS-m94-xenon.elf`).
+
+## Jalon M93 (le wifi qui ne bloque plus, la copie mesurée) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce M93 », « ok
+pour tout »), après les deux essais de M92. Deux corrections :
+
+- **le wifi** : une ligne du journal n'attend plus que 200 ms par envoi, et
+  après 5 envois ratés de suite la liaison est déclarée perdue, au lieu de
+  coûter jusqu'à deux secondes par ligne jusqu'au redémarrage
+  ([WIFI.md](WIFI.md)) ;
+- **le disque dur** : 20 000 lectures de l'état avant la première pause
+  d'une milliseconde (2 000 avant), et les attentes comptées ; le journal
+  dit la vitesse de chaque copie ([DISQUE-DUR.md](DISQUE-DUR.md)).
+
+Aucune écriture nouvelle dans le matériel, aucune commande nouvelle. La
+réserve reste à **1 876 Ko** ; les six programmes sont identiques.
+
+1075 tests passent sur PC (1072 avant), dont un module wifi simulé qui
+cesse de prendre les paquets et un disque simulé lent (les attentes
+comptées).
+
+**Console : essayé le 3 décembre 2026, par l'utilisateur, la clé à l'avant**
+(sur le contrôleur du wifi, en vitesse normale), le câble branché une fois
+XenonOS à l'écran :
+
+- **la navigation et la lecture sont restées rapides**, pendant et après
+  les copies (vu par l'utilisateur) ; le journal a continué, sans perte
+  de la liaison wifi (ces copies ont duré 15 et 20 s ; celle de M92 avait
+  fait tomber le wifi après une minute) ;
+- une vidéo de 82 Mo vers `VIDEOS`, **arrêtée par B** après 20 s (vu par
+  l'utilisateur) ;
+- un son de 4 988 010 octets vers `MUSIQUE` : « COPIE FAITE, 10068
+  SECTEURS ECRITS EN 15 S », « **335 KO/S** ECRITS, ATTENTES 63270, ETATS
+  LUS 2873820, PAUSES 302 ».
+
+Ce que disent les compteurs : 6,3 attentes par secteur, 45 lectures de
+l'état par attente, et seulement 302 pauses d'une milliseconde (0,3 s
+sur 15) : **les pauses n'étaient pas le frein**. Le temps passe à attendre
+que le disque réponde à chaque commande et à faire passer les 512
+octets mot par mot, deux fois par secteur (l'écriture et la relecture).
+Le tableau de bord Xbox : pas encore regardé.
+
+Noyau gardé sur le PC (`XenonOS-m93-xenon.elf`).
+
+## Jalon M92 (l'écriture sur le disque dur, étape 4b : copier depuis la clé USB) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce M92 », « Oui,
+écris M92 »). Dans les fichiers de la clé USB, Y puis A copient le fichier
+choisi dans le dossier de son genre, par morceaux, avec la progression ;
+B arrête et rend tout ; jamais un `.SAV` ([DISQUE-DUR.md](DISQUE-DUR.md)).
+La réserve passe à **1 876 Ko** (1 948 avant : 64 Kio de tampon et le
+code) ; les six programmes sont identiques.
+
+1072 tests passent sur PC (1060 avant), dont douze nouveaux dans
+`tests/test_hdd_write.py` (clé et disque simulés) et la règle des essais à
+distance (jamais Y sur les fichiers de la clé).
+
+**Console : essayé le 3 décembre 2026, par l'utilisateur ; la copie
+marche, une lenteur reste à comprendre :**
+
+- Un son WAV de 43 536 378 octets copié vers `XENONOS/MUSIQUE` (journal :
+  « COPIE CONFIRMEE VERS XENONOS/MUSIQUE »). L'écran a dit « COPIE
+  FAITE. » ; le fichier est dans le dossier et se lit (vu par
+  l'utilisateur). Le tableau de bord Xbox : profil, sauvegardes et jeux
+  intacts.
+- Vitesse : 53 573 commandes du disque dans la première minute, soit
+  environ 12,6 Mo écrits en 36 s : **à peu près 350 Ko par seconde**
+  (deux commandes par secteur : l'écriture et la relecture).
+- **Le journal s'est arrêté au milieu de la copie** (dernière ligne à
+  23 h 11 min 38 s, la fin de la copie jamais reçue), et **tout est resté
+  lent jusqu'au redémarrage** : la navigation, et la lecture du WAV
+  saccadée. Après le redémarrage, lecture et navigation rapides. Piste
+  probable, pas vérifiée : le wifi, qui porte le journal, est sur le
+  même contrôleur USB que la clé ; la copie l'a peut-être fait tomber, et
+  le noyau continuerait d'essayer d'envoyer le journal.
+- B pendant la copie : pas encore essayé sur la console.
+
+**Deuxième essai, le même soir, la clé sur une prise arrière** (seule sur
+le premier contrôleur, déjà en haute vitesse : 13 Mo/s en lecture, mesuré
+ensuite par START) :
+
+- un son de 10 127 997 octets vers `MUSIQUE` : « COPIE FAITE », 20 433
+  secteurs écrits en 32 s, soit **environ 310 Ko par seconde** ;
+- une image de 451 682 octets vers `IMAGES` : faite en moins d'une
+  seconde (925 secteurs) ;
+- une vidéo de 372 930 990 octets vers `VIDEOS`, **arrêtée par B** après
+  25 s : « COPIE ARRETEE PAR B, TOUT RENDU » (14 395 secteurs écrits puis
+  rendus) ;
+- le journal ne s'est pas coupé ; **navigation et lecture restées rapides**
+  (vu par l'utilisateur) ; le tableau de bord Xbox : profil, sauvegardes et
+  jeux intacts.
+
+Ce que cela montre : la lenteur du premier essai venait du contrôleur USB
+partagé entre la clé à l'avant et le wifi (le noyau attend jusqu'à 1 s
+par envoi wifi et ne coupe jamais la liaison) ; et la copie est limitée
+**par le disque dur**, pas par la clé : environ 0,75 ms par commande, deux
+commandes par secteur (l'écriture et la relecture).
+
+Noyau gardé sur le PC (`XenonOS-m92-xenon.elf`). L'essai est fait par l'utilisateur lui-même.
+
+## Jalon M91 (l'écriture sur le disque dur, étape 4b : écrire par morceaux, sur le PC) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce M91 », « Oui,
+écris M91 »). `kernel/fatx_write.c` sait écrire un fichier par morceaux
+(commencer, ajouter grappe par grappe, finir, arrêter en rendant tout),
+avec la clôture en plages ([DISQUE-DUR.md](DISQUE-DUR.md)). Rien dans le
+noyau ne l'appelle encore. La réserve passe à **1 948 Ko** (1 960 avant) ;
+les six programmes sont identiques.
+
+1060 tests passent sur PC (1047 avant), dont treize nouveaux dans
+`tests/test_fatx_write.py`, avec la coupure de courant à chacune des 133
+écritures d'un fichier et **sept défauts volontaires de plus**, tous vus :
+grappes pas rendues, rendues sous une fiche, chaîne pas reliée, grappe
+occupée prise, secteur neuf pas relu, place pas relue libre, morceau après
+un morceau court.
+
+**Console : rien à essayer.** Le noyau M91 ne change rien de visible ;
+M90 reste sur la clé.
+
+## Jalon M90 (l'écriture sur le disque dur, étape 4a : quatre dossiers) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce l'étape 4 »,
+« Oui, écris M90 »). Dans le dossier `XENONOS` du disque dur, X puis A
+créent IMAGES, MUSIQUE, VIDEOS et TEXTES, ceux qui n'y sont pas encore,
+derrière les mêmes verrous et la même clôture ([DISQUE-DUR.md](DISQUE-DUR.md)).
+La réserve reste à **1 960 Ko** ; les six programmes sont identiques.
+
+1047 tests passent sur PC (1043 avant), dont quatre nouveaux dans
+`tests/test_hdd_write.py` : les quatre créés par le vrai menu, la partition
+comparée octet par octet ; déjà là, disque qui refuse, racine : rien ne
+change. `scripts/essai.py` : ni X ni Y sur les pages du disque dur.
+
+**Console : réussi le 3 décembre 2026, par l'utilisateur lui-même** :
+
+- X puis A dans `XENONOS` ; le journal : « ECRITURE CONFIRMEE, DOSSIERS
+  IMAGES MUSIQUE VIDEOS TEXTES », puis « DOSSIERS CREES 4, DEJA LA 0,
+  **136 SECTEURS ECRITS** », aucune erreur.
+- Le disque relu aussitôt et au démarrage suivant, sans erreur.
+- Les quatre dossiers et `BONJOUR.TXT` sont dans `XENONOS`, et X n'est
+  plus proposé (vu par l'utilisateur).
+- **Le tableau de bord Xbox** : profil, sauvegardes et jeux sont tous là
+  (vu par l'utilisateur).
+
+Noyau gardé sur le PC (`XenonOS-m90-xenon.elf`). L'essai est fait par l'utilisateur lui-même.
+
+## Jalon M89 (l'écriture sur le disque dur, étape 3 : BONJOUR.TXT, relu) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce l'étape 3 »,
+« Oui, écris M89 »). Dans le dossier `XENONOS` du disque dur, Y puis A
+écrivent `BONJOUR.TXT` (qui dit qu'il vient de XenonOS M89, et quand),
+derrière les mêmes verrous et la même clôture, puis XenonOS le relit par
+son lecteur ordinaire et le compare octet par octet
+([DISQUE-DUR.md](DISQUE-DUR.md)). La réserve passe à **1 960 Ko** ; les six
+programmes sont identiques.
+
+1043 tests passent sur PC (1039 avant), dont quatre nouveaux dans
+`tests/test_hdd_write.py` : écrit et relu par le vrai menu et la vraie
+page, la partition comparée octet par octet ; déjà là, ailleurs, disque
+qui refuse : rien ne change.
+
+**Console : réussi le 3 décembre 2026, par l'utilisateur lui-même** :
+
+- Y puis A dans `XENONOS` ; le journal : « ECRITURE CONFIRMEE, FICHIER
+  XENONOS/BONJOUR.TXT », puis « BONJOUR.TXT ECRIT, **RELU IDENTIQUE**,
+  34 SECTEURS ECRITS », aucune erreur.
+- Le disque relu aussitôt, sans erreur ; le service continu : 6
+  interruptions pour 121 commandes, la sécurité n'a pas servi.
+- Le texte s'affiche à l'écran (vu par l'utilisateur).
+- **Le tableau de bord Xbox** : profil, sauvegardes et jeux sont tous là
+  (vu par l'utilisateur).
+
+Noyau gardé sur le PC (`XenonOS-m89-xenon.elf`). L'essai est fait par l'utilisateur lui-même.
+
+## Jalon M88 (l'écriture sur le disque dur, étape 2 : le dossier XENONOS, vide) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce l'étape 2 »,
+« Oui, écris M88 »). Le pilote apprend l'écriture d'un secteur comme
+libxenon, derrière deux verrous (la porte et la zone des données) ; le code
+d'écriture de M87 entre dans le noyau pour une seule chose : créer le
+dossier `XENONOS` vide, par Y sur la page « Fichiers du disque dur », à la
+racine, après un écran de confirmation ([DISQUE-DUR.md](DISQUE-DUR.md)).
+La réserve passe à **1 968 Ko** (1 998 avant : le code d'écriture et ses
+tampons) ; les six programmes sont identiques.
+
+1039 tests passent sur PC (1028 avant). `tests/test_hdd_write.py` :
+10 tests, dont **sept défauts volontaires** du pilote, tous vus (porte pas
+regardée, zone ouverte vers le bas ou vers le haut, demande de données pas
+attendue, fin pas attendue, état pas lu, écriture pas comptée), et le
+parcours entier dans le vrai menu, la partition comparée octet par octet.
+`scripts/essai.py` : jamais Y sur la page des fichiers du disque dur,
+seulement B sur l'écran d'écriture.
+
+**Console : réussi le 3 décembre 2026, par l'utilisateur lui-même**,
+après la copie de son profil et de ses sauvegardes sur une autre clé :
+
+- Y puis A sur la racine du disque dur ; le journal : « ECRITURE
+  CONFIRMEE, CREATION DU DOSSIER XENONOS », puis « DOSSIER XENONOS CREE,
+  **34 SECTEURS ECRITS** » (le compte attendu), aucune erreur.
+- Le disque relu aussitôt, sans erreur, même nombre de grappes ; le
+  service continu : 7 interruptions pour 117 commandes, la sécurité n'a
+  pas servi.
+- **Le tableau de bord Xbox** : profil, sauvegardes et jeux sont tous là
+  (vu par l'utilisateur).
+- XenonOS redémarré : `XENONOS` toujours à la racine, vide, et Y n'est
+  plus proposé (vu par l'utilisateur) ; au démarrage, 0 interruption
+  et 0 commande, le disque se lit normalement.
+
+Noyau gardé sur le PC (`XenonOS-m88-xenon.elf`). L'essai est fait par l'utilisateur lui-même, après
+la copie de son profil et de ses sauvegardes depuis le tableau de bord.
+
+## Jalon M87 (l'écriture sur le disque dur, étape 1 : le code, sur le PC seulement) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce l'écriture »,
+« Oui, écris M87 »). `kernel/fatx_write.c` crée le dossier `XENONOS`, des
+dossiers et des fichiers dedans, avec ses règles et sa clôture
+([DISQUE-DUR.md](DISQUE-DUR.md)). **Il n'est pas dans le noyau de la
+console** : le noyau compilé est celui de M86, identique à l'octet près
+(SHA-256 `3c32f68d…`) ; le pilote n'a toujours que ses deux commandes de
+lecture.
+
+1028 tests passent sur PC (1010 avant). `tests/test_fatx_write.py` :
+18 tests, dont la coupure de courant à chacune des 130 écritures d'un
+fichier, un secteur changé sous ses pieds (la clôture refuse), une grappe
+prise entre-temps, un disque qui ne garde pas ce qu'on lui donne, et la
+vérification que `xenon.elf` n'en contient rien. **Dix défauts
+volontaires**, tous vus : clôture ouverte, place de la fiche trop large,
+table pas relue, écriture pas relue, fiche avant la table, place d'une
+fiche effacée reprise, place suivante pas vérifiée, hors de `XENONOS`,
+noms comparés avec leur casse, grappe occupée prise.
+
+**Console : rien à essayer**, le noyau ne change pas (M86 reste sur la
+clé).
+
+## Jalon M86 (l'avalanche de M85 corrigée) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce M86 », « Oui,
+écris M86 »), après l'essai de M85. La sixième étape du disque dur
+([EXCEPTIONS.md](EXCEPTIONS.md)) : l'état du disque lu une fois juste avant
+de le relier (ce qui acquitte la demande que XeLL laisse levée ; `FF` :
+pas de disque, rien fait), et le disque détaché aussitôt si ses
+interruptions dépassent de plus de 20 les commandes que le pilote lui a
+envoyées. **Aucune écriture nouvelle** ; le pilote garde ses deux seules
+commandes et compte maintenant celles qu'il envoie. Rien n'est écrit dans
+le disque. La réserve reste à **1 998 Ko** ; les six programmes sont
+identiques.
+
+1010 tests passent sur PC (1008 avant). Le modèle de
+`tests/test_smcserve.py` garde maintenant, comme la console, la demande de
+XeLL levée tant que l'état du disque n'est pas lu : relié au démarrage ou
+par LB, l'état est lu une fois et rien de plus ne vient ; une demande qui
+resterait levée quand même est détachée après 21 interruptions, la ligne
+rendue, le service toujours en marche ; sans disque, rien n'est relié.
+**Quatre défauts volontaires de plus** (27 en tout), tous vus : état pas
+lu avant de relier, disque absent relié quand même, interruptions sans
+commande pas vues, commandes pas comptées.
+
+**Console : réussi le 3 décembre 2026**, joué à distance (« prends la
+main ») :
+
+- Au démarrage : « RELIE AU DEMARRAGE, 0 INTERRUPTIONS, 0 COMMANDES » ;
+  **une minute plus tard, toujours 0 et 0** : la demande laissée par XeLL
+  est acquittée, plus d'avalanche.
+- `disque-demarrage.json` réussi (9 appuis) : une interruption, celle de
+  la commande de la page « Matériel » (puis 2 pour 2 commandes, au retour
+  par B).
+- L'utilisateur s'est servi du disque dur : 225 interruptions pour
+  2 803 commandes après une minute. **Jamais plus d'une par commande** :
+  quand le pilote enchaîne ses commandes dans le même tour, il acquitte
+  lui-même les demandes suivantes avant que la boucle ne les laisse
+  entrer. La sécurité n'a pas eu à servir.
+- `disque-continu-arret.json` : 241 interruptions, 2 974 commandes,
+  aucun autre numéro, « RENDU COMME AVANT », le service resté en marche
+  (122 demandes, 61 acquittées, 61 doubles). Le tout dernier B (de la
+  page « Matériel » vers le menu) n'a pas eu de réponse : la console
+  était vivante (minuterie à 100 par seconde, écran lu ensuite sur la
+  page « Matériel »), l'appui s'est perdu en route (wifi). L'essai s'est
+  arrêté là, comme prévu à la première surprise.
+
+Noyau gardé sur le PC (`XenonOS-m86-xenon.elf`).
+
+## Jalon M85 (le disque dur relié au démarrage) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce M85 », « Oui,
+écris M85 »), après la réussite de M84. La cinquième étape du disque dur
+([EXCEPTIONS.md](EXCEPTIONS.md)) : au démarrage, juste après le service en
+continu, le disque dur lui est relié, comme par LB. **Aucune écriture
+nouvelle** : les deux mêmes écritures que M84 sur la ligne du disque,
+maintenant aussi au démarrage. Le disque n'est relié que si sa ligne vaut
+ce que XeLL y laisse (`00800488`, les bits « une demande attend » mis à
+part) ; sinon rien n'est écrit et la page dit « RIEN FAIT (LIGNE ...) ».
+Ce contrôle vaut aussi pour LB. Rien n'est écrit dans le disque. La
+réserve reste à **1 998 Ko** ; les six programmes sont identiques.
+
+1008 tests passent sur PC (1001 avant). `tests/test_smcserve.py` exécute
+maintenant le démarrage avec le disque : relié juste après le service,
+puis rendu tel quel ; rien avec un programme ouvert ; refusé sans
+minuterie ; une ligne inhabituelle laissée telle quelle ; la demande
+laissée par XeLL comptée une seule fois. **Cinq défauts volontaires de
+plus**, tous vus : disque pas relié au démarrage, relié avant le service,
+relié comme par LB (la page ne le dirait pas), ligne inhabituelle reliée
+quand même, bits « une demande attend » pas mis à part. Un essai à
+distance de plus, `disque-demarrage.json` ; `disque-continu-marche.json`
+s'arrête maintenant dès le début au démarrage, le disque étant déjà relié
+(vérifié sur PC, sans appui).
+
+**Console : essayé le 3 décembre 2026, pas maîtrisé**, joué à distance
+(« prends la main ») :
+
+- `disque-demarrage.json` réussi (9 appuis), mais au bout de 120 s :
+  « DISQUE DUR (LB) : RELIE AU DEMARRAGE, **566349 INTERRUPTIONS** »,
+  environ 4 700 par seconde, une à chaque tour de la boucle. Le service
+  est resté en marche (minuterie à 100 par seconde, gestionnaire
+  d'alimentation normal, aucun autre numéro).
+- Une minute plus tard : 566 350. L'avalanche s'est arrêtée quand la page
+  « Matériel » a interrogé le disque (son état lu, sa demande
+  acquittée) ; ensuite, une interruption par commande.
+- L'utilisateur s'est servi du disque dur ; `disque-continu-arret.json`
+  réussi : 566 447 en tout, aucun autre numéro, « RENDU COMME AVANT », le
+  service resté en marche.
+
+Cause : la demande que XeLL laisse **reste levée** tant que l'état du
+disque n'est pas lu ; relié avant toute commande, le disque la renvoie à
+chaque tour. Voir [EXCEPTIONS.md](EXCEPTIONS.md). Correction à décider
+(M86). Noyau gardé sur le PC (`XenonOS-m85-xenon.elf`).
+
+## Jalon M84 (le disque dur servi en continu, par un interrupteur) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce M84 », « Oui,
+écris M84 »). La quatrième étape du disque dur ([EXCEPTIONS.md](EXCEPTIONS.md)) :
+**LB** sur la page Alimentation relie le disque au service en continu, tant
+que ce service tourne, jamais au démarrage. Une écriture nouvelle pour sa
+durée : la ligne du disque reliée au fil 0 tant que l'interrupteur est en
+marche. Rien n'est écrit dans le disque. La réserve passe à **1 998 Ko** ;
+les six programmes sont identiques.
+
+1001 tests passent sur PC (996 avant). `tests/test_smcserve.py` exécute
+maintenant aussi l'interrupteur du disque : relié puis rendu tel quel,
+chaque demande comptée ; refusé sans le service ; rendu quand un essai
+arrête le service ; six cents lectures en une seconde sans que le service
+croie à une avalanche. **Cinq défauts volontaires de plus**, tous vus :
+ligne pas rendue, demandes du disque comptées avec celles du gestionnaire
+d'alimentation, disque gardé quand le service s'arrête, relié sans le
+service, demandes pas réadmises. Deux essais à distance de plus,
+`disque-continu-marche.json` et `disque-continu-arret.json`.
+
+Corrigé en écrivant : armer le disque aurait remis à zéro le compte des
+« rien » que le service surveille ; il aurait cru à une avalanche et se
+serait arrêté. Le disque a son propre armement (`xo_irq_hdd_serve`).
+
+**Console : réussi le 3 décembre 2026**, joué à distance (« prends la
+main ») : M84 a démarré avec le service en continu en marche.
+
+- `disque-continu-marche.json` réussi (10 appuis) : « DISQUE DUR (LB) :
+  RELIE, 0 INTERRUPTIONS », à l'écran et dans le journal.
+- Puis l'utilisateur s'est servi du disque dur lui-même (dossiers, une
+  image) ; l'agent n'a rien touché et n'a pas lu cet écran.
+- `disque-continu-arret.json` réussi (7 appuis) : **44 interruptions
+  du disque**, aucun autre numéro, aucune avalanche ; le gestionnaire
+  d'alimentation a continué comme avant (118 demandes, 59 acquittées,
+  59 doubles, 0 message). LB : « RENDU COMME AVANT » (la ligne relue
+  avait exactement sa valeur), puis « PAS RELIE (44 LA DERNIERE FOIS) » ;
+  le service en continu est resté en marche.
+
+Noyau gardé sur le PC (`XenonOS-m84-xenon.elf`).
+
+## Jalon M83 (les commandes du PC exécutées une seule fois) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, écris M83 »), après
+l'incident de M82 : deux copies d'une commande, renvoyées par le PC pendant
+que la console était occupée, sont arrivées après une commande plus récente
+et ont été exécutées une seconde fois, parce que le noyau ne retenait que le
+dernier numéro ([RESEAU.md](RESEAU.md)). **Aucune écriture nouvelle dans le
+matériel.**
+
+- Le noyau retient **les seize derniers numéros** (`remote_seen`) : un
+  numéro parmi eux n'est jamais exécuté de nouveau.
+- Le PC (`scripts/netlog.py`, `scripts/essai.py`) renvoie ses copies de
+  plus en plus tard : 0,6, 1, 1,5, 2, 2,5 et 3 secondes.
+
+La réserve reste à **2 002 Ko** ; les six programmes sont identiques.
+
+996 tests passent sur PC (991 avant). Le nouvel essai,
+`tests/test_remote_seen.py`, exécute `remote_seen` sur l'ordre exact du
+journal de M82 (seules les deux premières commandes sont exécutées), puis
+sur seize numéros, et montre qu'un seul numéro retenu ne suffit pas (le
+défaut volontaire est vu).
+
+**Console : réussi le 3 décembre 2026**, joué à distance (« prends la
+main ») : `sante.json` en 12 appuis (minuterie 100, signaux 100 sur 100,
+2 002 Ko intacts), puis `remettre.json` en 7, celui qui avait montré
+l'incident. Dans le journal des deux : **70 commandes exécutées, 46 copies
+refusées (« DEJA FAIT »), aucun numéro exécuté deux fois.** Noyau gardé
+sur le PC (`XenonOS-m83-xenon.elf`).
+
+## Jalon M82 (le disque dur servi par interruption, neuf commandes) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« Oui, annonce M82 », « Oui,
+écris M82 »). La troisième étape des appareils suivants
+([EXCEPTIONS.md](EXCEPTIONS.md)) : sur la page du pont, **RB** relie la
+ligne du disque au fil 0, met le niveau à `0x14`, fait une identification
+et huit lectures, et compte chaque demande du disque. **Rien n'est écrit
+dans le disque.** Une valeur nouvelle (le niveau `0x14`), les autres déjà
+acceptées. Corrigé aussi : la page du pont débordait d'une ligne (M81), la
+page Alimentation pouvait le faire au pire. Les six programmes sont
+identiques ; la réserve passe à **2 002 Ko**.
+
+991 tests passent sur PC (977 avant). Le nouvel essai,
+`tests/test_hddirq.py`, exécute les vraies fonctions (`hdd_trial`,
+`xo_interrupt`, les décisions de `kernel/irq.c`) contre un modèle : le
+contrôleur et son niveau, la ligne du disque (qui garde ce qu'on y écrit,
+et dont une demande allume les bits `0x01400000`), un contrôleur qui garde
+une demande jusqu'à ce qu'on la prenne, l'horloge, le gestionnaire
+d'alimentation (qui doit rester dehors) et un disque qui lève son
+interruption, ou non, ou dont chaque demande est vue deux fois :
+
+- une interruption par commande, ou deux si elle est vue deux fois,
+  toutes comptées ;
+- le gestionnaire d'alimentation reste dehors au niveau `0x14` ;
+- une demande de l'horloge déjà en route passe ; l'horloge qui continue
+  arrête l'essai ; un autre numéro coupe les interruptions ; sans disque,
+  rien ne vient ;
+- seules les écritures permises, rien dans l'interruption, et tout remis
+  à la fin.
+
+**Neuf défauts volontaires**, tous vus pour leur raison : un niveau qui
+laisse entrer le gestionnaire, la ligne pas reliée, pas remise, l'horloge
+pas arrêtée, le niveau pas remis, l'horloge pas remise, l'essai laissé
+armé, pas de réouverture après une commande, l'horloge revenue pas vue. La
+page du pont est vérifiée : elle tient dans l'écran au pire. Un essai à
+distance de plus, `scripts/essais/disque-irq.json`.
+
+**Console : réussi le 3 décembre 2026**, joué à distance (« prends la
+main ») : `disque-irq.json` en 12 appuis.
+
+- « 9 COMMANDES (9 REUSSIES), 10 INTERRUPTIONS, HORLOGE 1 », « PAR
+  COMMANDE 1 2 1 1 1 1 1 1 1, APRES LA DERNIERE 0 », « LIGNE 2 AVANT
+  01C00488, A LA FIN 00800188, REMISE 01C00488 : COMME AVANT ». Ni autre
+  numéro, ni coupure. La page du pont a son titre.
+
+**Incident pendant `remettre.json`, à corriger** : le service a bien été
+remis en marche, mais au B suivant la console a fini sur la page Mémoire,
+son essai de distribution fait (« 4 PRISES, 4 RENDUES, 0 ERREURS »,
+sans danger). Le journal montre deux commandes exécutées une seconde fois
+sans « DEJA FAIT » : la console, occupée, avait encore en attente des
+copies renvoyées par le PC, arrivées après une commande plus récente ; or
+le noyau ne se souvient que du numéro de la dernière. L'outil s'est
+arrêté aussitôt ; rien d'autre n'a été appuyé. Noyau gardé sur le PC
+(`XenonOS-m82-xenon.elf`).
+
+## Jalon M81 (le disque dur regardé, en lecture seule) : tests PC
+
+Choisi par l'utilisateur le 3 décembre 2026 (« oui hdd », « Oui, écris
+M81 »). La deuxième étape des appareils suivants
+([EXCEPTIONS.md](EXCEPTIONS.md)) : sur la page du pont, **LB** lit le
+registre de contrôle du disque aux deux adresses que donnent Linux et
+libxenon, vide la vieille demande de sa ligne (valeur de Linux), demande une
+identification, regarde si le disque a levé son interruption, relit, puis
+remet la ligne. **Rien n'est écrit dans le disque.** Les six programmes sont
+identiques ; la réserve passe à **2 006 Ko**.
+
+977 tests passent sur PC (971 avant). Le nouvel essai,
+`tests/test_hddlook.py`, exécute les vraies fonctions contre une ligne qui
+garde ce qu'on y écrit (comme M80 l'a montré) et un disque qui lève son
+interruption, ou non, ou qui est absent : le registre de contrôle seulement
+lu, aux deux adresses ; une identification et rien d'autre ; deux écritures
+de la ligne seulement ; « le disque a demandé » suit ce qu'il a fait.
+**Cinq défauts volontaires**, tous vus : vieille demande pas vidée, ligne
+pas remise, débranchée au lieu d'être remise, un autre registre lu, la
+ligne lue avant l'identification. Un essai à distance de plus,
+`scripts/essais/disque.json`.
+
+Ce que les tests PC ne couvrent pas : ce que lisent vraiment les deux
+adresses, et si le disque lève son interruption tel que XeLL le laisse.
+
+**Console : réussi le 3 décembre 2026**, joué à distance (« prends la
+main »).
+
+- Premier passage arrêté par l'outil, sans appui risqué : la page du
+  pont avait perdu son titre (une ligne de trop, elle remonte d'un
+  rang). Les essais reconnaissent maintenant la page par sa ligne
+  d'aide ; la console a été ramenée au menu à la main, B par B, l'écran
+  relu avant chaque appui.
+- `disque.json` réussi (9 appuis) : « CONTROLE 130A 50 PUIS 50, 1320 00
+  PUIS 00, IDENTIFICATION 0 » ; « LIGNE 2 AVANT 01C00488, VIDEE 00800188,
+  APRES 01C00188 : LE DISQUE A DEMANDE » ; « REMISE 01C00488 : COMME
+  AVANT ». Ni numéro inattendu ni coupure.
+- `remettre.json` réussi : le service en continu remis en marche.
+
+Ce que cela veut dire est dans [EXCEPTIONS.md](EXCEPTIONS.md). Noyau
+gardé sur le PC (`XenonOS-m81-xenon.elf`).
+
+## Jalon M80 (le pont : une ligne orientée vers le fil 0, puis remise) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« Oui, commence par le pont »,
+puis « Oui »). La première étape des appareils suivants
+([EXCEPTIONS.md](EXCEPTIONS.md)) : sur la page du pont, **Y** écrit dans
+la ligne du disque dur la valeur de Linux qui la relie au fil 0, la relit,
+puis remet la valeur qu'elle avait. Deux écritures nouvelles, acceptées.
+Aucune commande au disque, rien ne peut entrer. La page du pont gagne la
+ligne « ORIENTATION (Y) » ; sa phrase sur les numéros laisse la place. Les
+six programmes sont identiques ; la réserve passe à **2 010 Ko**.
+
+971 tests passent sur PC (965 avant). Le nouvel essai,
+`tests/test_orient.py`, exécute les vraies fonctions contre les seize
+lignes telles que M74 les a lues, avec deux sortes de registre (qui garde
+tout ce qu'on écrit, ou dont certains bits disent ce que fait l'appareil) :
+exactement deux écritures, sur la seule ligne 2, la valeur de Linux puis la
+valeur d'avant, et les quinze autres lignes intactes. **Cinq défauts
+volontaires**, tous vus : pas remise, débranchée (le `0` de Linux) au lieu
+d'être remise, une autre ligne, un autre numéro, un autre fil. Un essai à
+distance de plus, `scripts/essais/pont.json`.
+
+Ce que les tests PC ne couvrent pas : ce que le vrai pont garde d'une
+écriture. C'est ce que la console dira.
+
+**Console : réussi le 3 décembre 2026**, joué à distance (« prends la
+main ») : `pont.json` en 12 appuis, puis `remettre.json` en 7.
+
+- « PONT : LIGNE 2 AVANT 01C00488, ECRITE 00800188, RELUE 00800188, 100 MS
+  APRES 00800188 » puis « REMISE 01C00488 : COMME AVANT ».
+- Aucun numéro inattendu ni coupure. Le service en continu, en marche
+  depuis le démarrage (90 s), s'est arrêté « POUR UN ESSAI », puis a été
+  remis en marche avec Y.
+
+La ligne garde exactement ce qu'on y écrit ; ce que cela dit des bits
+`0x01400000` est dans [EXCEPTIONS.md](EXCEPTIONS.md). Noyau gardé sur le
+PC (`XenonOS-m80-xenon.elf`).
+
+## Jalon M79 (le gestionnaire d'alimentation servi en continu dès le démarrage) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« M79 », « Oui, écris M79 »).
+Le service de M78 se met en marche tout seul, une fois par démarrage, vers
+dix secondes, depuis le menu principal, après la protection de la mémoire,
+jamais avec un programme ouvert ([EXCEPTIONS.md](EXCEPTIONS.md)). Les
+écritures sont celles de M78 ; ce qui est nouveau, c'est le moment. Y
+l'arrête et le remet en marche ; arrêté, il ne repart pas seul. Les six
+programmes sont identiques ; la réserve reste à **2 014 Ko**.
+
+965 tests passent sur PC (963 avant). `tests/test_smcserve.py` exécute
+aussi `smcserve_boot` : au démarrage, servi comme avec Y ; avec un programme
+ouvert, rien n'est écrit. Ses treize défauts volontaires sont toujours vus.
+Un essai à distance de plus, `scripts/essais/demarrage.json` : la page dit
+« MARCHE » sans que rien ne soit appuyé dessus, et aucun arrêt ni numéro
+inattendu au journal.
+
+**Console : réussi le 2 décembre 2026**, joué à distance (« prends la
+main ») avec l'outil d'essais :
+
+- journal du démarrage : « PROTECTION : ... REUSSI », puis « EN CONTINU,
+  MISE EN MARCHE AU DEMARRAGE » et « MARCHE (NIVEAU 0, HORLOGE ARRETEE) » ;
+- `demarrage.json` réussi (9 appuis) : « MARCHE DEPUIS 37 S », « DEMANDES
+  24  ACQUITTEES 12  MESSAGES 0  DOUBLES 12 », aucun arrêt ni numéro
+  inattendu ;
+- `sante.json` réussi (9 appuis) : minuterie 100, signaux 100 sur 100,
+  2 014 Ko intacts. Son essai des signaux a arrêté le service « POUR UN
+  ESSAI » après 73 s, comme prévu ;
+- `remettre.json` (nouveau) réussi (7 appuis) : remis en marche avec Y.
+
+Noyau gardé sur le PC (`XenonOS-m79-xenon.elf`).
+
+## Jalon M78 (le gestionnaire d'alimentation servi en continu) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« Oui, annonce-le », « Oui,
+écris M78 ») : la cinquième étape des interruptions des appareils
+([EXCEPTIONS.md](EXCEPTIONS.md)). Un interrupteur, **Y** sur la page
+Alimentation, jamais au démarrage. En marche : l'horloge arrêtée, le niveau
+du fil 0 à `0` ; à chaque tour, la boucle acquitte comme Linux, relit
+l'état, lit les messages et laisse entrer de nouveau. Retour tout seul à la
+lecture habituelle à l'arrêt, pour un autre numéro, si l'horloge revient,
+au-delà de 200 demandes par seconde et avant chaque essai. Les écritures
+sont celles de M76 et M77, plus une seconde lecture de l'état, acceptées
+une par une. Les six programmes sont identiques ; la réserve passe à
+**2 014 Ko**.
+
+963 tests passent sur PC (947 avant). Le nouvel essai,
+`tests/test_smcserve.py`, **exécute les vraies fonctions**
+(`smcserve_start`, `smcserve_turn`, `smcserve_stop`, `xo_interrupt`, les
+décisions de `kernel/irq.c`, la lecture des messages de `kernel/smc.c`)
+pendant trente secondes simulées, un tour par milliseconde, le tiroir à 2,
+5 et 20 secondes :
+
+- l'ancien bit acquitté une fois, puis chaque appui servi par
+  interruption, ses messages gardés, rien en double, tout remis à l'arrêt ;
+- le « rien » du contrôleur (`0x7C`) suivi : la boucle laisse entrer de
+  nouveau ;
+- l'acquittement sans effet : arrêt à la 201e demande de la seconde ;
+  l'horloge qui continue : arrêt à sa troisième entrée ; un autre numéro :
+  le fil 0 coupé, l'interrupteur s'arrête et remet tout ; un essai lancé :
+  il s'arrête d'abord ;
+- seules les écritures acceptées ont lieu, l'état relu après chaque
+  acquittement, rien n'est envoyé au gestionnaire.
+
+**Treize défauts volontaires**, tous vus pour leur raison : pas acquitté,
+tous les bits réécrits, pas relu avant de laisser entrer, messages pas
+lus, pas réadmis, « rien » pas suivi, horloge pas arrêtée, niveau pas
+remis, horloge pas remise, laissé armé, pas de compte par seconde, fil 0
+coupé pas vu, horloge revenue pas vue. Un essai à distance de plus,
+`scripts/essais/continu.json`, et la fausse console de `tests/test_essai.py`
+connaît l'interrupteur.
+
+Ce que les tests PC ne couvrent pas : ce qui arrive au fil 0 pendant des
+minutes sur la vraie console, et si la seconde lecture change les doubles.
+
+**Console : réussi le 2 décembre 2026, par l'utilisateur.** Journal, et
+page Mémoire lue à distance.
+
+- « EN CONTINU, MARCHE », puis « ARRET (A LA DEMANDE) APRES 195 S,
+  HORLOGE 1 » ; « DEMANDES 190, ACQUITTEES 95, MESSAGES 15, DOUBLES 95 ».
+  Ni autre numéro, ni avalanche, ni horloge revenue.
+- Pendant ce temps : des programmes de la clé sur les fils 2 et 4, et
+  CUBE3D avec la 3D (« ETAPES 111 RESULTAT 00 ») : rien d'autre au fil 0.
+- Ensuite : minuterie 100, signaux 100 sur 100 (0 à 1 µs), « NOYAU :
+  2014 KO DE LIBRES, INTACTS ».
+
+Les doubles restent : un par demande, même avec la seconde lecture (voir
+[EXCEPTIONS.md](EXCEPTIONS.md)). Noyau gardé sur le PC
+(`XenonOS-m78-xenon.elf`).
+
+## Outil : les essais joués à distance (`scripts/essai.py`) : tests PC
+
+Demandé par l'utilisateur le 2 décembre 2026 (« Script d'essais »). Un outil
+du PC ; **le noyau ne change pas** (M77 reste le dernier). Il joue un essai
+écrit dans `scripts/essais/*.json` avec les deux commandes qui existaient
+déjà (un appui, la lecture de l'écran), relit l'écran avant chaque appui et
+s'arrête à la première surprise ([ESSAIS-A-DISTANCE.md](ESSAIS-A-DISTANCE.md)).
+Deux essais écrits : le contrôle de santé (`sante.json`) et celui du
+gestionnaire d'alimentation (`alimentation.json`).
+
+947 tests passent sur PC (928 avant). `tests/test_essai.py` fait
+jouer les deux essais à une fausse console qui répond comme le menu (19
+tests avec le menu recouvert au démarrage), et
+vérifie chaque règle : A refusé sur « ETEINDRE LA CONSOLE » et les autres
+entrées sans retour, curseur bougé par quelqu'un juste avant un appui,
+écrans de confirmation (seul B), programme devant, départ ailleurs qu'au
+menu principal ou sur un autre noyau, écran privé, console qui ne répond
+plus, limite d'appuis, adresses masquées, fichiers mal écrits refusés,
+aucune autre commande que les deux permises.
+
+**Console : contrôle de santé réussi le 2 décembre 2026**, sur « prends la
+main ». Une lecture seule d'abord (0,7 seconde) ; puis un premier essai,
+juste après un redémarrage, arrêté par l'outil sans aucun appui (menu
+recouvert par les messages du démarrage) ; le cas ajouté (BAS puis HAUT,
+testé), le contrôle a réussi en entier : 12 appuis, minuterie à 100,
+signaux 100 sur 100, 2 018 Ko intacts, retour au menu. Puis l'essai du
+gestionnaire d'alimentation, l'utilisateur appuyant sur éjection :
+réussi en 7 appuis, avec les mêmes nombres qu'à la main (12
+interruptions, 5 messages, 6 acquittées, aucune coupure).
+
+## Jalon M77 (l'acquittement du gestionnaire d'alimentation, comme Linux) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« il faut chercher
+l'acquittement », « Oui, télécharge », « Oui, écris M77 »). Le même essai
+que M76 (A sur la page Alimentation, dix secondes), avec l'acquittement du
+pilote de Linux 2.6.24 ([EXCEPTIONS.md](EXCEPTIONS.md)) : la boucle du fil
+0 lit l'état du gestionnaire en `0xEA001050`, garde le bit `0x10000000` et
+le réécrit en `0xEA001058`, puis lit les messages. Deux nouveautés,
+acceptées une par une. Les six programmes sont identiques ; la réserve
+reste à **2 018 Ko**.
+
+928 tests passent sur PC (926 avant). `tests/test_smcirq.py` exécute
+toujours les vraies fonctions ; son modèle de gestionnaire garde
+maintenant son bit « message arrivé » allumé jusqu'à ce qu'on le réécrive,
+et il est allumé au départ, comme sur la console :
+
+- ce qui restait d'avant est acquitté une fois, sans message, puis les deux
+  appuis sont servis, acquittés et leurs messages gardés pour la page ;
+  sans rien d'avant : deux demandes seulement ;
+- si l'acquittement ne fait rien : les 5 000 de M76, puis interruptions
+  coupées ;
+- seul le bit `0x10000000` est réécrit, jamais dans l'interruption, et rien
+  n'est envoyé au gestionnaire.
+
+**Onze défauts volontaires**, tous vus pour leur raison : les neuf de M76,
+plus « pas acquitté » (les 5 000 reviennent) et « tous les bits réécrits ».
+
+Ce que les tests PC ne couvrent pas : ce que fait le vrai gestionnaire de
+ces deux registres. C'est ce que la console dira.
+
+**Console : réussi le 2 décembre 2026, par l'utilisateur.** Journal, et
+page Mémoire lue à distance.
+
+- « ALIMENTATION : 12 INTERRUPTIONS EN 10 S, 5 MESSAGES, 7 SANS MESSAGE,
+  HORLOGE 1 » et « ACQUITTEES 6, ETAT (+50) AVANT 10000000, APRES
+  00000000 » : ni limite, ni coupure.
+- Les cinq messages du tiroir (61, 63, 60, 64, 62) lus pendant l'essai,
+  puis montrés ; un nouvel appui ensuite, lu comme d'habitude.
+- Minuterie : 100 en une seconde. Signaux : 100 reçus sur 100, de 0 à
+  1 µs. Noyau : 2 018 Ko libres, intacts.
+
+Le modèle attendait une demande par message et une pour l'ancien bit
+(6) : la console en a montré le double, chaque demande revenant une fois
+le bit déjà éteint (voir [EXCEPTIONS.md](EXCEPTIONS.md)). Noyau gardé sur
+le PC (`XenonOS-m77-xenon.elf`).
+
+## Jalon M76 (le gestionnaire d'alimentation servi par interruption) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« Étape 4 (le SMC) », puis
+« Oui, écris M76 ») : la quatrième étape des interruptions des appareils
+([EXCEPTIONS.md](EXCEPTIONS.md)). Une valeur nouvelle (le niveau `0` de
+Linux), deux déjà acceptées pour M75 et redonnées pour cet essai ; un
+bouton (A sur la page Alimentation), jamais au démarrage. Les six
+programmes sont identiques ; la réserve passe à **2 018 Ko**.
+
+- L'horloge est arrêtée d'abord, puis le niveau du fil 0 passe à `0`
+  pendant dix secondes.
+- L'interruption ne fait que prendre le numéro et le retenir ; la boucle du
+  fil 0 lit les messages comme la boucle principale l'a toujours fait, puis
+  le laisse entrer de nouveau.
+- À la fin, tout revient comme XeLL l'avait laissé.
+
+926 tests passent sur PC (916 avant). Le nouvel essai,
+`tests/test_smcirq.py`, **exécute les vraies fonctions** (`smc_trial`,
+`xo_interrupt`, les décisions de `kernel/irq.c` et la vraie lecture des
+messages de `kernel/smc.c`) contre un modèle : le contrôleur avec son
+niveau, l'horloge, et un gestionnaire d'alimentation qui demande tant
+qu'un message attend. Le tiroir s'ouvre à deux secondes et se ferme à cinq.
+
+- les deux appuis sont servis une fois chacun, et leurs messages gardés
+  pour la page ;
+- s'il demande tout le temps : la limite de 5 000, puis interruptions
+  coupées ; si l'horloge continue malgré le `0` : l'essai s'arrête à sa
+  troisième entrée ; une demande de l'horloge déjà en route passe ; un
+  autre numéro coupe les interruptions ;
+- seules les écritures acceptées ont lieu, les messages sont lus hors de
+  l'interruption, et rien n'est envoyé au gestionnaire ;
+- à la fin, le niveau, `0xEA00106C` et l'essai sont comme avant.
+
+**Neuf défauts volontaires**, tous vus pour leur raison : horloge pas
+arrêtée, messages pas lus, pas réadmis, niveau pas remis, registre pas
+remis, essai laissé armé, niveau de personne, horloge qui revient sans
+arrêter l'essai, horloge pas comptée.
+
+Ce que les tests PC ne couvrent pas : ce que fait le vrai gestionnaire
+d'alimentation. C'est ce que la console dira.
+
+**Console : essayé le 2 décembre 2026, par l'utilisateur ; résultat
+obtenu, rien de cassé.** Journal, et page lue à distance.
+
+- « ALIMENTATION : 5000 INTERRUPTIONS EN 10 S, 0 MESSAGES, 5000 SANS
+  MESSAGE, HORLOGE 1 », puis « INTERRUPTIONS COUPEES, COMME AVANT » et
+  « NUMERO INATTENDU 00000014, APRES 0 » : la limite atteinte d'un coup.
+- Les lignes orange de la page sont ce résultat, pas une panne.
+- Après l'essai, l'heure est toujours lue (question habituelle), la page
+  continue de se mettre à jour ; la minuterie du fil 0 est arrêtée, comme
+  prévu après des interruptions coupées.
+
+Des cas du modèle, c'est « il demande tout le temps » : lire ses messages
+ne le fait pas taire. Ce que cela veut dire est dans
+[EXCEPTIONS.md](EXCEPTIONS.md) ; noyau gardé sur le PC
+(`XenonOS-m76-xenon.elf`).
+
+## Jalon M75 (l'horloge, premier appareil servi par interruption) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« Oui, étape 3 », puis « Oui,
+les deux ») : la troisième étape des interruptions des appareils
+([EXCEPTIONS.md](EXCEPTIONS.md)). Deux écritures nouvelles, acceptées une
+par une ; un bouton (A sur la page du pont), jamais au démarrage. Les six
+programmes sont identiques ; la réserve passe à **2 022 Ko**.
+
+- Le niveau du fil 0 passe à `0x70` pendant une seconde : l'horloge entre,
+  le gestionnaire d'alimentation et les autres appareils restent dehors.
+- L'interruption ne fait que prendre le numéro et la terminer en
+  retenant l'horloge ; la boucle du fil 0 l'acquitte comme Linux (`0` en
+  `0xEA00106C`) et la laisse entrer de nouveau.
+- À la fin, tout revient comme XeLL l'avait laissé.
+
+916 tests passent sur PC (908 avant). Le nouvel essai,
+`tests/test_clock.py`, **exécute les vraies fonctions** (`clock_trial`,
+`xo_interrupt`, les décisions de `kernel/irq.c`) contre un modèle : le
+contrôleur avec son niveau, une horloge qui demande cent fois par seconde
+jusqu'à son acquittement, et le gestionnaire d'alimentation qui demande
+tout le long.
+
+- environ cent interruptions, toutes acquittées (sauf parfois la
+  dernière, arrivée au moment où la seconde finit : elle reste retenue) ;
+- si le `0` éteint l'horloge : une seule ; s'il ne fait rien : la limite de
+  5 000, puis interruptions coupées ;
+- le gestionnaire d'alimentation n'entre jamais, et seules les écritures
+  acceptées ont lieu, l'acquittement toujours hors de l'interruption ;
+- à la fin, le niveau, `0xEA00106C` et l'essai sont comme avant.
+
+**Six défauts volontaires**, tous vus pour leur raison : niveau qui laisse
+entrer l'alimentation, horloge pas acquittée, pas réadmise, registre pas
+remis, niveau pas remis, essai laissé armé.
+
+Ce que les tests PC ne couvrent pas : ce qu'est vraiment l'horloge et ce
+que fait le `0` de Linux. C'est ce que la console dira.
+
+**Console : réussi le 2 décembre 2026, par l'utilisateur**, sans ligne
+orange ni arrêt. Journal, et page Mémoire lue à distance.
+
+- « HORLOGE : 2 INTERRUPTIONS EN UNE SECONDE, 2 ACQUITTEES, ECART 0 MS ».
+- Ligne 0 du pont : `01C0019D` avant l'essai, `0080019D` juste après,
+  `01C0019D` trente secondes plus tard.
+- Minuterie : 100 en une seconde. Signaux : 100 reçus sur 100, de 0 à
+  1 µs. Le gestionnaire d'alimentation a dit l'ouverture et la fermeture
+  du tiroir comme avant. Noyau : 2 022 Ko libres, intacts.
+- À ce démarrage, les lignes 4 et 6 (USB lents) valaient `0080048B` et
+  `0080048D` (`01C0…` en M74).
+
+Des trois cas du modèle, le plus proche est « le `0` éteint l'horloge »,
+avec deux entrées au lieu d'une. Ce que cela veut dire est dans
+[EXCEPTIONS.md](EXCEPTIONS.md) ; noyau gardé sur le PC
+(`XenonOS-m75-xenon.elf`).
+
+## Jalon M74 (lire les lignes du pont) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« Étape 2 (le pont) », puis
+« Oui, lis-les ») : la deuxième étape des interruptions des appareils
+([EXCEPTIONS.md](EXCEPTIONS.md)). **Des lectures seulement**, aucune
+écriture ; un bouton (RB sur la page « Processeur »), jamais au démarrage.
+Les six programmes sont identiques ; la réserve passe à **2 026 Ko**.
+
+- Les seize registres du pont (`0xEA000010` à `0xEA00004C`) sont lus.
+- Une page les montre ligne par ligne, avec l'appareil que Linux y place,
+  la valeur brute et, si elle n'est pas nulle, le numéro que Linux y
+  mettrait ; le journal reçoit les seize valeurs. X relit, B revient.
+
+908 tests passent sur PC (905 avant). Le nouvel essai,
+`tests/test_bridge.py`, **exécute la vraie fonction** : seize lectures,
+une par registre et aucune autre, aucune écriture possible (le faux pont
+n'en a pas), et la page comme le journal sont vérifiés ligne par ligne.
+
+Ce que les tests PC ne couvrent pas : le vrai pont, et ce qu'il contient
+sur cette console.
+
+**Console : réussi le 2 décembre 2026, par l'utilisateur.** Page lue à
+distance et journal (quelques lignes perdues en route, retrouvées sur la
+page). Pas d'écran rouge, et la minuterie a continué.
+
+| Ligne | Appareil (Linux) | Valeur lue | Numéro | Numéro attendu par Linux |
+| --- | --- | --- | --- | --- |
+| 0 | horloge | `01C0019D` | `74` | `74` |
+| 1 | lecteur de disque | `01C00489` | `24` | `24` |
+| 2 | disque dur | `01C00488` | `20` | `20` |
+| 3 | gestionnaire d'alimentation | `01C00185` | `14` | `14` |
+| 4 | USB 0 lent | `01C0048B` | `2C` | `2C` |
+| 5 | USB 0 rapide | `01C0048C` | `30` | `30` |
+| 6 | USB 1 lent | `01C0048D` | `34` | `34` |
+| 7 | USB 1 rapide | `01C0048E` | `38` | `38` |
+| 8, 9 | aucun | `00000000` | | |
+| 10 | réseau câblé | `01C00493` | `4C` | `4C` |
+| 11 | décodeur audio | `00801090` | `40` | `40` |
+| 12 | son | `01C01091` | `44` | `44` |
+| 13 | mémoire flash | `00800486` | `18` | `18` |
+| 14, 15 | aucun | `00000000` | | |
+
+- **Les douze appareils sont sur les lignes et aux numéros du fichier
+  Linux** : la console Slim suit la même disposition.
+- **XeLL laisse reliées toutes les lignes d'appareils.**
+- Les bits du milieu diffèrent de ceux de Linux (qui met `0x180`) :
+  `0x100` pour l'horloge et le gestionnaire d'alimentation, `0x400` pour
+  les disques, l'USB, le réseau et la mémoire flash, `0x1000` pour le son
+  et le décodeur audio. Le plus probable, **pas vérifié** : ce sont les
+  fils visés (fil 0, fil 2, fil 4). Cela expliquerait que l'horloge
+  attendait au fil 0 pendant M72.
+- Les bits du haut (`0x01C00000` ou `0x00800000`) : sens inconnu.
+- L'essai du signal (LB) et la page Mémoire n'ont pas été refaits dans
+  ce démarrage.
+
+## Jalon M73 (terminer les signaux comme XeLL) : tests PC
+
+Demandé par l'utilisateur le 2 décembre 2026 (« Oui, écris M73 »), après
+l'essai de M72 sur la console (ci-dessous). Une seule chose change :
+chaque signal est terminé avec **`0x74`** en `+0x68`, et non plus `0`. C'est
+la valeur que XeLL écrit lui-même à cet endroit : **aucune valeur
+nouvelle**, et les deux écritures acceptées pour M71 restent les mêmes. Les
+six programmes sont identiques ; la réserve reste de **2 030 Ko**.
+
+905 tests passent sur PC (904 avant). Le contrôleur simulé de
+`tests/test_signal.py` a maintenant un **niveau** : `+0x08` et la fin d'une
+interruption (`+0x68`) le règlent à la valeur écrite, et ce qui attend
+au-dessus entre. Avec l'horloge (`0x74`) qui attend tout le long :
+
+- **la fin à `0` de M71 et M72 donne exactement ce que la console a
+  montré** : un signal reçu, puis « `0x74` après 1 », minuterie arrêtée ;
+- la fin à `0x74` de M73 donne les cent signaux, et l'horloge comme le
+  réseau restent dehors.
+
+**Sept défauts volontaires**, tous vus pour leur raison, dont « terminé
+avec 0, comme M71 et M72 ».
+
+Ce que ce modèle supposait sans le savoir : que `+0x68` règle bien le
+niveau. La console l'a confirmé.
+
+**Console : réussi le 2 décembre 2026, par l'utilisateur.** Journal :
+
+```text
+SIGNAL : RECUS 100 SUR 100, PERDUS 0, AUCUN 0, DE 0 A 1 MICROSECONDES
+MINUTERIE : INTERRUPTIONS EN UNE SECONDE 100
+```
+
+- Les cent signaux sont arrivés, chacun en une microseconde au plus,
+  sans numéro inattendu : l'horloge est restée dehors.
+- La minuterie est toujours à 100 interruptions par seconde après
+  l'essai, et une deuxième mesure (30 secondes plus tard) redonne le même
+  résultat.
+- **L'explication de M72 est donc confirmée** : terminer une interruption
+  en `+0x68` règle le niveau du fil à la valeur écrite.
+- **La première étape de la ligne 1 est faite** : le noyau sait recevoir
+  une interruption venue du contrôleur, lire son numéro, la terminer et
+  reprendre, en moins d'une microseconde.
+
+## Jalon M72 (noter le numéro inattendu) : tests PC
+
+Demandé par l'utilisateur le 2 décembre 2026 (« Oui, écris M72 »), après
+l'essai de M71 sur la console (ci-dessous). **Aucune écriture nouvelle**
+dans le matériel : une mesure seulement. Les six programmes sont
+identiques ; la réserve reste de **2 030 Ko**.
+
+- Pendant l'essai du signal, le premier numéro que le noyau n'attendait
+  pas est gardé, avec le nombre de signaux reçus avant lui
+  (`xo_irq_signal_odd`). Il ne décide rien : le fil 0 repart
+  interruptions coupées, comme en M71.
+- La page « Processeur » l'affiche (« NUMERO INATTENDU : ..., APRES ...
+  SIGNAUX »), et le journal le donne après l'essai et à chaque mesure de
+  la page (touche X), au cas où une ligne se perdrait.
+
+904 tests passent sur PC (903 avant). `tests/test_signal.py` a un cas de
+plus : un appareil qui arrive après trois signaux est noté (`0x2C`, après
+3) ; et rien n'est noté quand tout se passe bien.
+
+**Console : essayé le 2 décembre 2026 ; le numéro est trouvé.** Journal :
+
+```text
+SIGNAL : RECUS 1 SUR 100, PERDUS 0, AUCUN 0, DE 1 A 1 MICROSECONDES
+SIGNAL : NUMERO INATTENDU 00000074, APRES 1 SIGNAUX
+```
+
+**`0x74` est l'horloge**, d'après les numéros du fichier Linux. Elle
+attendait déjà : XeLL relie l'horloge au processeur (il écrit dans son
+registre du pont). Elle n'est pas entrée quand le seuil est passé à
+`0x74`, ni avec le premier signal ; elle est entrée **juste après** que le
+noyau a écrit `0` en `+0x68` pour terminer ce signal. Le plus probable :
+cette écriture termine l'interruption **et règle le niveau du fil** à la
+valeur écrite. Avec `0`, tout ce qui attend entre. XeLL, lui, écrit
+`0x74` au même endroit, puis attend que `+0x50` dise « aucune » (`0x7C`) :
+c'est la façon de terminer en gardant les appareils dehors.
+
+## Jalon M71 (le fil 0 s'envoie un signal) : tests PC
+
+Choisi par l'utilisateur le 2 décembre 2026 (« Ligne 1 (interruptions) »,
+puis « ok pour tout ») : la première étape des interruptions des appareils
+([EXCEPTIONS.md](EXCEPTIONS.md)). Deux écritures nouvelles, acceptées une
+par une ; aucun appareil ; un bouton (LB sur la page « Processeur »),
+jamais au démarrage. Les six programmes sont identiques à ceux de M70. La
+réserve passe à **2 030 Ko**.
+
+- Le seuil du fil 0 passe à `0x74` le temps de l'essai : seuls les signaux
+  entrent, les appareils restent retenus.
+- Cent signaux `0x78`, un à la fois, au seul fil 0. Dans l'interruption, le
+  noyau lit leur numéro puis les termine, comme XeLL : deux registres de
+  son propre bloc, et rien d'autre.
+- Le seuil revient à `0x7C`. Tout autre numéro est traité comme avant :
+  interruptions coupées, et le journal le dit.
+- Une lecture de registre de 64 bits est ajoutée (`xo_mmio_read64be_low`).
+
+903 tests passent sur PC (894 avant). Le nouvel essai,
+`tests/test_signal.py`, **exécute les vraies fonctions** (`signal_trial`,
+`xo_interrupt` et les décisions de `kernel/irq.c`) contre un contrôleur
+simulé :
+
+- cent signaux reçus et terminés, le seuil remis, rien d'armé après ;
+- seules les écritures acceptées ont lieu, et le contrôleur n'est lu que
+  dans une interruption de l'essai ;
+- un fil qui ne peut pas s'envoyer de signal : 0 sur 100, sans rien d'autre ;
+- un appareil qui demande pendant tout l'essai reste retenu ; quelque chose
+  d'inattendu coupe les interruptions et arrête l'essai.
+
+**Six défauts volontaires**, tous vus, chacun pour sa raison : seuil pas
+remis, signal pas terminé, appareils laissés entrer, signal envoyé à
+d'autres fils, essai laissé armé, contrôleur lu hors de l'essai. Les
+décisions de `kernel/irq.c` ont aussi leur essai (`tests/test_menu.py`).
+
+Ce que les tests PC ne couvrent pas : le vrai contrôleur, et la façon dont
+le processeur rend la main après une interruption externe.
+
+**Console : essayé le 2 décembre 2026, par l'utilisateur ; résultat en
+partie bon.** Journal écouté par le réseau, page lue à distance :
+
+- Démarrage normal, traduction allumée seule (19:53:12).
+- **LB** à 19:53:30 : « SIGNAL (LB) : 1 RECUS SUR 100, EN 1 A 1
+  MICROSECONDES ». **Le fil 0 peut donc s'envoyer un signal**, il le
+  reçoit en une microseconde, et **le processeur rend la main comme
+  prévu** : la console ne s'est pas figée.
+- Mais l'interruption suivante a apporté un autre numéro que `0x78` ou
+  `0x7C` : comme prévu dans ce cas, le fil 0 est reparti interruptions
+  coupées, et la minuterie s'est arrêtée (« MINUTERIE : ARRETEE,
+  INTERRUPTION INATTENDUE (VECTEUR 0500) », MSR 02003030). Le reste
+  du noyau a continué, et le seuil a été remis à `0x7C`.
+- **Ce numéro n'a été noté nulle part** : M71 ne garde que le vecteur.
+  Il faut le connaître avant d'aller plus loin.
+
+## Jalon M70 (la traduction du noyau allumée au démarrage) : tests PC
+
+Choisi par l'utilisateur le 1er décembre 2026 (ligne 4 du tableau du
+processeur), écrit le 2 décembre 2026 (« Oui, écris-les ») : la seule
+nouveauté de cette version, parce qu'elle touche au démarrage. M70
+contient M69. Aucun registre ni aucune valeur de plus : ce sont ceux des
+deux boutons de la page Protection, confirmés avec M56. Les six
+programmes sont identiques à ceux de M69, et la réserve reste de
+**2 034 Ko**.
+
+- Une fois par démarrage, depuis le menu principal et une fois la
+  minuterie, la clé rapide et le wifi passés (huit secondes au plus tôt),
+  le noyau fait l'essai de l'étape 1, puis allume la traduction pour le
+  fil 0 si l'essai a réussi (`vm_boot`).
+- Rien n'est fait avec un programme ouvert, avec le fil 0 réglé pour
+  dormir, ou si la traduction est déjà allumée.
+
+894 tests passent sur PC (890 avant). Le nouvel essai,
+`tests/test_vm_boot.py`, **exécute la vraie fonction** : l'essai puis la
+traduction ; l'essai raté qui la laisse éteinte ; rien dans les trois cas
+interdits ; et une seule fois. Trois défauts remis exprès (la traduction
+sans essai réussi, un programme ouvert oublié, une deuxième fois) sont
+vus ; au premier passage, l'un ne se compilait pas et a été réécrit.
+
+Ce que les tests PC ne couvrent pas : le vrai processeur. Ce qui n'a
+jamais été vu sur la console, et que l'essai de M70 vérifie : **les
+programmes sans droits, les deux programmes ensemble et le wifi pendant
+que le noyau traduit lui aussi**.
+
+**Console : réussi le 2 décembre 2026, par l'utilisateur.** Le journal,
+écouté sur le câble :
+
+- Démarrage normal à 19:19:21 (« XENONOS M70 », réserve intacte, copies
+  vérifiées), minuterie allumée, wifi reconnecté à 19:19:36.
+- Aussitôt après, **à 19:19:36-37, seize secondes après l'allumage** :
+  « PROTECTION : ETAPE 1, HID6 00018038 00000000 LPCR 00000002 MSR
+  0200B000 », « SOMMES 904D28DC 904D28DC » (les mêmes qu'avec M56),
+  puis « ETAPE 2, PUCE GRAPHIQUE AVANT 1E000000 APRES 1E000000 MSR
+  0200B030 : ALLUMEE ». **La traduction du noyau s'est allumée seule.**
+- Ensuite, la minuterie reste régulière (500 interruptions toutes les
+  cinq secondes). Quelques lignes du journal se sont perdues en route
+  (la ligne d'annonce et deux autres), sans trou dans le reste.
+- **Les programmes pendant que le noyau traduit**, pour la première fois
+  sur la console : BONJOUR, un deuxième programme (sans doute COMETE),
+  CUBE3D avec la puce 3D mise en route sans erreur, TACHES, puis CHRONO
+  gardé ouvert pendant qu'un jeu tournait sur le fil 4, et ramené devant.
+  Aucune faute, aucun programme bloqué. Environ la moitié des lignes du
+  journal se sont perdues en route ce soir-là : le détail de chaque
+  programme n'y est pas.
+- Page Processeur : 100 interruptions de minuterie par seconde. Page
+  Mémoire, avant et après les programmes : réserve inchangée.
+- L'utilisateur : « Oui, tout bon » (la page Protection, les programmes,
+  CHRONO). D'après le journal, les tâches de TACHES n'ont pas calculé :
+  son calcul sur plusieurs fils (A) n'a probablement pas été refait sous
+  traduction.
+
+## Jalon M69 (le programme de derrière continue) : tests PC
+
+Demandé par l'utilisateur le 2 décembre 2026 (« partie 3 et ligne 4 »,
+puis « Oui, écris-les ») : la troisième partie de l'étape 7
+([PROTECTION.md](PROTECTION.md)). Aucun changement au démarrage, aucun
+registre, aucun service nouveau pour les programmes (version 9). Les cinq
+programmes existants sont identiques ; un sixième, **CHRONO**, est ajouté.
+La réserve reste de **2 034 Ko**.
+
+- Le programme qui attend est encore servi, **une demande par tour du
+  fil 0 au plus**, pour l'heure, une attente, ses fichiers, sa sauvegarde
+  et sa mémoire (`serve_behind`). Le reste attend son retour devant.
+- Il est servi **pour lui-même** (`serving` le nomme le temps de sa
+  demande).
+- Son attente ne bloque pas le fil 0 : elle est répondue quand son temps
+  est venu. Une attente commencée derrière s'arrête quand il revient
+  devant.
+
+890 tests passent sur PC (888 avant). `tests/test_kept.py` fait
+maintenant demander au programme de derrière n'importe lequel des 28
+services, surtout ceux qui lui sont permis. Quatre tirages de 20 000
+tours donnent chacun quelques centaines de réponses derrière, des
+dizaines d'attentes finies derrière et quelques-unes finies au retour. Le
+modèle vérifie :
+
+- qu'il n'est jamais servi pour l'écran, la manette ou le son, ni pour une
+  demande qu'il n'a pas faite, ni avec la mémoire de l'autre ;
+- qu'il n'a jamais deux réponses dans un même tour ;
+- que son attente n'est jamais répondue trop tôt, et toujours à temps ;
+- qu'une attente commencée derrière n'est pas refaite devant ;
+- que le noyau ne garde la trace d'une attente que pour le programme de
+  derrière.
+
+**Neuf défauts volontaires de plus**, trente et un en tout (`python
+tests/test_kept.py --faults`), sont tous vus. Au premier passage, deux ne
+l'étaient pas. Le premier visait un enchaînement que le modèle ne
+produisait presque jamais : le programme de devant demande maintenant
+souvent à attendre, comme les vrais. Le second venait de mon code : la
+trace d'une attente pouvait rester après l'arrêt d'un programme, sans
+effet tout de suite. Elle est maintenant effacée à un seul endroit, quand
+un programme repasse devant, et le modèle le vérifie. Les essais des
+défauts jouent aussi 20 000 tours au lieu de 3 000.
+
+`apps/chrono` est exécuté sur PC contre le faux noyau : soixante secondes
+de travail, 600 attentes, 60 lectures, 12 prises de mémoire rendues. De sa
+première attente à la dernière, il ne demande que ce qui est permis
+derrière.
+
+Ce que les tests PC ne couvrent pas : les vrais fils et la vraie clé. Le
+modèle répond comme le reste du noyau devrait le faire.
+
+**Console : réussi le 2 décembre 2026, par l'utilisateur ; la partie 3
+marche.** Un premier passage n'a pas été enregistré : la console
+n'était pas connectée. Le second, journal écouté par le wifi et écran lu à
+distance sans appui :
+
+- CHRONO lancé sur le fil 2, **A**, puis gardé ouvert à 18:56:33 ;
+  BONJOUR lancé sur le fil 4 à 18:56:40 ; CHRONO ramené devant à 18:57:49,
+  76 secondes plus tard.
+- Son écran à ce moment-là : « TRAVAIL FINI. », durée 60 097 ms, 571
+  attentes, 57 lectures de `LIVRE.TXT` (29 184 octets), mémoire prise et
+  rendue 11 fois, « TOUJOURS VIDE ». **Le travail s'est donc fait pendant
+  qu'il attendait derrière BONJOUR** ; avec M68, il se serait arrêté à sa
+  première attente.
+- **« LA PLUS LONGUE » : 1 802 ms**, et non un peu plus de 100 ms : l'attente
+  en cours pendant que le volet du bouton guide était ouvert, juste avant
+  « Garder ouvert ». Un programme devant n'est pas servi tant que son volet
+  est affiché (depuis M35). Vérifié ensuite par un passage sans volet
+  (plus bas) : 112 ms.
+- Les autres attentes ont pris en moyenne 102 ms environ (571 en
+  60 secondes) : un peu plus de 100 ms, car chaque demande de derrière
+  attend un tour du fil 0.
+- Le journal montre la minuterie régulière (500 interruptions toutes les
+  cinq secondes) pendant tout ce temps : le noyau n'a pas été retenu.
+- **Derrière COMETE** (un programme sans texte sur le fil 4, de 19:00:59 à
+  19:02:27 d'après le journal) : CHRONO gardé à 19:00:53, ramené 94
+  secondes plus tard. « TRAVAIL FINI. », 60 033 ms, 564 attentes (environ
+  104 ms chacune : le programme de devant demande davantage), 56 lectures,
+  mémoire 11 fois « TOUJOURS VIDE », la plus longue 1 494 ms (même
+  explication probable : il a été gardé deux secondes après A).
+  L'utilisateur : COMETE est resté **fluide** pendant ce temps.
+- Page Mémoire : « 2034 KO » (l'utilisateur), réserve inchangée d'après
+  le journal (001FCB80 octets, aucun changé).
+- **Arrêté depuis le menu pendant son travail** : CHRONO gardé à 19:06:12,
+  terminé à 19:06:19 sans être revenu devant (le journal ne montre pas
+  « DE RETOUR DEVANT »), sans message de blocage.
+- **Sans toucher au volet** (CHRONO devant pendant toute la minute) :
+  60 093 ms, 595 attentes, **la plus longue 112 ms**, 59 lectures, mémoire
+  11 fois « TOUJOURS VIDE ».
+
+L'essai prévu pour M69 est donc fait en entier.
+
+## Jalon M68 (le volet du menu qui se fermait seul) : tests PC
+
+Demandé par l'utilisateur le 2 décembre 2026 (« Oui, corrige »), après
+l'essai de M67 sur la console (ci-dessous). Une seule ligne du noyau
+change ; rien au démarrage, aucun registre, aucun service nouveau. Les
+cinq programmes sont identiques à ceux de M63 à M67, et la réserve reste
+de **2 034 Ko**.
+
+- **Le défaut, le mien :** quand un programme était arrêté par « Arrêter
+  le programme » (ou par les quatre boutons), le noyau gardait le signal
+  « arrêt demandé » jusqu'au lancement suivant. Le volet du bouton guide
+  se ferme dès qu'il voit ce signal, comme il le doit pour un programme
+  devant. Dans le menu, le volet du programme qui attend s'affichait donc
+  une fois, puis disparaissait. Relancer un programme effaçait le signal :
+  c'est ce que l'utilisateur a vu.
+- **La correction :** le signal est effacé dès que le programme se
+  termine (`program_ended`).
+- Mes essais PC ne pouvaient pas le voir : `tests/test_kept.py`
+  remplaçait ce volet par une version simplifiée.
+
+888 tests passent sur PC (884 avant). Les nouveaux :
+
+- `tests/test_panel.py` exécute **le vrai volet**, pris dans `main.c`.
+  Dans le menu, il attend une réponse (A, BAS puis A, B, ou le bouton
+  guide) ; le bouton guide encore tenu à l'ouverture ne le ferme pas, et
+  l'image du menu revient. Avec un arrêt encore demandé, il s'affiche une
+  fois et se ferme aussitôt : ce que la console a montré.
+- `tests/test_kept.py` vérifie maintenant qu'aucun arrêt demandé ne reste
+  une fois le programme fini, et que le volet du menu ne s'ouvre jamais
+  avec un.
+- **Le défaut remis exprès est vu** : sans la correction, l'essai le
+  trouve dès le tour 2 563. Les vingt-trois défauts volontaires
+  (`python tests/test_kept.py --faults`) sont tous vus.
+
+Ce que les tests PC ne couvrent pas : le vrai écran et la vraie manette.
+
+**Console : essayé le 2 décembre 2026 par l'utilisateur, la correction
+marche.** Le journal était écouté sur le câble.
+
+- Démarrage normal (« XENONOS M68 »).
+- **Le cas corrigé** : COMETE gardé ouvert sur le fil 2, CUBE3D lancé à
+  côté sur le fil 4 (puce 3D déjà en route, sans erreur), puis arrêté par
+  « Arrêter le programme ». Onze secondes plus tard, sans autre lancement,
+  COMETE a été arrêté depuis le volet du menu : **le volet est resté
+  affiché**, ce qui ne marchait pas avec M67. L'arrêt de CUBE3D par
+  « Arrêter » vient des gestes de l'utilisateur : le journal ne distingue
+  pas un arrêt d'une sortie avec B.
+- Avant, pendant le même démarrage : BONJOUR et COMETE ouverts ensemble et
+  échangés ; COMETE ramené par le volet du menu juste après CUBE3D ;
+  COMETE arrêté une première fois depuis le menu.
+- **Le refus** : TACHES (trois tâches) gardé ouvert, puis deux lancements
+  refusés, « PAS LANCE (AUCUN FIL LIBRE, OU MINUTERIE ETEINTE) » dans le
+  journal. L'utilisateur l'a vu avec BONJOUR.
+- Page Mémoire : « NOYAU : 2034 KO DE LIBRES, INTACTS », lue deux fois,
+  pendant que TACHES attendait puis après sa fin (le journal donne la
+  réserve, 001FCB80 octets, aucun changé).
+- TACHES s'est terminé ensuite sans blocage. D'après les compteurs du
+  journal, une tâche sans fin tournait sur le fil 4 pendant qu'il
+  attendait (environ 140 s de minuterie) ; elle a été arrêtée
+  (« ARRETS 1 »).
+
+L'essai prévu pour M68 est donc fait en entier.
+
+## Jalon M67 (garder un programme ouvert, en lancer un autre) : tests PC
+
+Demandé par l'utilisateur le 2 décembre 2026 (« Oui, partie 2 ») : la
+deuxième partie de l'étape 7 ([PROTECTION.md](PROTECTION.md),
+[LANCEUR.md](LANCEUR.md)). M67 contient M65 et M66, tous deux réussis sur
+la console le 2 décembre 2026. Aucun changement au démarrage, aucun
+registre de plus, aucun service nouveau pour les programmes. Les cinq programmes sont
+identiques à ceux de M63 à M66. La réserve passe à **2 034 Ko**.
+
+- Le volet du bouton guide propose de garder le programme ouvert, ou de
+  passer à l'autre. Dans le menu, le bouton guide ramène le programme qui
+  attend, ou l'arrête.
+- Le programme qui attend garde son écran (texte et image) dans un
+  morceau de mémoire, son son est coupé, et le noyau ne lui répond plus
+  jusqu'à son retour.
+- Un programme à tous les droits n'est lancé que si aucun autre n'est
+  ouvert ; un programme qui fait dessiner la 3D ne peut pas attendre.
+- Les fichiers et la sauvegarde de chaque programme sont gardés à part, et
+  seulement sur le support d'où il a été lancé.
+- Un programme bloqué ne bloque plus que sa place.
+
+884 tests passent sur PC (877 avant). Le nouvel essai,
+`tests/test_kept.py`, prend dans `main.c` tout ce qui fait passer un
+programme devant ou derrière, le lance et l'arrête. Il l'exécute contre un
+modèle du reste : programmes, utilisateur qui appuie au hasard, image,
+texte, son, fichiers, fils, mémoire. Quatre tirages de 20 000 tours
+font environ 3 000 lancements chacun, des centaines de passages derrière
+et des dizaines d'échanges. À chaque appel, le modèle vérifie :
+
+- **le service** : seul le programme devant est servi, et il retrouve
+  exactement son écran ;
+- **ce qui ne doit jamais arriver** : le son de l'un pendant l'autre, la 3D
+  ou un programme à tous les droits mis derrière, un programme à tous les
+  droits à côté d'un autre ;
+- **la mémoire** : rien n'est rendu tant qu'un fil tourne, et à la fin
+  aucun morceau ne reste.
+
+**Vingt-deux défauts volontaires** (`python tests/test_kept.py --faults`)
+sont tous vus. Au premier passage, un ne l'était pas : le modèle ne
+vérifiait pas qu'un programme envoyé derrière n'était plus servi. Ce
+contrôle a été ajouté. Les autres arrêts rencontrés en écrivant l'essai
+venaient de mon modèle, pas du noyau. Je les ai vérifiés un par un :
+
+- un programme à tous les droits ne lit jamais le signal d'arrêt des
+  autres ;
+- le noyau libère d'abord la place d'un programme bloqué qui est revenu.
+
+Les essais des fichiers, de la console (texte mis de côté et remis, rien
+dessiné hors de l'écran), du chargeur et de l'attente de trois secondes
+(un programme envoyé derrière n'est ni arrêté ni abandonné) sont
+complétés.
+
+Ce que les tests PC ne couvrent pas : le vrai écran, la vraie manette et
+les vrais fils. Le modèle répond comme le reste du noyau devrait le
+faire ; c'est la console qui dira s'il le fait.
+
+**Console : essayé en partie le 2 décembre 2026, par l'utilisateur ; un
+défaut trouvé, corrigé dans M68** (ci-dessus). Le journal était écouté sur
+le câble.
+
+- Démarrage normal (« XENONOS M67 »).
+- **Deux programmes ouverts en même temps, pour la première fois** :
+  BONJOUR gardé ouvert sur le fil 2, COMETE lancé à côté sur le fil 4,
+  puis plusieurs passages de l'un à l'autre. L'utilisateur : « entre
+  bonjour et comete tout ok ». Le dernier passage vers COMETE a eu lieu
+  après que CUBE3D a utilisé la 3D pendant qu'il attendait.
+- CUBE3D lancé pendant que COMETE attendait : puce 3D en route sans
+  erreur. Son volet n'offre que « Reprendre » et « Arrêter », comme prévu
+  pendant la 3D.
+- **Défaut :** dans le menu, le volet du bouton guide s'affichait puis
+  disparaissait aussitôt. Relancer un programme le faisait remarcher.
+- Pas encore vus : l'arrêt depuis le menu, le refus de COMETE quand
+  TACHES occupe les quatre fils, la page Mémoire.
+
+## Jalon M66 (une mémoire pour chaque programme) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« commance », puis la
+ligne « Plusieurs programmes à la fois » du tableau du processeur). C'est
+la **première de trois parties** ([PROTECTION.md](PROTECTION.md), étape
+7) : rien ne change à l'écran, et un seul programme est encore ouvert à la
+fois. M66 contient M65, **réussi sur la console le 2 décembre 2026**
+(ci-dessous).
+
+- Tout ce que le noyau garde d'un programme existe maintenant **en
+  double** : ses pages, la mémoire prêtée, sa demande en attente, ses
+  tâches, son signal d'arrêt et sa place en mémoire. Chaque fonction
+  reçoit le numéro du programme et refuse un numéro qui n'existe pas.
+- **Jamais deux programmes sur un même cœur** : un fil est réservé à un
+  programme avant de recevoir ses pages, et refusé si l'autre fil du cœur
+  travaille pour quelqu'un d'autre.
+- **Jamais la même mémoire pour deux programmes** : le noyau refuse une
+  page que l'autre programme a déjà.
+- Dans les lignes de libxenon qui rechargent une traduction, **une seule**
+  change : elle choisit la table du programme de ce fil. Elle ne lit que
+  le numéro du fil, déjà lu par ces lignes. Aucun registre de plus n'est
+  lu ni écrit, et le démarrage ne change pas. La ligne a été décodée dans
+  `xenon.elf` : instructions et adresses sont celles attendues.
+- Une zone de mémoire de plus, « DEUXIEME PROGRAMME » (4 Mo à `01A00000`),
+  que rien n'utilise encore. La réserve du noyau passe à **2 046 Ko**.
+
+**Deux défauts plus anciens, trouvés à la relecture et corrigés :**
+
+1. Afficher une image rendait toute la mémoire des programmes. Après un
+   programme déclaré bloqué, cela pouvait rendre une mémoire **dont il se
+   servait encore**. Ce cas n'a jamais été vu sur la console.
+2. La page « Protection » pouvait changer les vecteurs 300 et 400 pendant
+   qu'un programme bloqué s'en servait. Elle refuse maintenant, et le dit.
+
+**Deux erreurs faites en écrivant M66, corrigées avant toute copie :**
+
+1. Dans `attend_program`, une variable locale portait le nom d'une
+   nouvelle variable globale, et la cachait. Un programme qui demande sans
+   arrêt aurait empêché le noyau de travailler : plus de manette, donc plus
+   moyen de l'arrêter. C'est un essai PC qui l'a montré. Le cas est
+   maintenant joué avec la vraie fonction, et la construction **refuse**
+   ces noms cachés (`-Wshadow`). Les quatre autres étaient sans effet : une
+   fois renommés, ce qui est chargé en mémoire est identique à l'octet
+   près.
+2. `user_start` réécrivait les vecteurs même quand un autre programme s'en
+   servait. Elle ne le fait plus.
+
+877 tests passent sur PC (814 avant) :
+
+- les essais des pages, des demandes et des tâches sont joués **pour
+  chacun des deux programmes** ;
+- d'autres vérifient que l'un n'atteint jamais la mémoire, les prêts, les
+  demandes ni les tâches de l'autre. Pour la règle des cœurs, toutes les
+  suites de quatre actions (demander un fil ou finir) sont essayées ;
+- `tests/test_team_threads.py` est réécrit. Les fonctions de `main.c`
+  tournent avec de vrais fils, d'abord pour un programme, puis pour
+  l'autre, puis pour **les deux ensemble** : débuts, fins, fautes et arrêts
+  à tout moment, et un programme bloqué à côté d'un autre. Chaque accès
+  passe par les vraies tables. Les traductions que se rappelle un cœur
+  simulé sont partagées par ses deux fils et ne disent pas à quel
+  programme elles sont. L'essai s'arrête dès qu'un programme atteint une
+  mémoire qui n'est pas à lui ;
+- **cinquante défauts volontaires** ont été essayés un par un le 2 décembre
+  2026, et **tous sont vus** : 26 dans cette simulation
+  (`python tests/test_team_threads.py --faults`), 24 dans les autres
+  essais, sur une copie du projet. Au premier passage, quatre ne l'étaient
+  pas : l'un ne changeait rien (il a été remplacé), et les trois autres
+  montraient des essais trop faibles, qui ont été complétés. Six autres
+  résultats ne prouvaient rien et ont été refaits : trois défauts ne se
+  compilaient pas, et les essais du chargeur, qui devaient voir les trois
+  autres, échouaient déjà avant. Cinq défauts sont maintenant rejoués avec
+  les autres essais.
+
+Ce que les tests PC ne couvrent pas : le vrai processeur. La nouvelle
+ligne n'y a jamais tourné, les vraies traductions et l'ordre dans lequel
+les fils voient les écritures sont seulement simulés, et deux programmes
+n'ont encore **jamais tourné ensemble sur la console**.
+
+**Console : réussi le 2 décembre 2026**, de 16 h 51 à 17 h 16, sur la
+clé XENONOS. L'agent a mené l'essai à distance (« Prends la main »), avec
+le journal écouté sur le câble ; l'utilisateur a appuyé lui-même sur les
+trois fautes volontaires.
+
+- Démarrage normal (« XENONOS M66 », vérification rapide des copies sans
+  mot faux, minuterie en route). La nouvelle ligne du rechargement des
+  traductions a donc tourné sur le vrai processeur.
+- BONJOUR (il lit son fichier sur la clé), COMETE et CUBE3D (puce 3D mise
+  en route sans erreur, « ETAPES 111 RESULTAT 00 ») se lancent et se
+  quittent normalement.
+- TACHES, A : 992, 497, 401 et 301 ms (1,99, 2,47 et 3,29 fois plus
+  vite), quatre « RESULTAT BON », deux « OUI ».
+- TACHES, Y, X et START : chaque faute est vue sur le fil 4, le programme
+  est arrêté et la console continue (« LE NOYAU N'A PAS ETE TOUCHE ») :
+  écriture à 00100000, lecture à 315E0000, écriture à 3080FFF0, comme en
+  M63.
+- TACHES, LB, bouton guide, « Arrêter le programme » : **4 fois sur 4**,
+  la tâche sans fin arrêtée sur le fil 4 (« ARRETS 1 »), sans message de
+  blocage.
+- Page Mémoire : « NOYAU : 2046 KO DE LIBRES, INTACTS » et la zone
+  « DEUXIEME PROGRAMME » à 01A00000 (4 Mo).
+
+Un seul programme était ouvert à la fois : deux programmes n'ont toujours
+**jamais tourné ensemble sur la console** (c'est l'essai de M67).
+
+## Jalon M65 (les trois secondes avant de déclarer un programme bloqué) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, corrige »), après
+la cause trouvée avec M64 (ci-dessous). Aucun changement au démarrage ni
+dans le matériel ; les mesures de M64 sont gardées ; les cinq programmes
+de la clé sont identiques à ceux de M63 et M64, et la réserve reste de
+2 068 Ko.
+
+- `attend_program` note le début des trois secondes **tel quel**, et
+  retient à part qu'il a été noté. Avant de déclarer un programme bloqué,
+  elle regarde **une dernière fois** s'il s'est arrêté : un tour du fil 0
+  peut être long.
+- Les deux calculs semblables (actualisation de l'écran, température du
+  lanceur) sont corrigés de la même façon. Toutes les durées mesurées
+  avec `uptime_ms` dans `main.c` ont été relues : il n'y avait que ces
+  trois cas.
+- Le message d'un programme déclaré bloqué ne dit plus qu'il faut toujours
+  éteindre la console, mais de le faire si aucun autre programme ne se
+  lance ensuite. D'après le code, un programme qui finit par s'arrêter
+  libère la place au lancement suivant ; ce n'est pas essayé sur la
+  console.
+
+814 tests passent sur PC (806 avant). Les huit nouveaux
+(`tests/test_stop.py`) **exécutent la vraie fonction**, prise dans
+`main.c`, pour 1 000 instants de départ à chaque fois :
+
+- un programme qui s'arrête à temps (jusqu'à 2,99 s) n'est jamais déclaré
+  bloqué, qu'il soit arrêté par les quatre boutons ou par le panneau ;
+- celui qui ne s'arrête pas à temps, ou jamais, l'est après trois secondes
+  (à une milliseconde près) ;
+- pareil pour des tours du fil 0 de 1 microseconde à 2,5 ms, juste après
+  l'allumage, et quand le compteur de millisecondes revient à zéro (après
+  49 jours) ;
+- le dernier regard est nécessaire : sans lui, l'essai échoue ;
+- **l'ancienne erreur, remise exprès, est retrouvée** : 500 cas sur 1 000.
+  Ces essais, lancés par hasard sur le code de M64, l'avaient aussi
+  trouvée.
+
+Ce que les tests PC ne couvrent pas : les vrais fils, la minuterie, le
+panneau, et **l'arrêt d'une tâche sans fin sur la console**.
+
+**Console : réussi le 2 décembre 2026.** L'essai a été mené à distance
+par l'agent (« Prends la main »), avec le journal écouté sur le câble. La
+console a démarré normalement (« XENONOS M65 », vérification rapide des
+copies sans mot faux, minuterie à 100 interruptions par seconde).
+
+- TACHES, LB, bouton guide, « Arrêter le programme » : **8 fois sur 8**
+  « PROGRAMME INTERROMPU DEPUIS LA MANETTE », sans message de blocage.
+  Chaque fois, le journal montre que c'est bien TACHES (« TACHES
+  POSSIBLES 3 ») et que la tâche sans fin a été arrêtée sur le fil 4
+  (« ARRETS 1 »).
+- TACHES, RB, deux fois : « PROGRAMME TERMINE, RESULTAT 4321 ». Mais les
+  deux fois, la tâche sans fin **n'avait pas encore commencé** quand le
+  programme a fini : aucune traduction chargée sur les fils 3 à 5
+  (« CODE 0 DONNEES 0 »). Le noyau l'a retirée avant qu'elle tourne. Le
+  cas d'une tâche laissée **en train de tourner** n'a donc pas été vu sur
+  la console.
+- TACHES, A : 948, 472, 401 et 301 ms (2,00, 2,36 et 3,14 fois plus
+  vite), quatre « RESULTAT BON », deux « OUI ». B : résultat 0.
+- COMETE arrêté quatre fois depuis le panneau : 4 sur 4. CUBE3D : puce
+  mise en route sans erreur (« ETAPES 111 RESULTAT 00 »), quitté avec B
+  (1179 images).
+- Page Mémoire : « NOYAU : 2068 KO DE LIBRES, INTACTS ».
+
+Avec l'ancienne erreur, chaque arrêt avait une chance sur deux de
+réussir. Douze sur douze (huit de TACHES, quatre de COMETE) par hasard,
+c'est environ une chance sur 4 000.
+
+La manette sans fil s'est éteinte seule après une quinzaine de minutes
+sans être touchée (« MANETTE EN ATTENTE ») ; les appuis envoyés par le
+réseau ont continué de marcher.
+
+## Cause trouvée : un programme déclaré bloqué trop tôt, une fois sur deux
+
+À 23 h 10, toujours en M64 et sans redémarrage, un programme a de nouveau
+été lancé puis arrêté. L'utilisateur pensait faire LB dans TACHES, mais le
+journal montre **GARDE** : pas de ligne « TACHES POSSIBLES », le texte
+« BOUCLE SANS FIN... » (celui de GARDE) et la même adresse `304007CC`.
+Cette fois, il a été déclaré bloqué :
+
+```text
+PROGRAMME : NE REPOND PLUS, FIL PERDU 2 (LE PROGRAMME LUI-MEME)
+MESURES A 100 MS D'ECART (A PRENDRE EN PHOTO) :
+FIL 2 ETAPE 2 5 DEDANS 1 0 MINUTERIE 2866 2867 ARRETS 0 1
+  CODE 1 1 DONNEES 1 1 EN 304007CC 304007CC
+```
+
+Le programme n'était pas bloqué : 100 ms plus tard, une seule interruption
+de plus l'avait arrêté, et le fil était parti.
+
+**La cause est une erreur de l'agent dans `attend_program`
+(`kernel/main.c`), présente depuis M29.** Le noyau doit attendre trois
+secondes. Il note le début par `loop.uptime_ms | 1u`, pour que ce ne soit
+jamais zéro. Quand le temps en millisecondes est **pair**, ce calcul
+ajoute 1 : le début est noté dans le futur. Au tour suivant, dans la
+même milliseconde, `uptime_ms - stop_since` vaut −1, donc un nombre immense
+sans signe, plus grand que 3 000. **Le programme est aussitôt déclaré
+bloqué.** Quand le temps est impair, l'attente est correcte.
+
+**Preuve sur PC.** La vraie fonction, prise telle quelle dans
+`kernel/main.c`, a été exécutée pour 1 000 instants de départ, avec un
+tour de 50 microsecondes :
+
+| Le programme s'arrête après | Départ pair (500) | Départ impair (500) |
+| --- | --- | --- |
+| 0 ms | 500 arrêtés | 500 arrêtés |
+| 0,1 ms, 5 ms, 10 ms ou 2,9 s | **500 déclarés bloqués, après 0 ms** | 500 arrêtés |
+| 3,5 s (trop tard) | 500 déclarés bloqués, après 0 ms | 500 déclarés bloqués, après 3 s |
+
+Cela touche tout programme arrêté par le panneau ou par les quatre
+boutons, quand il ne s'est pas terminé avant ce contrôle. Avec la
+minuterie, l'arrêt prend jusqu'à 10 ms. Cela explique le premier essai de
+GARDE, réussi, et le second, déclaré bloqué.
+
+**Pour l'échec de LB dans TACHES (M63), c'est l'explication la plus
+probable**, mais pas une preuve sur la console : le journal de M63 ne
+donnait ni le fil perdu, ni de mesures. Elle correspond aux compteurs. Si
+le noyau abandonne tout de suite le fil du programme, il ne demande pas
+aux fils des tâches de partir : le fil 2 se libère quelques
+millisecondes plus tard, et les fils 3, 4 et 5 restent pris, même si la
+tâche sans fin a bien été arrêtée. D'après le code, ils partent quand on
+essaie de lancer un autre programme : il ne fallait sans doute **pas
+éteindre**, contrairement au message affiché. Ce point n'a pas été
+essayé. **L'arrêt d'une tâche sans fin reste donc à vérifier avec une
+version corrigée.**
+
+La simulation à vrais fils ne pouvait pas voir ce défaut : elle n'exécute
+pas `attend_program`.
+
+Le même calcul est utilisé à deux autres endroits (actualisation de
+l'écran, température du lanceur). Ses effets possibles y sont limités à
+des actualisations ou à des lectures de température en trop. À corriger
+aussi.
+
+M64 contient toujours ce défaut ; M65 le corrige (ci-dessus).
+
+## Essai M64 sur la console, étape 2 : la boucle de GARDE est bien arrêtée
+
+Même démarrage, même écoute, à 23 h 07. L'utilisateur a lancé GARDE, puis
+LB, puis « Arrêter le programme » : « **Oui, arrêté** ». Journal :
+
+```text
+PROGRAMME : SANS DROITS, LANCE SUR LE FIL 2
+MESURE : FIL 2 ETAPE 5 DEDANS 0 MINUTERIE 2153 ARRETS 1
+MESURE : FIL 2 CODE 1 DONNEES 1 EN 304007CC
+```
+
+Dans le GARDE de la clé (celui de M59, retrouvé par son empreinte), l'adresse
+`304007CC` contient `48000000`, un saut sur soi-même : c'est la boucle sans
+fin. Ce que cela établit, pour **le fil du programme** :
+
+- la minuterie interrompt bien une boucle d'une seule instruction ;
+- l'arrêt qu'elle décide (`ARRETS 1`) va jusqu'au bout (étape 5).
+
+C'est la première preuve séparée de l'arrêt écrit pour M59. L'échec de LB
+dans TACHES ne vient donc pas de la minuterie ou de la sortie **en
+général** : il faut chercher ce qui change pour une **tâche**. Cela ne
+prouve encore rien pour cette sortie-là.
+
+## Essai M64 sur la console, étape 1 : la minuterie interrompt bien les tâches
+
+Le 1er décembre 2026 à 23 h 05, console en M64 (« XENONOS M64 », lu sans
+appui 42 secondes après l'allumage, processeur à 61 °C). L'écoute du
+journal a été lancée **avant** l'essai. L'utilisateur a fait A puis B dans
+TACHES (« C'est fait »). Le journal donne :
+
+| Fil | Interruptions pendant le programme | Durée de calcul attendue | Arrêts |
+| --- | --- | --- | --- |
+| 2 (programme) | 553 | (programme entier, pas calculée) | 0 |
+| 3 | 70 | environ 700 ms, soit 70 | 0 |
+| 4 | 113 | environ 1 130 ms, soit 113 | 0 |
+| 5 | 30 | environ 300 ms, soit 30 | 0 |
+
+Les quatre fils étaient à l'étape 5 (partis). Les durées attendues
+viennent des temps de M63 : pendant le calcul sur trois fils, le fil 4 est
+seul sur son cœur et finit plus tôt.
+
+Ce que cela établit :
+
+- **la minuterie interrompt le code sans droits sur les quatre fils**, à
+  100 par seconde, y compris les deux fils d'un même cœur. L'hypothèse
+  « la minuterie n'interrompt pas les tâches » est **écartée** pour ces
+  calculs. Il reste à voir si la boucle de LB, une seule instruction qui
+  saute sur elle-même, se comporte pareil ;
+- **les deux fils d'un cœur partagent LPCR et HID6.** Les fils 3 et 4, les
+  premiers préparés sur leur cœur, ont trouvé `LPCR 00000002` et `HID6
+  00018038`. Les fils 2 et 5, préparés après leur voisin, ont trouvé
+  `LPCR 00000402` et `HID6 0001A038` : les réglages que leur voisin venait
+  d'écrire. Ce n'était qu'une crainte au moment d'écrire M63. Préparer
+  les fils un par un et tout remettre dans l'ordre inverse, une fois les
+  tâches arrêtées, est donc **nécessaire**. `MSR` (`02003000`) et `TSCR`
+  (`001D0000`) sont les mêmes sur les quatre fils.
+
+L'affichage de TACHES (« RESULTAT BON », « OUI ») n'a pas été relevé. Cette
+étape ne dit rien de l'arrêt lui-même : aucun n'a été demandé.
+
+## Jalon M64 (mesures pour l'arrêt d'une tâche sans fin) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, prépare M64 »),
+après l'échec de l'essai LB de M63. **M64 ne corrige pas cet échec** : il
+sert à en trouver la cause. Il ne change ni l'arrêt des programmes, ni le
+démarrage, et n'écrit rien de plus dans le matériel. Les cinq programmes
+de la clé sont identiques à ceux de M63.
+
+### Les mesures
+
+À la fin normale de chaque programme sans droits, le journal donne pour
+chacun de ses fils :
+
+```text
+MESURE : FIL 4 ETAPE 5 DEDANS 0 MINUTERIE 48 ARRETS 0
+MESURE : FIL 4 CODE 3 DONNEES 12 EN 30401490
+```
+
+(Les nombres ci-dessus sont des exemples.)
+
+| Mot | Sens |
+| --- | --- |
+| ETAPE | 1 prêt, 2 dans le programme, 3 sorti, 4 en train de partir, 5 parti |
+| DEDANS | 1 si le fil n'a pas encore quitté le programme |
+| MINUTERIE | interruptions reçues **pendant que ce fil exécutait le programme** |
+| ARRETS | combien de ces interruptions ont décidé de quitter le programme |
+| CODE, DONNEES | traductions d'adresses chargées |
+| EN | adresse de la dernière interruption comptée |
+
+La première fois qu'un fil sert depuis le démarrage, quatre de ses
+registres sont aussi donnés (MSR, LPCR, HID6, TSCR) : le noyau les lisait
+déjà, au moins sur le fil 0. Si un fil est perdu, les mêmes nombres
+s'affichent à l'écran, deux fois à 100 ms d'écart, et le journal dit si
+c'est le programme, une tâche qui tourne encore, ou un fil qui ne rend
+pas la main.
+
+Comment lire le résultat de LB, sur le fil de la tâche :
+
+| Mesures | Ce que cela veut dire |
+| --- | --- |
+| ETAPE 2, MINUTERIE 0 | la minuterie n'interrompt pas la tâche |
+| ETAPE 2, MINUTERIE qui augmente, ARRETS 0 | elle l'interrompt, mais sans voir la demande d'arrêt |
+| ETAPE 2, ARRETS 1 ou plus | l'arrêt est décidé, mais la sortie ne se termine pas |
+| ETAPE 2, CODE ou DONNEES qui augmentent beaucoup | des traductions chargées sans fin |
+| la tâche n'est plus à l'étape 2, un autre fil est à l'étape 1 ou 4 | cet autre fil ne rend pas la main |
+
+### Les corrections
+
+- **Textes du journal.** `put` et `log_number` ne connaissaient pas la
+  taille de leur tampon, et `put_hex` n'avait aucune limite (`log_number`
+  non plus). Maintenant, chacune reçoit la taille du tableau, donnée par le
+  compilateur ; ce qui ne tient pas est coupé, et un pointeur à la place
+  d'un tableau **ne compile pas**. Seule la date garde une fonction sans
+  limite (`put_two`), toujours pour 19 caractères dans un tableau de 24. La
+  ligne d'une faute est coupée en deux.
+- Un calcul à part, sur les 134 textes ainsi construits dans `main.c`,
+  donne 98 caractères au plus pour le journal (99 tiennent). Avant, la
+  ligne de la faute était la seule à dépasser.
+- **Page des copies** : deux lignes de moins, pour que son titre reste à
+  l'écran.
+
+806 tests passent sur PC (797 avant). Les neuf nouveaux compilent pour le
+PC les fonctions de texte de `main.c` et les essaient pour toutes les
+tailles de tableau de 1 à 120, avec des octets témoins autour ; ils
+vérifient aussi qu'un pointeur ne compile pas, que les mesures ne changent
+pas les décisions de la minuterie, qu'aucun nouveau registre n'est écrit,
+et que la page des copies tient à l'écran dans 144 états. La simulation à
+vrais fils distingue maintenant une tâche qui tourne encore d'un fil qui
+ne rend pas la main.
+
+Ce que les tests PC ne couvrent pas : tout ce qui fait l'intérêt de cette
+version. La simulation **suppose** que la minuterie marche ; seule la
+console peut dire ce qui se passe. La réserve du noyau passe de 2 080 à
+2 068 Ko.
+
+**Console : essai en cours, voir ci-dessus.**
+
+## Suite de l'essai M63 : trois fautes arrêtées, mais une tâche sans fin ne l'est pas
+
+> Cause très probable trouvée ensuite avec M64 : voir « Cause trouvée »
+> plus haut. Les hypothèses ci-dessous étaient celles du moment.
+
+Le 1er décembre 2026, de 22 h 28 à 22 h 29, même démarrage. L'utilisateur
+a appuyé lui-même sur les boutons de TACHES ; le journal était écouté par
+le PC.
+
+| Bouton | Journal de la console | Résultat |
+| --- | --- | --- |
+| Y | écriture en `00100000`, instruction `304012E4`, vecteur 0300, tâche du fil 4 | **comme attendu** |
+| X | lecture en `315E0000` (mémoire rendue), instruction `30401474`, vecteur 0300, tâche du fil 4 | **comme attendu** |
+| START | écriture en `3080FFF0` (page vide, 16 octets sous la pile), instruction `30401484`, vecteur 0300, tâche du fil 4 | **comme attendu** |
+| LB | TACHES lancé à 22:29:06 ; à 22:29:22, « LE PROGRAMME NE REPOND PLUS : IL RESTE BLOQUE SUR SON FIL » | **ÉCHEC** |
+| RB, puis A et B | plus aucun lancement au journal | **pas essayés** |
+
+Après Y, X et START, TACHES a été relancé et a reçu de nouveau trois
+tâches. Dans l'essai X, une mémoire utilisée par une tâche, puis rendue,
+était bien hors de portée de la tâche suivante.
+
+**L'échec de LB.** Le noyau a continué. Il a prévenu qu'aucun autre
+programme ne pouvait être lancé avant l'extinction, comme prévu dans ce
+cas, mais il aurait dû arrêter la tâche. Ce qui est établi ou déduit :
+
+- les compteurs de travaux ont été lus à 339 puis à 1 573 secondes : dans
+  l'intervalle, le fil 2 en a fini 146 de plus que chacun des fils 3, 4 et
+  5, dont les compteurs sont égaux (1 277). Déduction : **le fil du
+  programme (2) s'est libéré, et les fils des tâches sont restés pris**.
+  Une lecture de contrôle n'a rien donné : la console ne répondait plus
+  (ni aux commandes, ni au ping), sans doute éteinte ;
+- d'après le code, la tâche de LB était sur le fil 4. Le journal ne le
+  dit pas ;
+- le code compilé de la minuterie, du fil d'une tâche et de la fin du
+  programme a été relu : il fait ce qui est écrit. **La cause n'est pas
+  trouvée.** Hypothèses, aucune vérifiée : la minuterie n'interrompt pas
+  la tâche ; elle l'interrompt, mais la sortie ne se termine pas ; un autre
+  fil de tâche ne rend pas la main ;
+- les essais d'avant ne prouvaient pas cet arrêt sur la console. Y, X et
+  START passent par une faute, pas par la minuterie. L'arrêt de la boucle
+  de GARDE (M59) n'est connu que par un compte rendu global. La simulation
+  du PC **suppose** que la minuterie marche : elle ne pouvait pas voir
+  cet échec.
+
+**Un autre défaut, trouvé en relisant le journal (présent depuis M58).**
+La ligne qui décrit la faute d'un programme fait 101 caractères et un
+zéro final, soit 102 octets pour un tampon de 100 : `put` s'arrête à 79
+caractères, mais `put_hex` ne s'arrête pas. Dans le journal, la ligne
+perd des mots et sa fin est coupée. Dans le noyau M63 compilé, les
+2 octets de trop tombent sur une case de `kernel_main` qui n'est jamais
+relue (cette fonction ne se termine pas) : **cela n'explique donc pas
+l'échec de LB**. Ce n'est qu'un hasard de compilation, à corriger. Les
+noyaux compilés de M58 à M62 n'ont pas été examinés.
+
+La page « Mémoire » après TACHES n'a pas été lue.
+
+## Essai M63 sur la console : démarrage, réserve, copies et calcul à plusieurs fils confirmés
+
+Le 1er décembre 2026 vers 22 h 11, console en M63, clé XENONOS. Essai fait
+par l'utilisateur (« ok lis les log »). L'agent a lu l'écran et l'état à
+distance, **sans aucun appui** :
+
+- « XENONOS M63 », six fils actifs, minuterie à 100 interruptions par
+  seconde, câble et wifi connectés, USB en service, aucune ligne de
+  journal perdue, processeur à 64 °C, 339 secondes après l'allumage. Le
+  noyau **démarre donc avec le changement de M62**, qui touche au
+  démarrage ;
+- page « Mémoire », à 330 puis à 379 secondes :
+
+```text
+NOYAU : 2080 KO DE LIBRES, INTACTS
+DISTRIBUTION : 186 MO LIBRES, 3 MORCEAUX PRIS, MAXIMUM 8 MO
+```
+
+Les trois morceaux sont ceux que le noyau garde dès que la 3D a servi.
+D'après le code, ils prennent 5,69 Mo, ce qui laisse bien 186 Mo. La
+**3D a donc servi depuis l'allumage, et la réserve est restée intacte** :
+c'était le point qui manquait depuis M60. Aucune mémoire de programme
+n'est restée prise. Le maximum de 8 Mo correspond à la taille de l'essai
+complet des copies (bouton X), qui a pu être lancé : c'est une déduction.
+
+**Page des copies, lue ensuite à distance** (« Prends la main »), vers
+564 secondes, sans redémarrage :
+
+```text
+VERIFICATION RAPIDE : EXACTE, EN MICROSECONDES 4507
+COPIES EXACTES : OUI
+COPIER,  1 FIL  : 392 PUIS 533 MO/S
+COPIER,  5 FILS : 1427 PUIS 1897 MO/S
+REMPLIR, 1 FIL  : 1182 PUIS 2040 MO/S
+REMPLIR, 5 FILS : 2615 PUIS 2910 MO/S
+COPIES NOUVELLE (64 BITS), REMPLISSAGES NOUVELLE (64 BITS)
+```
+
+L'essai complet (bouton X) avait été lancé depuis la console, sans
+l'agent : c'est ce que le maximum de 8 Mo laissait penser. Les 4 507
+microsecondes sont celles de la dernière vérification rapide avant cette
+lecture : celle du démarrage, ou une autre si Y avait déjà servi. L'agent
+a appuyé deux fois sur **Y** : la page est passée à « ANCIENNE » deux fois
+(journal : « ANCIENNE METHODE, PAR LE BOUTON »), puis à « NOUVELLE (64
+BITS) » deux fois (journal : « MOTS FAUX 0 », 4 508 microsecondes). La
+vérification dure donc environ **4,5 millisecondes**.
+
+Défaut d'affichage : après l'essai complet, la page a une ligne de trop,
+et son titre sort de l'écran. À corriger dans la prochaine version.
+
+En allant chercher TACHES, l'agent a vu la sélection bouger sans lui : il
+s'est arrêté. L'utilisateur avait la manette (« jai demarere cube pour
+toi »).
+
+Il a ensuite écrit « continue ». L'agent a quitté CUBE3D avec B
+(« PROGRAMME TERMINE, RESULTAT 3591 »), puis a lancé **TACHES** et appuyé
+une fois sur **A**, en relisant l'écran avant chaque appui. Journal :
+« SANS DROITS, LANCE SUR LE FIL 2 », « TACHES POSSIBLES 3 ». Écran, vers
+1 360 secondes, toujours sans redémarrage :
+
+| Fils | Temps | Gain |
+| --- | --- | --- |
+| 1 | 998 ms | |
+| 2 (deux cœurs) | 500 ms | 1,99 |
+| 3 | 401 ms | 2,48 |
+| 4 (deux fils sur chacun des deux cœurs) | 301 ms | 3,31 |
+
+Les quatre lignes disent « RESULTAT BON ». « MEMOIRE REMPLIE PAR LES
+TACHES, RELUE PAR LE PROGRAMME : **OUI** » et « SERVICES REFUSES PENDANT
+UNE TACHE : **OUI** ».
+
+Ce que cela établit, sur la vraie console : jusqu'à quatre fils exécutent
+en même temps le code d'un programme sans droits, traduction allumée, **y
+compris les deux fils d'un même cœur**. Les résultats sont justes, les
+écritures des tâches sont vues par le programme une fois finies, et le
+noyau refuse pendant une tâche la demande de mémoire essayée par le
+programme, ainsi que les deux services demandés par la tâche. C'est une
+seule mesure, sur un calcul qui tient entièrement dans les registres : un
+programme qui utilise beaucoup la mémoire gagnera sans doute moins.
+
+Ce qui n'est **pas** recueilli : les trois fautes volontaires (Y, X,
+START), l'arrêt par le bouton guide (LB), la sortie avec une tâche sans
+fin (RB), la sortie par B après des tâches, et la page « Mémoire » après
+TACHES. L'utilisateur les fait lui-même : l'agent ne déclenche pas les
+fautes volontaires. Le premier essai n'a pas été enregistré : la
+console envoie chaque ligne de son journal une fois, puis ne la garde pas,
+et le PC n'écoutait pas. L'écoute a été lancée avant la suite.
+
+## Jalon M63 (programmes sur plusieurs fils) : tests PC
+
+Choisi par l'utilisateur le 1er décembre 2026, avec les interruptions des
+appareils et la protection du fil 0 au démarrage. Voir
+[PROTECTION.md](PROTECTION.md) (étape 6).
+
+- **Interruptions des appareils** : étude seulement, sans code ni
+  téléchargement ([EXCEPTIONS.md](EXCEPTIONS.md)).
+- **Protection du fil 0 au démarrage** : pas écrite. Elle touche au
+  démarrage, comme M62, qui n'a pas encore été essayé.
+- M63 contient M62. Les tâches ne touchent pas au démarrage : **M62 reste
+  le seul changement de démarrage à essayer**.
+
+797 tests passent sur PC (770 avant). Parmi les nouveaux :
+
+- les règles des tâches : ordre, piles, fautes gardées, départ des fils ;
+  les demandes permises, essayées une à une avec et sans tâche en cours ;
+- le nombre de tâches lu dans le fichier d'un programme, limité à trois ;
+- la forme de `main.c` (préparation, remise en ordre inverse, mémoire
+  gardée si un fil ne revient pas) ;
+- `TACHES` compilé pour le PC ;
+- **de vrais fils Windows** exécutent le code des tâches de `main.c`, tel
+  quel, avec un processeur simulé
+  (`tests/test_team_threads.py`).
+
+À la main, la même simulation a tenu 25 séries : 1 300 mises en place,
+1 300 remises, 45 075 demandes transmises au fil 0. Puis une tâche qui refuse de
+s'arrêter : rien n'est remis tant qu'elle tourne. Ensuite, **sept
+protections retirées une à une : à chaque fois, une règle enfreinte a été
+vue**. Les premiers échecs de cette simulation venaient d'elle-même : les
+variables propres à chaque fil étaient partagées par erreur. Un petit
+programme à part, sans une ligne du noyau, plantait aussi ; corrigé, il a
+fait 8 millions de sauts sans erreur.
+
+Le code compilé de `TACHES` a été relu : la pile d'essai grandit bien
+(1 040 octets par appel) et les boucles sans fin sont gardées.
+
+Les programmes ont été reconstruits avec la nouvelle version des services
+(9) et leurs fichiers changent. Ceux des versions précédentes marchent
+toujours : il n'y a rien à remplacer sur la clé, seulement `TACHES.XOA` à
+ajouter. La réserve du noyau passe de 2 084 à 2 080 Ko.
+
+Ce que les tests PC ne couvrent pas : le vrai processeur, l'état sans
+droits et la traduction sur plusieurs fils à la fois, surtout sur les deux
+fils d'un même cœur, les temps mesurés, et l'ordre dans lequel les fils de
+la console voient les écritures des autres.
+
+**Console : démarrage, réserve, calcul sur quatre fils et trois fautes volontaires confirmés ; ÉCHEC de l'arrêt d'une tâche sans fin (voir ci-dessus).**
+
+## Jalon M62 (copies en 64 bits au démarrage) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, active-les »),
+après l'essai réussi de M61. Voir [COEURS.md](COEURS.md). C'est le
+**seul** changement qui touche au démarrage dans cette version ; le reste
+concerne la page des copies. Les quatre programmes de la clé sont
+identiques à ceux de M59, et la réserve du noyau reste de 2 084 Ko.
+
+770 tests passent sur PC (768 avant). Les deux nouveaux lisent le texte de
+`kernel/main.c` : la nouvelle méthode ne s'allume au démarrage qu'après
+une vérification exacte, placée après la page d'erreur, le menu et le
+distributeur ; et les textes de la page tiennent à l'écran. Un essai
+existant vérifie aussi qu'un mot faux trouvé par l'essai complet n'est pas
+oublié si l'essai suivant manque de mémoire (faille trouvée à la relecture
+et corrigée avant tout essai sur la console).
+
+Hors de cette suite, à la main, avant puis après cette correction : le code du démarrage, du bouton Y et de l'essai, pris tel quel dans
+`kernel/main.c`, a été exécuté sur PC dans cinq cas (tout est exact ;
+copies plus lentes ; mot faux vu par l'essai complet seulement ; mot faux
+vu au démarrage ; pas de mémoire). Le cas de la faille (mot faux, puis
+manque de mémoire) n'y figure pas. La méthode utilisée était la bonne à
+chaque fois, et la mémoire prise était rendue.
+
+Ce que les tests PC ne couvrent pas : le vrai processeur, et la durée de
+la vérification sur la console.
+
+**Console : confirmé avec M63, qui contient M62 : démarrage, vérification
+exacte en 4,5 millisecondes environ, bouton Y (voir ci-dessus).**
+
+## Essai M61 sur la console : copies exactes et plus rapides
+
+Le 1er décembre 2026 au soir, console en M61. Lu à distance vers
+90 secondes, sans appui : « XENONOS M61 », six fils actifs, minuterie à
+100 interruptions par seconde, wifi connecté, aucune ligne de journal
+perdue, processeur à 62 °C.
+
+Quand l'agent a pris la main (« Prends la main »), la page des copies
+montrait **déjà un résultat** : un premier passage avait été lancé
+depuis la console, sans l'agent. L'agent l'a relevé, puis a lancé un
+second passage à distance. **Aucun mot faux** les deux fois :
+
+| Essai (Mo par seconde) | Premier passage | Second passage | Gain |
+| --- | --- | --- | --- |
+| Copier, 1 fil | 396 puis 536 | 397 puis 535 | environ 35 % |
+| Copier, 5 fils | 1891 puis 1923 | 1539 puis 1937 | entre 2 et 26 % : l'ancienne méthode varie beaucoup |
+| Remplir, 1 fil | 1050 puis 2067 | 1052 puis 2069 | environ 97 % |
+| Remplir, 5 fils | 2383 puis 2939 | 2372 puis 2916 | environ 23 % |
+
+La nouvelle méthode a été gardée pour les copies et pour les remplissages,
+les deux fois (« GARDEE 3 »). Au premier passage, la copie à cinq fils ne
+gagne que 2 % : elle est gardée grâce au gain de 35 % sur un fil.
+
+Page « Mémoire », 328 secondes après le démarrage, nouvelle méthode
+allumée, USB, câble et wifi en marche :
+
+```text
+NOYAU : 2084 KO DE LIBRES, INTACTS
+DISTRIBUTION : 192 MO LIBRES, 0 MORCEAUX PRIS, MAXIMUM 8 MO
+```
+
+Le journal confirme : 0 mot non vide au départ, 0 changé depuis. L'essai
+des copies a bien rendu sa mémoire. Le processeur était à 63 °C juste
+après le second passage, puis à 64 °C.
+
+Interrogé ensuite sur l'affichage de COMETE, CUBE3D, MIRE.BMP et du volet
+système, l'utilisateur a répondu : **« Tout est normal »** (compte rendu
+global). L'agent a relu l'écran sans appui : console allumée depuis
+458 secondes sans redémarrage depuis l'essai (donc nouvelle méthode
+toujours allumée, sauf si un autre essai l'a changée), six fils actifs,
+aucune ligne de journal perdue, processeur à 65 °C.
+
+Ce qui n'est **pas** établi :
+
+- la réserve après un programme en 3D : l'utilisateur n'a pas donné cette
+  ligne à part, et l'agent ne l'a pas relue (le lanceur était affiché) ;
+- la régularité de l'ancienne copie à cinq fils (1891 puis 1539 Mo/s) :
+  son gain ne peut pas être chiffré avec deux passages.
+
+Défaut d'affichage sans conséquence : sur la page, « 2 % » est coupé en
+deux lignes. À corriger dans la prochaine version.
+
+## Jalon M61 (copies en 64 bits) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, les copies »). Voir
+[COEURS.md](COEURS.md). Le code du démarrage et les programmes de la clé
+ne changent pas : les quatre `.XOA` sont identiques à ceux de M59. Le
+noyau est un peu plus gros, et sa réserve passe de 2 092 à 2 084 Ko.
+
+768 tests passent sur PC (756 avant). Les douze nouveaux vérifient que :
+
+- les deux routines en assembleur, suivies instruction par instruction par
+  un petit modèle, copient ou remplissent les blocs demandés et rien
+  autour, même quand la moitié haute des registres reçus contient n'importe
+  quoi ;
+- les entrées d'interruption et de traduction gardent entiers les
+  registres qu'elles touchent (lecture du texte assembleur) ;
+- la partie en C donne le bon résultat avec les deux méthodes, pour
+  beaucoup de tailles et de décalages, avec des mots témoins autour ;
+- la vérification faite sur la console repère trois défauts volontaires ;
+- la nouvelle méthode est éteinte au départ et n'est gardée que si elle
+  est assez rapide ;
+- le partage entre les fils donne le bon résultat avec les quatre
+  réglages possibles.
+
+Hors de cette suite, une seule fois : le code de l'essai, pris tel quel
+dans `kernel/main.c`, a été exécuté sur PC avec des vitesses inventées. Il
+affiche et garde ce qui est attendu, repère trois défauts volontaires,
+rend la mémoire prise, n'écrit pas après elle, et n'allume jamais la
+nouvelle méthode pendant que le reste du noyau tourne. Les instructions
+des deux routines ont aussi été relues dans `xenon.elf`.
+
+Ce que les tests PC ne couvrent pas : le vrai processeur, et **toute
+question de vitesse**.
+
+**Console : essayé, voir ci-dessus.**
+
+## Essai M60 sur la console : le noyau démarre avec sa zone de 3 Mo
+
+Le 1er décembre 2026 au soir, console en M60, seconde clé. Démarrage et
+navigation faits **par l'utilisateur**, qui a donné le chiffre affiché
+(« 2092ko exactement »). L'agent a ensuite relu la page à distance, sans
+aucun appui, 75 secondes après le démarrage :
+
+```text
+00100000  3 MO  NOYAU
+00400000  4 MO  PROGRAMME DE LA CLE
+SANS EMPLOI : 6 MO     IMAGE A L'ECRAN : 1E000000
+NOYAU : 2092 KO DE LIBRES, INTACTS
+DISTRIBUTION : 192 MO LIBRES, 0 MORCEAUX PRIS, MAXIMUM 0 MO
+```
+
+Ce que cela établit :
+
+- le XeLL de cette console charge une image qui va jusqu'à `00400000`,
+  et le noyau démarre ;
+- la réserve était **vide au départ**, donc XeLL l'a bien mise à zéro, et
+  son motif était **intact** à cette lecture (USB et réseau en marche) ;
+- la taille affichée est celle de l'image (2 143 104 octets, soit
+  2 092 Ko). L'agent avait annoncé 2 076 Ko par erreur de calcul.
+
+Ce qui reste à faire : relire la page **après quelques minutes
+d'utilisation**. Aucun morceau de mémoire n'avait été distribué, donc
+aucun programme en 3D n'avait encore été lancé. Le journal du démarrage
+n'a pas été recueilli.
+
+## Jalon M60 (plus de place pour le noyau) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Faire de la place »,
+« pourquoi on est limité à 2 Mo ? »). Voir [MEMOIRE.md](MEMOIRE.md) et
+[BOOT.md](BOOT.md).
+
+La limite datait du premier jalon et n'était pas celle de la console. Elle
+portait sur l'adresse de fin (2 Mo) : le noyau, qui commence à 1 Mo,
+n'avait donc que **1 Mo**, et non 2 comme l'agent l'avait écrit dans ses
+réponses. Il en a maintenant 3, dont 2 092 Ko libres (49 Ko avant).
+
+L'image occupe dès M60 toute sa fenêtre. L'essai portera donc sur la
+taille maximale, et pas seulement sur une limite plus haute. La réserve
+est vérifiée au démarrage et sur la page « Mémoire ». C'est le **seul**
+changement de cette version.
+
+756 tests passent sur PC (753 avant). Trois nouveaux : la limite est la
+même dans les quatre fichiers, une image qui déborde est refusée, et la
+vérification de la réserve voit chaque mot changé. Le modèle de
+chargement contrôle aussi que la réserve est mise à zéro et que rien n'est
+écrit après.
+
+Ce que les tests PC ne couvrent pas : le vrai XeLL de la console, et un
+appareil qui écrirait encore dans cette mémoire. Ce changement **touche
+au démarrage**.
+
+**Console : démarrage confirmé, voir ci-dessus.**
+
+## Essai M59 sur la console : la protection fonctionne
+
+Le 1er décembre 2026 au soir, console en M59, seconde clé, avec les quatre
+programmes de M59. Essai fait **par l'utilisateur lui-même**, à partir des
+consignes de [ESSAI-ECRAN.md](ESSAI-ECRAN.md) (cinq étapes). Son compte
+rendu : « ok tout fonctionne ».
+
+D'après ce compte rendu **global**, les cinq étapes ont réussi :
+
+- GARDE : registres de calcul vides au départ, sortie normale par B ;
+- GARDE : A, X, Y, RB et START arrêtent le programme, pas la console
+  (étape 4, M58) ; la mémoire prêtée est hors de portée une fois rendue ;
+- GARDE : la boucle sans fin s'arrête par le bouton Guide ;
+- BONJOUR, COMETE et CUBE3D marchent sans droits ;
+- la page de la traduction remarche (défaut de M57 et M58 corrigé),
+  COMETE tournant pendant qu'elle est allumée.
+
+Aucun détail n'a été rapporté étape par étape : ni texte relevé, ni
+adresse, ni mesure de vitesse, ni photo. Le journal n'a pas été recueilli.
+La question posée pour un programme à tous les droits n'était pas dans les
+consignes données pour cet essai : elle **reste à essayer**.
+
+Les étapes 4 et 5 sont **confirmées sur la console** sur la foi de ce
+compte rendu, sauf cette question.
+
+## Jalon M59 (protection : les quatre manques) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026, qui a repris les quatre
+points de la liste des manques. Voir [PROTECTION.md](PROTECTION.md),
+étape 5.
+
+1. Les programmes sans droits ont tous les services ; chaque demande est
+   contrôlée (`kernel/user.c`), et la mémoire leur est prêtée.
+2. Tout programme est construit sans droits par défaut. Un programme à
+   tous les droits demande une confirmation de plus.
+3. La minuterie de son fil arrête un programme sans droits bloqué.
+4. Les registres à virgule sont vidés avant le lancement ; le calcul
+   vectoriel est interdit.
+
+Corrigé aussi :
+
+- **un défaut de M57 et M58** : la table d'adresses du fil 0 n'était plus
+  remplie, donc l'essai et l'allumage de la traduction auraient donné
+  l'écran rouge. Ils n'avaient pas été essayés avec ces versions, et les
+  tests PC ne voyaient pas `main.c`. Un essai contrôle maintenant cet
+  appel dans le texte de `main.c` ;
+- `WIFI.SAV` est hors de portée des services de fichiers et de sauvegarde ;
+- un programme ne peut plus finir avec un code réservé au noyau ;
+- la mémoire d'un programme perdu n'est plus rendue pendant qu'il
+  l'utilise peut-être encore.
+
+753 tests passent sur PC (729 avant). Ils ne couvrent pas la minuterie qui
+arrête un programme, l'oubli des traductions, l'interdiction des vecteurs,
+ni les pages de `main.c`. COMETE et CUBE3D n'ont jamais tourné sans droits
+sur la console. M58 n'a pas été essayé : M59 le contient, et l'essai de
+M59 vaudra pour les deux.
+
+**Console : essayé, voir ci-dessus.**
+
+## Jalon M58 (protection de la mémoire, étape 4 : le programme fautif est arrêté) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« oui tu peut faire etape
+4 »). Voir [PROTECTION.md](PROTECTION.md).
+
+La faute d'un programme sans droits arrête ce programme, et lui seul : le
+noyau note ce qui s'est passé, revient à la liste des fichiers et dit
+pourquoi. Une faute du noyau, ou d'un programme ordinaire, donne toujours
+l'écran rouge.
+
+En relisant les photos de M57, vu que les interruptions sont permises
+pendant qu'un programme sans droits tourne (bit 8000 de l'état). C'est le
+processeur qui le veut : `rfid` les permet en entrant dans cet état. Le
+retour d'un appel système n'est pas touché, puisque le noyau garde son
+propre état, interruptions masquées. Trois précautions ont été ajoutées :
+seules les fautes qu'un programme peut causer l'arrêtent (pas une
+interruption) ; un tel programme n'est lancé que si la minuterie est
+active ; les interruptions des appareils sont retenues sur son fil.
+
+729 tests passent sur PC (727 avant). Les deux nouveaux contrôlent la
+forme du code. Ce que les tests PC ne couvrent pas : le détournement de
+la faute et le retour au noyau, qui ne tournent que sur la console.
+
+**Console : essayé avec M59, voir plus haut.**
+
+## Essai M57 sur la console : un programme sans droits est tenu à l'écart du noyau
+
+Le 1er décembre 2026 vers 19 h 55, console en M57, wifi revenu (le module
+réapparaît dans la liste USB). L'utilisateur a lancé `GARDE.XOA` à la
+manette ; l'agent a lu l'écran à distance, puis l'utilisateur a appuyé sur
+A et envoyé une photo de l'écran d'erreur.
+
+Avant l'appui, lu à distance :
+
+```text
+GARDE : UN PROGRAMME SANS DROITS
+CE PROGRAMME NE VOIT QUE SA PROPRE MEMOIRE.
+IL DEMANDE AU NOYAU D'ECRIRE CE TEXTE ET DE LIRE LA MANETTE.
+EN ROUTE DEPUIS 43 S
+```
+
+Après l'appui sur A (écrire dans le noyau), sur la photo :
+
+```text
+*** XENONOS : EXCEPTION 00000300 ***
+ACCES DONNEES
+ADRESSE (SRR0) 00000000 30400260
+ETAT    (SRR1) 10000000 0200F030
+DONNEE  (DAR)  00000000 00100000
+DSISR 42000000  PIR 00000002
+LR 304001EC  CTR 00000000  R1 307FFF60
+```
+
+Ce que cela établit :
+
+- Un programme **sans droits tourne** : il s'exécute à ses adresses
+  hautes (30400260), sur le fil 2, donc sur un autre cœur que le noyau,
+  avec sa pile dans ses 4 Mo (307FFF60). L'état du processeur (0200F030)
+  porte bien le bit de l'état sans droits et la traduction.
+- **Ses demandes au noyau fonctionnent** : texte, couleur, position,
+  nombres, manette, attente, temps, pendant plus de quarante secondes.
+  Les pages de 64 Ko de libxenon servent donc aussi pour du code, avec le
+  détour ajouté par le noyau.
+- **L'écriture dans le noyau est refusée par le processeur** : faute
+  d'accès aux données, à l'adresse 00100000 qui est celle visée ; le
+  registre DSISR dit « écriture » et « adresse inconnue ». Le noyau n'a
+  pas été touché, et la ligne « C'EST PASSE » n'est pas apparue.
+
+L'utilisateur a ensuite essayé X et Y et envoyé deux photos :
+
+| Touche | Exception | Ce que dit l'écran |
+| --- | --- | --- |
+| X (lire le noyau) | 00000300 | DAR 00100000, DSISR 40000000 : une lecture, adresse inconnue ; SRR0 304002A8, PIR 2 |
+| Y (instruction réservée) | 00000700 | SRR1 10000000 0204F030 : le bit 00040000 dit « instruction réservée » ; SRR0 304002F0, PIR 2 |
+
+La lecture du noyau et l'instruction réservée sont donc refusées elles
+aussi. Pas encore essayé : B (quitter normalement).
+
+L'étape 3 est **confirmée sur la console** pour son point principal.
+
+## Jalon M57 (protection de la mémoire, étape 3 : programmes sans droits) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, l'étape 3 »). Voir
+[PROTECTION.md](PROTECTION.md).
+
+Une nouvelle sorte de programme, « protégé » : il tourne dans l'état du
+processeur sans droits, sur un fil d'un autre cœur que le noyau, ne voit
+que ses 4 Mo, et demande ses services au noyau par l'appel système. Les
+pages de 64 Ko par programme sont celles de libxenon, reprises telles
+quelles. Première version : texte, manette et temps. Les programmes
+ordinaires ne changent pas. Un programme d'exemple, `GARDE.XOA`, tente
+sur demande d'écrire dans le noyau, de le lire, et d'exécuter une
+instruction réservée.
+
+727 tests passent sur PC (709 avant). Dix-huit nouveaux : treize sur la
+traduction (pages par programme comparées au texte de libxenon sur 144
+cas, table d'un fil sans droits, contrôle de ce qu'un programme donne,
+forme de l'entrée et de la sortie du mode sans droits), cinq sur le
+chargeur et sur GARDE.
+
+Ce que les tests PC ne couvrent pas : tout ce qui fait la protection.
+L'état sans droits, l'appel système, les pages de 64 Ko et le refus par
+le processeur ne tournent que sur la console.
+
+**Console : essayé le soir même, voir ci-dessus.**
+
+## Essai M56 sur la console : le noyau tourne avec la traduction d'adresses
+
+Le 1er décembre 2026 vers 19 h 30, console en M56. L'utilisateur a fait
+lui-même l'essai puis l'allumage ; l'agent a ensuite lu les pages par le
+câble réseau, à sa demande (« prend la main »), sans rien changer.
+
+```text
+1. ESSAI DE LA TRADUCTION D'ADRESSES : REUSSI
+SOMME SANS TRADUCTION 904D28DC, AVEC 904D28DC : LA MEME
+TRADUCTIONS CHARGEES : 2 POUR LE CODE, 10 POUR LES DONNEES
+PROCESSEUR REMIS COMME AVANT : OUI
+2. TRADUCTION ALLUMEE POUR DE BON (FIL 0) : OUI
+DEPUIS 845 S, TRADUCTIONS CHARGEES : 5 CODE, 587 DONNEES
+SOIT 0 PAR SECONDE. ETAT DE LA MACHINE (MSR) : 0200B030
+```
+
+Journal, traduction allumée :
+
+```text
+MINUTERIE : INTERRUPTIONS EN UNE SECONDE 100
+PROCESSEUR : MSR 10000000 0200B030
+PROCESSEUR : LPCR 00000000 00000402
+PROCESSEUR : HID6 0001A038 00000000
+```
+
+Ce que cela établit :
+
+- L'essai de l'étape 1, réécrit en M56, réussit de nouveau.
+- Le noyau a tourné **plus de seize minutes avec la traduction allumée**
+  sur le fil 0 : menus, manette (USB), réseau par câble, journal et
+  commandes à distance, contrôleur d'alimentation (températures), page du
+  matériel (réglages du bus, disque dur, lecteur), puce graphique. Les
+  appareils sont donc bien là où la table de libxenon les place, dans les
+  trois segments ajoutés.
+- La **minuterie** fonctionne sous traduction : 100 interruptions par
+  seconde, comme attendu.
+- La traduction **ne coûte presque rien** : 592 traductions chargées en
+  845 secondes, moins d'une par seconde. La crainte d'un va-et-vient
+  permanent ne se vérifie pas.
+- La mémoire à distribuer est passée de 192 à 186 Mo : un programme en 3D
+  a été lancé pendant ce temps (la puce prend ses blocs), ce que
+  l'utilisateur n'a pas encore confirmé.
+
+**Le wifi n'était pas connecté** pendant cet essai, et ce n'est très
+probablement pas dû à la traduction : le module wifi n'apparaît plus du
+tout dans la liste des appareils USB (seul le récepteur des manettes y
+est), il n'a reçu aucune trame depuis le démarrage, et l'utilisateur
+venait de démonter la console pour changer la pâte thermique. À
+vérifier : le branchement du module wifi dans la console. La clé USB
+n'apparaît pas non plus dans la liste, ce qui reste à éclaircir avec lui
+(retirée après le démarrage ?).
+
+L'étape 2 est **confirmée sur la console**, wifi mis à part.
+
+## Jalon M56 (protection de la mémoire, étape 2 : traduction allumée pour de bon) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« tu peut etap2 et 3 ? »).
+L'étape 3 viendra après l'essai de celle-ci. Voir
+[PROTECTION.md](PROTECTION.md).
+
+Sur la page de la protection, X allume la traduction d'adresses pour le
+fil 0 et la laisse allumée ; un nouvel appui l'éteint. Les appareils sont
+ajoutés à la table avec les mots de la table de libxenon, et les accès
+aux appareils se font comme dans libxenon quand la traduction est
+allumée. Juste après l'allumage, la puce graphique est relue et comparée.
+
+709 tests passent sur PC (705 avant). Quatre nouveaux, et les douze de
+l'étape 1 adaptés.
+
+Ce que les tests PC ne couvrent pas : presque tout. L'allumage, les accès
+aux appareils sous traduction et la minuterie sous traduction ne tournent
+que sur la console. L'essai de l'étape 1 a aussi été réécrit (il passe
+maintenant par les mêmes entrée et sortie que l'étape 2) : il sera refait
+en premier.
+
+**Console : essayé le soir même, voir ci-dessus.**
+
+## Essai M55 sur la console : la traduction d'adresses fonctionne
+
+Le 1er décembre 2026, tard, console en M55, seconde clé. Essai fait par
+l'utilisateur à la manette ; la page a ensuite été relue par l'agent, sans
+aucun appui, à sa demande (« lis le log ») :
+
+```text
+1. ESSAI DE LA TRADUCTION D'ADRESSES : REUSSI
+SOMME SANS TRADUCTION 865B3964, AVEC 865B3964 : LA MEME
+TRADUCTIONS CHARGEES : 2 POUR LE CODE, 10 POUR LES DONNEES
+PROCESSEUR REMIS COMME AVANT : OUI
+```
+
+Ce que cela établit :
+
+- Le processeur a bien tourné **avec la traduction d'adresses allumée** :
+  il a demandé douze traductions au noyau (deux pour le code, dix pour les
+  données), qui les lui a chargées avec les lignes de libxenon.
+- Chaque adresse a mené au même endroit qu'avant : la routine rend la
+  même somme, après avoir lu six endroits de la mémoire et écrit puis relu
+  quatre pages.
+- Les traductions tiennent : douze chargements, pas des milliers.
+- Le processeur est revenu à son réglage d'avant (HID6, LPCR, état de la
+  machine relus identiques), et le noyau a continué normalement.
+
+Le journal de l'essai n'a pas été recueilli (personne n'écoutait) ; les
+valeurs des registres n'y sont donc pas notées ici. Petit défaut vu au
+passage : une ligne d'aide de la page dépasse d'un caractère et passe à
+la ligne ; corrigé dans la version suivante.
+
+L'étape 1 est **confirmée sur la console**.
+
+## Jalon M55 (protection de la mémoire, étape 1 : essai de la traduction d'adresses) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« on termine le cpu »,
+choix « Protection mémoire », puis « Oui, l'étape 1 »). Voir
+[PROTECTION.md](PROTECTION.md).
+
+Un essai lancé par un bouton (page « Processeur », START, puis X) : la
+traduction d'adresses est allumée comme libxenon l'allume, le temps d'une
+petite routine sur le fil 0, puis éteinte, et le processeur est remis
+comme avant. La routine doit rendre la même somme avec et sans
+traduction.
+
+705 tests passent sur PC (693 avant). Douze nouveaux
+(`tests/test_vm.py`) : les 229 lignes reprises de libxenon sont
+contrôlées par leur empreinte et comparées ligne à ligne à ce qui est
+donné à l'assembleur ; le calcul des traductions, énoncé en C, donne pour
+160 cas ce que donne le texte de libxenon passé dans un interprète de ses
+instructions.
+
+Ce que les tests PC ne couvrent pas : tout ce qui se passe dans le
+processeur. Le fichier en assembleur (`arch/powerpc/vm_entry.S`) et la
+page (`kernel/main.c`) ne sont pas exécutés sur PC. C'est la première fois
+que le noyau écrit dans les registres de traduction du processeur.
+
+(Correction du 1er décembre 2026 : XeLL et libxenon utilisent bien les
+registres de 64 bits, voir [PROTECTION.md](PROTECTION.md).)
+Le « mode 64 bits », coché en même temps, est abandonné : contrairement à
+ce que j'avais annoncé, libxenon ne le fait pas (il sort le processeur du
+mode 64 bits à son démarrage).
+
+**Console : essayé le soir même, voir ci-dessus.**
+
+## Essai M54 sur la console : un programme de la clé dessine en 3D
+
+Le 1er décembre 2026 au soir, console en M54, seconde clé. Essai fait
+**par l'utilisateur lui-même**, à la manette : `CUBE3D.XOA` lancé depuis
+les fichiers de la clé. Son compte rendu : « cube3d nickel ».
+
+Ce que cela établit : un programme de la clé met la puce en route et lui
+fait dessiner ses propres triangles ; les cinq services 3D fonctionnent
+sur la console ; un programme compilé avec les calculs à virgule du
+processeur tourne sur son fil.
+
+Ce qui n'a pas été rapporté en détail : le stick, les couleurs de chaque
+quart, la fluidité (le compte rendu est global). Le journal n'a pas été
+recueilli : personne n'écoutait. Plusieurs objets dans une même image
+restent à voir sur la vraie puce : CUBE3D n'en dessine qu'un.
+
+L'étape 7 est **confirmée sur la console**.
+
+## Jalon M54 (3D, étape 7 : la 3D pour les programmes de la clé) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, l'étape 7 »), après
+la réussite du cube sur la console ([3D.md](3D.md)).
+
+Cinq services de plus pour les programmes (`include/xo_app.h`, version
+7) : `g3d_start`, `g3d_mesh`, `g3d_draw`, `g3d_show`, `g3d_end`. Un
+programme donne ses triangles et ses positions ; la puce les dessine avec
+les mêmes commandes de libxenon que le cube de l'étape 6. Les triangles
+portent ce que le programme dessine avec les services 2D. Un programme
+d'exemple, `CUBE3D.XOA` : un cube qu'on tourne au stick.
+
+693 tests passent sur PC (672 avant). Vingt et un nouveaux :
+
+- onze sur le noyau : le `xe.c` d'origine de libxenon dessine sur le PC
+  une scène de programme (deux objets, trois images) et le noyau envoie
+  les mêmes mots et laisse la même mémoire ; contrôle de tout ce qu'un
+  programme donne ; limites ; 400 images de suite ; trente programmes à la
+  suite ; puce qui se tait ;
+- sept sur CUBE3D compilé pour le PC face à un faux noyau ;
+- trois sur ses calculs de matrices, comparés aux positions calculées par
+  le code de l'exemple de libxenon.
+
+Ce que les tests PC ne couvrent pas : les cinq services eux-mêmes et la
+mise en route de la puce par un programme sont dans `kernel/main.c`, qui
+n'est pas compilé pour le PC ; CUBE3D ne tourne pas en PowerPC sur le PC,
+et c'est le premier programme qui utilise les calculs à virgule du
+processeur sur un autre fil que celui du noyau ; ce que la vraie puce fait
+de plusieurs objets dans une image n'a jamais été vu.
+
+Au passage, `THIRD_PARTY.md` dit maintenant clairement que du code de
+libxenon est repris tel quel depuis M48, avec sa notice BSD : il affirmait
+encore que rien n'était copié.
+
+**Console : essayé le soir même, voir ci-dessus.**
+
+## Essai M53 sur la console : le cube tourne
+
+Le 1er décembre 2026 au soir, console en M53, seconde clé, démarrée sans
+câble réseau. Essai fait **par l'utilisateur lui-même**, à la manette.
+Son compte rendu : « cube ok ».
+
+L'agent a ensuite relu la page, sans aucun appui :
+
+```text
+1. à 6. : FAITE
+MEMOIRE D'IMAGE : NUMERO 00D10020, 4927 LECTURES
+CUBE : 600 IMAGES SUR 600 EN 10011 MS
+  DESSIN AU MILIEU SUR 600, CHANGE 161 FOIS : LE CUBE A TOURNE
+```
+
+Ce que cela établit :
+
+- La puce a dessiné les **600 images** du tour complet, en 10,011
+  secondes : 59,9 images par seconde, une par image de l'écran. Aucun
+  retour d'image manqué (la page n'en signale pas).
+- Le noyau a relu **un dessin au milieu sur les 600 images**, et la
+  valeur du milieu a changé 161 fois d'une image à la suivante : le
+  dessin bouge.
+- L'utilisateur a **vu le cube** à l'écran et l'a jugé bon.
+- Les deux corrections de M53 sont donc les bonnes : l'angle en degrés,
+  et le cube habillé de la page gardée dans l'image cachée.
+
+Ce qui n'a pas été rapporté : si le mouvement est parfaitement fluide,
+sans déchirure ni scintillement (non demandé à nouveau). Le journal de
+cet essai n'a pas été recueilli : personne n'écoutait pendant l'essai.
+
+L'étape 6 est **confirmée sur la console**.
+
+## Jalon M53 (3D, étape 6 corrigée) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, corrige »), après
+l'essai de M52 ci-dessous. Deux corrections :
+
+- **l'angle** : l'exemple de libxenon tourne son cube de `f / 100`
+  **degré** à son tour `f` (son `glRotate` compte en degrés), et non de
+  `f / 100` radian comme je l'avais lu. Le noyau fait maintenant les tours
+  60, 120… 36 000 de l'exemple : **600 images, un tour complet**, 0,6 degré
+  par image, environ dix secondes ;
+- **ce que porte le cube** : l'exemple l'habille avec l'image affichée.
+  Comme la puce redessine cette image à chaque tour, elle ne contient vite
+  plus que la couleur de fond, et un cube vu de face disparaît. Le cube
+  porte maintenant **la page du noyau**, lue dans l'image cachée où le
+  noyau dessine et où la puce n'écrit jamais. Pour la puce, un seul mot de
+  commande change : l'adresse de l'image à lire.
+
+672 tests passent sur PC (670 avant). Le `xe.c` d'origine de libxenon
+dessine les mêmes 600 images sur le PC, avec la même image mise de côté ;
+le noyau envoie les mêmes mots pour chacune (les trois premières comparées
+mot pour mot, toutes par leur empreinte). Une image de plus est comparée à
+la manière de l'exemple (le cube habillé de l'image affichée). Deux essais
+nouveaux : le seul mot qui diffère entre les deux manières est bien
+l'adresse de l'image, et une adresse inutilisable est refusée.
+
+Ce que les tests PC ne couvrent pas : l'aspect du cube. `kernel/main.c`
+n'est pas compilé pour le PC.
+
+**Console : essayé le soir même, voir ci-dessus.**
+
+## Essai M52 sur la console : 628 images de suite, mais rien à voir
+
+Le 1er décembre 2026 à 17 h 20, console en M52, seconde clé, démarrée sans
+câble réseau (Wi-Fi). Conduit par l'agent à la demande de l'utilisateur
+(« Prends la main »), un appui à la fois, en relisant l'écran avant
+chacun. Étapes 1 à 3 refaites (étape 3 : `RESULTAT 00`, 25 ms).
+
+```text
+3D : ETAPE 4, EFFACER L'ECRAN, BLOC 10560000 IMAGE 1E000000
+3D : ETAPE 4, RESULTAT 00 LIGNE 00000000 IMAGES 0002
+3D : AVANT 3A1C1400 COIN A85A1EFF MILIEU A85A1EFF POINTS 30/30
+3D : DESSIN, DUREE EN MS 4
+3D : ETAPE 5, UN TRIANGLE
+3D : ETAPE 5, RESULTAT 00 LIGNE 00000000 IMAGES 0003
+3D : AVANT 3A1C1400 COIN A85A1EFF MILIEU F8ECE800 POINTS 2E/30
+3D : DESSIN, DUREE EN MS 2
+3D : ETAPE 6, LE CUBE QUI TOURNE, IMAGES 0274
+3D : ETAPE 6, RESULTAT 00 LIGNE 00000000 IMAGES 0277
+3D : AVANT 3A1C1400 COIN A85A1EFF MILIEU A85A1EFF POINTS 30/30
+3D : CUBE, IMAGES FAITES 0274 AVEC DESSIN 0002 CHANGEES 0002 RETOURS MANQUES 00
+3D : DESSIN, DUREE EN MS 10465
+```
+
+La page : « 6. FAIRE TOURNER LE CUBE : FAITE », « CUBE : 628 IMAGES SUR
+628 EN 10465 MS », « DESSIN AU MILIEU SUR 2, CHANGE 2 FOIS : INATTENDU ».
+L'utilisateur a vu « un éclair puis du bleu ».
+
+Ce que cela établit :
+
+- La vraie puce a dessiné **628 images de suite sans arrêt**, à
+  **60 images par seconde** exactement (10 465 ms), sans manquer un seul
+  retour d'image. Une image par image de l'écran : l'attente du retour
+  fonctionne.
+- La **file de commandes a fait le tour** pour la première fois sur la
+  console (la grande, trois fois ; la petite aussi), sans incident.
+- La couleur de fond corrigée est bien rangée comme prévu (A85A1EFF), et
+  l'écran était bleu.
+- La page revient ensuite normalement.
+
+Ce qui n'allait pas, et qui vient de moi, pas de la puce :
+
+- le cube n'a tourné que de **6 degrés** en tout (erreur d'unité, voir
+  M53) ;
+- habillé de l'image affichée, il est devenu bleu sur fond bleu dès la
+  troisième image : le noyau n'a relu un dessin au milieu que sur les deux
+  premières.
+
+Les documents de M52 annonçaient « un tour complet » : c'était faux.
+
+## Essai M51 sur la console : la puce efface l'écran et dessine un triangle
+
+Le 1er décembre 2026 à 17 h, console en M51, seconde clé, démarrée sans
+câble réseau (Wi-Fi). Conduit par l'agent à la demande de l'utilisateur
+(« Prends la main »), un appui à la fois, en relisant l'écran avant
+chacun. Les étapes 1 à 3 ont d'abord été refaites (mêmes lignes qu'en
+M50, étape 3 : `RESULTAT 00`, numéro 00D10020, 25 ms).
+
+```text
+3D : ETAPE 4, EFFACER L'ECRAN, BLOC 10560000 IMAGE 1E000000
+3D : ETAPE 5, UN TRIANGLE
+3D : ETAPE 5, UN TRIANGLE
+3D : ETAPE 5, RESULTAT 00 LIGNE 00000000 IMAGES 0004
+3D : AVANT 3A1C1400 COIN 1E5AA8FF MILIEU 26100B00 POINTS 2E/30
+3D : DESSIN, DUREE EN MS 2
+```
+
+Le triangle a été demandé deux fois ; les trois dernières lignes sont
+celles du second appui (l'écoute du premier s'était arrêtée avant la fin
+des quatre secondes d'affichage). Les lignes de résultat de l'étape 4
+n'ont pas été recueillies pour la même raison ; la page les résume.
+
+La page affiche après l'étape 4 : « 4. EFFACER L'ECRAN PAR LA PUCE :
+FAITE », « IMAGE RELUE : 48 POINTS SUR 48 ONT LA MEME VALEUR », « AVANT
+3A1C1400, APRES 1E5AA8FF : LA PUCE A EFFACE L'ECRAN ». Après l'étape 5 :
+« 5. DESSINER UN TRIANGLE : FAITE », « IMAGE RELUE : FOND 1E5AA8FF,
+MILIEU DU TRIANGLE 26100B00 », « LE MILIEU DIFFERE DU FOND : UN DESSIN
+EST LA ».
+
+Ce que cela établit, par relecture de l'image en mémoire :
+
+- La vraie puce exécute les commandes de dessin de libxenon envoyées par
+  le noyau, sans arrêt ni silence (`RESULTAT 00`, quatre images comptées).
+- Elle a rempli toute l'image affichée avec la couleur demandée
+  (FF1E5AA8, relue 1E5AA8FF : les quatre octets sont rangés dans l'ordre
+  rouge, vert, bleu, opacité).
+- Elle a ensuite dessiné quelque chose à l'endroit calculé : au point
+  prévu pour le milieu du triangle, la valeur diffère du fond, et 46
+  points sur 48 de la grille gardent la couleur du fond (2 tombent dans
+  le triangle ; la position attendue, calculée à la main d'après la pose,
+  en donne deux aussi, dont un à la limite). Le dernier
+  octet relu au milieu est 00, comme dans la page du noyau et non FF comme
+  dans le fond : le triangle porte bien un morceau de l'image d'avant.
+- Les calculs à virgule du processeur fonctionnent dans le code du noyau.
+- La page revient après chaque étape, et le triangle peut être redemandé.
+
+Ce que l'utilisateur a vu, rapporté juste après : le fond uni, **orangé
+ou marron**, puis **un triangle au milieu**, qui portait **un morceau de
+la page**. Le dessin est donc bien visible à l'écran, à la place et avec
+le contenu attendus.
+
+La couleur n'est pas celle voulue (un bleu) : la puce range les octets
+d'une couleur dans l'ordre rouge, vert, bleu, alors que l'image du noyau
+est lue dans l'ordre bleu, vert, rouge. Le rouge et le bleu sont donc
+échangés pour la couleur de fond. Ce n'est pas un défaut de la puce ni du
+code repris : il suffit de demander la couleur avec ces deux octets
+échangés (fait en M52).
+
+## Jalon M51 (3D, étapes 4 et 5 : effacer l'écran, un triangle) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« tu peut faire etap 4 et
+5 ? »), après la réussite de l'étape 3 sur la console ([3D.md](3D.md)).
+
+Le code de dessin de libxenon (1 052 lignes de son `xe.c`, les
+déclarations de son `xe.h`) est repris **tel quel** dans
+`kernel/xe_draw.c`, avec les deux programmes de dessin, le cube et les
+appels de son exemple du cube. Étape 4 : deux images vides, l'écran prend
+une couleur unie. Étape 5 : un triangle du cube, qui porte l'image de
+l'écran. Le noyau relit ensuite l'image pour dire ce que la puce y a
+laissé.
+
+662 tests passent sur PC (645 avant). Dix-sept nouveaux
+(`tests/test_xe_draw.py`). Le principal est une **comparaison avec
+l'original** : le `xe.c` de libxenon, entier et non modifié, est compilé
+pour le PC et fait les mêmes appels ; le noyau doit envoyer mot pour mot
+les mêmes commandes et laisser octet pour octet la même mémoire. C'est le
+cas pour les deux images de l'étape 4, la première image du triangle et
+les suivantes.
+
+Corrigé au passage : après une relance de la file de commandes, l'étape 3
+restait notée « faite » sans avoir été refaite. Chaque étape vaut
+maintenant pour la mise en route sur laquelle elle a été faite.
+
+Ce que les tests PC ne couvrent pas : la vraie puce. Rien ne dit qu'elle
+dessine, ni de quelle couleur, ni où. `kernel/main.c` (la page) n'est pas
+compilé pour le PC. C'est aussi la première fois que le noyau utilise les
+calculs à virgule du processeur dans son propre code (un seul fichier).
+
+**Console : essayé le jour même, voir ci-dessus.**
+
+## Essai M50 sur la console : la mémoire d'image de la puce est réglée
+
+Le 1er décembre 2026 à 13 h 10, console en M50, seconde clé, démarrée
+sans câble réseau (Wi-Fi). Conduit par l'agent à la demande de
+l'utilisateur (« pren la main »), un appui à la fois, en relisant l'écran
+avant chacun.
+
+```text
+3D : ETAPE 1, MEMOIRE 10000000
+3D : RESULTAT 00 DETAIL 00000000 CONTROLE 00F00F0C ETAPES 100
+3D : REVENU 00000001 ALLERS-RETOURS 0001 POINTEURS 002E 0000002E
+3D : ETAPE 2, REGLAGES DE DEPART
+3D : RESULTAT 00 DETAIL 00000000 CONTROLE 00F00F0C ETAPES 110
+3D : REVENU 00000002 ALLERS-RETOURS 0002 POINTEURS 005C 0000005C
+3D : ETAPE 3, MEMOIRE D'IMAGE, BLOC 10500000 PUCE 5841
+3D : ETAPE 3, RESULTAT 00 LIGNE 00000000 NUMERO 00D10020 LECTURES 000012C9
+3D : ETAPE 3, DUREE EN MS 25
+3D : UN ALLER-RETOUR DE PLUS
+3D : RESULTAT 00 DETAIL 00000000 CONTROLE 00F00F0C ETAPES 111
+3D : REVENU 00000008 ALLERS-RETOURS 0008 POINTEURS 0170 00000170
+```
+
+La page affiche, en vert : « 3. REGLER ET VERIFIER SA MEMOIRE D'IMAGE :
+FAITE », puis « MEMOIRE D'IMAGE : NUMERO 00D10020, 4809 LECTURES ».
+
+Ce que cela établit :
+
+- les étapes 1 et 2 repassent à l'identique sur un nouveau démarrage ;
+- **`edram_init` de libxenon va jusqu'au bout sur cette console** : les
+  sommes de contrôle que la vraie puce calcule sur ses dessins d'essai
+  sont les vingt-quatre que libxenon attend ;
+- la mémoire d'image se présente sous le numéro `00D10020` (le simulateur
+  en inventait un autre, sans importance pour ce code) ;
+- l'étape a pris 25 ms et 4 809 lectures de registres, loin de la limite ;
+- la puce continue de répondre ensuite (un aller-retour de plus réussi).
+
+Écart avec la simulation : l'étape a fait **cinq** allers-retours avec la
+puce (le compteur passe de 2 à 7) là où la puce simulée « sans défaut »
+n'en demande qu'un. La vraie mémoire n'était donc pas bonne au premier
+réglage ; le code de libxenon a changé de réglage et recommencé, comme il
+est fait pour, jusqu'aux bonnes sommes. Le journal ne dit pas quel réglage
+a été retenu (libxenon l'affiche ; le noyau ne le relève pas encore).
+
+Pas observé par l'agent : l'image elle-même pendant l'étape (seul le
+texte de l'écran est relu à distance). À confirmer par l'utilisateur.
+
+## Jalon M50 (3D, étape 3 : la mémoire d'image interne de la puce) : tests PC
+
+Demandé par l'utilisateur le 1er décembre 2026 (« Oui, l'étape 3 »),
+prévenu que c'est l'étape la plus incertaine ([3D.md](3D.md)).
+
+`edram.c` de libxenon (1 456 lignes) est repris **tel quel** dans
+`kernel/xe_edram.c`, derrière une couche d'adaptation ; son empreinte est
+vérifiée. Il règle la liaison avec la mémoire d'image, y fait dessiner des
+motifs d'essai, compare les sommes de contrôle, corrige et recommence.
+
+645 tests passent sur PC (635 avant). Dix nouveaux
+(`tests/test_xe_edram.py`), dont quatre **comparaisons** : le même code
+compilé à la manière de libxenon et à la manière du noyau, face à deux
+puces simulées dans le même état, doit lire et écrire les mêmes registres
+dans le même ordre et envoyer les mêmes commandes. C'est le cas pour une
+mémoire qui marche, une partie corrigée au second essai, une mémoire qui
+ne marche jamais, et un contrôle manqué. Les autres essais : mémoire qui
+ne garde rien, attente sans fin (limitée), puce muette, refus.
+
+Ce que les tests PC ne couvrent pas : la vraie puce. Sa mémoire d'image
+et ses sommes de contrôle sont inventées dans le simulateur pour laisser
+passer le code. C'est l'étape qui dépend le plus de ce que le matériel
+répond.
+
+**Console : pas encore essayé.**
+
+## Essai M49 sur la console : la puce accepte les réglages de départ
+
+Le 1er décembre 2026 à 9 h 14, console en M49 (empreinte `24C08E04…`),
+seconde clé sur une prise avant. Conduit par l'agent à la demande de
+l'utilisateur (« prend la main »), un appui à la fois, en relisant
+l'écran avant chacun. L'écoute lancée la veille s'était arrêtée pendant
+la nuit sans rien enregistrer ; tout ce qui suit a été relevé en direct.
+
+```text
+3D : ETAPE 1, MEMOIRE 10000000
+3D : RESULTAT 00 DETAIL 00000000 CONTROLE 00F00F0C ETAPES 10
+3D : REVENU 00000001 ALLERS-RETOURS 0001 POINTEURS 002E 0000002E
+3D : ETAPE 2, REGLAGES DE DEPART
+3D : RESULTAT 00 DETAIL 00000000 CONTROLE 00F00F0C ETAPES 11
+3D : REVENU 00000002 ALLERS-RETOURS 0002 POINTEURS 005C 0000005C
+3D : UN ALLER-RETOUR DE PLUS
+3D : REVENU 00000003 ALLERS-RETOURS 0003 POINTEURS 008A 0000008A
+3D : REVENU 00000004 ALLERS-RETOURS 0004 POINTEURS 00B8 000000B8
+```
+
+Ce que cela établit :
+
+- l'étape 1 repasse à l'identique sur un nouveau démarrage ;
+- **la puce traverse les 1 472 mots de réglages de libxenon** et répond
+  ensuite : le nombre envoyé derrière eux revient ;
+- elle continue de répondre après (deux allers-retours de plus), et le
+  noyau reste régulier ;
+- la valeur de contrôle reste affichée (`00F00F0C`), défaut de M48
+  corrigé.
+
+`Xe_Init` de libxenon est donc exécuté en entier sur cette console.
+
+Pas établi : si l'image est restée normale pendant l'essai (l'agent ne
+lit que le texte de la page ; à confirmer par l'utilisateur), et tout ce
+qui vient après : la mémoire d'image interne, puis le premier dessin.
+
+## Jalon M49 (3D, étape 2 : les réglages de départ de la puce) : tests PC
+
+Suite de l'essai M48, demandée par l'utilisateur (« Oui, l'étape 2 »).
+C'est la fin de `Xe_Init` de libxenon : `Xe_pGInit`, puis l'oubli du
+cache de la puce. Rien n'est dessiné ([3D.md](3D.md)).
+
+Les fonctions de libxenon ne sont pas recopiées à la main : un script
+(`scripts/xe_from_libxenon.py`) les prend telles quelles, et fait aussi
+tourner le code d'origine sur le PC pour obtenir la suite exacte :
+1 472 mots, empreinte `3899C2DD…`.
+
+635 tests passent sur PC (630 avant). Cinq nouveaux : les mots remis à la
+puce sont ceux du code d'origine (même nombre, même empreinte), suivis de
+l'aller-retour ; les réglages ne sont envoyés qu'une fois ; rien avant la
+mise en route ; une puce qui s'arrête sur les réglages ; et la valeur de
+contrôle gardée (elle retombait à zéro sur la page de M48).
+
+Ce que les tests PC ne couvrent pas : que la vraie puce accepte ces
+réglages et réponde encore après.
+
+**Console : pas encore essayé.**
+
+## Essai M48 sur la console : la puce graphique exécute les commandes du noyau
+
+Le 1er décembre 2026 à 0 h 29, console en M48 (empreinte `32D43124…`),
+seconde clé sur une prise avant. L'utilisateur a lancé l'étape 1, puis a
+passé la main (« prend la main ») ; l'agent a refait trois allers-retours
+à distance, un appui à la fois, en relisant l'écran avant chacun.
+
+```text
+3D : ETAPE 1, MEMOIRE 10000000
+3D : ETAPE 1, RESULTAT 00 DETAIL 00000000 CONTROLE 00F00F0C
+3D : REVENU 00000001 ALLERS-RETOURS 0001 POINTEURS 002E 0000002E
+3D : REVENU 00000002 ALLERS-RETOURS 0002 POINTEURS 005C 0000005C
+3D : REVENU 00000003 ALLERS-RETOURS 0003 POINTEURS 008A 0000008A
+3D : REVENU 00000004 ALLERS-RETOURS 0004 POINTEURS 00B8 000000B8
+```
+
+Ce que cela établit :
+
+- **la mise en route de libxenon passe sur cette console**, du premier
+  coup : microcode chargé et relu sans faute, processeur de commandes
+  remis à zéro comme attendu, aucune attente dépassée ;
+- **la puce exécute les commandes du noyau** : chaque nombre envoyé par
+  une commande revient, écrit en mémoire par la puce elle-même. La case
+  contenait autre chose avant : ce ne peut pas être un hasard ;
+- la puce relit exactement autant de mots que le noyau en a écrits
+  (46 par aller-retour), et le dit dans la case prévue : l'écriture en
+  retour du pointeur de lecture fonctionne aussi ;
+- le contrôle de départ (registre `0E6C`) vaut `00F00F0C` : les bits
+  `F00` qu'attend libxenon y sont ;
+- le noyau continue normalement ensuite (journal régulier, manette, wifi)
+  et l'affichage est resté en place, la page étant lue et utilisée après
+  l'étape.
+
+Défaut d'affichage sans conséquence : après le premier aller-retour la
+ligne « CONTROLE AVANT DEPART » affiche zéro (la valeur n'est pas
+gardée).
+
+Pas établi : tout ce qui vient après, c'est-à-dire les réglages de
+départ de la puce, sa mémoire d'image, et le premier dessin.
+
+## Jalon M48 (3D, étape 1 : mettre en route la file de commandes de la puce) : tests PC
+
+Décidé par l'utilisateur le 1er décembre 2026 : « Oui, la 3D », en
+réponse à « Je commence la 3D sur la puce graphique, par étapes ? »,
+limites et risque d'écran noir annoncés ([3D.md](3D.md)).
+
+Le noyau suit `Xe_Init` de libxenon (licence BSD) fonction par fonction :
+zone des commandes, microcode recopié par script, remise à zéro du
+processeur de commandes, écriture en retour, puis un aller-retour d'un
+nombre à travers la puce. Lancé par un bouton, jamais au démarrage.
+
+630 tests passent sur PC (618 avant). Douze nouveaux (`tests/test_xe.py`) :
+la suite des écritures comparée à une seconde transcription de libxenon,
+l'empreinte du microcode, l'aller-retour, la forme des paquets, le tour
+complet de la zone des commandes, la liste fermée des registres touchés,
+et six pannes de la puce.
+
+Ce que les tests PC ne couvrent pas : la vraie puce. Le simulateur fait
+ce que libxenon suppose ; rien de son comportement n'a été observé. On ne
+sait pas non plus si l'affichage tient pendant la mise en route.
+
+**Console : pas encore essayé.**
+
+## Essai M47 sur la console : la puce montre l'image qu'on lui désigne
+
+Le 1er décembre 2026 à 0 h 01, console en M47 (empreinte `9591DBB8…`),
+seconde clé sur une prise avant. Essai conduit par l'utilisateur ; lu dans
+le journal, et vu par lui à l'écran : **« Bande verte »**.
+
+```text
+MANETTE CONNECTEE                                   (deux secondes après le démarrage)
+PUCE GRAPHIQUE : DIXIEMES D'IMAGE PAR SECONDE 599
+PUCE GRAPHIQUE : ATTENTES 17 (ATTENTE ALLUMEE)
+PUCE GRAPHIQUE : AUTRE IMAGE, DE 1E000000 VERS 00800000
+PUCE GRAPHIQUE : AUTRE IMAGE, PENDANT 00800000 APRES 1E000000
+PUCE GRAPHIQUE : IMAGE 1E000000 0500 02D0 0500 IDENTIQUE
+PUCE GRAPHIQUE : ATTENTES 35 (ATTENTE ALLUMEE)
+```
+
+Ce que cela établit :
+
+- **la puce affiche l'image dont on lui écrit l'adresse.** La bande verte
+  n'existait que dans l'image cachée, que rien ne recopiait : la voir à
+  l'écran prouve que la puce a changé d'image. Elle a relu `00800000`
+  pendant l'essai et `1E000000` après ;
+- le retour à l'image habituelle se fait proprement : même image, même
+  cadence, la page redessinée ;
+- l'image cachée, à une tout autre adresse que celle réglée par XeLL,
+  s'affiche sans défaut : même disposition des points, comme supposé ;
+- **l'attente du retour d'image est bien allumée dès le démarrage**
+  (M46B) : dix-sept attentes avant même l'essai, aucune perdue ;
+- la manette est de nouveau annoncée dès le démarrage (M45B).
+
+Pas établi : à quel instant la puce prend la nouvelle adresse (tout de
+suite ou à l'image suivante) ; l'essai ne permet pas de le voir.
+
+## Jalon M47 (première écriture dans la puce graphique : montrer une autre image, à l'essai) : tests PC
+
+Décidé par l'utilisateur le 30 novembre 2026 : « Oui, vas-y », en réponse
+à « J'ai ton accord pour une première écriture dans la puce graphique :
+changer d'image d'un coup ? », risque d'écran noir annoncé.
+
+Ce qui est écrit : les quatre registres de l'image affichée (`6110`,
+`6120`, `6134`, `6138`), dans l'ordre de `Xe_SetFrameBufferSurface` de
+libxenon, par une seule fonction (`xo_gpu_show`). Rien d'autre.
+
+L'essai (START sur la page de la puce) : une bande verte est dessinée
+dans l'image cachée, jamais copiée vers l'écran ; la puce reçoit l'adresse
+de cette image pendant trois secondes, puis celle de l'image habituelle,
+quoi qu'il arrive. Rien n'est écrit si la puce n'affiche pas l'image que
+le noyau croit.
+
+618 tests passent sur PC (616 avant). Deux nouveaux : les quatre
+écritures, leur ordre et leurs valeurs ; le refus d'une image sans taille
+ou qui sort de la mémoire.
+
+Ce que les tests PC ne couvrent pas : ce que fait la vraie puce de cette
+écriture (prise tout de suite, au retour d'image, ou pas du tout), et
+l'essai lui-même (`gpu_flip`, `kernel/main.c`). M47 contient M46B.
+
+**Console : voir l'essai M47 ci-dessus.**
+
+## Essai de l'attente du retour d'image (M46), puis M46B : allumée d'office
+
+Le 30 novembre 2026 à 23 h 48, même démarrage que l'essai ci-dessous.
+L'utilisateur a allumé l'attente (Y sur la page de la puce graphique),
+puis lancé COMETE. Journal : « ATTENTE ALLUMEE », cadence toujours à 59,9,
+aucune ligne « RETOUR D'IMAGE INTROUVABLE », noyau régulier ensuite. Son
+verdict à l'écran : **« Net, pas plus lent »**.
+
+L'attente du retour d'image avant de montrer un dessin est donc
+confirmée sur la console, sans coût visible.
+
+M46B l'allume dès le démarrage ; le garde-fou reste (trois attentes sans
+retour l'éteignent) et Y sur la page l'éteint à la demande. 616 tests
+passent sur PC ; ce changement d'une ligne est dans `kernel/main.c`, que
+le PC n'essaie pas. **M46B sur la console : pas encore essayé.**
+
+## Essai M46 sur la console : le retour d'image est lisible, 59,9 images par seconde
+
+Le 30 novembre 2026 à 23 h 47, console en M46 (empreinte `C6E48E75…`),
+seconde clé sur une prise avant. Essai conduit par l'utilisateur
+(« Essai fait ») ; lu dans le journal.
+
+```text
+MANETTE CONNECTEE                                   (dans les trois secondes du démarrage)
+WIFI : RECONNECTE, ADRESSE 192.168.0.x
+HORLOGE : 15/11/2001 00:16:10 TEMPS UNIVERSEL
+PUCE GRAPHIQUE : IMAGE 1E000000 0500 02D0 0500 IDENTIQUE
+PUCE GRAPHIQUE : DIXIEMES D'IMAGE PAR SECONDE 599
+PUCE GRAPHIQUE : RETOURS VUS 60
+PUCE GRAPHIQUE : LECTURES 1580065
+PUCE GRAPHIQUE : MILLIEMES ENTRE DEUX IMAGES 41
+PUCE GRAPHIQUE : ATTENTES 0 (ATTENTE ETEINTE)
+```
+
+Ce que cela établit :
+
+- **la puce donne bien le signal de retour d'image** : soixante retours
+  en une seconde, **59,9 images par seconde**, ce qui est la cadence
+  normale d'un écran en 720p. L'écran est entre deux images 4,1 % du
+  temps. Le bit `1000` du registre `6534` est donc le bon ;
+- l'image affichée d'après la puce (`1E000000`, 1280 × 720, lignes de
+  1280 points) est bien celle dans laquelle le noyau dessine ;
+- le noyau lit ce registre environ 1,6 million de fois par seconde : le
+  début d'un retour est repéré à moins d'une microseconde près ;
+- **la manette est annoncée dans les trois secondes du démarrage**, ce
+  qui va dans le sens de la correction M45B (le récepteur interrogé quand
+  il est pris). À confirmer : l'utilisateur n'a pas dit s'il avait appuyé
+  sur le bouton guide ;
+- l'horloge est repartie de zéro (15 novembre 2001, seize minutes) : la
+  console a été débranchée du secteur un quart d'heure plus tôt. Le noyau
+  l'affiche tel quel et signale une date ancienne ; il ne règle pas
+  l'horloge ;
+- le wifi s'est reconnecté seul : l'utilisateur a donc enregistré un
+  réseau sur cette clé.
+
+Pas établi par cet essai : l'attente du retour avant de montrer un dessin
+(elle n'a pas été allumée), le retour de la manette après un passage à
+haute vitesse clé à l'avant, et le passage automatique au démarrage clé à
+l'arrière.
+
+## Jalon M46 (puce graphique : cinq lectures, aucune écriture) : tests PC
+
+Demandé le 30 novembre 2026 au soir (compris comme « commence le GPU »).
+Premier pas sur la puce graphique : la lire, sans rien y écrire
+([PUCE-GRAPHIQUE.md](PUCE-GRAPHIQUE.md)).
+
+616 tests passent sur PC (606 avant). Dix nouveaux (`tests/test_gpu.py`) :
+l'image affichée lue dans quatre registres, le retour d'image lu dans un
+bit, le calcul de la cadence de 25 à 75 images par seconde, l'attente du
+retour avec sa limite, et le fait que rien n'est jamais écrit dans la
+puce.
+
+L'attente du retour avant de montrer un dessin est une option, éteinte au
+démarrage (Y sur la page de la puce) ; trois attentes sans retour
+l'éteignent.
+
+M46 contient aussi M45B (le récepteur des manettes interrogé quand il est
+pris), qui n'a pas encore tourné sur la console.
+
+Ce que les tests PC ne couvrent pas : que la vraie puce lève bien le bit
+du retour d'image ; et la page elle-même (`gpu_page`, `kernel/main.c`).
+
+**Console : pas encore essayé.**
+
+## Jalon M45B (le récepteur des manettes est interrogé quand il est pris) : tests PC
+
+Suite de l'essai M44 et M45 ci-dessous : la manette restait « en attente »
+après que le récepteur avait été retrouvé une seconde fois. Le noyau
+attendait que le récepteur annonce une manette, sans rien lui demander.
+libxenon envoie une interrogation à chaque prise d'un récepteur
+(`usbctrl_poll`, message `00 00 00 40`) ; le noyau fait maintenant de
+même (`pad_ask`, `kernel/usb.c`).
+
+606 tests passent sur PC. Un essai existant, qui vérifiait que rien
+n'était envoyé avant qu'une manette se lie, vérifie désormais que cette
+interrogation, et elle seule, est envoyée.
+
+Ce que les tests PC ne couvrent pas : que le vrai récepteur réponde à
+cette interrogation en annonçant une manette déjà liée. C'est ce que
+suppose le code de référence ; le simulateur ne le reproduit pas.
+
+**Console : pas encore essayé.**
+
+## Essai M44 et M45 sur la console : mémoire, horloge, tiroir, module wifi rendu
+
+Le 30 novembre 2026 vers 23 h, console en M45 (empreinte `CEE0443B…`),
+seconde clé sur une prise **avant**, câble réseau branché. L'utilisateur a
+d'abord ouvert la page du contrôleur et manœuvré le tiroir (« essais fait
+et tu peut prendre la main ») ; l'agent a conduit le reste à distance, un
+appui à la fois, en relisant l'écran avant chacun.
+
+```text
+CLE RAPIDE : PAS AU DEMARRAGE, VOISINS 3
+HORLOGE : 30/11/2026 22:03:02 TEMPS UNIVERSEL       (reçue par le PC à 23:03:03, heure de Paris)
+CONTROLEUR : TIROIR 61 00 00        (à 107 s)
+CONTROLEUR : TIROIR 63 00 00        (à 107 s)
+CONTROLEUR : TIROIR 60 00 00        (à 108 s)
+CONTROLEUR : TIROIR 64 00 00        (à 112 s)
+CONTROLEUR : TIROIR 62 00 00        (à 113 s)
+CONTROLEUR : MESSAGE 13 00 00       (à 115 s)
+MEMOIRE : ZONE 10000000 0C000000 A DISTRIBUER       (dix zones en tout)
+MEMOIRE : ESSAI DE DISTRIBUTION, PRISES 04 RENDUES 04 ERREURS 00
+MEMOIRE : MO TESTES 416 / ERREURS 0 / DUREE EN MS 770
+CLE RAPIDE : ESSAI, VOISINS 3
+USB1 PORT 3 : APPAREIL PLEINE VITESSE
+  IDENTITE 045E:0765 CLASSE 00
+USB1 PORT 4 : APPAREIL PLEINE VITESSE
+  RECEPTEUR DE MANETTES SANS FIL, ENTREE 81
+CLE RAPIDE : RESULTAT 00 ETAPE 0000 CONTROLEUR 1 PRISES 5 RAPIDES 2
+HAUTE VITESSE : 13170 KO PAR SECONDE (4096 KO LUS)
+```
+
+Ce que cela établit :
+
+- **l'horloge est juste à la seconde près.** L'origine reprise de
+  libxenon, le 15 novembre 2001 en temps universel, est donc la bonne, et
+  l'horloge de cette console est réglée ;
+- **le tiroir parle** : `61` et `63` à l'appui, `60` une seconde après,
+  puis `64` et `62` à la fermeture. Lecture de l'agent, à confirmer :
+  `63` ouverture en cours, `60` ouvert, `64` fermeture en cours, `62`
+  fermé ; `61` et le message `13` qui suit la fermeture ne sont pas
+  expliqués ;
+- **la carte de la mémoire tient** sur la console : dix zones, 8 Mo sans
+  emploi, image à l'écran en `1E000000`, dans la zone laissée ; 192 Mo à
+  distribuer ;
+- **la distribution fonctionne sur la vraie mémoire** : quatre prises,
+  quatre remises, aucune erreur ; l'essai de la mémoire donne toujours
+  416 Mo sans erreur ;
+- **le module wifi revient** au contrôleur ordinaire après le passage clé
+  à l'avant (`USB1 PORT 3`), ce qu'il ne faisait pas en M43B : la
+  correction de `xo_ehci_release` est la bonne. Même débit qu'avant ;
+- **la commande à distance** : le premier appui après une page agit, et
+  un appui agit aussi quand aucune manette n'est connectée ;
+- clé à l'avant, le passage automatique au démarrage **ne se fait pas**,
+  comme écrit.
+
+Ce qui ne va pas :
+
+- **la manette ne revient pas seule** après le passage clé à l'avant :
+  « en attente » deux minutes plus tard. Le récepteur est bien retrouvé,
+  mais rien ne lui est demandé ; libxenon, lui, envoie une interrogation à
+  chaque prise du récepteur (`usbctrl_poll`). À corriger ;
+- la clé passée à haute vitesse ne figure plus dans la liste des appareils
+  de la page « Informations » (défaut d'affichage).
+
+Pas établi par cet essai : le passage automatique au démarrage (il faut
+la clé à l'arrière), le bouton d'alimentation (pas pressé), la
+télécommande, les deux services de mémoire pour les programmes, et le
+wifi lui-même après le retour du module (aucun réseau retenu sur cette
+clé).
+
+## Jalon M45 (contrôleur d'alimentation en lecture seule : horloge, boutons, télécommande, tiroir) : tests PC
+
+Demandé le 30 novembre 2026 (« Oui, continue »), après l'annonce que ce
+module commencerait par ce qui se lit seulement. Aucun ordre n'est donné
+au contrôleur ([ALIMENTATION.md](ALIMENTATION.md)).
+
+606 tests passent sur PC (596 avant). Dix nouveaux (`tests/test_smc.py`) :
+
+- l'horloge : une seule question (`04`) et rien d'autre sur le port ;
+  quarante bits de millisecondes convertis sans erreur sur trois cents
+  valeurs ; deux mille dates comparées au calendrier ;
+- l'écoute : les trois sortes de messages que connaît libxenon, l'ordre,
+  la limite de seize, et le fait qu'écouter n'envoie rien ;
+- un message arrivé juste avant une question n'est plus jeté.
+
+Le menu : la page du contrôleur s'ouvre par BACK depuis « Matériel ».
+
+Ce que les tests PC ne couvrent pas : l'origine de l'horloge (15 novembre
+2001, d'après libxenon), ce que le vrai contrôleur envoie quand on appuie
+sur un bouton ou qu'on ouvre le tiroir, la télécommande, et tout ce qui
+est dans `kernel/main.c`.
+
+**Console : voir l'essai ci-dessus.**
+
+## Jalon M44 (mémoire : carte et distribution ; corrections de l'USB rapide) : tests PC
+
+Demandé le 30 novembre 2026 après l'essai M43B : « oui tu peut coriger
+mais on test plus tard / on passe au prochain module ». Le module suivant
+du plan ([MATERIEL.md](MATERIEL.md)) est la mémoire.
+
+596 tests passent sur PC (584 avant).
+
+Mémoire ([MEMOIRE.md](MEMOIRE.md)) :
+
+- douze essais nouveaux sur la carte des zones et le distributeur
+  (`tests/test_zones.py`), dont trois mille prises et remises au hasard
+  comparées à un modèle ;
+- le menu : la page « Mémoire » entre « Matériel » et les deux essais ;
+- les programmes : la version 6 des services est acceptée, la 7 refusée ;
+  COMETE demande toujours la version 5.
+
+USB rapide, corrections de ce qu'a montré l'essai M43B :
+
+- **le module wifi rendu au contrôleur ordinaire** : `xo_ehci_release`
+  met la prise hors service dans l'écriture qui change son propriétaire,
+  comme `ehci_adquire_port` de libxenon, et redemande jusqu'à relire le
+  changement. Le simulateur refuse désormais de rendre une prise en
+  service : avec lui l'essai du cas « prises avant » **échoue sur
+  l'ancien pilote et passe sur le nouveau** (vérifié dans les deux sens).
+  Ce comportement du simulateur est déduit de l'essai sur la console et du
+  code de référence, pas observé bit par bit ;
+- **la clé passe à haute vitesse toute seule au démarrage**, deux
+  secondes après, avant la reconnexion wifi, mais seulement quand rien
+  d'autre qu'un clavier ne partage son contrôleur (une prise arrière).
+  Clé à l'avant : rien ne change au démarrage, le passage reste à la
+  demande ;
+- **commande à distance** : un appui envoyé du PC part désormais de
+  « relâché » ; il n'est plus perdu après une page ni ignoré quand aucune
+  manette n'est connectée.
+
+Ce que les tests PC ne couvrent pas : tout ce qui est dans
+`kernel/main.c`, c'est-à-dire la déclaration des zones au démarrage, la
+page, l'essai de distribution sur la vraie mémoire, les deux services aux
+programmes, le passage automatique au démarrage et la correction de la
+commande à distance ; et le comportement réel du module wifi quand sa
+prise est rendue.
+
+**Console : voir l'essai M44 et M45 plus haut.**
+
+## Essai M43B, second temps : la clé à l'avant passe aussi, mais le module wifi ne revient pas
+
+Le 30 novembre 2026, même démarrage que l'essai ci-dessous, sans
+redémarrer. L'utilisateur a déplacé la clé de l'arrière vers une prise
+avant, console allumée (« Clé déplacée »), puis l'agent a conduit l'essai
+à distance.
+
+```text
+LA CLE EST DEJA EN HAUTE VITESSE.          (START redemandé, clé encore à l'arrière)
+CLE USB DEBRANCHEE                         (retirée à haute vitesse)
+USB1 PORT 1 : APPAREIL PLEINE VITESSE
+  ECHEC CLE USB : 00001205
+USB1 PORT 1 : DEBRANCHE
+USB1 PORT 1 : APPAREIL PLEINE VITESSE
+  ECHEC CLE USB : 00002205
+USB1 PORT 1 : APPAREIL PLEINE VITESSE
+  CLE USB ... : 30544 MO
+VITESSE NORMALE : 684 KO PAR SECONDE (256 KO LUS)
+LA MANETTE ET LE WIFI S'INTERROMPENT QUELQUES SECONDES.
+PASSAGE EN HAUTE VITESSE...
+CLE RAPIDE : ESSAI, VOISINS 3
+  CLE USB ... : 30544 MO
+USB1 PORT 4 : APPAREIL PLEINE VITESSE
+  IDENTITE 045E:02A9 CLASSE FF
+  RECEPTEUR DE MANETTES SANS FIL, ENTREE 81
+CLE RAPIDE : RESULTAT 00 ETAPE 0000 CONTROLEUR 1 PRISES 5 RAPIDES 2 PAQUET 02003
+CLE RAPIDE : COMMANDE 00080000 ETAT 0000A000 PRISE 00001005 TRANSFERT 80008100
+LA CLE EST PASSEE EN HAUTE VITESSE, JUSQU'A L'EXTINCTION.
+HAUTE VITESSE : 13473 KO PAR SECONDE (256 KO LUS)
+HAUTE VITESSE : 13170 KO PAR SECONDE (4096 KO LUS)
+MANETTE ETEINTE
+MANETTE CONNECTEE                          (deux à trois minutes plus tard)
+```
+
+Ce que cela établit :
+
+- **retirer la clé à haute vitesse ne dérange pas le noyau** : il l'a dit
+  et a continué ;
+- la clé rebranchée à l'avant est reprise toute seule, à la troisième
+  tentative. Les deux échecs (`1205`, `2205`) sont une clé qui ne répond
+  pas encore à la première commande pendant qu'on l'enfonce, la prise
+  ayant été vue débranchée entre les deux ;
+- **le passage se fait sur le contrôleur partagé** (`VOISINS 3` : le
+  récepteur des manettes et le module wifi) : même débit qu'à l'arrière,
+  13 170 Ko par seconde, en quatre secondes environ ;
+- le récepteur des manettes est retrouvé par le contrôleur ordinaire dans
+  la seconde ; l'utilisateur a ensuite ouvert le dossier de la clé avec sa
+  manette : la liste s'affiche.
+
+Ce qui ne va pas :
+
+- **le module wifi n'est pas revenu.** Après le passage, la commande `USB`
+  ne liste plus que le récepteur. Cause lue dans le code, pas observée
+  directement : le module est un appareil à haute vitesse (`RAPIDES 2`),
+  sa prise sort donc de la remise à zéro **en service**, et
+  `xo_ehci_release` demandait à la rendre sans la mettre hors service. Le
+  code de référence (`ehci_adquire_port` de libxenon) change le
+  propriétaire d'une prise en la mettant hors service dans la même
+  écriture. Le simulateur du PC rendait la prise sans cette condition :
+  son comportement était supposé, et il était faux. Conséquence : après un
+  passage clé à l'avant, plus de wifi jusqu'au redémarrage ;
+- **la manette est restée « éteinte » deux à trois minutes** après le
+  passage. Revenue seule ou par le bouton guide : non établi ;
+- **les appuis envoyés du PC ne passaient plus** tant qu'aucune vraie
+  manette n'était connectée, et le premier appui après une page était
+  toujours perdu : le menu prend ces boutons pour « déjà enfoncés »
+  (`xo_menu_input`). Défaut du chemin de commande à distance, sans effet
+  pour qui tient la manette ;
+- erreur de l'agent : un « retour » a été envoyé du PC alors que
+  l'utilisateur avait repris la manette (lecture de l'écran et appui
+  enchaînés dans une même commande). Sans effet constaté.
+
+Toujours pas établi : le wifi qui survit au retrait de la clé (aucun
+réseau n'était connecté), et le retour du wifi après le passage.
+
+## Essai M43B, premier temps : la clé passe à haute vitesse sur une prise arrière
+
+Le 30 novembre 2026, console en M43B (empreinte `A0EE4EE8…`). L'utilisateur
+a branché au PC une seconde clé, vide et plus étroite que la première
+(« je viens de brancher une nouvelle cle au pc copie tout dedans pour
+tester port usb arierer »). Elle a été remplie depuis le PC : chaîne de
+démarrage reprise de la copie de la première clé, noyau M43B, fichiers
+d'exemple, deux fichiers de sauvegarde vides et neufs. Elle ne retient
+donc aucun réseau wifi : le journal est passé par le câble réseau.
+
+Deux démarrages, clé sur une prise arrière. Le premier conduit par
+l'utilisateur (vu dans le journal seulement), le second par l'agent, à sa
+demande (« Prends la main »), en relisant l'écran avant chaque appui.
+
+```text
+USB0 PORT 4 : APPAREIL PLEINE VITESSE
+  CLE USB ... : 30544 MO
+USB1 PORT 3 : IDENTITE 045E:0765           (module wifi interne)
+USB1 PORT 4 : IDENTITE 045E:02A9           (récepteur des manettes, interne)
+VITESSE NORMALE : 725 KO PAR SECONDE (256 KO LUS)
+PASSAGE EN HAUTE VITESSE...
+CLE RAPIDE : ESSAI, VOISINS 0
+CLE RAPIDE : RESULTAT 00 ETAPE 0000 CONTROLEUR 0 PRISES 4 RAPIDES 1 PAQUET 02000
+CLE RAPIDE : COMMANDE 00080000 ETAT 0000A000 PRISE 00001005 TRANSFERT 80008100
+CLE RAPIDE : CONTROLEUR 0 IDENTITE 58051414 REGLAGE 02900106
+LA CLE EST PASSEE EN HAUTE VITESSE, JUSQU'A L'EXTINCTION.
+HAUTE VITESSE : 13473 KO PAR SECONDE (256 KO LUS)
+HAUTE VITESSE : 13170 KO PAR SECONDE (4096 KO LUS)
+IMAGE : FICHIER LU EN MS 16
+IMAGE : PREPAREE EN MS 279
+IMAGE : RESULTAT 0
+SON : FICHIER WAV, IMAGES PAR SECONDE 44100
+SON : BLOCS JOUES 450
+SON : RETARDS 0
+```
+
+Ce que cela établit :
+
+- **la chaîne de démarrage part d'une prise arrière** avec cette clé :
+  l'échec d'avant tenait à la largeur de la première clé, pas aux prises ;
+- **le pilote du contrôleur rapide fonctionne sur le matériel**, aux deux
+  démarrages (premier : 13 170 Ko par seconde sur 4 096 Ko, image lue en
+  15 ms) ;
+- débit : **725 Ko par seconde avant, 13 170 après**, soit dix-huit fois
+  plus, sur 4 Mo lus d'affilée ;
+- après le passage : le dossier de la clé s'affiche, une image JPEG de
+  88 Ko est lue en 16 ms (environ 190 ms relevés avant le passage au même
+  démarrage, sans certitude qu'il s'agisse du même fichier), un son de
+  44 100 images par seconde est joué sans retard compté ;
+- le noyau a tourné plus de six minutes après le passage, minuterie à
+  100 par seconde, commandes à distance servies ;
+- lecture des registres : `COMMANDE` est la valeur relevée avant le
+  démarrage du contrôleur (arrêté, comme attendu) ; `ETAT 0000A000` : il
+  tourne et sert sa liste ; `PRISE 00001005` : appareil présent, prise
+  active à haute vitesse ; `TRANSFERT 80008100` : dernier transfert sans
+  erreur.
+
+Ce qui n'est **pas** établi par cet essai :
+
+- le cas pour lequel M43B a été écrit, la clé sur une prise **avant**
+  (contrôleur partagé avec le wifi et le récepteur des manettes) : ici la
+  clé était seule sur son contrôleur (`VOISINS 0`) ;
+- le retrait de la clé à haute vitesse, console allumée ;
+- le wifi qui survit au retrait de la clé : aucun réseau n'était connecté ;
+- la netteté du son à l'oreille : seul le compteur a été relevé ;
+- pourquoi l'utilisateur a redémarré entre les deux essais (non dit ; le
+  journal du premier s'arrête 55 secondes après le passage, sans erreur).
+
+## Jalon M43B (haute vitesse avec la clé à l'avant ; le wifi ne dépend plus de la clé) : tests PC
+
+Suite de l'essai M43. L'utilisateur a déplacé la clé vers une prise
+arrière, console allumée, à la demande de l'agent ; le wifi est tombé
+(« le wifi et deconecter ??? »), puis : « attend je pens que la cle usb et
+trop large et passe pas ». Relu depuis le PC par le câble réseau qu'il a
+branché : la clé n'apparaît sur aucune prise arrière. Deux faits :
+
+- **retirer la clé coupait le wifi** : défaut du pilote, connu par le code
+  mais jamais observé jusque-là, corrigé dans M43B ;
+- **la clé de l'utilisateur n'entre pas dans les prises arrière**. Elle
+  ne peut donc servir qu'à l'avant, sur le contrôleur partagé avec la
+  manette et le wifi.
+
+584 tests passent sur PC. Nouveaux :
+
+- le cas de sa console : clé sur une prise avant, module wifi (traité
+  comme un appareil à haute vitesse) et récepteur des manettes sur le même
+  contrôleur. Le passage se fait, le module est rendu au contrôleur
+  ordinaire et s'ouvre de nouveau, le récepteur est retrouvé, la clé est
+  lue à haute vitesse ;
+- le même cas quand le passage échoue : tout est rendu, clé comprise ;
+- le refus reste en place quand l'appelant ne l'autorise pas ;
+- retirer puis remettre la clé ne ferme plus les tubes du wifi (aucune
+  nouvelle configuration demandée au module, un message lui parvient
+  encore). Un test existant qui décrivait l'ancien comportement a été
+  mis à jour.
+
+Ce que les tests PC ne couvrent pas : la reconnexion wifi après le
+passage (`fast_key`, dans `kernel/main.c`) ; la façon dont les vrais
+appareils internes (module wifi, récepteur) supportent d'être remis à
+zéro par le contrôleur rapide puis rendus ; et tout ce qui était déjà
+dit pour M43.
+
+**Console : voir l'essai ci-dessus pour la prise arrière ; la clé à l'avant et
+le retrait de la clé ne sont pas encore essayés.**
+
+## Essai M43, premier temps : le passage est refusé, comme prévu, et une contrainte apparaît
+
+Le 30 novembre 2026, console en M43 (empreinte `8F1571A5…`). Rapporté par
+l'utilisateur : « les 3 port usb arierer la cle usb ne veux pas boot sue
+abadavatar / et les 2 usb avant ca boot mais ne veut pas passer a rapid ».
+
+Vu dans le journal, clé sur une prise avant puis sur l'autre :
+
+```text
+USB1 PORT 1 : APPAREIL PLEINE VITESSE      (premier démarrage)
+USB1 PORT 2 : APPAREIL PLEINE VITESSE      (second démarrage)
+USB1 PORT 3 : IDENTITE 045E:0765           (module wifi interne)
+USB1 PORT 4 : IDENTITE 045E:02A9           (récepteur des manettes, interne)
+VITESSE NORMALE : 603 KO PAR SECONDE (256 KO LUS)
+CLE RAPIDE : RESULTAT 03 ETAPE 0000 CONTROLEUR 1 PRISES 0 RAPIDES 0 PAQUET 0000
+CLE RAPIDE : CONTROLEUR 1 IDENTITE 58071414 REGLAGE 02900106
+LA CLE EST SUR LE MEME CONTROLEUR QUE LA MANETTE OU LE WIFI.
+```
+
+Ce que cela établit :
+
+- **les deux prises avant sont sur le second contrôleur**, avec le module
+  wifi et le récepteur des manettes ; les trois prises arrière sont donc
+  sur le premier (le clavier y était, « USB0 PORT 3 ») ;
+- la chaîne de démarrage (ABadAvatar) **ne démarre que si la clé est à
+  l'avant** : ce n'est pas le fait de XenonOS, mais cela veut dire que la
+  clé est d'office sur le contrôleur partagé ;
+- le refus fonctionne comme écrit : rien n'a changé, la clé reste lisible ;
+- débit à vitesse normale depuis M38B : **603 Ko par seconde** (il était
+  de 110 à 165 Ko par seconde avant) ;
+- le contrôleur rapide a bien le droit d'utiliser la mémoire (réglage
+  `0106` : mémoire et maîtrise du bus).
+
+Rien n'est encore établi sur le pilote rapide lui-même : il n'a pas été
+exécuté.
+
+## Jalon M43 (clé USB à haute vitesse) : tests PC
+
+581 tests passent sur PC. Nouveau : `tests/test_ehci.py`, 19 tests, qui
+font tourner le vrai pilote contre un contrôleur rapide simulé partageant
+ses prises avec le contrôleur ordinaire simulé.
+
+Ce que les tests PC couvrent :
+
+- le passage : la clé part à haute vitesse et rend les mêmes octets
+  (fichier de 70 Ko lu avant et après) ; paquets de 512 octets ; lectures
+  de seize secteurs dans un seul transfert, pages nommées dans l'ordre ;
+- le contrôleur ordinaire ne prend pas la clé pour débranchée ; un
+  clavier sur le même contrôleur est retrouvé tout seul et tape encore ;
+- le refus quand la manette, le wifi ou un appareil inconnu partage le
+  contrôleur : rien n'est écrit, la clé reste lisible ;
+- **tous les replis** : clé qui n'est pas à haute vitesse, contrôleur
+  absent ou pas à l'arrêt (rien n'est touché), contrôleur qui ne démarre
+  pas, prise qui ne s'active jamais, clé qui refuse sa configuration, clé
+  muette. Chaque fois la clé est retrouvée à vitesse normale et relue ;
+- quarante descriptions de clé abîmées au hasard : jamais d'accès hors de
+  la mémoire prévue ;
+- une fois à haute vitesse : lecture refusée puis redemandée, bords de la
+  clé, écriture d'une sauvegarde (un secteur, aucun autre), débranchement
+  puis rebranchement, clé qui meurt (erreur, pas de blocage).
+
+Ce que les tests PC ne couvrent pas, et c'est beaucoup :
+
+- **le contrôleur simulé n'a été écrit que d'après la norme et la lecture
+  de libxenon**. Rien du vrai contrôleur de la console n'a été observé :
+  ni ses réponses, ni ses délais, ni le passage réel des prises d'une
+  moitié à l'autre ;
+- la clé de l'utilisateur à haute vitesse ;
+- **le débit réel** : la clé simulée répond instantanément ;
+- la page elle-même (`fast_key`, dans `kernel/main.c`).
+
+Rien ne change au démarrage : le passage ne se fait que sur demande.
+
+**Console : pas encore essayé.**
+
+## Essai M42 : mené par l'agent depuis le PC
+
+Le 30 novembre 2026, console en M42 (empreinte `16C88815…`), reliée par
+le wifi. L'utilisateur a écrit : « la console est alumer prend la main et
+lance les test ». L'agent a donc conduit l'essai lui-même par les
+commandes à distance, en relisant l'écran avant chaque appui : page
+« Processeur », trois minutes par niveau de sommeil, puis la clé et une
+image au niveau 2.
+
+Températures relevées par le noyau toutes les trente secondes
+(processeur, puce graphique, mémoire, carte) :
+
+| Niveau de sommeil | Relevés du processeur (°C) | Autres en fin de palier |
+| --- | --- | --- |
+| 0, personne | 65 65 65 65 66 66 | 63, 58, 37 |
+| 1, fils 1 à 5 | 66 65 66 66 66 66 | 63, 59, 38 |
+| 2, tous les fils | 65 66 66 66 66 66 | 64, 59, 38 |
+
+Autres relevés au niveau 2 :
+
+```text
+MINUTERIE : 1000 INTERRUPTIONS EN UNE SECONDE (ATTENDU : 1000)
+SOMMEIL : TOUS LES FILS, LE FIL PRINCIPAL AUSSI
+FIL 1 : DORT      REVEILS PAR SECONDE 996  CAUSE 18
+TEMPERATURES : 66 64 59 38 FILS ENDORMIS 5 FIL 0 REVEILS 0002FB07 SECOURS 0000
+IMAGE : FICHIER LU EN MS 13
+IMAGE : PREPAREE EN MS 18
+IMAGE : RESULTAT 0
+```
+
+Ce que cela confirme :
+
+- **le fil principal dort et se réveille** : environ 980 réveils par
+  seconde pendant neuf minutes (456 815 au dernier relevé), minuterie à
+  1 000 par seconde (184 926 interruptions en 185 secondes) ;
+- **le garde-fou n'a jamais eu à servir** (« SECOURS 0 ») ;
+- le noyau répond normalement au niveau 2 : commandes à distance, lecture
+  de l'écran, liste de la clé, une image PNG lue et décodée par un fil
+  qui dormait (18 ms), retour au menu ;
+- aucun fil perdu, aucune interruption inattendue, aucun écran rouge en
+  vingt minutes.
+
+**Ce que cela établit aussi : le sommeil ne refroidit pas la console.**
+Le processeur est resté à 65–66 °C aux trois niveaux, à la précision du
+capteur (un degré). Le repos par indices de M35 avait, lui, donné 4 à
+6 °C ; arrêter vraiment les fils n'ajoute rien de mesurable. Une baisse
+de la consommation électrique reste possible, mais le noyau n'a aucun
+moyen de la mesurer.
+
+Observé en passant : les fils 2 à 5, qui aident à copier l'image vers
+l'écran, sont réveillés par le rafraîchissement de la ligne d'état chaque
+seconde et restent alors éveillés une demi-seconde. Ils ne dorment donc
+qu'environ la moitié du temps (511 réveils par seconde mesurés quand la
+mesure suit un rafraîchissement, près de 1 000 sinon).
+
+Ce que l'agent n'a pas vu : l'image elle-même à l'écran, la vivacité de
+la manette au niveau 2 (seul l'utilisateur peut en juger), un programme
+ou du son à ce niveau, l'autre console.
+
+Cette console porte un lecteur PLDS DG-16D4S et un disque dur de 232 Go
+(lus sur la page « Matériel »).
+
+## Jalon M42 (sommeil du fil principal) : tests PC
+
+562 tests passent sur PC. Nouveaux : le changement de rythme de la
+minuterie, la décision « le fil peut-il s'arrêter » (jamais quand sa
+minuterie est à moins de 40 microsecondes de zéro, à zéro ou déjà
+passée), le garde-fou appelé par le fil 1 seulement, à chaque tour sans
+travail et jamais pendant qu'il travaille.
+
+Ce que les tests PC ne couvrent pas : l'arrêt et le réveil du fil 0
+eux-mêmes (`main_pause`, dans `kernel/main.c`), la relance par le fil 1,
+et l'effet sur les températures. L'arrêt et le réveil des fils 1 à 5,
+par le même chemin, ont été observés en M41.
+
+Rien ne change au démarrage par rapport à M41 : le sommeil reste éteint
+tant qu'on ne le choisit pas.
+
+**Console : pas encore essayé.**
+
+## Températures relevées en M41 (suite de l'essai)
+
+L'utilisateur a éteint puis rallumé le sommeil des fils 1 à 5 ; le
+journal a relevé :
+
+```text
+TEMPERATURES : 62 59 55 34 FILS ENDORMIS 0
+TEMPERATURES : 62 60 55 34 FILS ENDORMIS 5
+TEMPERATURES : 63 60 55 34 FILS ENDORMIS 5
+TEMPERATURES : 63 60 56 35 FILS ENDORMIS 5
+TEMPERATURES : 63 61 56 35 FILS ENDORMIS 5
+```
+
+**Aucun gain mesurable** : le processeur plafonne à 63 °C avec les cinq
+fils endormis, pour 62 °C relevés juste avant sans sommeil (console
+encore en train de se stabiliser). Aucun fil perdu pendant ces sept
+minutes, sommeil éteint puis rallumé une fois.
+
+## Essai M41 : observé directement depuis le PC
+
+Le 30 novembre 2026, console en M41 (empreinte `02F8A116…`), reliée par
+le wifi. L'utilisateur a répondu « Essai fait ».
+
+```text
+MINUTERIE : ALLUMAGE
+MINUTERIE : INTERRUPTIONS EN 100 MS 9
+VIVANT 13 S WIFI
+MINUTERIE : INTERRUPTIONS 1031
+SOMMEIL : FIL 1 VEILLE REVEILS 00000000 EXCEPTIONS 00000000 SRR0 00000000 SRR1 00000000
+TEMPERATURES : 56 53 49 31 FILS ENDORMIS 0
+SOMMEIL : ALLUMAGE
+SOMMEIL : FIL 1 DORT REVEILS 000006D1 EXCEPTIONS 000006D1 SRR0 0010086C SRR1 02183000
+SOMMEIL : REVEILS EN UNE SECONDE 997
+SOMMEIL : FIL 2 DORT REVEILS 000004DC EXCEPTIONS 000004DC SRR0 0010086C SRR1 02183000
+SOMMEIL : FIL 5 DORT REVEILS 000004DE EXCEPTIONS 000004DE SRR0 0010086C SRR1 02183000
+SOMMEIL : REVEILS EN UNE SECONDE 1000
+MINUTERIE : INTERRUPTIONS EN UNE SECONDE 100
+TEMPERATURES : 57 55 51 31 FILS ENDORMIS 5
+TEMPERATURES : 59 56 52 32 FILS ENDORMIS 5
+TEMPERATURES : 60 57 52 32 FILS ENDORMIS 5
+```
+
+Ce que cela confirme :
+
+- **la minuterie s'allume seule au démarrage** et tient 100 interruptions
+  par seconde (15 538 à la 158ᵉ seconde, allumée à la 3ᵉ) ;
+- **un fil s'arrête vraiment quand il écrit zéro dans son registre de
+  contrôle, et sa minuterie le réveille** : les cinq fils dorment, 997 à
+  1 000 réveils par seconde chacun ;
+- chaque retour de sommeil est passé par le vecteur `0x100` (autant
+  d'exceptions que de réveils) : le fil ne « continue » pas tout seul ;
+- ce que le processeur enregistre au réveil : `SRR0 = 0010086C`, soit
+  exactement l'instruction qui suit celle qui arrête le fil, et
+  `SRR1 = 02183000`, soit l'état du fil avec la cause `18` (minuterie).
+  Ce processeur se comporte donc ici comme son cousin Cell ;
+- aucun fil perdu en deux minutes de sommeil, noyau et wifi normaux.
+
+Ce qui n'est pas établi : **l'effet sur les températures**. La console
+venait d'être allumée et chauffait encore (processeur 56 °C à 38 s sans
+sommeil, 60 °C à 158 s avec) : aucune comparaison n'est possible sur ces
+valeurs. L'endurance avec programmes, images et son n'a pas été vue.
+
+## Jalon M41 (minuterie dès le démarrage, vrai sommeil des fils) : tests PC
+
+559 tests passent sur PC. Nouveaux : huit tests du sommeil (éteint tant
+qu'on ne le demande pas ; endormissement après une demi-seconde sans
+travail ; un travail réveille pour la demi-seconde suivante ; les fils
+éveillés servis d'abord ; extinction ; fil qui ne revient pas compté
+perdu pour de bon et privé de travail ; pas de faux « perdu »), un test
+du compte des réveils.
+
+Vérifié en plus : le code machine de l'endormissement et de la reprise
+(35 instructions), relu une à une ; le vérificateur d'ELF contrôle que
+la reprise suit immédiatement l'instruction qui arrête le fil.
+
+Ce que les tests PC ne couvrent pas :
+
+- **l'arrêt réel d'un fil et son réveil ne peuvent pas s'essayer sur
+  PC** : dans les tests, « dormir » est une fonction qui rend la main
+  tout de suite ;
+- que ce processeur arrête bien un fil quand on écrit zéro dans son
+  registre de contrôle, qu'il le réveille par sa minuterie une fois les
+  bits de TSCR mis, et qu'il entre alors par le vecteur `0x100` : établi
+  par lecture de libxenon et du code de Linux pour le processeur Cell,
+  jamais observé ici ;
+- l'effet sur les températures.
+
+Ce qui change dès le démarrage : la minuterie s'allume seule au bout de
+trois secondes (essayée avec succès en M40, à la demande). Le sommeil,
+lui, reste éteint tant qu'on ne l'allume pas.
+
+**Console : pas encore essayé.**
+
+## Essai M40 : observé directement depuis le PC
+
+Le 30 novembre 2026, console en M40 (empreinte `9C583B40…`), reliée par
+le wifi. L'utilisateur a répondu « Essai fait ».
+
+```text
+XENONOS M40
+MSR 02003000  PIR 0
+PROCESSEUR : CALCUL A VIRGULE, FILS 6
+PROCESSEUR : CALCUL VECTORIEL, FILS 6
+PROCESSEUR : MSR 10000000 02003000
+PROCESSEUR : LPCR 00000000 00000002
+PROCESSEUR : TSCR 00000000 001D0000
+PROCESSEUR : CTRL 00000000 80C00000
+PROCESSEUR : HID1 9C301040 00000000
+PROCESSEUR : HID6 00018038 00000000
+PROCESSEUR : HRMOR 00000000 00000000
+MINUTERIE : ALLUMAGE
+MINUTERIE : INTERRUPTIONS AUTORISEES SUR LE FIL 0
+MINUTERIE : INTERRUPTIONS EN UNE SECONDE 100
+PROCESSEUR : MSR 10000000 0200B000
+VIVANT 29 S WIFI
+MINUTERIE : INTERRUPTIONS 1101
+...
+VIVANT 184 S WIFI
+MINUTERIE : INTERRUPTIONS 16601
+```
+
+Écran relu depuis le PC : « INTERRUPTIONS EN UNE SECONDE : 100 (ATTENDU :
+100) », « LA MINUTERIE FONCTIONNE ET RESTE ALLUMEE JUSQU'A L'EXTINCTION. »
+
+Ce que cela confirme :
+
+- le noyau démarre avec les bits de calcul à virgule et vectoriel
+  (`MSR 02003000`), et **les six fils font juste une multiplication et une
+  addition à virgule, et une addition vectorielle** ;
+- **la première interruption du noyau fonctionne** : exactement 100 en
+  une seconde, puis un rythme tenu sans dérive pendant trois minutes
+  (15 500 interruptions entre la 29ᵉ et la 184ᵉ seconde : 100,0 par
+  seconde, mesuré contre l'horloge que le noyau lit par ailleurs) ;
+- l'entrée et la sortie d'interruption rendent bien la main au code
+  interrompu : le noyau, le wifi et le journal continuent normalement ;
+- aucune interruption inattendue n'est arrivée une fois les
+  interruptions autorisées ;
+- le processeur est réglé comme XeLL le laisse d'après ses sources :
+  mode hyperviseur, `LPCR = 2`, `TSCR = 001D0000`, les deux fils du cœur
+  actifs (`CTRL = 80C00000`).
+
+Ce que l'agent n'a pas vu : l'essai d'endurance avec des programmes, des
+images ou du son pendant que la minuterie tourne (l'utilisateur était
+resté sur la page de la minuterie) ; l'autre console.
+
+Deux des onze appareils internes manquaient au relevé de M39 ; ce
+journal-ci les donne : second contrôleur USB `1414:5806` (vitesse
+normale) et `1414:5807` (haute vitesse).
+
+## Jalon M40 (calcul à virgule et vectoriel, minuterie par interruption) : tests PC
+
+550 tests passent sur PC. Nouveaux : le rechargement du décrémenteur
+dans tous les cas (à l'heure, en retard, très en retard, pas encore
+passé par zéro), le compte par fil, le traitement d'une interruption
+inattendue, le chemin depuis la page « Matériel ».
+
+Vérifié en plus, hors tests : le code machine de l'entrée d'interruption
+a été relu instruction par instruction (125 instructions : sauvegarde de
+tous les registres sur 64 bits, passage en 32 bits, appel, retour en
+64 bits, restitution, `rfid`), ainsi que les instructions de `start.S`
+qui mettent les deux bits de calcul. Le vérificateur d'ELF contrôle
+désormais le gabarit du vecteur d'interruption comme celui du vecteur
+d'erreur.
+
+Ce que les tests PC ne couvrent pas, et c'est l'essentiel de ce jalon :
+
+- **rien de ce qui touche au processeur n'est exécuté sur PC** : ni
+  l'entrée d'interruption, ni les instructions de calcul à virgule et
+  vectoriel, ni la lecture des registres ;
+- le comportement réel du décrémenteur de ce processeur, l'effet de
+  l'écriture au contrôleur d'interruptions, et le fait qu'aucun appareil
+  ne demande d'interruption une fois celles-ci autorisées, ne sont
+  établis que par lecture de libxenon et de XeLL ;
+- la tenue dans la durée : programmes, son, disques pendant que la
+  minuterie interrompt cent fois par seconde.
+
+Seul changement actif dès le démarrage : les deux bits de calcul dans
+l'état du processeur, que libxenon met lui aussi. La minuterie ne
+s'allume que sur demande.
+
+**Console : pas encore essayé.**
+
+## Essai M39 : observé directement depuis le PC
+
+Le 30 novembre 2026, console en M39 (empreinte `BCAC4B91…`). L'utilisateur
+a répondu « Essai fait » ; il n'a pas précisé laquelle de ses deux
+consoles.
+
+Journal reçu (des lignes se sont perdues en route) :
+
+```text
+XENONOS M39
+MATERIEL : PROCESSEUR 00710800 PONT 60 PUCE GRAPHIQUE 5841 CABLE 1F
+MATERIEL : D0000000 IDENTITE 1414:5800 GENRE 06040060 PONT PCI
+MATERIEL : D0110000 IDENTITE 1414:5803 GENRE 01060000 DISQUE DUR (SATA)
+MATERIEL : D0120000 IDENTITE 1414:5804 GENRE 0C03100F USB 0, VITESSE NORMALE
+MATERIEL : D0121000 IDENTITE 1414:5805 GENRE 0C032001 USB 0, HAUTE VITESSE
+MEMOIRE : MO TESTES 416
+MEMOIRE : ERREURS 0
+MEMOIRE : DUREE EN MS 842
+```
+
+Écran relu depuis le PC après l'essai :
+
+```text
+ESSAI DE LA MEMOIRE
+416 MO TESTES, 0 ERREURS
+DUREE : 0 S
+LE RESTE (NOYAU, IMAGES, ZONE DE XELL) N'EST PAS TESTE.
+```
+
+Ce que cela confirme :
+
+- la lecture des registres de description ne dérange rien : le noyau
+  continue de tourner, et les identités lues sont cohérentes (fabricant
+  1414 partout, genres « pont », « SATA », « USB ») ;
+- processeur de génération Vejle (version 00710800), pont PCI en
+  révision 60, puce graphique 5841, câble HDMI sans câble analogique
+  (code 1F) ;
+- **416 Mo de mémoire écrits et relus deux fois sans une erreur, en
+  0,84 seconde**, répartis sur les fils libres. Toute la mémoire entre
+  32 et 448 Mo est donc utilisable, et ce processeur brasse environ
+  2 Go par seconde à cinq fils.
+
+Ce que l'agent n'a pas vu : la page « Matériel » elle-même (l'utilisateur
+était déjà passé à l'essai de mémoire) ; les lignes de la puce graphique,
+du lecteur et du second contrôleur USB, perdues sur le réseau ; l'autre
+console.
+
+## Jalon M39 (inventaire du matériel, essai de la mémoire) : tests PC
+
+547 tests passent sur PC. Nouveaux, dans `tests/test_menu.py` : le
+rapport d'une console simulée (seules les adresses du code de référence
+sont lues, rien n'est écrit hors de la question au contrôleur), le
+rapport quand rien ne répond, les noms des processeurs, cartes et câbles,
+la question du câble, le chemin vers la page, l'essai de mémoire sur de
+la mémoire saine.
+
+Ce que les tests PC ne couvrent pas :
+
+- **la page elle-même et la répartition de l'essai de mémoire sur les
+  fils sont dans `kernel/main.c`, non exécuté sur PC** ;
+- la lecture du registre de version du processeur (une instruction
+  PowerPC) ;
+- **le compte des mots fautifs** : de la mémoire qui perd un bit ne
+  s'imite pas sur PC. Seul le cas « aucune erreur » est vérifié ;
+- les valeurs réelles : les identités des appareils simulés sont
+  inventées pour le test.
+
+**Console : pas encore essayé.**
+
+## Essai M38B : vu depuis le PC
+
+Le 30 novembre 2026, console en M38B (empreinte `F44E1362…`), sur le
+câble réseau. L'utilisateur a répondu « Essai fait ».
+
+```text
+XENONOS M38B
+IMAGE : PREPAREE EN MS 150
+IMAGE : RESULTAT 0
+IMAGE : RESULTAT 0
+SON : FICHIER WAV, IMAGES PAR SECONDE 48000
+SON : BLOCS JOUES 2612
+SON : RETARDS 0
+SON : BLOCS JOUES 450
+SON : RETARDS 0
+```
+
+Ce que cela confirme :
+
+- **la lecture groupée fonctionne sur la vraie clé** : images et sons
+  s'ouvrent, sans erreur de lecture ;
+- un WAV à 48 000 images par seconde (192 Ko par seconde, celui qui
+  hachait en M38) : 2 612 blocs joués en 27 secondes d'horloge du PC,
+  soit le rythme normal (94 blocs par seconde), et **aucun retard** avec
+  le compteur refait ;
+- deux images décodées à trois secondes d'intervalle, manipulations de
+  l'utilisateur comprises : la lecture ne prend plus seize secondes.
+
+Ce que l'agent n'a pas vu : les lignes donnant le temps de lecture des
+images (perdues sur le réseau), donc **pas de débit mesuré** ; la
+qualité du son à l'oreille ; le message des fichiers MP3.
+
+## Jalon M38B (lecture rapide de la clé) : tests PC
+
+Après l'essai M38, l'utilisateur a rapporté : « tout fonctionne », mais
+« fichier wav tres sacader » (un de ses fichiers, à 48 000 images par
+seconde, soit 192 Ko par seconde) et « mp3 passe en texte ». Le journal
+comptait pourtant zéro retard : **le compteur était faux**, il ne
+regardait la réserve de son qu'au mauvais moment.
+
+Cause du son haché : la clé était lue à 110–165 Ko par seconde (mesuré
+ce jour-là), moins que ce que le fichier demande. Deux raisons, toutes
+deux dans le noyau :
+
+- un seul secteur de 512 octets par requête à la clé, et chaque requête
+  coûte au moins trois millisecondes ;
+- à chaque lecture, la chaîne des morceaux du fichier était reparcourue
+  depuis son début.
+
+M38B : jusqu'à seize secteurs (8 Ko) par requête, posés directement dans
+la mémoire de celui qui lit, et la position dans la chaîne est retenue
+d'une lecture à la suivante. Le compteur de retards est refait. Les
+fichiers d'un genre connu mais non lu (MP3, vidéo, PDF, archives…)
+affichent un message au lieu de signes sans suite.
+
+541 tests passent sur PC. Nouveaux : sept tests de la lecture groupée
+(mêmes octets qu'avant dans toutes les dispositions de fichier, morcelé
+ou non ; 13 requêtes au lieu de 200 pour 100 Ko ; chaîne abîmée ; requête
+refusée), deux tests côté clé simulée, un test des messages.
+
+Ce que les tests ne disent pas : **le gain réel**. La clé simulée répond
+instantanément. Sur la console, le débit dépendra de la clé et du
+contrôleur USB, que le noyau fait travailler à « pleine vitesse »
+(1 Mo par seconde au mieux en théorie). Une clé qui refuserait les
+lectures de seize secteurs n'est pas prévue autrement que par un message
+d'erreur de lecture.
+
+**Console : pas encore essayé.**
+
+## Essai M38 : vu depuis le PC
+
+Le 30 novembre 2026, console en M38 (empreinte `AA6A987F…`), reliée par le
+wifi. L'utilisateur a répondu « Essai fait », sans autre détail pour
+l'instant.
+
+```text
+IMAGE : FICHIER LU EN MS 803
+IMAGE : PREPAREE EN MS 344
+IMAGE : RESULTAT 0
+IMAGE : FICHIER LU EN MS 16138
+IMAGE : PREPAREE EN MS 1479
+IMAGE : RESULTAT 0
+SON : FICHIER WAV, IMAGES PAR SECONDE 48000
+SON : BLOCS JOUES 931
+SON : RETARDS 0
+SON : FICHIER WAV, IMAGES PAR SECONDE 44100
+SON : BLOCS JOUES 152
+SON : RETARDS 0
+SON : FICHIER WAV, IMAGES PAR SECONDE 22050
+```
+
+Ce que cela confirme :
+
+- **les zones de mémoire hautes fonctionnent** : cinq images au moins ont
+  été chargées et décodées sans erreur (résultat 0), et le noyau a
+  continué de tourner pendant et après (« VIVANT » toutes les cinq
+  secondes) ;
+- le décodage est rapide : 0,3 seconde pour l'image d'exemple, 1,5 seconde
+  pour une image bien plus grosse, qui n'est pas un des fichiers d'exemple
+  (sans doute une photo de l'utilisateur) ;
+- **la lecture de la clé est lente** : 0,5 à 0,8 seconde pour 88 Ko, seize
+  secondes pour la grosse image, soit 110 à 165 Ko par seconde. C'est ce
+  qui fait attendre, pas le décodage ;
+- trois sons WAV ont été ouverts (48 000, 44 100 et 22 050 images par
+  seconde) ; le premier, qui n'est pas un fichier d'exemple, a joué dix
+  secondes **sans aucun retard compté**.
+
+Ce que l'agent n'a pas vu : l'aspect des images et la qualité du son ; le
+lecteur de texte (il n'écrit rien dans le journal) ; le clavier (aucune
+ligne de changement de disposition reçue, des lignes se perdent sur ce
+réseau).
+
+## Jalon M38 (clavier complet, lecteur de texte, WAV, PNG et JPEG) : tests PC
+
+532 tests passent sur PC. Nouveaux : `tests/test_picture.py` (26 tests),
+`tests/test_wav.py` (14 tests), 13 tests du clavier, 9 du lecteur de
+texte.
+
+Ce que les tests PC couvrent :
+
+- **PNG** : chaque sorte de couleur et de profondeur, les cinq filtres de
+  ligne, les données en plusieurs morceaux, comparés point pour point à la
+  bibliothèque Pillow ; la décompression comparée à zlib ;
+- **JPEG** : gris, couleur pleine ou réduite, marqueurs de reprise, tailles
+  impaires, comparés à Pillow (écart d'au plus 3 sur 255 en couleur
+  pleine) ; les JPEG progressifs sont refusés ;
+- **fichiers abîmés** : 900 PNG, 1 500 JPEG, 600 flux compressés et 3 000
+  en-têtes WAV modifiés au hasard : jamais d'écriture hors des zones
+  données, jamais de plantage ;
+- l'affichage d'une image décodée : agrandie, copiée, réduite par
+  moyenne, centrée ;
+- **WAV** : toutes les formes prises en charge, les refus, le changement
+  de vitesse comparé à une seconde implémentation, pour sept vitesses ;
+- **clavier** : les sept dispositions (rangées de lettres, de chiffres,
+  lettres propres à chaque pays), tout l'ASCII atteignable sur chacune,
+  tout caractère de chacune dessinable, accents en deux touches,
+  répétition, touche tenue vue par le pilote ;
+- **lecteur de texte** : un long texte lu jusqu'au bout puis à rebours
+  sans mot perdu ni coupé, les deux écritures des accents, un caractère à
+  cheval sur deux lectures.
+
+Ce qu'ils ne couvrent pas :
+
+- **le chargement d'une image dans les zones de mémoire hautes, son
+  décodage sur un autre fil, la boucle de lecture d'un WAV, la répétition
+  et l'acheminement des touches sont dans `kernel/main.c`, non exécuté sur
+  PC** ;
+- **les zones de mémoire au-delà de 32 Mo n'ont jamais été utilisées sur la
+  console** ;
+- la vitesse : temps de lecture d'une photo depuis la clé, temps de
+  décodage sur le processeur de la console, et si la clé suit le débit
+  d'un WAV de la qualité d'un CD ;
+- les dispositions autres que la française n'ont été comparées qu'à la
+  gravure des claviers, pas à de vrais claviers.
+
+**Console : pas encore essayé.**
+
+## Essai M37 : rapporté par l'utilisateur, et vu depuis le PC
+
+Le 30 novembre 2026, console en M37 (empreinte `7A5C6D62…`), reliée par le
+wifi.
+
+Rapporté par l'utilisateur : tout s'affiche correctement, le clavier
+fonctionne, la lecture des CD fonctionne.
+
+Vu depuis le PC :
+
+```text
+XENONOS M37
+  CLAVIER USB
+WIFI : RECONNECTE, ADRESSE 192.168.0.x
+CLAVIER : 16 CARACTERES SAISIS, TEXTE EFFACE
+CLAVIER : 8 CARACTERES SAISIS, TEXTE EFFACE
+DISQUE : CD AUDIO, PISTES 14
+CD AUDIO : SECTEURS LUS 2717
+CD AUDIO : RETARDS 0
+```
+
+Ce que cela confirme :
+
+- **un vrai clavier USB est reconnu dès le démarrage** et sert à taper :
+  deux saisies de 16 et 8 caractères sur la page d'essai du clavier. Le
+  journal n'en donne que le nombre, jamais le contenu ;
+- le noyau démarre et tourne avec **tout l'affichage passant par l'image
+  cachée** : le journal continue, le wifi se reconnecte, les pages
+  répondent (l'utilisateur les a parcourues) ;
+- un CD audio de 14 pistes : 2 717 secteurs lus (36 secondes de son),
+  **aucun retard**, avec les nouvelles commandes du lecteur.
+
+Ce que l'agent n'a pas vu : l'aspect des pages (rapporté seulement) ;
+quelles commandes du lecteur ont été essayées (pause, volume, sauts) ; si
+le mot de passe wifi a été tapé au clavier ; quel modèle de clavier, et
+s'il est à basse vitesse.
+
+## Jalon M37 (pages habillées, commandes du lecteur de CD, clavier USB) : tests PC
+
+470 tests passent sur PC. Nouveaux : `tests/test_keys.py` (16 tests),
+`tests/test_skin.py` (7 tests), un test du volume.
+
+Ce que les tests PC couvrent :
+
+- l'habillage : barre, bande d'état et bande de choix aux bons endroits
+  dans trois tailles d'image ; les caractères aux places de l'écran de
+  texte ; seules les lignes changées redessinées ; rien hors de l'image.
+  Tous les tests existants des pages passent sans modification : le texte
+  dessous est intact ;
+- le clavier USB : reconnaissance, basse vitesse, clavier qui refuse les
+  deux réglages, une touche ne compte qu'une fois tant qu'elle est tenue,
+  codes « trop de touches » ignorés, débranchement, manette et clavier
+  ensemble sur un même contrôleur, rapport effacé après lecture ;
+- la disposition française, touche par touche, et le fait que tout
+  caractère ASCII affichable peut être tapé ;
+- la frappe dans la page du clavier ; le volume.
+
+Ce qu'ils ne couvrent pas :
+
+- **le passage de tout l'affichage par l'image cachée, les commandes du
+  lecteur de CD et l'acheminement des touches vers les menus sont dans
+  `kernel/main.c`, non exécuté sur PC** ;
+- **aucun vrai clavier n'a jamais été branché** : le clavier simulé suit la
+  norme, rien n'en a été observé. Un clavier qui se présente autrement
+  (clavier avec concentrateur intégré, clavier sans fil à récepteur
+  composite) peut ne pas être reconnu ;
+- l'aspect des pages sur un téléviseur.
+
+**Console : voir l'essai M37 ci-dessus.**
+
+## Essai M36 sur la console Corona : observé directement depuis le PC
+
+Le 30 novembre 2026, console Corona en M36 (empreinte `3406C279…`). Le
+journal a été reçu pendant que l'utilisateur essayait ; il lui manque des
+lignes par endroits.
+
+**Wifi, au démarrage :**
+
+```text
+WIFI : RECHERCHE D'UN RESEAU RETENU...
+WIFI : RECONNECTE, ADRESSE 192.168.0.x
+```
+
+La reconnexion du démarrage, qui avait échoué deux fois sur cette console
+(M34, M35), a réussi. Une seule réussite : elle va dans le sens de la
+correction (essayer plusieurs bornes de même nom) sans la prouver, le
+journal ne disant pas combien de bornes ont été essayées.
+
+**CD audio, deux disques différents :**
+
+```text
+LECTEUR : REFUS, CLE 5
+LECTEUR : REFUS, CODE 100
+DISQUE : CD AUDIO, PISTES 10
+CD AUDIO : SECTEURS LUS 233
+CD AUDIO : RETARDS 0
+...
+DISQUE : CD AUDIO, PISTES 14
+CD AUDIO : SECTEURS LUS 422
+CD AUDIO : RETARDS 0
+```
+
+- le lecteur refuse d'abord la lecture de données (clé 5, code 100 : c'est
+  un CD audio), puis **donne la liste des pistes** : la commande `READ TOC`
+  est acceptée ;
+- **les secteurs de son sont lus** (`READ CD` acceptée) : 233 puis 422
+  secteurs, soit environ 3 et 6 secondes, **sans aucun retard** : le
+  lecteur fournit le son plus vite qu'il n'est joué.
+
+**CD de données**, un troisième disque : « ISO 9660, SECTEURS 2724, NOMS
+COURTS ». Un disque sans noms longs est donc lu aussi.
+
+**Disque dur interne :**
+
+```text
+DISQUE DUR : ETAT 80
+DISQUE DUR : ERREUR 0
+DISQUE DUR : MILLIERS DE SECTEURS 488397
+DISQUE DUR : SECTEURS LUS 2
+DISQUE DUR : FATX, MILLIERS DE GRAPPES 14946
+```
+
+- le disque répond à l'identification : 250 Go ;
+- **les lettres `XTAF` sont bien à la position donnée par le wiki Free60**
+  (octet `0x130EB0000`), sur une console au dashboard 17559 ;
+- l'en-tête est accepté : près de 15 millions de grappes.
+
+Rapporté ensuite par l'utilisateur : **la musique s'entend, et le son est
+net**, y compris sur une piste entière de 4 min 58 écoutée jusqu'au bout.
+La conversion de 44,1 à 48 kHz et la file du son fonctionnent donc sur la
+console, et tiennent dans la durée. Il rapporte aussi être **entré dans le
+disque dur et dans ses dossiers** : la lecture du format FATX fonctionne
+au-delà de l'en-tête. Les fichiers qu'on y trouve sont ceux de la console,
+dans ses propres formats, que le noyau liste sans les interpréter.
+
+Ce que l'agent n'a pas vu :
+
+- la liste des dossiers du disque dur à l'écran (deux secteurs lus
+  seulement au moment du rapport : l'en-tête ; l'agent n'a pas relu
+  l'écran pour ne pas recopier de noms de dossiers) ;
+- aucun essai sur la Trinity.
+
+## Jalon M36 (CD audio, disque dur en lecture seule, wifi à plusieurs bornes) : tests PC
+
+446 tests passent sur PC. Nouveaux : `tests/test_cdaudio.py` (16 tests) et
+`tests/test_hdd.py` (19 tests). Détail dans [DISQUE.md](DISQUE.md) et
+[DISQUE-DUR.md](DISQUE-DUR.md).
+
+Ce que les tests PC couvrent :
+
+- CD audio : la liste des pistes (dont 99 pistes, pistes de données,
+  liste abîmée), les secteurs de son, la conversion de 44,1 à 48 kHz
+  comparée à une seconde écriture du même calcul et vérifiée sur un son pur
+  (la hauteur est conservée, rien ne déborde), la file du son (tout arrive
+  au contrôleur, dans l'ordre, sans perte), l'explorateur montrant les
+  pistes et leur durée ;
+- disque dur : voir [DISQUE-DUR.md](DISQUE-DUR.md) ; en particulier la
+  garantie de lecture seule, vérifiée après chaque test ;
+- un défaut trouvé par ces tests et corrigé : un CD de 99 pistes était
+  refusé.
+
+Ce qu'ils ne couvrent pas :
+
+- **la boucle de lecture d'un CD (dans `kernel/main.c`) n'est pas exécutée
+  sur PC** : ni le son entendu, ni sa régularité, ni la vitesse à laquelle
+  le vrai lecteur fournit les secteurs ne sont connus ;
+- **le lecteur simulé et le disque dur simulé se comportent comme les
+  normes et libxenon le décrivent** : rien n'en a été observé sur une
+  console. Pour le disque dur, la position de la zone des données vient
+  d'un wiki et n'est confirmée par rien ;
+- la reconnexion wifi qui essaie plusieurs bornes de même nom (jusqu'à
+  trois) n'a pas de test propre : les tests existants de la reconnexion
+  passent, mais aucun ne simule deux bornes dont la première ne donne pas
+  d'adresse.
+
+**Console : voir l'essai M36 ci-dessus.**
+
 ## Essai M35 sur la console Corona : rapporté par l'utilisateur, et vu depuis le PC
 
 Le 30 novembre 2026, seconde console (Corona) en M35 (empreinte

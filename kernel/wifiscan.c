@@ -61,6 +61,7 @@ static struct {
     u32 online, address;
     u8 bssid[6];
     u32 received, sent, failed, failure, logged;
+    u32 misses;                             /* Sends failed in a row (M93). */
 } link;
 static struct {
     u32 valid, name_bytes;
@@ -980,21 +981,36 @@ static u8 wire[20 + XO_NET_FRAME_MAX];
 static u8 packet[XO_NET_FRAME_MAX], reply_packet[XO_NET_FRAME_MAX];
 
 /* One Ethernet II frame to the network, behind the firmware's header. */
-static u32 send_packet(const u8 *eth, u32 bytes) {
+/* M93: a log line may be lost, so it is not waited for long; and after
+ * MISSES_MOST sends failed in a row the link is called lost. Until M92 a
+ * module that stopped taking packets (seen on the console: the key at the
+ * front, on its controller, copied to the hard disk) cost up to a second a
+ * send, twice a log line, until the next power-on. */
+#define LOG_SEND_MS 200u
+#define MISSES_MOST 5u
+
+static u32 send_packet_within(const u8 *eth, u32 bytes, u32 limit_ms) {
     if (bytes > XO_NET_FRAME_MAX) return 3;
     for (u32 i = 0; i < 20u; ++i) wire[i] = 0;
     put16(wire + 2, bytes);
     put16(wire + 4, 20);
     for (u32 i = 0; i < bytes; ++i) wire[20 + i] = eth[i];
-    u32 code = xo_usb_wifi_data_send(wire, 20u + bytes, 1000);
+    u32 code = xo_usb_wifi_data_send(wire, 20u + bytes, limit_ms);
     if (code) {
         link.failed++;
         link.failure = code;
+        if (link.online && ++link.misses >= MISSES_MOST) {
+            link.online = 0;
+            xo_netlog_line("WIFI : LIAISON PERDUE (ENVOIS SANS REPONSE)");
+        }
     } else {
         link.sent++;
+        link.misses = 0;
     }
     return code;
 }
+
+static u32 send_packet(const u8 *eth, u32 bytes) { return send_packet_within(eth, bytes, 1000); }
 
 /* One frame from the network into `packet`, as Ethernet II whatever form
  * the firmware delivered. Returns its length, or 0. */
@@ -1056,7 +1072,7 @@ static void lease_and_serve(u32 row, struct xo_wifi_link *out) {
     /* The link stays up from here on: see xo_wifi_service. */
     for (u32 i = 0; i < 6u; ++i) link.bssid[i] = heard[row].bssid[i];
     link.address = lease.address;
-    link.received = link.sent = link.failed = link.failure = link.logged = 0;
+    link.received = link.sent = link.failed = link.failure = link.logged = link.misses = 0;
     link.online = 1;
     out->kept = 1;
 }
@@ -1111,11 +1127,12 @@ void xo_wifi_log(void) {
     xo_net_identity(own, link.address);
     u32 size = xo_netlog_direct(reply_packet, sizeof(reply_packet));
     xo_net_identity(0, 0);
-    if (size) send_packet(reply_packet, size);
+    if (size) send_packet_within(reply_packet, size, LOG_SEND_MS);
+    if (!link.online) return;               /* Lost on the way (M93). */
     xo_net_identity(own, link.address);
     size = xo_netlog_peek(reply_packet, sizeof(reply_packet));
     xo_net_identity(0, 0);
-    if (size && !send_packet(reply_packet, size)) link.logged++;
+    if (size && !send_packet_within(reply_packet, size, LOG_SEND_MS)) link.logged++;
 }
 
 void xo_wifi_counters(u32 out[5]) {
@@ -1280,11 +1297,11 @@ static u32 connect(u32 row, const u8 *passphrase, u32 bytes, const u8 *key, stru
 }
 
 u32 xo_wifi_connect_page(u32 row, const u8 *passphrase, u32 bytes) {
-    static struct xo_wifi_link link;
+    static struct xo_wifi_link joined;
     struct text t;
-    u32 outcome = xo_wifi_connect(row, passphrase, bytes, &link);
+    u32 outcome = xo_wifi_connect(row, passphrase, bytes, &joined);
 
-    if (outcome != XO_WIFI_LINK_UNFIT) log_join(&link.join, 1);
+    if (outcome != XO_WIFI_LINK_UNFIT) log_join(&joined.join, 1);
     if (key_thread) {
         t.n = 0;
         add(&t, "WIFI : CLE CALCULEE PAR LE FIL ");
@@ -1296,38 +1313,38 @@ u32 xo_wifi_connect_page(u32 row, const u8 *passphrase, u32 bytes) {
     }
     t.n = 0;
     add(&t, "WIFI : POIGNEE DE MAIN, RECUS ");
-    add_dec(&t, link.first, 1);
+    add_dec(&t, joined.first, 1);
     add(&t, " ET ");
-    add_dec(&t, link.third, 1);
+    add_dec(&t, joined.third, 1);
     add(&t, ", ENVOYES ");
-    add_dec(&t, link.second, 1);
+    add_dec(&t, joined.second, 1);
     add(&t, " ET ");
-    add_dec(&t, link.fourth, 1);
+    add_dec(&t, joined.fourth, 1);
     xo_netlog_line(t.s);
     t.n = 0;
     add(&t, "WIFI : CLES ");
-    add_dec(&t, link.keys, 1);
+    add_dec(&t, joined.keys, 1);
     add(&t, ", RESULTATS ");
-    add_hex(&t, link.pairwise_result, 4);
+    add_hex(&t, joined.pairwise_result, 4);
     add(&t, " ");
-    add_hex(&t, link.group_result, 4);
+    add_hex(&t, joined.group_result, 4);
     add(&t, ", TRAMES ENSUITE ");
-    add_dec(&t, link.frames_after, 1);
+    add_dec(&t, joined.frames_after, 1);
     xo_netlog_line(t.s);
     t.n = 0;
     if (!outcome) {
-        add(&t, link.dhcp == 2u ? "WIFI : ADRESSE " : "WIFI : PAS D'ADRESSE, DHCP ");
-        if (link.dhcp == 2u) {
+        add(&t, joined.dhcp == 2u ? "WIFI : ADRESSE " : "WIFI : PAS D'ADRESSE, DHCP ");
+        if (joined.dhcp == 2u) {
             for (u32 shift = 32; shift;) {
                 shift -= 8;
-                add_dec(&t, (link.address >> shift) & 0xffu, 1);
+                add_dec(&t, (joined.address >> shift) & 0xffu, 1);
                 add(&t, shift ? "." : "");
             }
             add(&t, ", BAIL ");
-            add_dec(&t, link.lease_seconds, 1);
+            add_dec(&t, joined.lease_seconds, 1);
             add(&t, " S, LIAISON GARDEE");
         } else {
-            add_dec(&t, link.dhcp, 1);
+            add_dec(&t, joined.dhcp, 1);
         }
         xo_netlog_line(t.s);
         t.n = 0;
@@ -1335,9 +1352,9 @@ u32 xo_wifi_connect_page(u32 row, const u8 *passphrase, u32 bytes) {
     add(&t, "WIFI : CONNEXION, ISSUE ");
     add_dec(&t, outcome, 1);
     add(&t, ", CODE ");
-    add_hex(&t, link.code, 8);
+    add_hex(&t, joined.code, 8);
     xo_netlog_line(t.s);
-    if (link.join.answered && !link.join.status && !link.kept) log_left(&link.join);
+    if (joined.join.answered && !joined.join.status && !joined.kept) log_left(&joined.join);
 
     xo_console_home();
     xo_console_color(XO_TITLE);
@@ -1351,14 +1368,14 @@ u32 xo_wifi_connect_page(u32 row, const u8 *passphrase, u32 bytes) {
         xo_console_puts("CONNEXION IMPOSSIBLE A CE RESEAU : IL FAUT UN NOM VISIBLE, UNE\n");
         xo_console_puts("SECURITE WPA2 (AES) ET UN MOT DE PASSE DE 8 A 63 CARACTERES.\n");
     } else if (outcome == XO_WIFI_LINK_ASSOCIATION) {
-        xo_console_puts(link.join.answered ? "ASSOCIATION REFUSEE PAR LA BOX, CODE "
+        xo_console_puts(joined.join.answered ? "ASSOCIATION REFUSEE PAR LA BOX, CODE "
                         : "LE MODULE N'A PAS REPONDU A LA DEMANDE, ECHEC ");
-        xo_console_hex(link.join.answered ? link.join.status : link.join.outcome);
+        xo_console_hex(joined.join.answered ? joined.join.status : joined.join.outcome);
         xo_console_putc('\n');
     } else {
         xo_console_color(XO_GREEN);
         xo_console_puts("ASSOCIATION ACCEPTEE PAR LA BOX.\n");
-        if (link.fourth) {
+        if (joined.fourth) {
             xo_console_puts("MOT DE PASSE ACCEPTE : POIGNEE DE MAIN TERMINEE.\n");
         } else {
             xo_console_color(XO_AMBER);
@@ -1371,17 +1388,17 @@ u32 xo_wifi_connect_page(u32 row, const u8 *passphrase, u32 bytes) {
                 xo_console_putc('\n');
             }
         }
-        if (link.fourth) {
+        if (joined.fourth) {
             xo_console_color(outcome == XO_WIFI_LINK_KEYS ? XO_AMBER : XO_GREEN);
             xo_console_puts(outcome == XO_WIFI_LINK_KEYS ? "LE MODULE A REFUSE LES CLES.\n"
                             : "CLES INSTALLEES DANS LE MODULE : LIAISON CHIFFREE ETABLIE.\n");
         }
-        if (!outcome && link.dhcp == 2u) {
+        if (!outcome && joined.dhcp == 2u) {
             xo_console_color(XO_GREEN);
             xo_console_puts("ADRESSE DONNEE PAR LA BOX : ");
             for (u32 shift = 32; shift;) {
                 shift -= 8;
-                xo_console_dec((link.address >> shift) & 0xffu);
+                xo_console_dec((joined.address >> shift) & 0xffu);
                 if (shift) xo_console_putc('.');
             }
             xo_console_putc('\n');
@@ -1390,21 +1407,21 @@ u32 xo_wifi_connect_page(u32 row, const u8 *passphrase, u32 bytes) {
             xo_console_color(XO_AMBER);
             xo_console_puts("LA BOX N'A PAS DONNE D'ADRESSE.\n");
         }
-        if (!link.kept) {
-            xo_console_color(link.join.left && !link.join.left_result ? XO_GREEN : XO_AMBER);
-            xo_console_puts(link.join.left && !link.join.left_result ? "DECONNEXION FAITE.\n"
+        if (!joined.kept) {
+            xo_console_color(joined.join.left && !joined.join.left_result ? XO_GREEN : XO_AMBER);
+            xo_console_puts(joined.join.left && !joined.join.left_result ? "DECONNEXION FAITE.\n"
                             : "DECONNEXION NON CONFIRMEE.\n");
         }
     }
     xo_console_color(XO_GREY);
-    xo_console_puts(link.kept ? "\nPOUR DECONNECTER : MENU \"RESEAUX WIFI\", OU ETEINDRE.\n"
+    xo_console_puts(joined.kept ? "\nPOUR DECONNECTER : MENU \"RESEAUX WIFI\", OU ETEINDRE.\n"
                     : "\nLA LIAISON N'A PAS ETE GARDEE.\n");
-    if (link.kept) xo_console_puts("Y : RETENIR CE RESEAU POUR LES PROCHAINS DEMARRAGES\n");
-    xo_console_puts(link.kept ? "LE MOT DE PASSE EST EFFACE.\n" : "LE MOT DE PASSE ET LES CLES SONT EFFACES.\n");
+    if (joined.kept) xo_console_puts("Y : RETENIR CE RESEAU POUR LES PROCHAINS DEMARRAGES\n");
+    xo_console_puts(joined.kept ? "LE MOT DE PASSE EST EFFACE.\n" : "LE MOT DE PASSE ET LES CLES SONT EFFACES.\n");
     xo_console_puts("\nB : RETOUR AU MENU\n");
     xo_console_color(XO_WHITE);
     xo_console_clear_below();
-    for (u32 i = 0; i < sizeof(link); ++i) ((u8 *)&link)[i] = 0;
+    for (u32 i = 0; i < sizeof(joined); ++i) ((u8 *)&joined)[i] = 0;
     return outcome;
 }
 
@@ -1433,14 +1450,19 @@ u32 xo_wifi_auto(const u8 *store, u32 length, struct xo_wifi_link *out) {
     for (u32 i = 0; i < sizeof(*out); ++i) ((u8 *)out)[i] = 0;
     if (!xo_wifistore_count(store, length)) return 0;
     if (xo_wifi_scan(&list) == XO_WIFI_SCAN_OK) {
-        /* Strongest first: the first known one that can be joined is tried. */
-        for (u32 row = 0; row < xo_wifi_listed() && !result; ++row) {
+        /* Strongest first. A home may have several access points under one
+         * name (a box and its repeaters), and not all of them hand out an
+         * address: up to three known ones are tried before giving up
+         * (observed on a Corona: handshake accepted, no address, on the
+         * first one; a connection by hand through another one worked). */
+        for (u32 row = 0, tries = 0; row < xo_wifi_listed() && result != 1u && tries < 3u; ++row) {
             const struct xo_wifi_network *n = &list.network[row];
             if (!n->joinable || !same4(heard[row].group_cipher, 0x00, 0x0f, 0xac, 0x04)
                 || !xo_wifistore_find(store, length, n->name, n->name_bytes, key))
                 continue;
             xo_wifi_connect_key(row, key, out);
             result = out->kept ? 1u : 2u;
+            tries++;
         }
     }
     for (u32 i = 0; i < sizeof(key); ++i) key[i] = 0;

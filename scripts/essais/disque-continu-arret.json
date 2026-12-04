@@ -1,0 +1,21 @@
+{
+  "titre": "Le disque dur relié au service en continu (M84) : ce qu'il a compté, puis arrêt",
+  "etapes": [
+    {"voir": "XENONOS", "ligne": 0},
+    {"choisir": "INFORMATIONS"},
+    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "BACK", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "CONTROLEUR D'ALIMENTATION"},
+    {"voir": "EN CONTINU (Y) : MARCHE DEPUIS"},
+    {"voir": "DISQUE DUR (LB) : RELIE"},
+    {"noter": "DISQUE DUR \\(LB\\)"},
+    {"noter": "DEMANDES"},
+    {"appui": "LB", "sur": "DISQUE DUR (LB) : RELIE", "puis_voir": "DISQUE DUR (LB) : PAS RELIE"},
+    {"journal": "DISQUE DUR : EN CONTINU, RENDU COMME AVANT, \\d+ INTERRUPTIONS", "delai": 5},
+    {"noter": "DISQUE DUR \\(LB\\)"},
+    {"voir": "EN CONTINU (Y) : MARCHE DEPUIS"},
+    {"appui": "B", "sur": "CONTROLEUR D'ALIMENTATION", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+  ]
+}

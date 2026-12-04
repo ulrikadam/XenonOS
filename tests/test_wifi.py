@@ -296,20 +296,22 @@ class WifiTests(unittest.TestCase):
         self.assertFalse(self.hub.control & BULK_LIST)                      # No bulk traffic until asked.
         self.assertEqual(self.probe(1).outcome, OK)
         self.assertTrue(self.hub.control & BULK_LIST)
-        # A key plugged in afterwards takes over the list; the pipe is rebuilt on demand.
+        # A key plugged in afterwards goes first in the list; the pipe stays as it is
+        # (until M43 it was closed and rebuilt on demand, which cut a connection).
         self.key = UsbKey(FatImage({"B.TXT": b"y"}))
         self.hub.plug(0, self.key)
         self.lib.xo_usb_poll()
         self.key_still_works()
         out = self.probe(1)
         self.assertEqual((out.outcome, out.state, out.started), (OK, FIRMWARE, 0))
-        self.assertEqual(len(self.configurations(module)), 2)
+        self.assertEqual(len(self.configurations(module)), 1)
         self.key_still_works()
-        # The key leaves: the list stops with it, and the probe starts it again.
+        # The key leaves: the list goes on with the pipe alone.
         self.hub.unplug(0)
         self.lib.xo_usb_poll()
-        self.assertFalse(self.hub.control & BULK_LIST)
+        self.assertTrue(self.hub.control & BULK_LIST)
         self.assertEqual(self.probe(1).outcome, OK)
+        self.assertEqual(len(self.configurations(module)), 1)
         self.assertEqual(self.messages(module).count(START), 1)
         self.assertEqual(module.mode, "firmware")
         self.assertEqual(self.hub.bad_dma, [])

@@ -181,6 +181,29 @@ void xo_console_status(const char *text, u32 index) {
     }
 }
 
+void xo_console_keep(struct xo_console_kept *out) {
+    for (u32 r = 0; r < XO_CONSOLE_MAX_ROWS; ++r)
+        for (u32 k = 0; k < XO_CONSOLE_MAX_COLS; ++k) {
+            out->text[r][k] = con.text[r][k];
+            out->attr[r][k] = con.attr[r][k];
+        }
+    out->col = con.col;
+    out->row = con.row;
+    out->color = con.color;
+}
+
+void xo_console_bring(const struct xo_console_kept *in) {
+    if (!con.ready) return;
+    /* Only the cells on the screen are drawn; nothing ever lies beyond them. */
+    for (u32 r = 0; r < con.rows; ++r)
+        for (u32 k = 0; k < con.cols; ++k)
+            set(r, k, in->text[r][k], in->attr[r][k] < XO_COLOR_COUNT ? in->attr[r][k] : (u8)XO_WHITE);
+    con.col = in->col < con.cols ? in->col : 0;
+    con.row = in->row < con.rows ? in->row : 0;
+    con.color = in->color < XO_COLOR_COUNT ? in->color : XO_WHITE;
+    con.page = 0;
+}
+
 u32 xo_console_peek(u32 row, u32 col) {
     if (!con.ready || row > con.rows || col >= con.cols) return 0;
     return con.text[row][col] | ((u32)con.attr[row][col] << 8);
@@ -190,4 +213,12 @@ u32 xo_console_take_dirty(void) {
     u32 dirty = con.dirty;
     con.dirty = 0;
     return dirty;
+}
+
+u32 xo_console_place(u32 *left, u32 *top, u32 *scale) {
+    if (!con.ready || !left || !top || !scale) return 0;
+    *left = con.left;
+    *top = con.top;
+    *scale = con.scale;
+    return 1;
 }

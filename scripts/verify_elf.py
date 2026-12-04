@@ -5,6 +5,9 @@ import struct
 from pathlib import Path
 
 
+KERNEL_END = 0x400000       # XO_KERNEL_END in include/zones.h: where the programs' area begins.
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -26,7 +29,7 @@ def verify(data):
         require(filesz <= memsz and memsz > 0, "invalid segment sizes")
         require(offset + filesz <= len(data), "segment exceeds file")
         require(vaddr == paddr, "real-mode image must use identical VMA/LMA")
-        require(0x100000 <= paddr < paddr + memsz <= 0x200000, "segment outside kernel RAM window")
+        require(0x100000 <= paddr < paddr + memsz <= KERNEL_END, "segment outside kernel RAM window")
         require(perms == (5 if i == 0 else 6), "expected RX then RW segments")
         require(align > 0 and align & (align - 1) == 0, "invalid segment alignment")
         require((offset - vaddr) % align == 0, "incongruent segment alignment")
@@ -85,6 +88,12 @@ def verify(data):
     require(symbols["__smp_stacks"] >= symbols["__stack_top"] and symbols["__smp_stacks"] % 16 == 0
             and symbols["__smp_stacks_end"] - symbols["__smp_stacks"] == 5 * 0x2000, "invalid secondary stacks")
     require(symbols["__smp_stacks_end"] <= rw["address"] + rw["memory_size"], "secondary stacks outside load segment")
+    # What is left of the window: after every stack, cleared by the loader, never in the file.
+    for key in ("__reserve_start", "__reserve_end"):
+        require(key in symbols, "missing symbol: " + key)
+    require(symbols["__smp_stacks_end"] <= symbols["__reserve_start"] < symbols["__reserve_end"] == KERNEL_END
+            and rw["address"] + rw["memory_size"] == KERNEL_END and symbols["__reserve_start"] % 128 == 0
+            and symbols["__reserve_start"] >= rw["address"] + rw["file_size"], "invalid reserve")
     # The gate is read before BSS is cleared: it must be loaded data, zero in the file.
     require(not symbols["__bss_start"] <= symbols["xo_smp_gate"] < symbols["__smp_stacks_end"], "secondary gate is not loaded data")
     gate = symbols["xo_smp_gate"] - rw["address"]
@@ -100,6 +109,27 @@ def verify(data):
     require(words[0] == 0x7c7043a6 and words[1] == 0x38600000, "unexpected vector stub prologue")
     require(words[2] & 0xfc000003 == 0x48000002, "vector stub must end with an absolute branch")
     require(words[2] & 0x03fffffc == symbols["xo_exception_entry"], "vector stub branch target mismatch")
+    for key in ("xo_interrupt_stub", "xo_interrupt_entry", "xo_interrupt", "xo_irq_frames", "xo_irq_stacks"):
+        require(key in symbols, "missing symbol: " + key)
+    stub = symbols["xo_interrupt_stub"]
+    require(text["address"] <= stub and stub + 12 <= text["address"] + text["file_size"], "interrupt stub outside code")
+    words = struct.unpack_from(">3I", data, text["offset"] + stub - text["address"])
+    require(words[0] == 0x7c7043a6 and words[1] == 0x38600000, "unexpected interrupt stub prologue")
+    require(words[2] & 0xfc000003 == 0x48000002, "interrupt stub must end with an absolute branch")
+    require(words[2] & 0x03fffffc == symbols["xo_interrupt_entry"], "interrupt stub branch target mismatch")
+    # The entry ends by going back to the interrupted code, and saves before anything else.
+    entry_at = text["offset"] + symbols["xo_interrupt_entry"] - text["address"]
+    require(struct.unpack_from(">I", data, entry_at)[0] == 0x7c9143a6, "interrupt entry must first save r4")
+    for key in ("xo_cpu_pause", "xo_cpu_pause_resume", "xo_sleep_frames"):
+        require(key in symbols, "missing symbol: " + key)
+    require(symbols["__bss_start"] <= symbols["xo_sleep_frames"] and symbols["xo_sleep_frames"] + 8 * 128 <= symbols["__bss_end"]
+            and symbols["xo_sleep_frames"] % 128 == 0, "sleep frames outside BSS or misaligned")
+    # A woken thread goes on at the instruction after the one that stops it.
+    pause_at = text["offset"] + symbols["xo_cpu_pause_resume"] - text["address"]
+    require(struct.unpack_from(">I", data, pause_at - 4)[0] == 0x7c1823a6, "the pause must end where it resumes")
+    for key, size in (("xo_irq_frames", 8 * 512), ("xo_irq_stacks", 8 * 4096)):
+        require(symbols["__bss_start"] <= symbols[key] and symbols[key] + size <= symbols["__bss_end"], key + " outside BSS")
+        require(symbols[key] % 16 == 0, key + " misaligned")
     for key, size in (("xo_crash_frame", 68), ("xo_crash_stack", 0x2000)):
         require(symbols["__bss_start"] <= symbols[key] and symbols[key] + size <= symbols["__bss_end"], key + " outside BSS")
     require(symbols["xo_crash_stack"] % 16 == 0 and symbols["xo_crash_frame"] % 8 == 0, "misaligned crash data")

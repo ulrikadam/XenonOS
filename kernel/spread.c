@@ -1,5 +1,6 @@
 #include "spread.h"
 #include "smp.h"
+#include "wide.h"
 
 /* Big memory jobs cut into parts, one part per processor thread.
  *
@@ -15,22 +16,16 @@
 struct part {
     volatile u32 *to;
     const u32 *from;                        /* 0: fill with `value`. */
-    u32 words, value;
+    u32 words, value, wide;
 };
 
 static struct part parts[PARTS];
 static u32 helpers_allowed = PARTS - 1u, last_parts = 1;
+static u32 wide_copies, wide_fills;         /* Off until the kernel has checked them. */
 
 static void run(const struct part *p) {
-    volatile u32 *to = p->to;
-    u32 words = p->words;
-    if (p->from) {
-        const u32 *from = p->from;
-        for (u32 i = 0; i < words; ++i) to[i] = from[i];
-    } else {
-        u32 value = p->value;
-        for (u32 i = 0; i < words; ++i) to[i] = value;
-    }
+    if (p->from) xo_words_copy(p->to, p->from, p->words, p->wide);
+    else xo_words_fill(p->to, p->words, p->value, p->wide);
 }
 
 static u32 part_job(void *argument) {
@@ -42,10 +37,17 @@ void xo_spread_limit(u32 helpers) {
     helpers_allowed = helpers > PARTS - 1u ? PARTS - 1u : helpers;
 }
 
+void xo_spread_wide(u32 copies, u32 fills) {
+    wide_copies = copies != 0;
+    wide_fills = fills != 0;
+}
+
+u32 xo_spread_wide_now(void) { return wide_copies | wide_fills << 1; }
+
 u32 xo_spread_last(void) { return last_parts; }
 
 static void spread(volatile u32 *to, const u32 *from, u32 words, u32 value) {
-    u32 helper[PARTS - 1u], helpers = 0;
+    u32 helper[PARTS - 1u], helpers = 0, wide = from ? wide_copies : wide_fills;
     if (words >= SMALL) {
         u32 busy = xo_smp_busy(), alive = xo_smp_alive();
         for (u32 t = 2; t < XO_SMP_THREADS && helpers < helpers_allowed; ++t)
@@ -64,6 +66,7 @@ static void spread(volatile u32 *to, const u32 *from, u32 words, u32 value) {
         p->from = from ? from + offset : 0;
         p->words = i + 1u < helpers ? share : words - offset;
         p->value = value;
+        p->wide = wide;
         if (xo_smp_run_on(helper[i], part_job, p)) started |= 1u << i;
         else run(p);                        /* Taken meanwhile: done here. */
     }
@@ -71,6 +74,7 @@ static void spread(volatile u32 *to, const u32 *from, u32 words, u32 value) {
     parts[0].from = from;
     parts[0].words = first;
     parts[0].value = value;
+    parts[0].wide = wide;
     run(&parts[0]);
     last_parts = 1;
     for (u32 i = 0; i < helpers; ++i) {

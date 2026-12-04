@@ -45,6 +45,13 @@ void xo_smp_rest_main(void) {
     rests++;
 }
 
+void xo_smp_pause(void) {
+    if (!resting) return;
+    low();
+    pause();
+    normal();
+}
+
 #define ALIVE 0x600d0000u
 
 /* One cache line (128 bytes) per thread: a thread writing its slot never
@@ -54,10 +61,34 @@ struct slot {
     volatile u32 alive, beats, wanted, done, result, jobs, ticks;
     xo_smp_job volatile job;
     void *volatile argument;
+    /* Sleep: all four written by the slot's own thread. */
+    volatile u32 asleep, wakes, woke_at, idle_from;
 } __attribute__((aligned(128)));
 _Static_assert(sizeof(struct slot) == 128, "one cache line per thread");
 
 static struct slot slots[XO_SMP_THREADS];
+
+/* Sleep: written by thread 0 only. */
+#define SLEEP_AFTER (XO_TIMEBASE_HZ / 2u)       /* Idle time before a thread sleeps. */
+#define LOST_AFTER (XO_TIMEBASE_HZ / 10u)       /* A sleep is a millisecond: this long means gone. */
+static volatile u32 deep, lost;
+static xo_smp_sleeper volatile sleeper;
+static xo_smp_guard volatile guard;
+#ifndef __powerpc__
+static u32 test_time;
+void xo_smp_test_clock(u32 ticks) { test_time = ticks; }
+/* Everything about sleep back to its first state, lost threads included. */
+void xo_smp_test_awake(void) {
+    deep = lost = 0;
+    sleeper = 0;
+    guard = 0;
+    for (u32 t = 0; t < XO_SMP_THREADS; ++t)
+        slots[t].asleep = slots[t].wakes = slots[t].woke_at = slots[t].idle_from = 0;
+}
+#define now() test_time
+#else
+#define now() clock()
+#endif
 
 /* In .data, not BSS: the waiting threads read it while thread 0 may still be
  * clearing BSS. The loader writes the zero. */
@@ -76,7 +107,60 @@ static u32 present(u32 thread) {
 }
 
 static u32 idle(u32 thread) {
-    return present(thread) && slots[thread].wanted == slots[thread].done;
+    return present(thread) && !((lost >> thread) & 1u) && slots[thread].wanted == slots[thread].done;
+}
+
+void xo_smp_sleep_set(u32 on, xo_smp_sleeper how) {
+    if (on && !how) return;
+    if (on) sleeper = how;
+    barrier();
+    deep = on != 0;
+    barrier();
+}
+
+void xo_smp_guard_set(xo_smp_guard how) {
+    guard = how;
+    barrier();
+}
+
+u32 xo_smp_sleep_on(void) { return deep; }
+u32 xo_smp_asleep(u32 thread) { return thread < XO_SMP_THREADS ? slots[thread].asleep : 0; }
+u32 xo_smp_wakes(u32 thread) { return thread < XO_SMP_THREADS ? slots[thread].wakes : 0; }
+u32 xo_smp_lost(void) { return lost; }
+
+u32 xo_smp_watch(void) {
+    u32 time = now();
+    for (u32 t = 1; t < XO_SMP_THREADS; ++t) {
+        if (!present(t) || ((lost >> t) & 1u)) continue;
+        /* Read in this order: the thread writes the time before the mark. */
+        u32 asleep = slots[t].asleep, woke_at = slots[t].woke_at;
+        /* Signed: a thread that woke just after `time` was read is not late. */
+        if (asleep && slots[t].asleep && (int)(time - woke_at) > (int)LOST_AFTER
+            && (int)(time - slots[t].woke_at) > (int)LOST_AFTER)
+            lost |= 1u << t;
+    }
+    return lost;
+}
+
+/* The thread's own side of sleep: called with nothing to do. */
+static void maybe_sleep(u32 thread, struct slot *slot) {
+    xo_smp_sleeper how = sleeper;
+    if (!deep || !how) {
+        slot->asleep = 0;
+        slot->idle_from = now();
+        return;
+    }
+    if (!slot->asleep) {
+        if (now() - slot->idle_from < SLEEP_AFTER) return;
+        slot->woke_at = now();
+        barrier();
+        slot->asleep = 1;
+        barrier();
+    }
+    how(thread);
+    slot->woke_at = now();
+    slot->wakes++;
+    barrier();
 }
 
 void xo_smp_step(u32 thread) {
@@ -85,21 +169,28 @@ void xo_smp_step(u32 thread) {
     slot->beats++;
     u32 wanted = slot->wanted;
     if (wanted == slot->done) {
-        /* Nothing asked: rest, and look again. */
+        /* Nothing asked: rest, sleep if that is allowed, and look again. */
         if (resting) {
             low();
             pause();
         } else {
             normal();
         }
+        if (thread == 1u) {
+            xo_smp_guard watch = guard;
+            if (watch) watch();
+        }
+        maybe_sleep(thread, slot);
         return;
     }
     normal();
+    slot->asleep = 0;                           /* Work: awake for the next half second at least. */
     xo_smp_job job = slot->job;
     u32 start = clock();
     slot->result = job ? job(slot->argument) : 0;
     slot->ticks = clock() - start;
     slot->jobs++;
+    slot->idle_from = now();
     barrier();
     slot->done = wanted;
     barrier();
@@ -164,6 +255,8 @@ u32 xo_smp_run(xo_smp_job job, void *argument) {
         if (!idle(t)) continue;
         u32 neighbour = t ^ 1u;
         u32 cost = neighbour == 0 ? 2u : (present(neighbour) && !idle(neighbour)) ? 1u : 0u;
+        /* A sleeping thread starts a millisecond late: an awake one first. */
+        cost |= slots[t].asleep ? 4u : 0u;
         cost = (cost << 24) | (slots[t].jobs > 0xffffffu ? 0xffffffu : slots[t].jobs);
         if (cost < best_cost) {
             best = t;
@@ -194,51 +287,59 @@ u32 xo_smp_wait(u32 thread, u32 *result, u32 limit_ms) {
 
 /* `wanted`, `call` and `values` are written by the asking thread only;
  * `done`, `answer` and `stop` by thread 0 only. */
-static struct {
+static struct ask {
     volatile u32 wanted, done, stop, call, answer;
     volatile u32 values[XO_SMP_ASK_VALUES];
-} ask __attribute__((aligned(128)));
+} __attribute__((aligned(128))) asks[XO_PROGRAMS];
 static void (*ask_server)(void);
 
 void xo_smp_ask_hook(void (*server)(void)) { ask_server = server; }
 
-u32 xo_smp_ask(u32 call, const u32 values[XO_SMP_ASK_VALUES], u32 *answer) {
-    if (ask.stop) return 0;
-    ask.call = call;
-    for (u32 i = 0; i < XO_SMP_ASK_VALUES; ++i) ask.values[i] = values[i];
+u32 xo_smp_ask(u32 program, u32 call, const u32 values[XO_SMP_ASK_VALUES], u32 *answer) {
+    if (program >= XO_PROGRAMS) return 0;
+    struct ask *ask = &asks[program];
+    if (ask->stop) return 0;
+    ask->call = call;
+    for (u32 i = 0; i < XO_SMP_ASK_VALUES; ++i) ask->values[i] = values[i];
     barrier();
-    ask.wanted = ask.wanted + 1u;
+    ask->wanted = ask->wanted + 1u;
     barrier();
 #ifndef __powerpc__
     if (ask_server) ask_server();           /* The PC plays thread 0's turn. */
-    if (ask.done != ask.wanted) return 0;   /* Nobody answered: do not hang the test. */
+    if (ask->done != ask->wanted) return 0; /* Nobody answered: do not hang the test. */
 #endif
-    while (ask.done != ask.wanted) {
-        if (ask.stop) return 0;
+    while (ask->done != ask->wanted) {
+        if (ask->stop) return 0;
         if (resting) pause();               /* Thread 0 is working for us: leave it the room. */
     }
-    *answer = ask.answer;
+    *answer = ask->answer;
     return 1;
 }
 
-u32 xo_smp_asked(u32 *call, u32 values[XO_SMP_ASK_VALUES]) {
-    if (ask.done == ask.wanted || ask.stop) return 0;
-    *call = ask.call;
-    for (u32 i = 0; i < XO_SMP_ASK_VALUES; ++i) values[i] = ask.values[i];
+u32 xo_smp_asked(u32 program, u32 *call, u32 values[XO_SMP_ASK_VALUES]) {
+    if (program >= XO_PROGRAMS) return 0;
+    struct ask *ask = &asks[program];
+    if (ask->done == ask->wanted || ask->stop) return 0;
+    *call = ask->call;
+    for (u32 i = 0; i < XO_SMP_ASK_VALUES; ++i) values[i] = ask->values[i];
     return 1;
 }
 
-void xo_smp_answer(u32 answer) {
-    if (ask.done == ask.wanted) return;
-    ask.answer = answer;
+void xo_smp_answer(u32 program, u32 answer) {
+    if (program >= XO_PROGRAMS) return;
+    struct ask *ask = &asks[program];
+    if (ask->done == ask->wanted) return;
+    ask->answer = answer;
     barrier();
-    ask.done = ask.wanted;
+    ask->done = ask->wanted;
     barrier();
 }
 
-void xo_smp_ask_stop(u32 stop) {
-    if (!stop) ask.done = ask.wanted;       /* Nobody is asking any more. */
-    ask.stop = stop != 0;
+void xo_smp_ask_stop(u32 program, u32 stop) {
+    if (program >= XO_PROGRAMS) return;
+    struct ask *ask = &asks[program];
+    if (!stop) ask->done = ask->wanted;     /* Nobody is asking any more. */
+    ask->stop = stop != 0;
     barrier();
 }
 

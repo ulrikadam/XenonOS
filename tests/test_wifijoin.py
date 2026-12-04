@@ -298,7 +298,7 @@ class JoinTests(unittest.TestCase):
         self.lib.xo_menu_start(ctypes.byref(info))
         for _ in range(5):
             self.press(PAD_UP)
-        self.assertEqual(self.lines()[8], "> RESEAUX WIFI")
+        self.assertEqual(self.lines()[9], "> RESEAUX WIFI")
         self.press(PAD_A)
         self.assertEqual(self.press(PAD_A), ACTION_WIFI_SCAN)
         self.assertEqual(self.lib.xo_wifi_scan_page(), 0)           # What the kernel does for that action.

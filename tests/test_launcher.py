@@ -9,7 +9,7 @@ import unittest
 from native_video import (Config, MenuInfo, PadState, load_renderer, screen_text, snapshot, untile)
 
 CHOSEN, TILE, BAR, BACK = 0x2f6fed, 0x1e2a52, 0x141c3a, 0x0b1026
-ITEMS, ROWS, COLUMNS = 12, 3, 4
+ITEMS, ROWS, COLUMNS = 13, 3, 5
 UP, DOWN, LEFT, RIGHT = 1, 2, 4, 8
 
 
@@ -71,7 +71,7 @@ class LauncherTests(unittest.TestCase):
     def test_one_tile_is_chosen_and_it_is_the_right_one(self):
         for width, height in ((1280, 720), (640, 480), (1920, 1080)):
             self.start(width, height)
-            for selection in (0, 4, 11):
+            for selection in (0, 4, 12):
                 self.lib.xo_launcher_forget()
                 self.assertEqual(self.show(selection), 1)
                 image = self.image()
@@ -209,6 +209,11 @@ class LauncherTests(unittest.TestCase):
 
     def test_left_and_right_jump_a_column_in_the_menu(self):
         self.start()
+        # The menu writes its text on the console: it needs one of its own
+        # here, not the one a previous test left pointing at freed memory.
+        self.text_image = (ctypes.c_uint32 * (self.config.bytes // 4))()
+        self.assertEqual(self.lib.xo_console_init(ctypes.byref(self.config), self.text_image,
+                                                  self.config.bytes, 0), 0)
         info = MenuInfo(0, 0x1000, 0, self.config)
         self.lib.xo_menu_start(ctypes.byref(info))
 
@@ -218,7 +223,7 @@ class LauncherTests(unittest.TestCase):
             state.buttons = 0
             self.lib.xo_menu_input(ctypes.byref(state))
             return self.lib.xo_menu_selection()
-        self.assertEqual([press(RIGHT), press(RIGHT), press(DOWN), press(RIGHT), press(RIGHT)], [3, 6, 7, 10, 1])
+        self.assertEqual([press(RIGHT), press(RIGHT), press(DOWN), press(RIGHT), press(RIGHT)], [3, 6, 7, 10, 0])
         self.assertEqual([press(LEFT), press(LEFT), press(UP)], [10, 7, 6])
         # Same tile on the screen as in the list: column, then row.
         self.assertEqual(self.tile_box(7)[0], self.tile_box(6)[0])

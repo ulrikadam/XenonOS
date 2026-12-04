@@ -332,9 +332,13 @@ viendra avec les interruptions.
 
 ## Limites
 
-- Pas de multitâche. Le répartiteur ne sert encore qu'à deux choses : le
-  calcul d'essai et la clé du wifi. Pas de file d'attente, pas de moyen
-  d'arrêter un travail en cours.
+- Deux programmes ouverts au plus depuis M67, un seul devant
+  ([LANCEUR.md](LANCEUR.md)) ; ils ne partagent jamais un cœur
+  ([PROTECTION.md](PROTECTION.md), étape 7).
+  Le répartiteur sert au calcul d'essai, à
+  la clé du wifi, au dessin, au programme et à ses tâches. Pas de file
+  d'attente. Seuls un programme **sans droits** et ses tâches peuvent
+  être arrêtés de force ([PROTECTION.md](PROTECTION.md)).
 - Les fils secondaires tournent sans s'arrêter, même sans travail, comme
   avant M27 où ils tournaient déjà à vide : la console ne chauffe donc pas
   plus au repos qu'avant. Le fil 1 partage son cœur avec le fil 0.
@@ -345,15 +349,15 @@ viendra avec les interruptions.
   wifi (SHA-1, HMAC, PBKDF2) est confiée à un autre fil : elle ne garde
   aucun état. Le chiffrement AES prépare ses tables au premier usage et
   reste sur le fil 0.
-- Un programme chargé depuis la clé tourne sur un autre fil, mais ne peut
-  pas lui-même confier du travail aux autres fils.
+- Un programme sans droits peut confier des tâches à d'autres fils
+  depuis M63 ([PROGRAMMES.md](PROGRAMMES.md)), mais pas un programme à
+  tous les droits.
 - Chaque demande d'un programme traverse deux fils : un programme qui
   dessine par milliers de petits appels peut être plus lent qu'avant. Non
   mesuré.
-- Un programme garde tous les droits (pas de protection mémoire) : il peut
-  toujours écrire où il veut, y compris sur le matériel, sans passer par le
-  guichet. Le guichet protège le noyau des programmes honnêtes, pas des
-  autres.
+- Depuis M59, un programme est sans droits par défaut. Celui qui demande
+  **tous les droits** peut encore écrire où il veut, y compris sur le
+  matériel ; le noyau demande alors une confirmation.
 
 ## Tests
 
@@ -363,3 +367,215 @@ prouve la tenue des comptes (qui est arrivé, quelle demande est finie, quel
 résultat est à qui, refus des numéros invalides) et le calcul, comparé à un
 décompte fait en Python. **Il ne prouve pas que six fils PowerPC tournent
 ensemble** : seul l'essai sur la console le montre.
+
+## Vrai sommeil des fils (M41, à l'essai)
+
+Le « repos » de M35 ne fait que ralentir un fil qui attend : il continue
+de tourner. M41 ajoute le vrai sommeil : le fil **s'arrête**, et c'est sa
+propre minuterie qui le réveille. Éteint par défaut ; on l'allume depuis
+la page « Matériel », Y (minuterie et sommeil), puis Y.
+
+### Le principe
+
+- Un fil qui n'a rien eu à faire depuis une demi-seconde entre en
+  sommeil. Il charge sa minuterie pour un millième de seconde, puis
+  s'arrête.
+- La minuterie le réveille ; il regarde s'il y a du travail. S'il n'y en
+  a pas, il se rendort aussitôt. Il passe ainsi presque tout son temps
+  arrêté.
+- Un travail donné à un fil endormi commence donc avec un millième de
+  seconde de retard au plus ; le fil reste ensuite éveillé une
+  demi-seconde, si bien qu'une suite de travaux (le dessin d'une image)
+  n'est retardée qu'une fois.
+- Le répartiteur donne d'abord le travail aux fils éveillés.
+- Le fil 0, qui porte le noyau, ne dort pas.
+- Depuis M70, le fil 0 traduit les adresses dès le démarrage
+  ([PROTECTION.md](PROTECTION.md)) : le niveau 2, où il dort aussi, est
+  refusé tant que la traduction est allumée (la page Protection l'éteint).
+
+### Ce qui se passe dans le processeur (`arch/powerpc/cpu.S`)
+
+D'après libxenon (`cpusleep.S`, `xenon_power.c`) et le code de Linux
+pour le processeur Cell, cousin de celui-ci (`cbe_power_save`) :
+
+1. la première fois, le fil dit au contrôleur d'interruptions de retenir
+   toutes les interruptions des appareils (pour qu'aucune ne le réveille
+   sans fin), et autorise sa minuterie à le réveiller (deux bits du
+   registre TSCR, les mêmes pour les deux fils d'un cœur) ;
+2. il note dans un cadre à lui ce qu'il lui faudra pour repartir (pile,
+   registres à conserver, adresse de retour, état du processeur), pose
+   une marque, puis écrit zéro dans le registre de contrôle : le fil
+   s'arrête ;
+3. au réveil, le processeur n'enchaîne pas à l'instruction suivante : il
+   entre par le vecteur `0x100`. L'entrée commune des interruptions
+   trouve la marque et renvoie le fil à l'adresse et dans l'état qu'il
+   avait notés lui-même, **sans se fier à ce que le processeur a
+   enregistré ni au contenu des registres** ;
+4. si le processeur n'arrête pas le fil, l'exécution continue simplement
+   et le fil repart tout de suite : il ne dort pas, mais rien ne casse.
+
+### Si un fil ne se réveille pas
+
+Chaque réveil est daté. Un fil endormi qui ne s'est pas manifesté depuis
+un dixième de seconde est compté **perdu** : il ne reçoit plus aucun
+travail, le noyau continue avec les autres, la page et le journal le
+disent. Il ne revient qu'au redémarrage de la console.
+
+### Ce qui est mesuré
+
+La page « Processeur » donne, pour chaque fil : son état (dort, veille,
+travaille, perdu), ses réveils par seconde (1 000 attendus quand il
+dort), et la cause du dernier réveil telle que le processeur la donne
+(`18` : sa minuterie). Le journal ajoute toutes les trente secondes les
+températures et le nombre de fils endormis, pour comparer avec et sans.
+
+## Le fil principal dort aussi (M42, à l'essai)
+
+M41 a montré que les fils 1 à 5 s'arrêtent et se réveillent comme prévu,
+mais sans gain mesurable sur les températures (processeur à 63 °C avec
+les cinq fils endormis, 62 °C juste avant sans sommeil) : le fil 0, qui
+porte le noyau, tournait toujours sans arrêt. M42 ajoute un troisième
+niveau de sommeil, choisi sur la même page par Y :
+
+| Niveau | Qui dort |
+| --- | --- |
+| 0 | personne (au démarrage) |
+| 1 | les fils 1 à 5 quand ils n'ont rien à faire |
+| 2 | les fils 1 à 5, et le fil 0 entre deux tours de sa boucle |
+
+### Comment le fil 0 dort
+
+Sa boucle fait un tour (manette, réseau, son, écran), puis, si rien n'a
+été demandé, **s'arrête jusqu'à la prochaine interruption de sa
+minuterie**. Celle-ci passe alors de 100 à 1 000 par seconde, pour que la
+manette soit toujours lue chaque millième de seconde. Pendant qu'un
+programme tourne, qu'un son joue ou qu'une image se charge, le fil 0 ne
+dort pas : ces boucles-là ne passent pas par ce repos.
+
+Trois précautions, toutes dans `main_pause` et `xo_interrupt`
+(`kernel/main.c`) :
+
+- le fil ne s'arrête que si sa minuterie est encore **nettement au-dessus
+  de zéro** (40 microsecondes au moins). Une minuterie déjà passée par
+  zéro ne réveillerait personne avant d'avoir fait tout le tour, soit
+  près d'une minute et demie ;
+- il masque ses interruptions le temps du sommeil, pour être réveillé
+  exactement comme les autres fils, par le vecteur `0x100` : c'est le
+  chemin éprouvé en M41 ;
+- au réveil, la minuterie est réglée pour repasser par zéro tout de
+  suite, afin que son interruption ordinaire suive dès que les
+  interruptions sont de nouveau permises (ce que fait Linux sur le
+  processeur Cell).
+
+### Le garde-fou : le fil 1 veille sur le fil 0
+
+Un fil 0 qui ne se réveillerait pas, c'est une console figée. Le fil 1
+partage son cœur avec le fil 0, et c'est le seul qui puisse le relancer :
+à chaque tour où il n'a pas de travail (mille fois par seconde quand il
+dort), il regarde si le fil 0 est arrêté depuis plus d'un vingtième de
+seconde, au lieu d'un millième. Si oui, il le relance en remettant les
+deux bits « fil actif » du registre de contrôle, comme le fait libxenon
+(`wakeup_secondary`), et le compte (« SECOURS » sur la page et dans le
+journal). Limite : pendant que le fil 1 travaille lui-même (il est le
+dernier servi par le répartiteur), il ne veille pas.
+
+### Bilan du sommeil (essais M41 et M42)
+
+Le mécanisme fonctionne entièrement : les six fils s'arrêtent et se
+réveillent, sans perte, garde-fou jamais sollicité. Mais **il ne refroidit
+pas la console** : 65–66 °C au processeur aux trois niveaux, relevés
+trois minutes chacun. Le repos par indices de M35 reste ce qui compte
+(4 à 6 °C mesurés à l'époque).
+
+Décision : le sommeil reste **éteint par défaut**. Il reste disponible sur
+la page « Processeur », et la minuterie par interruption, elle, est
+acquise : elle servira aux interruptions des appareils. Le sommeil
+pourrait retrouver un intérêt le jour où la vitesse ou la tension du
+processeur seront réglables, ce qui demande une décision expresse de
+l'utilisateur.
+
+## Copies et remplissages en 64 bits (M61, puis M62)
+
+Demandé par l'utilisateur le 1er décembre 2026. Le noyau est du code
+32 bits, mais les registres du processeur font 64 bits, et les
+instructions `ld` et `std` lisent et écrivent 8 octets dans ce mode aussi.
+Les grandes copies (image à l'écran, volet système) et les grands
+remplissages (effacer l'image, vider la zone d'un programme) se faisaient
+4 octets à la fois.
+
+- `arch/powerpc/wide.S` : deux petites routines qui copient ou remplissent
+  des **blocs de 128 octets**, à des adresses multiples de 8. Elles
+  n'utilisent que des registres qu'une fonction a le droit de changer.
+- `kernel/words.c` : les mots qui restent au début et à la fin, un par un.
+  Quand la source et la destination ne sont pas alignées de la même façon,
+  la copie reste faite 4 octets à la fois. Les petits bouts (moins de
+  128 octets) aussi.
+- `kernel/spread.c` partage le travail entre les fils comme avant, avec
+  l'une ou l'autre méthode.
+
+Une interruption ou une traduction d'adresse manquante peut tomber au
+milieu d'une copie. Les deux entrées (`cpu.S` et `vm_entry.S`) gardent
+bien les registres **entiers** ; un essai le vérifie désormais.
+
+### Au démarrage (M62)
+
+M61 n'allumait la nouvelle méthode que par la page d'essai. L'essai ayant
+réussi sur la console, l'utilisateur a choisi (« Oui, active-les ») de
+l'allumer à chaque démarrage. Le noyau le fait dans `copies_start`
+(`kernel/main.c`), une fois l'écran, la page d'erreur, le menu et le
+distributeur prêts :
+
+1. elle vérifie toutes les tailles de 0 à 100 mots, avec plusieurs
+   départs, et les mots autour, dans un morceau pris au distributeur puis
+   rendu (64 Ko réservés, 2 Ko utilisés) ;
+2. si tout est exact, la nouvelle méthode s'allume ; **au premier mot
+   faux, ou sans mémoire libre, l'ancienne reste**. Le journal le dit ;
+   Sur la console, cette vérification dure environ **4,5 millisecondes**
+   (4 507 et 4 508 microsecondes) ;
+3. elle ne mesure aucune vitesse, et n'essaie ni les grands blocs ni le
+   partage entre les fils : c'est l'essai de la page qui le fait.
+
+Sur la page, **Y** revient à l'ancienne méthode jusqu'à l'arrêt, ou refait
+cette vérification pour rallumer la nouvelle. Si l'essai complet a trouvé
+un mot faux, Y ne la rallume plus, tant qu'un autre essai complet n'a pas
+été exact. Au démarrage suivant, seule la vérification rapide est refaite :
+le résultat de l'essai n'est pas gardé.
+
+### L'essai complet de la page
+
+Par la page « Processeur » → BACK, puis X, pour les copies et les
+remplissages séparément :
+
+1. elle prend 8 Mo et 128 Ko (en unités de 1 024) au distributeur, et les
+   rend à la fin ;
+2. elle essaie toutes les tailles de 0 à 100 mots, avec plusieurs départs,
+   et regarde aussi les mots autour ; puis un bloc de 4 Mo, entier et
+   décalé, sur un fil puis partagé ;
+3. **au premier mot faux, rien n'est mesuré** et l'ancienne méthode reste ;
+4. sinon, elle mesure les deux méthodes sur 4 Mo, six fois chacune, en
+   alternant celle qui commence. Le meilleur temps compte ;
+5. la nouvelle est gardée si elle gagne au moins 5 % sur un fil ou en
+   partage, et ne perd jamais plus de 2 % sur l'autre, **jusqu'à l'arrêt
+   de la console**.
+
+Une copie deux fois plus large n'est pas forcément deux fois plus rapide :
+la mémoire elle-même peut être la limite.
+
+### Mesures sur la console (1er décembre 2026)
+
+Deux passages à la suite, sans un seul mot faux. Chaque case donne
+l'ancienne méthode, puis la nouvelle :
+
+| Essai (Mo par seconde) | Premier passage | Second passage | Gain |
+| --- | --- | --- | --- |
+| Copier, 1 fil | 396 puis 536 | 397 puis 535 | environ 35 % |
+| Copier, 5 fils | 1891 puis 1923 | 1539 puis 1937 | entre 2 et 26 % : l'ancienne méthode varie beaucoup |
+| Remplir, 1 fil | 1050 puis 2067 | 1052 puis 2069 | environ 97 % |
+| Remplir, 5 fils | 2383 puis 2939 | 2372 puis 2916 | environ 23 % |
+
+Le gain est net pour un seul fil. Quand cinq fils travaillent ensemble, il
+est plus faible. La nouvelle méthode donne alors presque le même
+chiffre aux deux passages (1923 et 1937 Mo/s en copie), ce qui fait
+penser que la mémoire devient la limite ; ces mesures ne le prouvent pas.
+Les grandes images passent d'habitude par les cinq fils : c'est le gain en
+partage qui compte surtout pour elles.

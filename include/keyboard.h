@@ -19,6 +19,7 @@
 #define XO_KB_PAGE 0x040u               /* Small letters, capitals, signs. */
 #define XO_KB_DONE 0x080u
 #define XO_KB_CANCEL 0x100u
+#define XO_KB_LAYOUT 0x200u              /* The next USB keyboard layout. */
 
 enum { XO_KEYBOARD_TYPING, XO_KEYBOARD_DONE, XO_KEYBOARD_CANCELLED };
 
@@ -26,6 +27,13 @@ enum { XO_KEYBOARD_TYPING, XO_KEYBOARD_DONE, XO_KEYBOARD_CANCELLED };
 void xo_keyboard_open(const char *title, u32 minimum);
 /* One or several XO_KB_ keys newly pressed. Returns XO_KEYBOARD_... */
 u32 xo_keyboard_input(u32 keys);
+/* A character typed on a USB keyboard: added as if chosen on the screen.
+ * Anything but printable ASCII is ignored, unless accents were allowed:
+ * then every character the font draws is taken. Returns XO_KEYBOARD_TYPING. */
+u32 xo_keyboard_type(u32 character);
+/* Accented letters allowed or not; xo_keyboard_open forbids them (a Wi-Fi
+ * password has none). */
+void xo_keyboard_accents(u32 allowed);
 /* Copies the text (not zero-terminated) and returns its length; 0 when
  * `out` is null or too small. */
 u32 xo_keyboard_text(u8 *out, u32 capacity);

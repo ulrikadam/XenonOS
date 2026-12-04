@@ -4,6 +4,8 @@
 
 /* The console's disc drive, read only (docs/DISQUE.md). */
 #define XO_DVD_SECTOR_BYTES 2048u
+#define XO_DVD_AUDIO_BYTES 2352u         /* One sector of an audio CD: 1/75 s of sound. */
+#define XO_DVD_TRACKS 99u
 
 enum {
     XO_DVD_OK, XO_DVD_ABSENT, XO_DVD_TIMEOUT, XO_DVD_REFUSED, XO_DVD_NO_DISC, XO_DVD_NOT_READY
@@ -19,6 +21,18 @@ struct xo_dvd_report {
     char model[25];         /* Vendor and product named by the drive. */
     u32 asked, asked_sense; /* Non-zero when the drive would not name itself, and why. */
 };
+
+/* The tracks of a CD. start[tracks] is where the last track ends. */
+struct xo_dvd_toc {
+    u32 tracks;
+    u32 start[XO_DVD_TRACKS + 1u];      /* First sector of each track. */
+    u8 data[XO_DVD_TRACKS];             /* 1: a data track, not sound. */
+};
+
+/* Reads the list of tracks. Returns an XO_DVD_* code. */
+u32 xo_dvd_toc(struct xo_dvd_toc *out);
+/* Reads one sector of sound (2352 bytes, 588 stereo frames at 44.1 kHz). */
+u32 xo_dvd_read_audio(u32 sector, u8 *out);
 
 /* Asks the drive who it is. Returns an XO_DVD_* code. */
 u32 xo_dvd_probe(void);

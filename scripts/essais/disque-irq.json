@@ -1,0 +1,24 @@
+{
+  "titre": "Le disque dur servi par interruption (M82) : neuf commandes, chaque demande comptée",
+  "etapes": [
+    {"voir": "XENONOS", "ligne": 0},
+    {"choisir": "INFORMATIONS"},
+    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "Y", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
+    {"appui": "RB", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL", "puis_voir": "LB/RB : DISQUE"},
+    {"voir": "PONT : LES LIGNES DES APPAREILS ET LEURS ESSAIS", "ligne": 0},
+    {"appui": "RB", "sur": "LB/RB : DISQUE"},
+    {"journal": "DISQUE DUR : SERVI PAR INTERRUPTION", "delai": 5},
+    {"journal": "DISQUE DUR : 9 COMMANDES \\(9 REUSSIES\\), [1-9][0-9]* INTERRUPTIONS", "delai": 20},
+    {"journal": "DISQUE DUR : PAR COMMANDE", "delai": 5},
+    {"journal": "DISQUE DUR : LIGNE 2 AVANT [0-9A-F]{8}, A LA FIN [0-9A-F]{8}, REMISE [0-9A-F]{8} : COMME AVANT", "delai": 5},
+    {"pas_dans_journal": "NUMERO INATTENDU|INTERRUPTIONS COUPEES|ESSAI ARRETE"},
+    {"voir": "DISQUE DUR (RB) :"},
+    {"noter": "DISQUE DUR \\(RB\\)"},
+    {"appui": "B", "sur": "LB/RB : DISQUE", "puis_voir": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
+    {"appui": "B", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+  ]
+}

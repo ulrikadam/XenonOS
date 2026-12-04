@@ -68,3 +68,29 @@ chaîne audio (écran sans haut-parleur, audio HDMI non activé). Si elle est
   dont la logique n'est pas évidente (elle relit le registre de la table) :
   elle est conservée parce que c'est le code de référence qui fonctionne.
 - Une seule voix, onde carrée uniquement ; pas de lecture de fichiers audio.
+
+## Fichiers son WAV (M38)
+
+Depuis M38 l'explorateur joue les fichiers `.WAV` de la clé, d'un disque
+ou du disque dur. La page est celle du lecteur de CD : A met en pause,
+haut et bas règlent le volume, LB et RB sautent de dix secondes, B
+arrête.
+
+- **Ce qui est lu** (`kernel/wav.c`) : le son non compressé (« PCM ») en
+  8, 16, 24 ou 32 bits, de 4 000 à 192 000 images par seconde, à un ou
+  plusieurs canaux (les deux premiers sont joués ; un seul canal va des
+  deux côtés).
+- **Changement de vitesse** : la console joue 48 000 images par seconde.
+  Chaque image jouée est placée sur la droite qui joint les deux images
+  voisines du fichier, comme pour les CD.
+- **Lecture au fil de l'eau** : le fichier n'est jamais chargé en entier,
+  seulement 8 Ko à la fois. Sa taille ne compte donc pas.
+- **Ce qui n'est pas lu** : les WAV compressés (ADPCM, MP3 dans un WAV) et
+  ceux en nombres à virgule ; les MP3, OGG, FLAC, AAC et WMA. Le message
+  le dit.
+
+Limite à connaître : un son de la qualité d'un CD demande 172 Ko par
+seconde. La clé USB est lue à vitesse réduite (docs/USB.md) ; si elle ne
+suit pas, le son hache. Le journal compte ces retards (« SON : RETARDS »).
+Deux sons d'exemple sont fournis pour le savoir : `GAMME.WAV` (léger,
+43 Ko par seconde) et `GAMME44.WAV` (qualité CD).

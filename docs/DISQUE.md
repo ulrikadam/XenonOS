@@ -28,8 +28,9 @@ Le format des disques de données, ISO 9660, est une norme publique
 
 `kernel/dvd.c`, le lecteur :
 
-- trois paquets seulement : `INQUIRY` (12, « qui es-tu ? »), `REQUEST
-  SENSE` (03, « pourquoi as-tu refusé ? ») et `READ` (28) ;
+- pour les disques de données, trois paquets : `INQUIRY` (12, « qui
+  es-tu ? »), `REQUEST SENSE` (03, « pourquoi as-tu refusé ? ») et `READ`
+  (28) ; deux de plus pour les CD audio, voir plus bas ;
 - la question « qui es-tu ? » porte en dernier octet la valeur `0xC0`,
   comme dans libxenon : observé sur une Trinity, le lecteur la refuse sans
   cela. Sa réponse ne sert qu'au journal : un lecteur qui refuse de se
@@ -77,6 +78,66 @@ Le journal reçoit à chaque ouverture ce que le lecteur a répondu (son nom,
 ses registres, la raison d'un refus, le nombre de secteurs lus), jamais le
 nom des fichiers du disque.
 
+## Les CD audio (M36)
+
+Un CD audio n'a pas de fichiers : il a des pistes. L'explorateur le montre
+comme un dossier, une ligne par piste avec sa durée :
+
+```text
+CD AUDIO
+
+DOSSIER : RACINE DU DISQUE
+> Piste 01.cda                                      3:42
+  Piste 02.cda                                      4:05
+
+A : ECOUTER     B : RETOUR
+```
+
+A lance la lecture. L'écran affiche la piste et le temps ; gauche et
+droite changent de piste, B arrête. À la fin d'une piste, la suivante
+s'enchaîne.
+
+Comment c'est fait :
+
+- deux commandes de plus pour le lecteur, toutes deux de lecture :
+  `READ TOC` (43), la liste des pistes, et `READ CD` (BE), un secteur de
+  son. Le lecteur ne reçoit donc que cinq commandes en tout : 03, 12, 28,
+  43, BE ;
+- un secteur de CD audio contient 588 instants de son stéréo, soit un
+  soixante-quinzième de seconde ;
+- **le CD est enregistré à 44 100 instants par seconde, la console en joue
+  48 000.** `kernel/cdaudio.c` fait la conversion : pour 160 instants
+  joués, 147 sont lus, et chaque instant joué est placé sur la droite qui
+  relie les deux instants lus qui l'encadrent. C'est la méthode la plus
+  simple ; elle adoucit très légèrement les aigus ;
+- le son converti est rangé dans la file du contrôleur audio, un tiers de
+  seconde d'avance. Entre deux secteurs le noyau continue de vivre :
+  manette, horloge, réseau.
+
+Le journal donne à la fin le nombre de secteurs lus et le nombre de
+« retards » (fois où la file s'est trouvée vide, ce qui s'entend comme un
+accroc).
+
+Un disque qui mêle données et son est traité comme un disque de données.
+Les pistes de données d'un CD audio sont laissées de côté.
+
+Depuis M37 le lecteur a ses commandes :
+
+![Le lecteur de CD (simulation sur PC)](images/lecteur-cd.png)
+
+| Bouton | Effet |
+| --- | --- |
+| A | pause, puis reprise |
+| gauche, droite | piste précédente, suivante |
+| LB, RB | dix secondes en arrière, en avant (sans sortir de la piste) |
+| haut, bas | volume, de 0 à 10 ; il est gardé d'une piste à l'autre |
+| B | arrêter |
+
+La barre montre où en est la piste. La pause n'est pas immédiate : le
+tiers de seconde déjà mis en file se joue encore. Le volume est appliqué
+par le noyau au son avant de le mettre en file ; à 10 le son est celui du
+disque.
+
 ## Ce qui est exclu, et pourquoi
 
 - **Les disques de jeux Xbox et Xbox 360.** Le lecteur ne les ouvre
@@ -87,9 +148,10 @@ nom des fichiers du disque.
   contient pas.
 - **L'ouverture du tiroir par le noyau.** Le bouton du lecteur suffit, et
   cela évite une commande de plus.
-- **Le disque dur interne.** Son contrôleur est voisin (`0xea001300`) et
-  se pilote presque pareil : le noyau n'y fait aucun accès. Les tests le
-  vérifient à chaque essai.
+- **Le disque dur interne** a son propre pilote, en lecture seule, depuis
+  M36 : voir [DISQUE-DUR.md](DISQUE-DUR.md). Le pilote du lecteur de
+  disque, lui, ne touche jamais au contrôleur du disque dur, et les tests
+  le vérifient à chaque essai.
 
 ## Limites
 

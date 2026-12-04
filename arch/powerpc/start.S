@@ -30,9 +30,11 @@ _primary_start:
 
     mfmsr 11
     rldicl 11, 11, 0, 1     /* Clear SF: 32-bit execution. */
-    lis 12, 0x0200          /* Clear vector, FP, EE, PR, IR, DR, LE. */
-    ori 12, 12, 0xe031
+    li 12, 0                /* Clear EE, PR, IR, DR, LE. */
+    ori 12, 12, 0xc031
     andc 11, 11, 12
+    oris 11, 11, 0x0200     /* Vectors and decimals available, as libxenon sets them. */
+    ori 11, 11, 0x2000
     mtsrr1 11
     lis 12, _start32@ha
     addi 12, 12, _start32@l
@@ -90,9 +92,11 @@ _secondary_entry:
 
     mfmsr 11                /* Same transition as thread 0. */
     rldicl 11, 11, 0, 1
-    lis 12, 0x0200
-    ori 12, 12, 0xe031
+    li 12, 0
+    ori 12, 12, 0xc031
     andc 11, 11, 12
+    oris 11, 11, 0x0200
+    ori 11, 11, 0x2000
     mtsrr1 11
     lis 12, _secondary32@ha
     addi 12, 12, _secondary32@l

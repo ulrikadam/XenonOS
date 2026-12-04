@@ -32,11 +32,20 @@ SECTIONS {
         . += 0xa000;
         __smp_stacks_end = .;
     } :data
+    /* The rest of the kernel's window, up to the programs' area: part of the
+     * image, so that XeLL clears it as it clears BSS, and shrinking as the
+     * kernel grows. XO_KERNEL_END in include/zones.h, scripts/verify_elf.py. */
+    .reserve ALIGN(128) (NOLOAD) : {
+        __reserve_start = .;
+        . += 0x00400000 - ADDR(.reserve);
+        __reserve_end = .;
+    } :data
     __image_end = .;
     /DISCARD/ : { *(.comment .note* .eh_frame* .llvm_addrsig) }
     ASSERT(_start == 0x00100000, "entry moved")
     ASSERT(_argv_reserved == _start + 8, "XeLL argv reservation moved")
     ASSERT(_secondary_start == _start + 0x60, "XeLL secondary entry moved")
     ASSERT(SIZEOF(.forbidden) == 0, "unsupported ABI section")
-    ASSERT(__image_end < 0x00200000, "milestone 0 RAM budget exceeded")
+    ASSERT(__smp_stacks_end < 0x003f0000, "less than 64 KiB left in the kernel's window")
+    ASSERT(__image_end == 0x00400000, "the image must fill the kernel's window")
 }

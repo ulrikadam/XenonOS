@@ -59,12 +59,16 @@ u32 xo_test_fat_bytes(void) { return (u32)sizeof(struct xo_fat); }
 
 /* Program area: PC memory standing in for 0x00400000-0x007fffff, with
  * 16 guard bytes on each side that the loader must never touch. */
-static u8 app_window[XO_APP_END - XO_APP_BASE + 32];
+static u8 app_window[XO_APP_END - XO_APP_BASE + 32], app_second[XO_APP_END - XO_APP_BASE + 32];
 static u32 flush_calls;
 u8 *xo_app_memory(u32 address, u32 bytes) {
+    u32 size = XO_APP_END - XO_APP_BASE;
+    if (address >= XO_APP_SECOND && address - XO_APP_SECOND <= size && bytes <= size - (address - XO_APP_SECOND))
+        return app_second + 16 + (address - XO_APP_SECOND);
     if (address < XO_APP_BASE || address > XO_APP_END || bytes > XO_APP_END - address) return 0;
     return app_window + 16 + (address - XO_APP_BASE);
 }
+u8 *xo_test_app_second(void) { return app_second; }
 void xo_flush_code(u32 address, u32 bytes) {
     (void)address;
     (void)bytes;
@@ -84,3 +88,36 @@ void xo_wifi_entropy(u8 out[16]) {
 
 u32 xo_test_wifi_ticks;
 void xo_wifi_tick(void) { ++xo_test_wifi_ticks; }
+
+/* The PC's compiler asks for this symbol as soon as a file computes with
+ * floating point (kernel/xe_draw.c does); its C library is not linked here. */
+int _fltused = 0;
+
+/* The table of segments of kernel/vm.c, for tests/test_vm.py. */
+extern const unsigned int xo_vm_table[16];
+const unsigned int *xo_test_vm_table(void) { return xo_vm_table; }
+extern unsigned int xo_vm_tables[8][16], xo_vm_user_pages[2][4096];
+extern volatile unsigned int xo_vm_program[8];
+unsigned int *xo_test_vm_program(void) { return (unsigned int *)xo_vm_program; }
+unsigned int *xo_test_vm_tables(void) { return &xo_vm_tables[0][0]; }
+unsigned int *xo_test_vm_user_pages(void) { return &xo_vm_user_pages[0][0]; }
+
+/* Stand-ins for arch/powerpc/wide.S, for tests/test_wide.py: the same
+ * effect, the blocks counted, wrong addresses noted, and three faults on
+ * demand (1: a word wrong, 2: a word written too far, 3: a block missed). */
+static u32 wide_blocks, wide_wrong, wide_fault;
+void xo_test_wide_reset(void) { wide_blocks = wide_wrong = wide_fault = 0; }
+u32 xo_test_wide_blocks(void) { return wide_blocks; }
+u32 xo_test_wide_wrong(void) { return wide_wrong; }
+void xo_test_wide_fault(u32 fault) { wide_fault = fault; }
+static void wide_run(volatile u32 *to, const u32 *from, u32 blocks, u32 value) {
+    wide_blocks += blocks;
+    if ((__UINTPTR_TYPE__)to & 7u || (from && (__UINTPTR_TYPE__)from & 7u)) ++wide_wrong;
+    if (!blocks) return;
+    u32 done = wide_fault == 3u ? blocks - 1u : blocks;
+    for (u32 i = 0; i < done * 32u; ++i) to[i] = from ? from[i] : value;
+    if (wide_fault == 1u) to[5] ^= 1u;
+    if (wide_fault == 2u) to[blocks * 32u] ^= 1u;
+}
+void xo_wide_copy(volatile u32 *to, const u32 *from, u32 blocks) { wide_run(to, from, blocks, 0); }
+void xo_wide_fill(volatile u32 *to, u32 blocks, u32 value) { wide_run(to, 0, blocks, value); }

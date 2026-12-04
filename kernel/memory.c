@@ -36,3 +36,21 @@ u32 xo_selftest(void) {
     if (xo_checksum(data, 0) != 2166136261u) return 3;
     return 0;
 }
+
+static u32 mark_of(u32 index) { return (index * 0x9e3779b1u) ^ 0x5aa5c33cu; }
+
+u32 xo_watch_dirty(const volatile u32 *at, u32 words) {
+    u32 count = 0;
+    for (u32 i = 0; i < words; ++i) count += at[i] != 0;
+    return count;
+}
+
+void xo_watch_mark(volatile u32 *at, u32 words) {
+    for (u32 i = 0; i < words; ++i) at[i] = mark_of(i);
+}
+
+u32 xo_watch_changed(const volatile u32 *at, u32 words) {
+    u32 count = 0;
+    for (u32 i = 0; i < words; ++i) count += at[i] != mark_of(i);
+    return count;
+}

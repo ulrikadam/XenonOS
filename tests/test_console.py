@@ -86,7 +86,7 @@ class ConsoleTests(unittest.TestCase):
 
     def test_unprintable_characters_become_question_marks(self):
         self.start()
-        self.lib.xo_console_puts(bytes([1, 127, 0x80, 0xa9, 0xc3, 0xf1, 65]))
+        self.lib.xo_console_puts(bytes([1, 127, 0x80, 0xa9, 0xc6, 0xf0, 65]))
         self.assertEqual(self.text()[0], "??????A")
 
     def test_french_accents_and_signs_are_kept(self):
@@ -94,8 +94,14 @@ class ConsoleTests(unittest.TestCase):
         text = "\u00e0\u00e2\u00e4\u00e7\u00e8\u00e9\u00ea\u00eb\u00ee\u00ef\u00f4\u00f6\u00f9\u00fb\u00fc\u00c9\u00c0\u00c7\u00b0\u00ab\u00bb[]{}|~#@&;$^`\\\""
         self.lib.xo_console_puts(text.encode("latin-1"))
         self.assertEqual(self.text()[0], text)
+        # The letters and signs of the other keyboards of Europe.
+        more = bytes.fromhex("e1e3ecedf1f2f3f5fafdff a1bfa3a7b2b3b5aca6a4b7baaab4a8df d1c1").decode("latin-1")
+        self.lib.xo_console_puts(b"\n" + more.encode("latin-1"))
+        self.assertEqual(self.text()[1], more)
+        text += more
         for code in range(256):
-            wanted = 32 <= code <= 126 or chr(code) in text or chr(code) in text.upper()
+            wanted = 32 <= code <= 126 or chr(code) in text or (code < 0xdf and chr(code + 32) in text
+                                                                 and code >= 0xc0)
             self.assertEqual(self.lib.xo_video_printable(code), int(wanted), code)
 
     def test_every_printable_character_has_its_own_drawing(self):
@@ -158,6 +164,52 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(self.pixels(), scrolled)
         self.assertEqual(c.bytes, self.config.bytes)
 
+    def test_a_page_put_aside_comes_back_as_it_was(self):
+        """A program that waits behind another (docs/PROTECTION.md, step 7)."""
+        for held in (0, 1):
+            self.start()
+            rows, cols = self.lib.xo_console_rows(), self.lib.xo_console_cols()
+            self.lib.xo_console_hold(held)
+            for i in range(rows - 2):
+                self.lib.xo_console_color(i % 6)
+                self.lib.xo_console_puts(("PROGRAMME %d " % i).encode() + b"#" * (i % 40) + b"\n")
+            self.lib.xo_console_color(4)
+            self.lib.xo_console_puts(b"SANS FIN")
+            cells = [[self.lib.xo_console_peek(r, k) for k in range(cols)] for r in range(rows)]
+            kept = ctypes.create_string_buffer(2 * 64 * 128 + 12)
+            self.lib.xo_console_keep(kept)
+            self.lib.xo_console_home()
+            self.lib.xo_console_puts(b"LE MENU, PAR DESSUS\n")
+            self.lib.xo_console_clear_below()
+            self.lib.xo_console_status(b"ETAT DU NOYAU", 2)
+            self.lib.xo_console_bring(kept)
+            self.assertEqual([[self.lib.xo_console_peek(r, k) for k in range(cols)] for r in range(rows)], cells, held)
+            self.assertEqual(self.text()[rows], "ETAT DU NOYAU")         # Its own row stays the kernel's.
+            self.lib.xo_console_puts(b" ET LA SUITE")                    # The cursor and the colour, as they were.
+            self.assertEqual(self.text()[rows - 2], "SANS FIN ET LA SUITE")
+            self.assertEqual(self.lib.xo_console_peek(rows - 2, 10) >> 8, 4)
+            self.lib.xo_console_hold(0)
+            if held:                                                    # Held, nothing was drawn meanwhile.
+                drawn = self.pixels()
+                self.start()
+                self.lib.xo_console_bring(kept)
+                self.lib.xo_console_puts(b" ET LA SUITE")
+                self.lib.xo_console_status(b"ETAT DU NOYAU", 2)
+                self.assertEqual(self.pixels(), drawn)
+
+    def test_a_page_brought_back_never_draws_outside_the_screen(self):
+        self.start(320, 240, 320)
+        rows, cols = self.lib.xo_console_rows(), self.lib.xo_console_cols()
+        kept = ctypes.create_string_buffer(b"\x41" * (2 * 64 * 128) + bytes(12), 2 * 64 * 128 + 12)
+        ctypes.memset(ctypes.addressof(kept) + 64 * 128, 0x7f, 64 * 128)    # Colours that do not exist.
+        self.lib.xo_console_bring(kept)                 # Raw borders 0xdeadbeef are checked by pixels().
+        self.pixels()
+        self.assertEqual({self.lib.xo_console_peek(r, k) for r in range(rows) for k in range(cols)}, {0x41})
+        ctypes.memmove(ctypes.addressof(kept) + 2 * 64 * 128, (ctypes.c_uint32 * 3)(999, 999, 999), 12)
+        self.lib.xo_console_bring(kept)                 # A cursor out of the screen starts at the top.
+        self.lib.xo_console_puts(b"Z")
+        self.assertEqual(self.lib.xo_console_peek(0, 0), ord("Z"))
+
     def test_scroll_does_not_move_status_row(self):
         self.start()
         rows = self.lib.xo_console_rows()
@@ -212,7 +264,7 @@ class ConsoleTests(unittest.TestCase):
         c = self.start(1280, 720, 1280)
         self.lib.xo_screen_boot(0, ctypes.byref(c), 0x00001000, 0)
         lines = self.text()
-        self.assertEqual(lines[0], "XENONOS M35")
+        self.assertEqual(lines[0], "XENONOS M97")
         self.assertEqual(lines[2:6], ["BONJOUR ! NOYAU DEMARRE", "TEST MEMOIRE OK",
                                       "VIDEO 1280X720 PAS 1280  TEXTE 64X23",
                                       "MSR 00001000  PIR 0"])

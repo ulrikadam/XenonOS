@@ -10,7 +10,8 @@
 #define XO_OHCI1 0xea004000u
 #define XO_EHCI1 0xea005000u
 #define XO_USB_MAX_PORTS 8u
-#define XO_USB_POOL_BYTES 8192u
+#define XO_USB_POOL_BYTES 20480u
+#define XO_USB_RUN_SECTORS 16u         /* Sectors one read command can bring: 8 KiB. */
 
 /* Platform hooks: assembly on the console, a simulator in the PC tests.
  * Registers are little-endian (libxenon read32/write32 byte-swap them). */
@@ -40,11 +41,47 @@ void xo_usb_poll(void);
 /* About once per millisecond: collects pad packets. Returns XO_PAD_* flags
  * when the pad state changed. No register access. */
 u32 xo_usb_poll_pad(void);
+/* A USB keyboard (the simple "boot" kind every keyboard speaks). Call
+ * about every millisecond, then take the keys newly pressed one by one:
+ * the key's number in the keyboard's report, and the modifier byte of
+ * that report. Nothing typed is ever logged. */
+void xo_usb_poll_keyboard(void);
+u32 xo_usb_key_take(u32 *usage, u32 *modifiers);
+u32 xo_usb_keyboard(void);              /* 1 while a keyboard is followed. */
+/* The newest key still kept down (0 for none) and the modifiers with it. */
+u32 xo_usb_key_held(u32 *modifiers);
 /* Asks the pad to light its first player LED (wired pad, or the pad linked
  * to the wireless receiver). Does nothing when it cannot be sent right now. */
 void xo_usb_pad_led(void);
+/* The key at high speed (docs/USB.md). Every other device of the key's
+ * controller is let go of for an instant when the switch is made, and
+ * found again by the ordinary controller as if it had just been plugged
+ * in: the pad and the Wi-Fi module, when they are there, stop for a few
+ * seconds. With `shared_allowed` zero the switch is refused in that case
+ * (XO_FAST_SHARED) and nothing changes. Whatever goes wrong, the key comes
+ * back at ordinary speed by itself. */
+#define XO_SHARES_PAD 1u
+#define XO_SHARES_WIFI 2u
+#define XO_SHARES_OTHER 4u
+#define XO_SHARES_KEYBOARD 8u
+/* What else is on the key's controller: XO_SHARES_* bits; 0 without a key. */
+u32 xo_usb_storage_shares(void);
+enum {
+    XO_FAST_OK, XO_FAST_ALREADY, XO_FAST_NO_KEY, XO_FAST_SHARED, XO_FAST_START, XO_FAST_NO_DEVICE,
+    XO_FAST_NOT_A_KEY, XO_FAST_REFUSED
+};
+struct xo_usb_fast {
+    u32 controller;                     /* 0 or 1. */
+    u32 stage_code;                     /* What the step that failed returned. */
+    u32 plugs, fast_plugs;              /* Plugs of the controller; plugs with a high-speed device. */
+    u32 packet;                         /* Bytes of a packet of the key at high speed. */
+    u32 shares;                         /* XO_SHARES_* of the key's controller before the switch. */
+};
+u32 xo_usb_storage_fast(struct xo_usb_fast *report, u32 shared_allowed);
+u32 xo_usb_storage_is_fast(void);
+
 /* What the kernel learnt about the device on one port when it was plugged. */
-enum { XO_USB_NONE, XO_USB_UNKNOWN, XO_USB_PAD, XO_USB_PAD_RECEIVER, XO_USB_KEY };
+enum { XO_USB_NONE, XO_USB_UNKNOWN, XO_USB_PAD, XO_USB_PAD_RECEIVER, XO_USB_KEY, XO_USB_KEYBOARD };
 struct xo_usb_identity {
     u32 kind;                           /* XO_USB_*; XO_USB_NONE: nothing identified. */
     u32 vendor, product, device_class;
@@ -99,6 +136,8 @@ u32 xo_usb_storage_generation(void);
 u32 xo_usb_storage_blocks(void);
 /* Reads one 512-byte block. Returns 0 on success. */
 u32 xo_usb_storage_read(u32 block, u8 *out);
+/* `count` sectors in a row, 1 to XO_USB_RUN_SECTORS, with one command. */
+u32 xo_usb_storage_read_many(u32 number, u32 count, u8 *out);
 /* Writes one 512-byte block, then asks the key to commit it. Returns 0 on
  * success. Callers must have checked that the block belongs to a save file:
  * see kernel/save.c and xo_disk_write. */

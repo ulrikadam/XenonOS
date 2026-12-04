@@ -3,7 +3,7 @@
 void xo_screen_boot(u32 selftest_error, const struct xo_video_config *video,
                     u32 msr, u32 pir) {
     xo_console_color(XO_TITLE);
-    xo_console_puts("XENONOS M35\n\n");
+    xo_console_puts("XENONOS M97\n\n");
     xo_console_color(XO_WHITE);
     xo_console_puts("BONJOUR ! NOYAU DEMARRE\n");
     xo_console_color(selftest_error ? XO_RED : XO_GREEN);

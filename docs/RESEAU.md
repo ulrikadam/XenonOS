@@ -87,8 +87,13 @@ lui envoie rien. Elle sert à l'étude du module wifi ([WIFI.md](WIFI.md)).
 puis exécute la commande. Si la même commande numérotée arrive de nouveau, il
 répond `RECU n DEJA FAIT` et ne l'exécute pas une seconde fois. L'expéditeur
 peut donc répéter une commande jusqu'à voir l'accusé de réception, sans
-risquer d'appuyer deux fois sur un bouton. Le noyau ne retient que le
-dernier numéro.
+risquer d'appuyer deux fois sur un bouton. **Depuis M83, le noyau retient
+les seize derniers numéros** : jusqu'à M82 il ne retenait que le dernier, et
+le 3 décembre 2026 deux copies renvoyées par le PC, encore en attente dans
+une console occupée, sont arrivées après une commande plus récente et ont été
+exécutées une seconde fois (deux appuis de trop). Le PC renvoie aussi ses
+copies de plus en plus tard (0,6 puis 1 à 3 secondes), pour qu'il en attende
+moins.
 
 **Écrans privés (M20).** Quand l'écran montre le clavier de saisie ou la
 liste des réseaux wifi, `TEXTE` ne renvoie pas son contenu mais la ligne

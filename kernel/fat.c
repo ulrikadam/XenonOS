@@ -52,6 +52,8 @@ u32 xo_fat_mount(struct xo_fat *fs, xo_sector_read read) {
     if (!fs || !read) return XO_FAT_READ_ERROR;
     fs->read = read;
     fs->mounted = fs->fat_cached = fs->data_cached = 0;
+    fs->read_run = 0;
+    fs->walk_first = fs->walk_index = fs->walk_cluster = 0;
     u8 *b = fs->data_sector;
     u32 problem = XO_FAT_NO_PARTITION;
     if (read(0, b)) return XO_FAT_READ_ERROR;
@@ -198,7 +200,11 @@ u32 xo_fat_file_sector(struct xo_fat *fs, u32 cluster, u32 *lba) {
 }
 
 void xo_fat_forget(struct xo_fat *fs) {
-    if (fs) fs->data_cached = 0;
+    if (fs) fs->data_cached = fs->walk_cluster = 0;
+}
+
+void xo_fat_fast(struct xo_fat *fs, xo_sector_run run) {
+    if (fs) fs->read_run = run;
 }
 
 u32 xo_fat_read(struct xo_fat *fs, u32 cluster, u32 size, u32 offset,
@@ -211,32 +217,64 @@ u32 xo_fat_read(struct xo_fat *fs, u32 cluster, u32 size, u32 offset,
     if (!bytes) return XO_FAT_OK;
     if (!valid(fs, cluster)) return XO_FAT_BAD_CHAIN;
     u32 cluster_bytes = fs->sectors_per_cluster * XO_SECTOR_BYTES;
-    for (u32 guard = 0; offset >= cluster_bytes; ++guard) {
+    /* The cluster holding `offset`: from where the last read of this file
+     * stopped when that is not further on, else from the start. */
+    u32 first = cluster, wanted = offset / cluster_bytes, index = 0;
+    if (fs->walk_cluster && fs->walk_first == first && fs->walk_index <= wanted && valid(fs, fs->walk_cluster)) {
+        cluster = fs->walk_cluster;
+        index = fs->walk_index;
+    }
+    fs->walk_cluster = 0;
+    for (; index < wanted; ++index) {
         u32 next;
         u32 error = follow(fs, cluster, &next);
         if (error) return error;
-        if (!next || guard > fs->cluster_count) return XO_FAT_BAD_CHAIN;
+        if (!next || index > fs->cluster_count) return XO_FAT_BAD_CHAIN;
         cluster = next;
-        offset -= cluster_bytes;
     }
-    for (u32 guard = 0; *done < bytes; ++guard) {
-        const u8 *sector;
-        u32 error = cluster_sector(fs, cluster, offset / XO_SECTOR_BYTES, &sector);
-        if (error) return error;
-        u32 start = offset % XO_SECTOR_BYTES;
-        u32 chunk = XO_SECTOR_BYTES - start;
-        if (chunk > bytes - *done) chunk = bytes - *done;
-        for (u32 i = 0; i < chunk; ++i) out[*done + i] = sector[start + i];
-        *done += chunk;
-        offset += chunk;
-        if (*done < bytes && offset >= cluster_bytes) {
-            u32 next;
-            error = follow(fs, cluster, &next);
+    offset %= cluster_bytes;
+    while (*done < bytes) {
+        u32 start = offset % XO_SECTOR_BYTES, left = bytes - *done;
+        if (fs->read_run && !start && left >= XO_SECTOR_BYTES) {
+            /* Whole sectors: several with one request, straight to the
+             * caller, over the following clusters while they are next to
+             * each other on the volume. */
+            u32 count = fs->sectors_per_cluster - offset / XO_SECTOR_BYTES, want = left / XO_SECTOR_BYTES;
+            u32 lba = fs->data_lba + (cluster - 2u) * fs->sectors_per_cluster + offset / XO_SECTOR_BYTES;
+            if (want > XO_FAT_RUN) want = XO_FAT_RUN;
+            for (u32 last = cluster; count < want;) {
+                u32 next;
+                u32 error = follow(fs, last, &next);
+                if (error) return error;
+                if (next != last + 1u) break;
+                last = next;
+                count += fs->sectors_per_cluster;
+            }
+            if (count > want) count = want;
+            if (fs->read_run(lba, count, out + *done)) return XO_FAT_READ_ERROR;
+            *done += count * XO_SECTOR_BYTES;
+            offset += count * XO_SECTOR_BYTES;
+        } else {
+            const u8 *sector;
+            u32 error = cluster_sector(fs, cluster, offset / XO_SECTOR_BYTES, &sector);
             if (error) return error;
-            if (!next || guard > fs->cluster_count * fs->sectors_per_cluster) return XO_FAT_BAD_CHAIN;
+            u32 chunk = XO_SECTOR_BYTES - start;
+            if (chunk > left) chunk = left;
+            for (u32 i = 0; i < chunk; ++i) out[*done + i] = sector[start + i];
+            *done += chunk;
+            offset += chunk;
+        }
+        while (*done < bytes && offset >= cluster_bytes) {
+            u32 next;
+            u32 error = follow(fs, cluster, &next);
+            if (error) return error;
+            if (!next || ++index > fs->cluster_count) return XO_FAT_BAD_CHAIN;
             cluster = next;
-            offset = 0;
+            offset -= cluster_bytes;
         }
     }
+    fs->walk_first = first;                     /* Remembered for the read that follows. */
+    fs->walk_index = index;
+    fs->walk_cluster = cluster;
     return XO_FAT_OK;
 }

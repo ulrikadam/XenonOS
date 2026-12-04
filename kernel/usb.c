@@ -1,5 +1,6 @@
 #include "usb.h"
 #include "console.h"
+#include "ehci.h"
 
 /* USB host controllers: detection (M4), device identification and game pad
  * reports (M5). Polling only: every controller interrupt stays disabled.
@@ -78,8 +79,10 @@ static const u32 ohci_config[2] = {0xd0120000u, 0xd0128000u};
  * 1920 Wi-Fi module: message sent (64 bytes) and message received (64 bytes at +64)
  * 2048 Wi-Fi module data pipe: bulk IN and OUT EDs, 2 TDs each
  * 2176 Wi-Fi module data pipe: packet sent (64 bytes) and received (64 bytes at +64)
+ * 2304 keyboard: idle ED of its own periodic list (kernel only)
+ * 2432 keyboard ED and its 2 TDs       | 2560 two 64-byte keyboard report buffers
  */
-u8 xo_usb_pool[XO_USB_POOL_BYTES] __attribute__((aligned(256)));
+u8 xo_usb_pool[XO_USB_POOL_BYTES] __attribute__((aligned(4096)));
 enum {
     AT_HCCA = 0, AT_IDLE_ED = 256, AT_OUT_ED = 272, AT_OUT_TD = 288, AT_OUT_BUFFER = 320,
     AT_CONTROL_ED = 384, AT_CONTROL_TD = 400,
@@ -87,10 +90,19 @@ enum {
     AT_DATA = 768, AT_BULK_ED = 1024, AT_BULK_TD = 1056, AT_COMMAND = 1152,
     AT_STATUS = 1216, AT_SECTOR = 1280, AT_WIFI_ED = 1792, AT_WIFI_DATA = 1920,
     AT_WIFI2_ED = 2048, AT_WIFI2_DATA = 2176,
-    BLOCK_BYTES = 4096, LINE = 128, DATA_BYTES = 256
+    AT_KBD_IDLE = 2304, AT_KBD_ED = 2432, AT_KBD_TD = 2448, AT_KBD_BUFFER = 2560,
+    BLOCK_BYTES = 4096, LINE = 128, DATA_BYTES = 256,
+    /* After the two controllers' blocks: where a run of sectors of the key
+     * lands. It starts on a page and covers two, the most one transfer
+     * descriptor may span. */
+    AT_RUN = 8192, RUN_BYTES = 8192,
+    /* Then one page for the structures of the high-speed controller. */
+    AT_FAST = 16384, FAST_BYTES = 4096
 };
 _Static_assert(AT_BULK_TD == AT_BULK_ED + 32, "a bulk pipe is one line: 2 EDs then 4 TDs");
-_Static_assert(BLOCK_BYTES * 2 == XO_USB_POOL_BYTES, "pool layout");
+_Static_assert(BLOCK_BYTES * 2 == AT_RUN && AT_RUN + RUN_BYTES == AT_FAST && AT_FAST + FAST_BYTES == XO_USB_POOL_BYTES,
+               "pool layout");
+_Static_assert(XO_USB_RUN_SECTORS * XO_USB_SECTOR == RUN_BYTES, "a run fills its area");
 
 static struct {
     u32 running, ports, next_address;
@@ -117,6 +129,17 @@ static struct {
 
 struct target { u32 address, low_speed, packet_bytes; };
 
+/* One USB keyboard, read like the pad. Its endpoint hangs behind an idle ED
+ * of its own (AT_KBD_IDLE), which closes the periodic list for good: the
+ * pad's EDs point to it from the moment they are prepared, so that neither
+ * device's line is ever rewritten to link or unlink the other. */
+static struct {
+    u32 bound, controller, port, packet_bytes, tail, errors;
+    u8 held[6];                         /* Keys down in the last report. */
+    u32 queue[8][2], head, count;       /* Keys newly pressed: usage, modifiers. */
+    u32 last, modifiers;                /* The newest key still down, for the repeat. */
+} kbd;
+
 /* One read-only USB key (bulk-only transport, SCSI transparent commands). */
 static struct {
     u32 bound, ready, controller, port;
@@ -124,6 +147,9 @@ static struct {
     u32 endpoint[2];        /* [0] OUT, [1] IN endpoint numbers. */
     u32 tail[2];            /* Queue tail index of each bulk ED. */
     u32 tag, blocks, generation;
+    /* At high speed (include/ehci.h): the plug of the other controller,
+     * the packet size there, and the data toggle of each direction. */
+    u32 fast, fast_port, fast_packet, toggle[2];
 } disk;
 
 /* The command pipe of the internal Wi-Fi module, once opened by a probe. */
@@ -283,11 +309,16 @@ static u32 ohci_start(u32 index) {
     u8 *memory = block(index);
     for (u32 i = 0; i < BLOCK_BYTES; ++i) memory[i] = 0;
     put32(memory + AT_IDLE_ED, ED_SKIP);
+    /* The periodic list always ends with the keyboard's own idle ED: the
+     * pad's EDs are slipped in before it, never after. */
+    put32(memory + AT_KBD_IDLE, ED_SKIP);
+    put32(memory + AT_IDLE_ED + 12, bus(memory + AT_KBD_IDLE));
     for (u32 i = 0; i < 32u; ++i) put32(memory + AT_HCCA + i * 4u, bus(memory + AT_IDLE_ED));
     xo_dma_sync(memory, BLOCK_BYTES);
     hc[index].next_address = 1;
     hc[index].control = OHCI_OPERATIONAL | OHCI_PERIODIC;
     if (pad.bound && pad.controller == index) pad.bound = 0;
+    if (kbd.bound && kbd.controller == index) kbd.bound = 0;
     if (disk.bound && disk.controller == index) disk.bound = disk.ready = 0;
     if (wifi.open && wifi.controller == index) wifi.open = 0;
     xo_mmio_write32le(base + OHCI_INTDISABLE, 0xffffffffu);
@@ -337,6 +368,9 @@ static u32 ohci_start(u32 index) {
 u32 xo_usb_start(void) {
     u32 running = 0;
     diagnosed = 0;
+    /* The high-speed controllers are reset below: a key that was theirs
+     * is found again by the ordinary ones. */
+    if (disk.fast) disk.bound = disk.ready = disk.fast = 0;
     for (u32 i = 0; i < 2; ++i) {
         u32 result = ehci_reset(ehci_base[i]);
         xo_console_color(result == 1u ? XO_WHITE : XO_AMBER);
@@ -500,7 +534,7 @@ static void pad_arm(void) {
 
 static void pad_detach(void) {
     u8 *memory = block(pad.controller);
-    put32(memory + AT_IDLE_ED + 12, 0);
+    put32(memory + AT_IDLE_ED + 12, bus(memory + AT_KBD_IDLE));
     xo_dma_sync(memory + AT_IDLE_ED, LINE);
     xo_delay_ms(2);                          /* The controller leaves the ED. */
     pad.bound = 0;
@@ -534,19 +568,147 @@ static void pad_attach(u32 index, u32 port, const struct target *to, u32 endpoin
                | (to->low_speed ? 0x2000u : 0) | (packet << 16));
     put32(out + 4, bus(memory + AT_OUT_TD));
     put32(out + 8, bus(memory + AT_OUT_TD));
-    put32(out + 12, 0);
-    put32(ed + 12, out_endpoint ? bus(out) : 0);
+    put32(out + 12, bus(memory + AT_KBD_IDLE));
+    put32(ed + 12, out_endpoint ? bus(out) : bus(memory + AT_KBD_IDLE));
     pad.bound = 1;
     pad_arm();
     put32(memory + AT_IDLE_ED + 12, bus(ed));
     xo_dma_sync(memory + AT_IDLE_ED, LINE);
 }
 
+/* ---- USB keyboard ------------------------------------------------------ */
+
+/* First interrupt IN endpoint of a boot keyboard interface (class 03,
+ * subclass 01, protocol 01). */
+static u32 find_keyboard(const u8 *config, u32 length, u32 *endpoint, u32 *packet, u32 *interface) {
+    u32 match = 0;
+    for (u32 i = 0; i + 2u <= length;) {
+        u32 size = config[i], kind = config[i + 1];
+        if (size < 2u || i + size > length) break;
+        if (kind == 4u && size >= 9u) {
+            match = config[i + 5] == 0x03u && config[i + 6] == 0x01u && config[i + 7] == 0x01u;
+            *interface = config[i + 2];
+        } else if (kind == 5u && size >= 7u && match && (config[i + 3] & 3u) == 3u && (config[i + 2] & 0x80u)) {
+            *endpoint = config[i + 2] & 15u;
+            *packet = config[i + 4] | ((u32)config[i + 5] << 8);
+            return 1;
+        }
+        i += size;
+    }
+    return 0;
+}
+
+static void kbd_arm(void) {
+    u8 *memory = block(kbd.controller);
+    u8 *ed = memory + AT_KBD_ED, *td = memory + AT_KBD_TD;
+    u32 use = kbd.tail, next = kbd.tail ^ 1u;
+    u8 *buffer = memory + AT_KBD_BUFFER + use * 64u;
+    xo_dma_sync(buffer, 64);
+    td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), kbd.packet_bytes, bus(td + next * 16u));
+    put32(ed + 4, bus(td + next * 16u));
+    kbd.tail = next;
+    xo_dma_sync(ed, LINE);
+}
+
+static void kbd_detach(void) {
+    u8 *memory = block(kbd.controller);
+    put32(memory + AT_KBD_IDLE + 12, 0);
+    xo_dma_sync(memory + AT_KBD_IDLE, LINE);
+    xo_delay_ms(2);                          /* The controller leaves the ED. */
+    kbd.bound = kbd.count = kbd.last = kbd.modifiers = 0;
+}
+
+static void kbd_attach(u32 index, u32 port, const struct target *to, u32 endpoint, u32 packet) {
+    u8 *memory = block(index);
+    u8 *ed = memory + AT_KBD_ED, *td = memory + AT_KBD_TD;
+    kbd.controller = index;
+    kbd.port = port;
+    kbd.packet_bytes = packet > 8u ? 8u : packet;
+    kbd.tail = kbd.errors = kbd.head = kbd.count = kbd.last = kbd.modifiers = 0;
+    for (u32 i = 0; i < 6u; ++i) kbd.held[i] = 0;
+    put32(ed, to->address | (endpoint << 7) | ED_DIRECTION_IN
+              | (to->low_speed ? 0x2000u : 0) | (packet << 16));
+    put32(ed + 4, bus(td));
+    put32(ed + 8, bus(td));
+    put32(ed + 12, 0);
+    kbd.bound = 1;
+    kbd_arm();
+    put32(memory + AT_KBD_IDLE + 12, bus(ed));
+    xo_dma_sync(memory + AT_KBD_IDLE, LINE);
+}
+
+void xo_usb_poll_keyboard(void) {
+    if (!kbd.bound) return;
+    u8 *memory = block(kbd.controller);
+    u8 *ed = memory + AT_KBD_ED;
+    xo_dma_sync(ed, LINE);
+    u32 head = get32(ed + 8), tail = get32(ed + 4);
+    if (!(head & 1u) && (head & ~15u) != tail) return;                  /* Waiting. */
+    u32 used = kbd.tail ^ 1u;
+    u8 *td = memory + AT_KBD_TD + used * 16u;
+    u8 *buffer = memory + AT_KBD_BUFFER + used * 64u;
+    if (head & 1u) {
+        kbd.errors++;
+        put32(ed + 8, tail | (head & 2u));                              /* Halted: clear, keep the toggle. */
+    } else {
+        u32 current = get32(td + 4);
+        u32 bytes = current ? current - bus(buffer) : kbd.packet_bytes;
+        xo_dma_sync(buffer, 64);
+        /* A report: modifiers, a reserved byte, six keys down. Codes 0 to
+         * 3 mean "nothing" or "too many keys at once". */
+        if (bytes >= 8u && bytes <= 64u) {
+            for (u32 i = 2; i < 8u; ++i) {
+                u32 usage = buffer[i], before = 0;
+                if (usage < 4u) continue;
+                for (u32 k = 0; k < 6u; ++k) before |= kbd.held[k] == usage;
+                if (before || kbd.count >= 8u) continue;
+                u32 at = (kbd.head + kbd.count++) % 8u;
+                kbd.queue[at][0] = usage;
+                kbd.queue[at][1] = buffer[0];
+                kbd.last = usage;
+            }
+            u32 still = 0;
+            for (u32 k = 0; k < 6u; ++k) {
+                kbd.held[k] = buffer[2u + k];
+                still |= kbd.held[k] == kbd.last;
+            }
+            if (!still) kbd.last = 0;
+            kbd.modifiers = buffer[0];
+        }
+        for (u32 i = 0; i < 8u; ++i) buffer[i] = 0;                     /* What was typed does not stay. */
+    }
+    kbd_arm();
+}
+
+u32 xo_usb_key_take(u32 *usage, u32 *modifiers) {
+    if (!kbd.count || !usage || !modifiers) return 0;
+    *usage = kbd.queue[kbd.head][0];
+    *modifiers = kbd.queue[kbd.head][1];
+    kbd.queue[kbd.head][0] = kbd.queue[kbd.head][1] = 0;
+    kbd.head = (kbd.head + 1u) % 8u;
+    kbd.count--;
+    return 1;
+}
+
+u32 xo_usb_keyboard(void) { return kbd.bound; }
+
+u32 xo_usb_key_held(u32 *modifiers) {
+    if (!kbd.bound || !kbd.last) return 0;
+    if (modifiers) *modifiers = kbd.modifiers;
+    return kbd.last;
+}
+
 /* ---- USB storage, read-only ------------------------------------------- */
 
 /* First storage interface (class 08, SCSI 06, bulk-only 50) with both bulk
- * endpoints of at most 64 bytes, as any full-speed key reports. */
+ * endpoints of at most `largest` bytes: 64 as any full-speed key reports,
+ * 512 at high speed. */
+static u32 find_storage_sized(const u8 *config, u32 length, u32 *in, u32 *out, u32 *packet, u32 largest);
 static u32 find_storage(const u8 *config, u32 length, u32 *in, u32 *out, u32 *packet) {
+    return find_storage_sized(config, length, in, out, packet, 64);
+}
+
+static u32 find_storage_sized(const u8 *config, u32 length, u32 *in, u32 *out, u32 *packet, u32 largest) {
     u32 match = 0;
     *in = *out = *packet = 0;
     for (u32 i = 0; i + 2u <= length;) {
@@ -558,7 +720,7 @@ static u32 find_storage(const u8 *config, u32 length, u32 *in, u32 *out, u32 *pa
             match = config[i + 5] == 0x08u && config[i + 6] == 0x06u && config[i + 7] == 0x50u;
         } else if (kind == 5u && size >= 7u && match && (config[i + 3] & 3u) == 2u) {
             u32 bytes = config[i + 4] | ((u32)config[i + 5] << 8);
-            if (bytes && bytes <= 64u) {
+            if (bytes && bytes <= largest) {
                 *packet = bytes;
                 if (config[i + 2] & 0x80u) { if (!*in) *in = config[i + 2] & 15u; }
                 else if (!*out) *out = config[i + 2] & 15u;
@@ -618,13 +780,21 @@ static u32 bulk_on(u32 controller, u32 at, u32 *tails, u32 in, u8 *buffer, u32 l
     return 1;
 }
 
-/* The same on the key. */
+/* The same on the key, through whichever controller has it. */
 static u32 bulk(u32 in, u8 *buffer, u32 length, u32 *actual, u32 limit_ms) {
+    if (disk.fast)
+        return xo_ehci_bulk(disk.fast_port, disk.to.address, disk.endpoint[in], in, disk.fast_packet, buffer,
+                            bus(buffer), length, actual, limit_ms, &disk.toggle[in]);
     return bulk_on(disk.controller, AT_BULK_ED, disk.tail, in, buffer, length, actual, limit_ms);
 }
 
 /* After a stall: the standard request, then data toggle back to DATA0. */
 static void clear_halt(u32 in) {
+    if (disk.fast) {
+        xo_ehci_control(disk.fast_port, disk.to.address, 0x02, 1, 0, disk.endpoint[in] | (in ? 0x80u : 0), 0, 0, 0);
+        disk.toggle[in] = 0;
+        return;
+    }
     u8 *memory = block(disk.controller);
     u8 *ed = memory + AT_BULK_ED + (in ? 0u : 16u);
     control(disk.controller, &disk.to, 0x02, 1, 0, disk.endpoint[in] | (in ? 0x80u : 0), 0, 0, 0);
@@ -634,14 +804,15 @@ static void clear_halt(u32 in) {
 }
 
 /* One SCSI command. With `out` zero the data comes from the key and lands at
- * AT_SECTOR; otherwise the `length` bytes already at AT_SECTOR are sent.
+ * `area` (inside the pool, `room` bytes); otherwise the `length` bytes
+ * already there are sent.
  * Returns 0 = done, 1 = the key refused the command, other = link failure. */
-static u32 scsi_transfer(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out) {
+static u32 scsi_at(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out, u8 *area, u32 room) {
     u8 *memory = block(disk.controller);
     u8 *cbw = memory + AT_COMMAND, *csw = memory + AT_STATUS;
     u32 got = 0, code;
     if (actual) *actual = 0;
-    if (length > XO_USB_SECTOR || command_bytes > 16u) return 2;
+    if (length > room || command_bytes > 16u) return 2;
     for (u32 i = 0; i < 31u; ++i) cbw[i] = 0;
     put32(cbw, 0x43425355u);                 /* "USBC" */
     put32(cbw + 4, ++disk.tag);
@@ -653,7 +824,7 @@ static u32 scsi_transfer(const u8 *command, u32 command_bytes, u32 length, u32 *
     if (code == 0x104u) clear_halt(0);
     if (code) return 0x200u | (code & 0xffu);
     if (length) {
-        code = bulk(out ? 0u : 1u, memory + AT_SECTOR, length, &got, 5000);
+        code = bulk(out ? 0u : 1u, area, length, &got, 5000);
         if (code == 0x104u) clear_halt(out ? 0u : 1u);   /* Refused: the status follows. */
         else if (code) return 0x300u | (code & 0xffu);
     }
@@ -671,6 +842,10 @@ static u32 scsi_transfer(const u8 *command, u32 command_bytes, u32 length, u32 *
     return csw[12];
 }
 
+static u32 scsi_transfer(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out) {
+    return scsi_at(command, command_bytes, length, actual, out, block(disk.controller) + AT_SECTOR, XO_USB_SECTOR);
+}
+
 static u32 scsi(const u8 *command, u32 command_bytes, u32 length, u32 *actual) {
     return scsi_transfer(command, command_bytes, length, actual, 0);
 }
@@ -682,13 +857,21 @@ static void sense(void) {
 
 static void storage_detach(void) {
     u32 index = disk.controller;
-    /* The whole bulk list stops below: the Wi-Fi pipe, if any, goes with it
-     * and is opened again by the next probe. */
-    if (wifi.open && wifi.controller == index) wifi.open = 0;
+    u8 *memory = block(index);
     disk.bound = disk.ready = 0;
+    /* The list is stopped while it is changed. */
     hc[index].control &= ~OHCI_BULK_LIST;
     xo_mmio_write32le(ohci_base[index] + OHCI_CONTROL, hc[index].control);
     xo_delay_ms(2);
+    if (wifi.open && wifi.controller == index) {
+        /* The Wi-Fi pipes came after the key's endpoints: the list now
+         * starts at them, and the connection does not notice (until M43 the
+         * whole list stopped here, and unplugging the key cut the Wi-Fi). */
+        xo_mmio_write32le(ohci_base[index] + OHCI_BULKHEAD, bus(memory + AT_WIFI_ED));
+        xo_mmio_write32le(ohci_base[index] + OHCI_BULKCURRENT, 0);
+        hc[index].control |= OHCI_BULK_LIST;
+        xo_mmio_write32le(ohci_base[index] + OHCI_CONTROL, hc[index].control);
+    }
 }
 
 /* Returns 0 when the key answers and has 512-byte blocks. */
@@ -740,7 +923,15 @@ static void storage_attach(u32 index, u32 port, const struct target *to,
                            u32 in, u32 out, u32 packet) {
     u8 *memory = block(index);
     u8 *ed = memory + AT_BULK_ED, *td = memory + AT_BULK_TD;
-    if (wifi.open && wifi.controller == index) wifi_close();    /* The list is rebuilt below. */
+    /* The Wi-Fi pipes, when they are open on this controller, stay in the
+     * list, after the key's endpoints: the list is stopped while it is
+     * rebuilt. */
+    u32 keep = wifi.open && wifi.controller == index;
+    if (keep) {
+        hc[index].control &= ~OHCI_BULK_LIST;
+        xo_mmio_write32le(ohci_base[index] + OHCI_CONTROL, hc[index].control);
+        xo_delay_ms(2);
+    }
     disk.controller = index;
     disk.port = port;
     disk.to.address = to->address;
@@ -757,7 +948,7 @@ static void storage_attach(u32 index, u32 port, const struct target *to,
     put32(ed + 16, to->address | (out << 7) | ED_DIRECTION_OUT | (packet << 16));
     put32(ed + 20, bus(td + 32));
     put32(ed + 24, bus(td + 32));
-    put32(ed + 28, 0);
+    put32(ed + 28, keep ? bus(memory + AT_WIFI_ED) : 0);
     xo_dma_sync(memory + AT_BULK_ED, LINE);
     xo_mmio_write32le(ohci_base[index] + OHCI_BULKHEAD, bus(ed));
     xo_mmio_write32le(ohci_base[index] + OHCI_BULKCURRENT, 0);
@@ -1068,6 +1259,23 @@ u32 xo_usb_storage_read(u32 number, u8 *out) {
     return 0;
 }
 
+u32 xo_usb_storage_read_many(u32 number, u32 count, u8 *out) {
+    if (!disk.ready || !out || !count || count > XO_USB_RUN_SECTORS || number >= disk.blocks
+        || count > disk.blocks - number) return 1;
+    u8 read10[10] = {0x28, 0, (u8)(number >> 24), (u8)(number >> 16), (u8)(number >> 8),
+                     (u8)number, 0, 0, (u8)count, 0};
+    u8 *area = xo_usb_pool + AT_RUN;
+    u32 bytes = count * XO_USB_SECTOR, got = 0;
+    u32 code = scsi_at(read10, 10, bytes, &got, 0, area, RUN_BYTES);
+    if (code == 1u) {                        /* Refused once: ask why, retry. */
+        sense();
+        code = scsi_at(read10, 10, bytes, &got, 0, area, RUN_BYTES);
+    }
+    if (code || got != bytes) return code ? code : 2u;
+    for (u32 i = 0; i < bytes; ++i) out[i] = area[i];
+    return 0;
+}
+
 u32 xo_usb_storage_write(u32 number, const u8 *data) {
     if (!disk.ready || !data || number >= disk.blocks) return 1;
     u8 write10[10] = {0x2a, 0, (u8)(number >> 24), (u8)(number >> 16), (u8)(number >> 8),
@@ -1158,6 +1366,8 @@ static void failure(const char *step, u32 code) {
     xo_console_color(XO_WHITE);
 }
 
+static void pad_ask(void);
+
 /* Resets the port, gives the device an address and reads who it is. */
 static void enumerate(u32 index, u32 port, u32 low_speed) {
     u8 data[DATA_BYTES];
@@ -1203,6 +1413,22 @@ static void enumerate(u32 index, u32 port, u32 low_speed) {
     hc[index].raw_config_bytes[port] = got < XO_USB_CONFIG_KEPT ? got : XO_USB_CONFIG_KEPT;
     for (u32 i = 0; i < hc[index].raw_config_bytes[port]; ++i) hc[index].raw_config[port][i] = data[i];
     u32 endpoint = 0, packet = 0, wireless = 0, out_endpoint = 0;
+    u32 interface = 0;
+    if (!kbd.bound && find_keyboard(data, got, &endpoint, &packet, &interface)) {
+        code = control(index, &to, 0x00, 9, configuration, 0, 0, 0, 0);
+        if (code) { failure("ACTIVATION", code); return; }
+        /* The simple report of 8 bytes, and only when a key changes. Some
+         * keyboards refuse one or the other and work all the same. */
+        control(index, &to, 0x21, 0x0b, 0, interface, 0, 0, 0);
+        control(index, &to, 0x21, 0x0a, 0, interface, 0, 0, 0);
+        if (!packet || packet > 64u) { failure("TAILLE DE PAQUET", packet); return; }
+        hc[index].device[port].kind = XO_USB_KEYBOARD;
+        xo_console_color(XO_GREEN);
+        xo_console_puts("  CLAVIER USB\n");
+        xo_console_color(XO_WHITE);
+        kbd_attach(index, port, &to, endpoint, packet);
+        return;
+    }
     if (!find_pad(data, got, &endpoint, &packet, &wireless, &out_endpoint)) {
         u32 in = 0, out = 0;
         if (disk.bound || !find_storage(data, got, &in, &out, &packet)) return;
@@ -1231,6 +1457,7 @@ static void enumerate(u32 index, u32 port, u32 low_speed) {
     if (code) { failure("ACTIVATION", code); return; }
     pad_attach(index, port, &to, endpoint, packet, wireless, out_endpoint);
     if (!wireless) xo_usb_pad_led();
+    else pad_ask();
 }
 
 /* Sends one short packet to the pad. The idle line holding the OUT endpoint
@@ -1255,6 +1482,15 @@ static void pad_send(const u8 *bytes, u32 count) {
     xo_dma_sync(memory + AT_IDLE_ED, LINE);
 }
 
+/* Asks a wireless receiver who is there, as libxenon's usbctrl_poll does
+ * each time it takes a receiver ("works as a poll"). Without it a pad that
+ * was already linked is not announced again: seen on the console when the
+ * receiver was found a second time, the pad stayed "waiting" (M43B, M45). */
+static void pad_ask(void) {
+    static const u8 poll[12] = {0x00, 0x00, 0x00, 0x40};
+    if (pad.wireless) pad_send(poll, sizeof(poll));
+}
+
 /* LED commands as sent by libxenon usbctrl.c for the first player. */
 void xo_usb_pad_led(void) {
     static const u8 wired[3] = {0x01, 0x03, 0x02};
@@ -1263,7 +1499,162 @@ void xo_usb_pad_led(void) {
     else pad_send(wired, sizeof(wired));
 }
 
+/* ---- the key at high speed (include/ehci.h, docs/USB.md) ---- */
+
+u32 xo_usb_storage_is_fast(void) { return disk.bound && disk.fast; }
+
+/* Back to how it was before the switch: the high-speed controller is
+ * reset, every plug returns to the ordinary one, and the next poll finds
+ * the key there as if it had just been plugged in. */
+static void fast_drop(void) {
+    disk.bound = disk.ready = disk.fast = 0;
+    xo_ehci_stop();
+}
+
+u32 xo_usb_storage_shares(void) {
+    u32 shares = 0;
+    if (!disk.bound || disk.fast) return 0;
+    u32 index = disk.controller;
+    for (u32 p = 0; p < hc[index].ports; ++p) {
+        const struct xo_usb_identity *d = &hc[index].device[p];
+        if (!hc[index].seen[p] || d->kind == XO_USB_KEY) continue;
+        if (d->kind == XO_USB_PAD || d->kind == XO_USB_PAD_RECEIVER) shares |= XO_SHARES_PAD;
+        else if (d->kind == XO_USB_KEYBOARD) shares |= XO_SHARES_KEYBOARD;
+        else if (d->vendor == WIFI_VENDOR && d->product == WIFI_PRODUCT) shares |= XO_SHARES_WIFI;
+        else shares |= XO_SHARES_OTHER;
+    }
+    if (pad.bound && pad.controller == index) shares |= XO_SHARES_PAD;
+    if (wifi.open && wifi.controller == index) shares |= XO_SHARES_WIFI;
+    return shares;
+}
+
+u32 xo_usb_storage_fast(struct xo_usb_fast *report, u32 shared_allowed) {
+    u8 data[DATA_BYTES];
+    struct xo_usb_fast unused;
+    if (!report) report = &unused;
+    report->controller = report->stage_code = report->plugs = report->fast_plugs = report->packet = 0;
+    report->shares = 0;
+    if (disk.bound && disk.fast) return XO_FAST_ALREADY;
+    if (!disk.bound || !disk.ready) return XO_FAST_NO_KEY;
+    u32 index = disk.controller;
+    report->controller = index;
+    report->shares = xo_usb_storage_shares();
+    /* Taking the controller unplugs everything on it for an instant. A
+     * keyboard comes back by itself and nobody notices; for anything else
+     * the caller must have said that it accepts the interruption. */
+    if ((report->shares & ~XO_SHARES_KEYBOARD) && !shared_allowed) return XO_FAST_SHARED;
+    /* Looked at before anything is undone: a controller that is not as
+     * expected leaves the key exactly as it is. */
+    u32 code = xo_ehci_check(index);
+    if (code) {
+        report->stage_code = code;
+        return XO_FAST_START;
+    }
+    /* Everything on this controller is let go of properly before its
+     * plugs change hands. Whatever happens below, the ordinary controller
+     * must then look at every plug afresh: a device is either gone to the
+     * other controller, or there to be found again as if just plugged in. */
+    if (pad.bound && pad.controller == index) pad_detach();
+    if (kbd.bound && kbd.controller == index) kbd_detach();
+    if (wifi.open && wifi.controller == index) wifi_close();
+    storage_detach();
+    for (u32 p = 0; p < hc[index].ports; ++p) {
+        hc[index].seen[p] = 0;
+        hc[index].device[p].kind = XO_USB_NONE;
+    }
+    code = xo_ehci_start(index, xo_usb_pool + AT_FAST, bus(xo_usb_pool + AT_FAST));
+    if (code) {
+        report->stage_code = code;
+        xo_ehci_stop();
+        return XO_FAST_START;
+    }
+    report->plugs = xo_ehci_ports();
+    u32 found = 0, failure_kind = XO_FAST_NO_DEVICE;
+    for (u32 port = 0; port < xo_ehci_ports(); ++port) {
+        u32 got = 0, in = 0, out = 0, packet = 0;
+        if (xo_ehci_port(port) != XO_EHCI_PORT_FAST) continue;
+        report->fast_plugs++;
+        if (found) {                            /* One key is enough. */
+            xo_ehci_release(port);
+            continue;
+        }
+        /* Who it is, as on the ordinary controller: descriptor at address
+         * 0 (three tries, as libxenon does), an address, the configuration. */
+        xo_delay_ms(50);
+        for (u32 attempt = 0; attempt < 3u; ++attempt) {
+            code = xo_ehci_control(port, 0, 0x80, 6, 0x0100, 0, data, 18, &got);
+            if (!code && got >= 18u) break;
+            if (!code) code = XO_EHCI_ERROR;
+            xo_delay_ms(100);
+        }
+        if (!code) {
+            xo_delay_ms(50);
+            code = xo_ehci_control(port, 0, 0x00, 5, 1, 0, 0, 0, 0);
+        }
+        if (!code) {
+            xo_delay_ms(5);
+            code = xo_ehci_control(port, 1, 0x80, 6, 0x0200, 0, data, 9, &got);
+            if (!code && got < 9u) code = XO_EHCI_ERROR;
+        }
+        u32 total = 0, configuration = 0;
+        if (!code) {
+            total = data[2] | ((u32)data[3] << 8);
+            configuration = data[5];
+            if (total > DATA_BYTES) total = DATA_BYTES;
+            code = xo_ehci_control(port, 1, 0x80, 6, 0x0200, 0, data, total, &got);
+        }
+        if (code) {
+            report->stage_code = code;
+            failure_kind = XO_FAST_REFUSED;
+            xo_ehci_release(port);
+            continue;
+        }
+        if (!find_storage_sized(data, got, &in, &out, &packet, 512)) {
+            failure_kind = XO_FAST_NOT_A_KEY;   /* A high-speed device that is not a key: the ordinary controller's. */
+            xo_ehci_release(port);
+            continue;
+        }
+        code = xo_ehci_control(port, 1, 0x00, 9, configuration, 0, 0, 0, 0);
+        if (code) {
+            report->stage_code = code;
+            failure_kind = XO_FAST_REFUSED;
+            xo_ehci_release(port);
+            continue;
+        }
+        found = 1;
+        disk.controller = index;
+        disk.fast_port = port;
+        disk.fast_packet = packet;
+        disk.to.address = 1;
+        disk.to.low_speed = 0;
+        disk.to.packet_bytes = 64;
+        disk.endpoint[0] = out;
+        disk.endpoint[1] = in;
+        disk.toggle[0] = disk.toggle[1] = 0;
+        report->packet = packet;
+    }
+    if (!found) {
+        fast_drop();
+        return failure_kind;
+    }
+    disk.fast = disk.bound = 1;
+    disk.ready = 0;
+    code = storage_start();
+    if (code) {
+        report->stage_code = code;
+        fast_drop();
+        return XO_FAST_REFUSED;
+    }
+    return XO_FAST_OK;
+}
+
 void xo_usb_poll(void) {
+    if (disk.bound && disk.fast && !xo_ehci_connected(disk.fast_port)) {
+        fast_drop();
+        xo_console_color(XO_AMBER);
+        xo_console_puts("CLE USB DEBRANCHEE\n");
+        xo_console_color(XO_WHITE);
+    }
     for (u32 i = 0; i < 2; ++i) {
         if (!hc[i].running) continue;
         if (hc[i].pci_countdown && !--hc[i].pci_countdown) pci_check(i);
@@ -1277,12 +1668,17 @@ void xo_usb_poll(void) {
             /* A quick unplug and replug between two polls still counts. */
             u32 replaced = state && hc[i].seen[p] && (status & PORT_CONNECT_CHANGE);
             if (state == hc[i].seen[p] && !replaced) continue;
-            if (hc[i].seen[p] && disk.bound && disk.controller == i && disk.port == p) {
+            if (hc[i].seen[p] && disk.bound && !disk.fast && disk.controller == i && disk.port == p) {
                 storage_detach();
                 xo_console_color(XO_AMBER);
                 xo_console_puts("CLE USB DEBRANCHEE\n");
             }
             if (hc[i].seen[p] && wifi.open && wifi.controller == i && wifi.port == p) wifi_close();
+            if (hc[i].seen[p] && kbd.bound && kbd.controller == i && kbd.port == p) {
+                kbd_detach();
+                xo_console_color(XO_AMBER);
+                xo_console_puts("CLAVIER DEBRANCHE\n");
+            }
             if (hc[i].seen[p] && pad.bound && pad.controller == i && pad.port == p) {
                 pad_detach();
                 xo_console_color(XO_AMBER);

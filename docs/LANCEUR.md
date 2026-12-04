@@ -12,14 +12,14 @@ une photo d'une console ; l'adresse et la température y sont inventées.*
 
 - **En haut** : le nom du système, puis la version, l'état du wifi et la
   température du processeur (relevée toutes les cinq secondes).
-- **Au milieu** : douze cases, une par entrée du menu, chacune avec un
+- **Au milieu** : treize cases depuis M36 (douze en M34), une par entrée du menu, chacune avec un
   pictogramme et son nom. La case choisie est en bleu vif, bordée de blanc.
 - **En bas** : le dernier message du noyau (« WIFI : RECONNECTE… »,
   « MANETTE CONNECTEE »…), et le rappel des boutons.
 
 ## Se déplacer
 
-Les cases sont rangées **par colonnes de trois** :
+Les cases sont rangées **par colonnes de trois** (cinq colonnes depuis M36) :
 
 - **haut / bas** (croix ou stick gauche) : case précédente ou suivante,
   dans l'ordre du menu ; en bas d'une colonne, on passe en haut de la
@@ -81,14 +81,108 @@ Comment c'est fait :
   attend qu'il soit relâché.
 
 Limites : le volet n'existe que pour un programme lancé sur un autre fil
-(le cas normal) ; pas depuis le lanceur ni depuis les pages de texte. Un
+(le cas normal), et dans le menu seulement quand un programme attend
+(ci-dessous). Un
 programme qui ne demande jamais rien au noyau continue de calculer derrière
 le volet ; « Arrêter » retombe alors sur l'abandon après trois secondes
 décrit dans [COEURS.md](COEURS.md).
 
+## Garder un programme ouvert, en lancer un autre (M67)
+
+Demandé par l'utilisateur le 2 décembre 2026 (« Oui, partie 2 ») : la
+deuxième partie de l'étape 7 de [PROTECTION.md](PROTECTION.md).
+
+- Le volet a un choix de plus : **Garder ouvert, revenir au menu**. Le
+  programme attend à sa prochaine demande. Le noyau met de côté son image
+  et son texte, coupe son son, et l'explorateur affiche « LE PROGRAMME
+  RESTE OUVERT ET ATTEND ».
+- Dans le menu, le **bouton guide** ouvre alors un volet : **Revenir au
+  programme**, qui le retrouve tel qu'il l'avait laissé, ou **Arrêter le
+  programme**. B ou guide ferme le volet. Il ne s'ouvre pas pendant que
+  l'on tape au clavier.
+- Pendant qu'il attend, un **deuxième programme** peut être lancé. Son
+  volet propose **Passer à l'autre programme** : celui-ci attend à son
+  tour, et l'autre revient tel qu'il était.
+
+Seul le programme **devant** a l'écran, la manette et le son. En M67 et
+M68, le noyau ne répondait qu'à lui : celui de derrière s'arrêtait à sa
+prochaine demande. Depuis M69, il continue tant qu'il ne demande que ce qui
+ne touche ni l'écran, ni la manette, ni le son (ci-dessous).
+
+Limites :
+
+- deux programmes au plus, un seul en attente ;
+- un programme **à tous les droits** ne peut ni attendre ni tourner à côté
+  d'un autre. S'il est choisi pendant qu'un autre est ouvert, il n'est pas
+  lancé, et l'explorateur dit pourquoi ;
+- un programme qui fait dessiner la **3D** par la puce ne peut pas attendre
+  (le choix n'apparaît pas) : rien ne saurait mettre ce dessin de côté ;
+- il ne lit ses fichiers que sur le **support d'où il a été lancé**, et sa
+  sauvegarde que sur la clé d'où il vient. Si l'on change de support, ou
+  si la clé est débranchée puis rebranchée, ses lectures échouent et sa
+  sauvegarde est refusée. C'est le cas aussi quand la clé passe en haute
+  vitesse ;
+- deux programmes ne partagent jamais un cœur. Un programme qui occupe les
+  quatre fils (TACHES avec trois tâches) n'en laisse aucun : le deuxième
+  n'est pas lancé, faute de fil libre ;
+- s'il ne reste pas assez de mémoire pour garder son écran, il reste devant
+  (une ligne part dans le journal) ;
+- un programme en attente qui finit tout seul : son résultat s'affiche
+  quand on y revient.
+
+## Le programme de derrière continue (M69)
+
+Demandé par l'utilisateur le 2 décembre 2026 : la troisième partie de
+l'étape 7 de [PROTECTION.md](PROTECTION.md).
+
+Celui qui attend derrière le menu, ou derrière l'autre programme, reçoit
+encore une réponse pour l'heure, une attente, ses fichiers, sa sauvegarde
+et sa mémoire. Il ne voit rien et ne touche à rien de ce qui se voit ou
+s'entend : pour le texte, le dessin, la manette, le son, la 3D ou une image
+à décoder, il attend d'être revenu devant. Le noyau lui répond une fois par
+tour, après celui de devant.
+
+Le programme **CHRONO** le montre : A lance soixante secondes de travail ;
+garde-le ouvert pendant ce temps, reviens après une minute, et le résultat
+est déjà là ([PROGRAMMES.md](PROGRAMMES.md)).
+
+## Toutes les pages dans le même style (M37)
+
+![Une page habillée (simulation sur PC)](images/page.png)
+
+*Simulation sur PC.*
+
+Jusqu'à M36 seul le menu principal était graphique ; l'explorateur, les
+pages wifi, le clavier, les essais et le texte des programmes restaient du
+texte blanc sur fond bleu. Depuis M37 **toutes les pages ont le style du
+lanceur** : une barre derrière le titre, une bande derrière la ligne
+d'état, et la ligne choisie (celle qui commence par « > ») sur une bande
+bleu vif.
+
+Le moyen est volontairement modeste. Réécrire chaque page en graphique
+aurait coûté des centaines de lignes par page et autant de risques. À la
+place, un seul module, `kernel/skin.c` (environ 70 lignes), **redessine le
+texte de l'écran de texte, caractère par caractère, aux mêmes places, avec
+les couleurs et les bandes du lanceur**. Les pages ne savent pas qu'elles
+sont habillées :
+
+- leur contenu et leurs boutons ne changent pas ;
+- l'écran de texte existe toujours dessous : c'est lui que lit `TEXTE`, et
+  les tests des pages passent sans modification ;
+- seules les lignes qui ont changé sont redessinées.
+
+En conséquence, une fois le menu affiché, l'écran de texte n'est plus
+jamais montré tel quel : tout ce qui se voit passe par l'image cachée de
+M30. Un programme qui demande l'image pour dessiner (`gfx_start`) en
+devient le propriétaire ; le noyau redessine sa page quand il la rend.
+
+Limite assumée : c'est du texte habillé, pas une interface dessinée. Pas
+d'icônes dans l'explorateur, pas d'animation.
+
 ## Ce que ce n'est pas encore
 
-- Les pages ouvertes depuis les cases restent en texte.
+- Les pages ouvertes depuis les cases sont du texte habillé (M37), pas des
+  pages dessinées une à une.
 - Un essai qui écrivait plusieurs lignes sous l'ancien menu (« ESSAI DU
   MODULE WIFI », « ESSAI DU SON ») n'en montre plus que la dernière dans la
   bande du bas. Le journal réseau les garde toutes.

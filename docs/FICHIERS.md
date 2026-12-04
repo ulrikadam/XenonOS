@@ -78,3 +78,24 @@ octets non imprimables étant remplacés par des points.
 - Une seule clé, la première reconnue ; pas de concentrateur USB.
 - Blocs de 512 octets uniquement ; clés de plus de 2 To non prévues.
 - Pas encore de chargement de programme ni d'image : seulement la lecture.
+
+## Lire un texte page par page (M38)
+
+Avant M38 l'explorateur ne montrait que les 600 premiers octets d'un
+fichier. Depuis, tout fichier qui n'est ni un programme, ni une image, ni
+un son s'ouvre dans un lecteur :
+
+- **bas**, droite, RB ou A : page suivante ; **haut**, gauche ou LB : page
+  précédente ; B : retour à la liste ;
+- les lignes trop longues sont coupées **entre deux mots** ;
+- les lettres accentuées sont lues dans les deux écritures courantes : un
+  octet par lettre (ISO 8859-1, Windows) ou UTF-8. Les guillemets
+  courbes, tirets longs, points de suspension et le signe euro, que la
+  police n'a pas, deviennent `'`, `"`, `-`, `.` et `E` ; tout autre signe
+  inconnu devient un point ;
+- le fichier n'est pas chargé en entier : 16 Ko sont lus pour chaque
+  page, et le début de chaque page vue est retenu (2 048 pages au plus).
+
+Ce n'est qu'un lecteur de texte brut : un PDF, un document Word ou une
+page web s'ouvrent, mais montrent leur contenu tel qu'il est rangé, donc
+surtout des signes sans suite.

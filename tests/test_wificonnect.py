@@ -331,6 +331,39 @@ class ConnectTests(unittest.TestCase):
         # In: the host's ARP question and two datagrams. Out: the ARP answer and three log frames (two lines).
         self.assertEqual(list(counters), [3, 4, 0, 0, 2])
 
+    # ---- a module that stops taking packets (M93)
+    LOG_SEND_MS, MISSES_MOST = 200, 5                       # As kernel/wifiscan.c.
+
+    def test_a_module_that_stops_taking_packets(self):
+        module = self.online()
+        module.deaf_data = True                             # Seen on the console: the key at the front, copying.
+        start = self.sim.time
+        for index in range(8):
+            self.lib.xo_netlog_line(b"LIGNE %d" % index)
+            self.lib.xo_wifi_log()
+        self.assertEqual(self.lib.xo_wifi_online(), 0)
+        # Five sends of a fifth of a second at most, then nothing: until M92, a second a send, for ever.
+        self.assertLessEqual(self.sim.time - start, self.MISSES_MOST * (self.LOG_SEND_MS + 3))
+        self.assertIn("WIFI : LIAISON PERDUE (ENVOIS SANS REPONSE)", self.log())
+        later = self.sim.time
+        self.lib.xo_netlog_line(b"APRES")
+        self.lib.xo_wifi_log()
+        self.assertEqual(self.sim.time, later)              # Nothing tried any more.
+
+    def test_a_few_misses_do_not_cut_the_link(self):
+        module = self.online()
+        for deaf, lines in ((True, self.MISSES_MOST - 1), (False, 1), (True, self.MISSES_MOST - 1)):
+            module.deaf_data = deaf
+            for index in range(lines):
+                self.lib.xo_netlog_line(b"LIGNE %d" % index)
+                self.lib.xo_wifi_log()
+                self.log()
+        self.assertEqual(self.lib.xo_wifi_online(), 1)      # A send that goes through starts the count again.
+        module.deaf_data = False
+        self.ping(module, 1)
+        self.serve(20)
+        self.assertEqual(len(module.ping_replies), 1)
+
     def test_disconnecting(self):
         module = self.online()
         self.lib.xo_wifi_disconnect()

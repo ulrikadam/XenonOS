@@ -8,6 +8,9 @@
 
 /* Reads one 512-byte sector; returns 0 on success. */
 typedef u32 (*xo_sector_read)(u32 lba, u8 *out);
+/* Reads `count` sectors in a row, 1 to XO_FAT_RUN; returns 0 on success. */
+typedef u32 (*xo_sector_run)(u32 lba, u32 count, u8 *out);
+#define XO_FAT_RUN 16u
 
 enum {
     XO_FAT_OK, XO_FAT_READ_ERROR, XO_FAT_NO_PARTITION, XO_FAT_NOT_FAT32,
@@ -32,6 +35,10 @@ struct xo_fat {
     u32 fat_cached, data_cached;        /* LBA held in each buffer; 0 = none. */
     u8 fat_sector[XO_SECTOR_BYTES];
     u8 data_sector[XO_SECTOR_BYTES];
+    xo_sector_run read_run;             /* 0: one sector at a time. */
+    /* Where the last read stopped in a file's chain of clusters, so that
+     * reading on does not walk the chain from its start again. */
+    u32 walk_first, walk_index, walk_cluster;
 };
 
 struct xo_fat_entry {
@@ -45,6 +52,9 @@ struct xo_fat_entry {
 /* Finds a FAT32 volume: directly at sector 0, or in the first FAT32
  * partition of an MBR. Returns an XO_FAT_* code. */
 u32 xo_fat_mount(struct xo_fat *, xo_sector_read read);
+/* After a mount: lets whole sectors of a file be read several at a time,
+ * straight into the caller's memory. */
+void xo_fat_fast(struct xo_fat *, xo_sector_run run);
 /* Lists a folder, skipping the first `skip` entries; "." and "..", deleted
  * entries and the volume label are never returned. Writes at most `max`
  * entries, stores their number in *count and sets *more when others follow.

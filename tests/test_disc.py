@@ -7,7 +7,7 @@ import ctypes
 import os
 import struct
 import unittest
-from dvd_sim import SECTOR, Drive, IsoImage
+from dvd_sim import SECTOR, AudioDisc, Drive, IsoImage
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, FatEntry, MenuInfo,
                           PadState, load_renderer, screen_text, snapshot)
 from usb_sim import Simulator
@@ -232,7 +232,7 @@ class DriveTests(unittest.TestCase):
         self.assertFalse([hex(a) for a in touched if 0xea001240 <= a < 0xea001400])
         if self.sim.drive:
             self.assertEqual(self.sim.drive.other_commands, [])
-            self.assertTrue(all(p[0] in (0x03, 0x12, 0x28) for p in self.sim.drive.packets))
+            self.assertTrue(all(p[0] in (0x03, 0x12, 0x28, 0x43, 0xbe) for p in self.sim.drive.packets))
 
     def drive(self, disc=None, **options):
         self.sim.drive = Drive(self.sim, disc, **options)
@@ -379,7 +379,8 @@ class DriveTests(unittest.TestCase):
         self.open_disc()
         self.assertIn("PAS DE DISQUE LISIBLE DANS LE LECTEUR", self.lines())
         self.assertIn("A : REESSAYER     B : RETOUR", self.lines())
-        self.sim.drive.disc = "audio"
+        self.sim.drive.disc = AudioDisc([bytes(2352)])
+        self.sim.drive.no_toc = True                                # Neither data nor a list of tracks.
         self.press(A)                                               # Tries again with a disc now in.
         self.assertIn("CE N'EST PAS UN DISQUE DE DONNEES (ISO 9660)", self.lines())
         image = IsoImage(TREE)
@@ -396,7 +397,7 @@ class DriveTests(unittest.TestCase):
         self.open_disc()
         self.press(B)
         packets = len(self.sim.drive.packets)
-        for _ in range(11):                                         # All the way round to the row above.
+        for _ in range(12):                                         # All the way round to the row above.
             self.press(DOWN)
         self.assertEqual(self.lines()[4], "> FICHIERS DE LA CLE USB")
         self.press(A)

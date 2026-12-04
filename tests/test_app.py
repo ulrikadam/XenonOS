@@ -21,8 +21,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build import find_zig
 
 BASE, END, STACK = 0x00400000, 0x00800000, 0x00010000
+SHIFT, USER_MAGIC = 0x30000000, 0x584f4155              # A program without rights: linked that much higher.
 IMAGE_END = END - STACK
-OK, BAD_ARGUMENT, NOT_PROGRAM, BAD_FORMAT, BAD_ADDRESS, BAD_HEADER, BAD_VERSION, READ_ERROR = range(8)
+OK, BAD_ARGUMENT, NOT_PROGRAM, BAD_FORMAT, BAD_ADDRESS, BAD_HEADER, BAD_VERSION, READ_ERROR, NOT_ALONE = range(9)
 UP, DOWN, START, BACK, LB, A, B, X = 0x0001, 0x0002, 0x0010, 0x0020, 0x0100, 0x1000, 0x2000, 0x4000
 FILES, RUN = 5, 3
 
@@ -92,11 +93,11 @@ class LoaderTests(unittest.TestCase):
             expected[start:start + length] = everything[start:start + length]
         return everything == bytes(expected)
 
-    def load(self, data, name="TEST.XOA", **options):
+    def load(self, data, name="TEST.XOA", program=0, **options):
         self.volume({name: data}, **options)
         self.fill()
         entry = ctypes.c_uint32(0xdeadbeef)
-        code = self.lib.xo_app_load(self.fs, ctypes.byref(self.find(name)), ctypes.byref(entry))
+        code = self.lib.xo_app_load(self.fs, ctypes.byref(self.find(name)), program, ctypes.byref(entry))
         return code, entry.value
 
     def refused(self, data, expect):
@@ -113,6 +114,94 @@ class LoaderTests(unittest.TestCase):
         self.assertEqual(self.memory(BASE + len(code_bytes), 300), bytes(300))     # BSS zeroed.
         self.assertTrue(self.untouched((BASE, len(code_bytes) + 300)))
         self.assertGreater(self.lib.xo_test_flush_calls(), flushes)                # Instruction cache.
+
+    # ---- a program without rights (docs/PROTECTION.md): linked 0x30000000 higher
+    def test_a_program_without_rights_is_loaded_in_the_same_area(self):
+        code_bytes = header(SHIFT + BASE + 16, magic=USER_MAGIC) + bytes(range(256)) * 5
+        data = bytes((i * 7 + 3) & 255 for i in range(3000))
+        elf = make_elf([(SHIFT + BASE, code_bytes, len(code_bytes) + 100, None),
+                        (SHIFT + BASE + 0x20000, data, 9000, None)])
+        self.assertEqual(self.load(elf), (OK, SHIFT + BASE + 16))          # Where translation will show it.
+        self.assertEqual(self.memory(BASE, len(code_bytes)), code_bytes)    # Where it is in memory.
+        self.assertEqual(self.memory(BASE + len(code_bytes), 100), bytes(100))
+        self.assertEqual(self.memory(BASE + 0x20000, 3000), data)
+        self.assertEqual(self.memory(BASE + 0x20000 + 3000, 6000), bytes(6000))
+        self.assertTrue(self.untouched((BASE, len(code_bytes) + 100), (BASE + 0x20000, 9000)))
+
+    def test_a_program_without_rights_is_checked_as_any_other(self):
+        tail = b"\x60\x00\x00\x00" * 64
+        good = header(SHIFT + BASE + 16, magic=USER_MAGIC) + tail
+        self.assertEqual(self.load(make_elf([(SHIFT + BASE, good, None, None)]))[0], OK)
+        # The wrong magic number for where it is linked, either way.
+        self.refused(make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16) + tail, None, None)]), BAD_HEADER)
+        self.refused(make_elf([(BASE, header(BASE + 16, magic=USER_MAGIC) + tail, None, None)]), BAD_HEADER)
+        # Its entry given as the memory's address, not as its own.
+        self.refused(make_elf([(SHIFT + BASE, header(BASE + 16, magic=USER_MAGIC) + tail, None, None)]), BAD_HEADER)
+        # One part up there and one part down here, in either order.
+        self.refused(make_elf([(SHIFT + BASE, good, None, None), (BASE + 0x10000, tail, None, None)]), BAD_ADDRESS)
+        self.refused(make_elf([(BASE, header() + tail, None, None), (SHIFT + BASE + 0x10000, tail, None, None)]),
+                     BAD_ADDRESS)
+        # Outside its 4 MiB, into its stack, below its area, or far above.
+        for address in (SHIFT + BASE - 0x1000, SHIFT + IMAGE_END, SHIFT + END, SHIFT + 0x00100000, 0x40400000,
+                        0x80400000, 0xfffff000):
+            with self.subTest(address=hex(address)):
+                self.refused(make_elf([(address, good, None, None)]), BAD_ADDRESS)
+        self.refused(make_elf([(SHIFT + BASE, good, IMAGE_END - BASE + 1, None)]), BAD_ADDRESS)
+        self.refused(make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16, magic=USER_MAGIC, version=10) + tail, None, None)]),
+                     BAD_VERSION)
+
+    def test_how_many_tasks_a_program_asks_for(self):
+        tail = bytes(64)
+        def up(tasks): return header(SHIFT + BASE + 16, magic=USER_MAGIC, version=9)[:12] + struct.pack(">I", tasks) + tail
+        for asked, given in ((0, 0), (1, 1), (3, 3), (4, 3), (0xffffffff, 3)):      # Three at most, whatever the file says.
+            self.assertEqual(self.load(make_elf([(SHIFT + BASE, up(asked), None, None)]))[0], OK)
+            self.assertEqual(self.lib.xo_app_tasks(0), given)
+        # None for a program with all rights, nor for one that was refused: not those of the program before.
+        self.assertEqual(self.load(make_elf([(BASE, header()[:12] + struct.pack(">I", 3) + tail, None, None)]))[0], OK)
+        self.assertEqual(self.lib.xo_app_tasks(0), 0)
+        self.load(make_elf([(SHIFT + BASE, up(2), None, None)]))
+        self.assertEqual(self.lib.xo_app_tasks(0), 2)
+        self.refused(make_elf([(SHIFT + BASE, up(2), IMAGE_END - BASE + 1, None)]), BAD_ADDRESS)
+        self.assertEqual(self.lib.xo_app_tasks(0), 0)
+
+    def test_the_second_program_goes_to_its_own_area_and_nowhere_else(self):
+        self.assertEqual([self.lib.xo_app_base(p) for p in (0, 1, 2, 0xffffffff)], [BASE, 0x01a00000, 0, 0])
+        second, size = self.lib.xo_test_app_second(), END - BASE + 32
+        code_bytes = header(SHIFT + BASE + 16, magic=USER_MAGIC)[:12] + struct.pack(">I", 2) + bytes(range(256)) * 5
+        data = bytes((i * 7 + 3) & 255 for i in range(3000))
+        elf = make_elf([(SHIFT + BASE, code_bytes, len(code_bytes) + 100, None),
+                        (SHIFT + BASE + 0x20000, data, 9000, None)])
+        ctypes.memset(second, 0xa5, size)
+        self.assertEqual(self.load(elf, program=1), (OK, SHIFT + BASE + 16))       # As the program sees it: the same.
+        self.assertTrue(self.untouched())                               # Not one byte of the first one's area.
+        expected = bytearray(b"\xa5" * size)
+        expected[16:16 + len(code_bytes) + 100] = code_bytes + bytes(100)
+        expected[16 + 0x20000:16 + 0x20000 + 9000] = data + bytes(6000)
+        self.assertEqual(ctypes.string_at(second, size), bytes(expected))
+        self.assertEqual((self.lib.xo_app_tasks(1), self.lib.xo_app_tasks(2)), (2, 0))
+        # And the first one's file leaves the second's area, and its number of tasks, as they are.
+        self.assertEqual(self.load(make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16, magic=USER_MAGIC) + bytes(64),
+                                              None, None)]))[0], OK)
+        self.assertEqual(ctypes.string_at(second, size), bytes(expected))
+        self.assertEqual((self.lib.xo_app_tasks(0), self.lib.xo_app_tasks(1)), (0, 2))
+
+    def test_only_a_program_without_rights_can_be_the_second(self):
+        second, size = self.lib.xo_test_app_second(), END - BASE + 32
+        ctypes.memset(second, 0xa5, size)
+        all_rights = make_elf([(BASE, header() + bytes(64), None, None)])
+        self.assertEqual(self.load(all_rights)[0], OK)
+        self.assertEqual(self.load(all_rights, program=1), (NOT_ALONE, 0))
+        self.assertTrue(self.untouched())
+        good = make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16, magic=USER_MAGIC) + bytes(64), None, None)])
+        for program in (2, 3, 0xffffffff):                              # And there is no third one.
+            self.volume({"TEST.XOA": good})
+            entry = ctypes.c_uint32(7)
+            self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(self.find("TEST.XOA")), program,
+                                                  ctypes.byref(entry)), BAD_ARGUMENT)
+        # The same checks as for the first one: not one byte too far.
+        for address in (SHIFT + BASE - 0x1000, SHIFT + IMAGE_END, SHIFT + END, SHIFT + 0x01a00000, 0x01a00000):
+            self.assertEqual(self.load(make_elf([(address, bytes(64), None, None)]), program=1)[0], BAD_ADDRESS, hex(address))
+        self.assertEqual(ctypes.string_at(second, size), b"\xa5" * size)
 
     def test_two_segments_fragmented_file_and_large_clusters(self):
         text = header(BASE + 0x40) + bytes((i * 3) & 255 for i in range(9000))
@@ -136,20 +225,20 @@ class LoaderTests(unittest.TestCase):
         data = (ROOT / "build/BONJOUR.XOA").read_bytes()
         code, entry = self.load(data, "BONJOUR.XOA")
         self.assertEqual(code, OK)
-        self.assertEqual(self.memory(BASE, 12), struct.pack(">3I", 0x584f4150, 1, entry))
-        self.assertTrue(BASE + 16 <= entry < BASE + 0x10000)
+        self.assertEqual(self.memory(BASE, 12), struct.pack(">3I", USER_MAGIC, 8, entry))
+        self.assertTrue(SHIFT + BASE + 16 <= entry < SHIFT + BASE + 0x10000)
         self.assertLess(len(data), 16384)                                           # Stays small.
 
     def test_the_game_loads_with_its_data_area(self):
         data = (ROOT / "build/COMETE.XOA").read_bytes()
         code, entry = self.load(data, "COMETE.XOA")
         self.assertEqual(code, OK)
-        self.assertEqual(self.memory(BASE, 8), struct.pack(">2I", 0x584f4150, 5))   # Up to saved data.
-        self.assertTrue(BASE + 16 <= entry < BASE + 0x10000)
+        self.assertEqual(self.memory(BASE, 8), struct.pack(">2I", USER_MAGIC, 8))   # Without rights.
+        self.assertTrue(SHIFT + BASE + 16 <= entry < SHIFT + BASE + 0x10000)
         # Its grid and trail arrays are zeroed memory after the file contents.
         phoff, = struct.unpack_from(">I", data, 28)
         loads = [struct.unpack_from(">8I", data, phoff + i * 32) for i in range(struct.unpack_from(">H", data, 44)[0])]
-        bss = [(pa + fs, ms - fs) for kind, off, va, pa, fs, ms, fl, al in loads if kind == 1 and ms > fs]
+        bss = [(pa - SHIFT + fs, ms - fs) for kind, off, va, pa, fs, ms, fl, al in loads if kind == 1 and ms > fs]
         self.assertEqual(len(bss), 1)
         self.assertGreater(bss[0][1], 60 * 38 * 3)
         self.assertEqual(self.memory(*bss[0]), bytes(bss[0][1]))
@@ -211,10 +300,10 @@ class LoaderTests(unittest.TestCase):
         tail = bytes(64)
         self.refused(make_elf([(BASE, header(magic=0x584f4151) + tail, None, None)]), BAD_HEADER)
         # Built for a newer kernel, or no version at all: refused. Older: accepted.
-        self.refused(make_elf([(BASE, header(version=6) + tail, None, None)]), BAD_VERSION)
+        self.refused(make_elf([(BASE, header(version=10) + tail, None, None)]), BAD_VERSION)
         self.refused(make_elf([(BASE, header(version=0xffffffff) + tail, None, None)]), BAD_VERSION)
         self.refused(make_elf([(BASE, header(version=0) + tail, None, None)]), BAD_VERSION)
-        for version in (1, 2, 3, 4, 5):
+        for version in (1, 2, 3, 4, 5, 6, 7, 8, 9):
             self.assertEqual(self.load(make_elf([(BASE, header(version=version) + tail, None, None)]))[0], OK)
         # Entry outside the loaded bytes, in the header itself, unaligned, or in the BSS.
         for entry in (0, 0x00100000, BASE, BASE + 12, BASE + 18, BASE + 80, IMAGE_END, 0xffffffff):
@@ -233,18 +322,18 @@ class LoaderTests(unittest.TestCase):
             with self.subTest(fail_at=fail_at - start):
                 self.volume({"TEST.XOA": elf}, fail_at=fail_at)
                 address = ctypes.c_uint32(7)
-                self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(entry), ctypes.byref(address)),
+                self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(entry), 0, ctypes.byref(address)),
                                  READ_ERROR)
                 self.assertEqual(address.value, 0)
         self.volume({"TEST.XOA": elf, "DOSSIER.XOA": {}})
         address = ctypes.c_uint32()
-        self.assertEqual(self.lib.xo_app_load(None, ctypes.byref(entry), ctypes.byref(address)), BAD_ARGUMENT)
-        self.assertEqual(self.lib.xo_app_load(self.fs, None, ctypes.byref(address)), BAD_ARGUMENT)
-        self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(entry), None), BAD_ARGUMENT)
+        self.assertEqual(self.lib.xo_app_load(None, ctypes.byref(entry), 0, ctypes.byref(address)), BAD_ARGUMENT)
+        self.assertEqual(self.lib.xo_app_load(self.fs, None, 0, ctypes.byref(address)), BAD_ARGUMENT)
+        self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(entry), 0, None), BAD_ARGUMENT)
         folder = FatEntry(b"DOSSIER.XOA", 1, 0, entry.cluster)
-        self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(folder), ctypes.byref(address)), BAD_ARGUMENT)
+        self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(folder), 0, ctypes.byref(address)), BAD_ARGUMENT)
         claimed = FatEntry(b"TEST.XOA", 0, 0x7fffffff, entry.cluster)             # Lying about its size.
-        self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(claimed), ctypes.byref(address)), NOT_PROGRAM)
+        self.assertEqual(self.lib.xo_app_load(self.fs, ctypes.byref(claimed), 0, ctypes.byref(address)), NOT_PROGRAM)
 
     def test_find_and_extension(self):
         self.volume({"Lisezmoi.txt": b"un", "PROG.XOA": b"deux", "DOSSIER": {"LISEZMOI.TXT": b"trois"},
@@ -311,7 +400,7 @@ class LaunchFlowTests(unittest.TestCase):
         self.assertIsNone(self.selected())
         self.assertEqual(self.press(A), 0)
         self.assertEqual(self.lines(), ["BONJOUR.XOA", "PROGRAMME XENONOS, %d OCTETS" % self.selected().size,
-                                        "UN PROGRAMME A TOUS LES DROITS SUR LA CONSOLE.",
+                                        "S'IL DEMANDE TOUS LES DROITS, TU SERAS PREVENU ENSUITE.",
                                         "NE LANCE QUE CEUX DONT TU CONNAIS L'ORIGINE.",
                                         "A : LANCER     B : ANNULER"])
         self.assertEqual(self.press(B), 0)                                  # Cancelled.
@@ -343,22 +432,32 @@ class LaunchFlowTests(unittest.TestCase):
         self.lib.xo_disk_volume.restype = ctypes.c_void_p
         fs = self.lib.xo_disk_volume(ctypes.byref(problem))
         entry = ctypes.c_uint32()
-        self.assertEqual(self.lib.xo_app_load(fs, self.lib.xo_files_selected(), ctypes.byref(entry)), OK)
+        self.assertEqual(self.lib.xo_app_load(fs, self.lib.xo_files_selected(), 0, ctypes.byref(entry)), OK)
         found = FatEntry()
         self.assertEqual(self.lib.xo_app_find(fs, folder, b"autre.xoa", ctypes.byref(found)), 0)
-        self.lib.xo_files_resume(0, 7)
+        self.lib.xo_files_resume(None, 0, 7)
         self.assertEqual(self.lines(), ["AUTRE.XOA", "PROGRAMME TERMINE, RESULTAT 7", "B : RETOUR"])
         self.assertEqual(self.press(A), 0)                                  # No relaunch from here.
         self.assertEqual(self.press(B), 0)
         self.assertEqual(self.lines()[1], "DOSSIER : JEUX")
-        self.lib.xo_files_resume(0, 0xffffffff)
+        self.lib.xo_files_resume(None, 0, 0xffffffff)
         self.assertEqual(self.lines()[1], "PROGRAMME INTERROMPU DEPUIS LA MANETTE.")
+        # A program brought back from another page: its own name, whatever the browser points at.
+        self.lib.xo_files_resume(b"COMETE.XOA", 0, 0xfffffff9)
+        self.assertEqual(self.lines(), ["COMETE.XOA", "LE PROGRAMME RESTE OUVERT ET ATTEND.",
+                                        "BOUTON GUIDE : Y REVENIR, OU L'ARRETER.", "B : RETOUR"])
+        self.assertEqual(self.press(B), 0)
+        self.assertEqual(self.lines()[1], "DOSSIER : JEUX")
         for code, text in ((NOT_PROGRAM, "CE FICHIER N'EST PAS UN PROGRAMME XENONOS"),
                            (BAD_ADDRESS, "PROGRAMME PREVU POUR UNE AUTRE ADRESSE MEMOIRE"),
                            (BAD_VERSION, "PROGRAMME PREVU POUR UNE AUTRE VERSION DE XENONOS"),
-                           (READ_ERROR, "ERREUR DE LECTURE DU PROGRAMME"), (99, "ERREUR DE LECTURE DU PROGRAMME")):
-            self.lib.xo_files_resume(1, code)
+                           (READ_ERROR, "ERREUR DE LECTURE DU PROGRAMME"), (99, "ERREUR DE LECTURE DU PROGRAMME"),
+                           (9, "ERREUR DE LECTURE DU PROGRAMME")):
+            self.lib.xo_files_resume(None, 1, code)
             self.assertEqual(self.lines()[1:3], [text, "LE PROGRAMME N'A PAS ETE LANCE."])
+        self.lib.xo_files_resume(None, 1, NOT_ALONE)
+        self.assertEqual(self.lines()[1:4], ["CE PROGRAMME A TOUS LES DROITS : IL NE TOURNE QUE SEUL,",
+                                             "ET UN AUTRE PROGRAMME EST OUVERT", "LE PROGRAMME N'A PAS ETE LANCE."])
 
 
 SERVICES = [("clear", ctypes.CFUNCTYPE(None)),
@@ -385,13 +484,26 @@ PICTURES = [("image_load", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_char_p, ct
                                             ctypes.POINTER(ctypes.c_uint32)))]
 SAVES = [("save_read", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32)),
          ("save_write", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32))]
+MEMORY = [("memory_take", ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_uint32)),
+          ("memory_give", ctypes.CFUNCTYPE(None, ctypes.c_void_p))]
+THREE_D = [("g3d_start", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)),
+           ("g3d_mesh", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p,
+                                         ctypes.c_uint32)),
+           ("g3d_draw", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p)),
+           ("g3d_show", ctypes.CFUNCTYPE(ctypes.c_uint32)),
+           ("g3d_end", ctypes.CFUNCTYPE(None))]
+TASKS = [("task_start", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p)),
+         ("task_done", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)),
+         ("task_wait", ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32))]
+WORK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)
 STAR_MARK, HEAD_MARK = 0x00a1a1a1, 0x00b2b2b2       # First pixel of the fake drawings.
 
 
 class Api(ctypes.Structure):
     """struct xo_api of include/xo_app.h, with the PC's pointer size."""
     _fields_ = ([("version", ctypes.c_uint32), ("columns", ctypes.c_uint32), ("rows", ctypes.c_uint32)]
-                + SERVICES + [("width", ctypes.c_uint32), ("height", ctypes.c_uint32)] + GRAPHICS + SOUND + PICTURES + SAVES)
+                + SERVICES + [("width", ctypes.c_uint32), ("height", ctypes.c_uint32)] + GRAPHICS + SOUND + PICTURES
+                + SAVES + MEMORY + THREE_D + [("tasks", ctypes.c_uint32)] + TASKS)
 
 
 class FakeKernel:
@@ -399,7 +511,7 @@ class FakeKernel:
     `driver`, when given, is asked for the pad state at every poll."""
 
     def __init__(self, script=(), files=None, width=1280, height=720, driver=None, drawings=(),
-                 save=None):
+                 save=None, chip=True, images=None, tasks=0):
         self.script, self.files, self.driver = list(script), files or {}, driver
         self.width, self.height = width, height
         self.screen = [[" "] * 64 for _ in range(23)]
@@ -410,9 +522,69 @@ class FakeKernel:
         self.notes, self.stops, self.drawings, self.blits = [], 0, dict(drawings), 0
         # `save`: {"data": bytes} shared between runs, like the file on the key; None = no file.
         self.save, self.save_writes = save, 0
+        # 3D: `chip` False = not to be had; `images`: the chip stops answering after that many.
+        self.chip, self.images, self.three_d = chip, images, False
+        self.meshes, self.objects, self.shown, self.fills = [], [], [], 0
         values = {name: kind(getattr(self, name))
-                  for name, kind in SERVICES + GRAPHICS + SOUND + PICTURES + SAVES}
-        self.api = Api(version=5, columns=64, rows=23, width=width, height=height, **values)
+                  for name, kind in SERVICES + GRAPHICS + SOUND + PICTURES + SAVES + MEMORY + THREE_D + TASKS}
+        self.task_results, self.handed = {}, 0
+        self.api = Api(version=9, columns=64, rows=23, width=width, height=height, tasks=tasks, **values)
+
+    # ---- tasks: one is run to its end as soon as it is started
+    def task_start(self, work, argument):
+        free = [n for n in range(1, self.api.tasks + 1) if n not in self.task_results]
+        if not free: return 0
+        self.handed += 1
+        self.task_results[free[0]] = WORK(work)(argument)
+        return free[0]
+
+    def task_done(self, task): return int(task in self.task_results)
+
+    def task_wait(self, task):
+        if task not in self.task_results:
+            self.violations += 1
+            return 0
+        return self.task_results.pop(task)
+
+    # ---- 3D: what is asked is kept, nothing is drawn
+    def g3d_start(self, rgb):
+        if self.three_d: self.violations += 1
+        self.gfx_start(rgb)                             # The image is taken either way.
+        self.three_d = bool(self.chip)
+        return 1 if self.chip else 0
+
+    def g3d_mesh(self, vertices, vertex_count, indices, index_count):
+        if not self.three_d or len(self.meshes) >= 8 or not 3 <= vertex_count <= 340 or index_count % 3:
+            self.violations += 1
+            return 0
+        self.meshes.append((ctypes.string_at(vertices, 48 * vertex_count), ctypes.string_at(indices, 2 * index_count)))
+        return len(self.meshes)
+
+    def g3d_draw(self, mesh, pose, light):
+        if not self.three_d or not 1 <= mesh <= len(self.meshes):
+            self.violations += 1
+            return 0
+        # The picture was there before the first object was drawn.
+        self.objects.append((mesh, struct.unpack("=32f", ctypes.string_at(pose, 128)),
+                             struct.unpack("=4f", ctypes.string_at(light, 16)), self.fills, dict(self.texts)))
+        return 1
+
+    def g3d_show(self):
+        if not self.three_d: return 0
+        if self.images is not None and len(self.shown) >= self.images:
+            self.three_d = False
+            return 0
+        self.shown.append(len(self.objects))
+        return 1
+
+    def g3d_end(self): self.three_d = False
+
+    # ---- memory on request: none of the sample programs asks for any
+    def memory_take(self, size):
+        return None
+
+    def memory_give(self, base):
+        pass
 
     # ---- text
     def clear(self):
@@ -440,11 +612,11 @@ class FakeKernel:
     def pad(self, state):
         self.polls += 1
         if self.driver:
-            connected, buttons = self.driver(self)
+            connected, buttons, *sticks = self.driver(self)
         else:
-            connected, buttons = self.script.pop(0) if self.script else (1, B)
+            connected, buttons, *sticks = self.script.pop(0) if self.script else (1, B)
         state.contents.connected, state.contents.buttons = connected, buttons
-        state.contents.lx = state.contents.ly = 0
+        state.contents.lx, state.contents.ly = [value & 0xffff for value in sticks] or [0, 0]
         return connected
 
     def sleep_ms(self, milliseconds): self.time += milliseconds
@@ -464,6 +636,7 @@ class FakeKernel:
         if not self.graphics or x + w > self.width or y + h > self.height or not w or not h:
             self.violations += 1
             return
+        self.fills += 1
         if w == 32 and h == 32 and x % 32 == 0 and y % 32 == 0:
             self.cells[(x // 32, y // 32)] = rgb
             self.marks.pop((x // 32, y // 32), None)
@@ -501,7 +674,9 @@ class FakeKernel:
         self.texts[(x, y)] = text.decode("ascii")
 
     def gfx_present(self): self.presents += 1
-    def gfx_end(self): self.graphics = False
+
+    def gfx_end(self):
+        self.graphics = self.three_d = False
 
     # ---- saved data
     def save_read(self, out, capacity):
@@ -526,7 +701,7 @@ class FakeKernel:
         return ["".join(row).rstrip() for row in self.screen]
 
 
-def compile_program(name):
+def compile_program(name, source=None, export="xo_app_test_entry"):
     """apps/<name> compiled for the PC: its logic only, not its PowerPC code."""
     zig = find_zig()
     out = ROOT / "build/host-tests"
@@ -534,13 +709,14 @@ def compile_program(name):
     obj, dll = out / (name + ".obj"), out / (name + ".dll")
     subprocess.run([zig, "clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-builtin",
                     "-fno-stack-protector", "-nostdinc", "-std=c11", "-O2", "-Wall", "-Wextra",
-                    "-Werror", "-I", str(ROOT / "include"), "-c", str(ROOT / "apps" / name / "main.c"),
-                    "-o", str(obj)], check=True)
+                    "-Werror", "-I", str(ROOT / "include"), "-I", str(ROOT / "apps/cube3d"),
+                    "-c", str(source or ROOT / "apps" / name / "main.c"), "-o", str(obj)], check=True)
     subprocess.run([zig, "lld-link", "/dll", "/noentry", "/nodefaultlib", "/machine:x64",
-                    "/out:" + str(dll), "/export:xo_app_test_entry", str(obj)], check=True)
+                    "/out:" + str(dll), "/export:" + export, str(obj)], check=True)
     program = ctypes.CDLL(str(dll))
-    program.xo_app_test_entry.restype = ctypes.c_uint32
-    program.xo_app_test_entry.argtypes = [ctypes.POINTER(Api)]
+    if export == "xo_app_test_entry":
+        program.xo_app_test_entry.restype = ctypes.c_uint32
+        program.xo_app_test_entry.argtypes = [ctypes.POINTER(Api)]
     return program
 
 
@@ -569,7 +745,7 @@ class SampleProgramTests(unittest.TestCase):
         self.assertEqual(kernel.polls, len(script))
         lines = kernel.lines()
         self.assertEqual(lines[0], "BONJOUR DEPUIS UN PROGRAMME !")
-        self.assertEqual(lines[3], "SERVICES DU NOYAU, VERSION 5 - ECRAN DE 64 X 23")
+        self.assertEqual(lines[3], "SERVICES DU NOYAU, VERSION 9 - ECRAN DE 64 X 23")
         self.assertEqual(lines[5], "LISEZMOI.TXT : Premiere ligne")
         self.assertEqual(lines[7], "TEMPS    : 5 S")
         self.assertEqual(lines[8], "BOUTONS  : LB")
@@ -595,6 +771,90 @@ class SampleProgramTests(unittest.TestCase):
         self.assertEqual(line, "LISEZMOI.TXT : .........")          # Stops at the first line break.
         result, kernel = self.run_program([(1, 0), (1, B)], {"LISEZMOI.TXT": b"x" * 500})
         self.assertEqual(kernel.lines()[5], "LISEZMOI.TXT : " + "x" * 49)    # Clipped to the screen.
+
+
+class ChronoKernel(FakeKernel):
+    """The fake kernel, with memory on request, and a record of each service asked for."""
+    QUIET = {"uptime_ms", "sleep_ms", "file_read", "memory_take", "memory_give"}
+
+    def __init__(self, script, files, memory=True):
+        self.calls, self.memory_ok, self.blocks = [], memory, {}
+        super().__init__(script, files)
+
+    def memory_take(self, size):
+        self.calls.append("memory_take")
+        if not self.memory_ok: return None
+        block = ctypes.create_string_buffer(size)          # Full of zeros, as the kernel's.
+        self.blocks[ctypes.addressof(block)] = block
+        return ctypes.addressof(block)
+
+    def memory_give(self, base):
+        self.calls.append("memory_give")
+        if self.blocks.pop(base, None) is None: self.violations += 1
+
+    def sleep_ms(self, milliseconds):
+        self.calls.append("sleep_ms" if milliseconds == 100 else "sleep_ms other")
+        super().sleep_ms(milliseconds)
+
+    def uptime_ms(self):
+        self.calls.append("uptime_ms")
+        return super().uptime_ms()
+
+    def file_read(self, name, offset, out, size):
+        self.calls.append("file_read")
+        return super().file_read(name, offset, out, size)
+
+    def pad(self, state):
+        self.calls.append("pad")
+        return super().pad(state)
+
+    def puts(self, text):
+        self.calls.append("puts")
+        super().puts(text)
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class ChronoTests(unittest.TestCase):
+    """apps/chrono, the program that works behind (docs/PROTECTION.md, step 7,
+    part 3): during its work it asks for nothing the one behind is not given."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.program = compile_program("chrono")
+
+    def run_program(self, files, memory=True):
+        kernel = ChronoKernel([(1, 0), (1, A), (1, 0), (1, B)], files, memory)
+        result = self.program.xo_app_test_entry(ctypes.byref(kernel.api))
+        self.assertEqual(kernel.violations, 0)
+        self.assertEqual((kernel.graphics, kernel.notes), (False, []))
+        self.assertEqual(kernel.blocks, {})                 # Everything taken was given back.
+        return result, kernel
+
+    def test_a_minute_of_work_that_needs_no_screen(self):
+        result, kernel = self.run_program({"LIVRE.TXT": bytes(14523)})
+        self.assertEqual(result, 1)
+        lines = kernel.lines()
+        self.assertEqual(lines[0], "CHRONO : UN PROGRAMME QUI TRAVAILLE DERRIERE")
+        self.assertEqual(lines[10], "TRAVAIL FINI.")
+        self.assertEqual(lines[11], "DUREE DU TRAVAIL      : 60000 MS")
+        self.assertEqual(lines[12], "ATTENTES DE 100 MS    : 600")
+        self.assertEqual(lines[13], "LA PLUS LONGUE        : 100 MS")
+        self.assertEqual(lines[14], "LECTURES DE LIVRE.TXT : 60 (30720 OCTETS)")
+        self.assertEqual(lines[15], "MEMOIRE PRISE ET RENDUE : 12 FOIS, TOUJOURS VIDE")
+        self.assertEqual(lines[18], "TRAVAUX FAITS DEPUIS LE LANCEMENT : 1")
+        # From its first wait to its last, only what the one behind is answered for.
+        work = [i for i, name in enumerate(kernel.calls) if name == "sleep_ms"]
+        self.assertEqual(len(work), 600)
+        between = set(kernel.calls[work[0]:work[-1] + 1])
+        self.assertLessEqual(between, ChronoKernel.QUIET)
+        self.assertEqual(between, ChronoKernel.QUIET)       # And all of them.
+
+    def test_without_the_file_or_memory(self):
+        result, kernel = self.run_program({}, memory=False)
+        lines = kernel.lines()
+        self.assertEqual(lines[14], "LIVRE.TXT ABSENT : AUCUNE LECTURE.")
+        self.assertEqual(lines[16], "MEMOIRE REFUSEE       : 12 FOIS")
+        self.assertEqual(result, 1)
 
 
 BACK_COLOR, WALL, HEAD, TRAIL, STAR, ALERT = 0x0a1020, 0x304878, 0xfff4c0, 0x2f9fd8, 0xffd23c, 0xff6a50
@@ -806,6 +1066,336 @@ class GameTests(unittest.TestCase):
         result, kernel = self.play(driver, width=320, height=200)         # Too small: says so.
         self.assertEqual((result, kernel.presents), (0, 0))
         self.assertEqual(kernel.lines()[0], "ECRAN TROP PETIT POUR COMETE")
+
+
+DRAW_GOLDEN = __import__("json").loads((ROOT / "tests/xe_draw_golden.json").read_text(encoding="utf-8"))
+SCENE_DATA = DRAW_GOLDEN["scene"]["data"]
+A_BUTTON = A
+
+
+def close(ours, theirs, tolerance=2e-6):
+    return all(abs(a - b) <= tolerance * max(1.0, abs(b)) for a, b in zip(ours, theirs))
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class Cube3dTests(unittest.TestCase):
+    """apps/cube3d compiled for the PC against the fake kernel: what it asks
+    of the 3D services, not what the chip draws."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.program = compile_program("cube3d")
+
+    def play(self, driver, **options):
+        kernel = FakeKernel(driver=driver, **options)
+        result = self.program.xo_app_test_entry(ctypes.byref(kernel.api))
+        self.assertEqual(kernel.violations, 0)
+        self.assertFalse(kernel.three_d)                # 3D ended,
+        self.assertFalse(kernel.graphics)               # and the image given back.
+        return result, kernel
+
+    @staticmethod
+    def until(images, buttons=0, sticks=(0, 0)):
+        def driver(kernel):
+            return (1, B) if len(kernel.shown) >= images else (1, buttons, *sticks)
+        return driver
+
+    def test_it_gives_the_cube_of_the_example_and_shows_images_until_b(self):
+        result, kernel = self.play(self.until(10))
+        self.assertEqual(result, 10)
+        self.assertEqual(kernel.shown, list(range(1, 11)))              # One object in each image.
+        self.assertEqual(len(kernel.meshes), 1)
+        corners, order = kernel.meshes[0]
+        # Byte for byte the cube libxenon's example gives its own code.
+        self.assertEqual(corners, bytes.fromhex(SCENE_DATA["cube"]))
+        self.assertEqual(order, bytes.fromhex(SCENE_DATA["cube_indices"]))
+        self.assertEqual({o[2] for o in kernel.objects}, {(0.0, 0.0, -1.0, 0.0)})
+        # The picture the faces carry was drawn before the first object, and never presented.
+        first = kernel.objects[0]
+        self.assertGreaterEqual(first[3], 5)
+        self.assertIn("XENONOS", first[4].values())
+        self.assertEqual(kernel.presents, 0)
+        self.assertEqual(kernel.background, 0x1e5aa8)
+
+    def test_the_cube_turns_by_itself_and_a_stops_it(self):
+        result, kernel = self.play(self.until(6))
+        poses = [o[1] for o in kernel.objects]
+        self.assertEqual(len(set(poses)), 6)                            # Each image differs from the one before.
+
+        def driver(kernel):                                             # A pressed anew on the third image.
+            images = len(kernel.shown)
+            return (1, B) if images >= 8 else (1, A_BUTTON if images == 2 else 0)
+        result, kernel = self.play(driver)
+        poses = [o[1] for o in kernel.objects]
+        self.assertEqual(len(set(poses[:2])), 2)
+        self.assertEqual(len(set(poses[1:])), 1)                        # Stopped from there on.
+
+    def test_the_stick_turns_the_cube(self):
+        result, still = self.play(self.until(4))
+        result, pushed = self.play(self.until(4, sticks=(30000, 0)))
+        self.assertNotEqual(still.objects[1][1], pushed.objects[1][1])
+        result, rest = self.play(self.until(4, sticks=(3000, -3000)))   # Near its rest: as if untouched.
+        self.assertEqual(still.objects[1][1], rest.objects[1][1])
+
+    def test_every_pose_keeps_the_cube_in_front(self):
+        """The middle of the cube is three units away whatever the turn, and
+        the second matrix is a pure turn: rows of length one."""
+        result, kernel = self.play(self.until(40, sticks=(-32768, 32767)))
+        for mesh, pose, light, fills, texts in kernel.objects:
+            world = [pose[16 + 4 * i:20 + 4 * i] for i in range(4)]
+            self.assertTrue(close([row[3] for row in world], (0.0, 0.0, -3.0, 1.0)))
+            for row in world[:3]:
+                self.assertTrue(close([sum(v * v for v in row[:3])], [1.0], 1e-5))
+
+    def test_without_3d_it_says_so_and_leaves_on_b(self):
+        result, kernel = self.play(lambda kernel: (1, 0) if kernel.polls < 5 else (1, B), chip=False)
+        self.assertEqual(result, 0)
+        self.assertEqual((kernel.meshes, kernel.objects, kernel.shown), ([], [], []))
+        self.assertIn("LA 3D N'EST PAS DISPONIBLE.", kernel.lines())
+
+    def test_a_chip_that_stops_ends_the_program(self):
+        result, kernel = self.play(lambda kernel: (1, 0), images=7)
+        self.assertEqual(result, 7)
+        self.assertEqual(len(kernel.shown), 7)
+
+    def test_no_pad_does_not_stop_the_images(self):
+        result, kernel = self.play(lambda kernel: (0, 0), images=5)
+        self.assertEqual(result, 5)
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class PoseTests(unittest.TestCase):
+    """apps/cube3d/g3d_math.h against libxenon's cube example: the poses the
+    example's own code computed on this PC (tests/xe_draw_golden.json) must
+    come out of the program's arithmetic too."""
+
+    @classmethod
+    def setUpClass(cls):
+        source = ROOT / "build/host-tests/g3d_check.c"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(
+            '#include "xenonos.h"\n#include "g3d_math.h"\nint _fltused = 0;\n'
+            "/* The example's loop on its turn f: M_BuildPersp(45 degrees, 640/480, 1, 200), glTranslate(0, 0, -3),\n"
+            " * glRotate(f / 100, .5, .1, 1). */\n"
+            "void g3d_check(float degrees, float *pose) {\n"
+            "    g3d_m44 projection;\n    g3d_m43 model;\n"
+            "    g3d_perspective(projection, 45.0f, 640.0f / 480.0f, 1.0f, 200.0f);\n"
+            "    g3d_identity(model);\n    g3d_translate(model, 0.0f, 0.0f, -3.0f);\n"
+            "    g3d_rotate(model, degrees, .5f, .1f, 1.0f);\n    g3d_pose(pose, projection, model);\n}\n"
+            "/* One axis at a time, as the example's shorter ways. */\n"
+            "void g3d_axis(float degrees, float x, float y, float z, float *pose) {\n"
+            "    g3d_m44 projection;\n    g3d_m43 model;\n"
+            "    g3d_perspective(projection, 45.0f, 640.0f / 480.0f, 1.0f, 200.0f);\n"
+            "    g3d_identity(model);\n    g3d_rotate(model, degrees, x, y, z);\n    g3d_pose(pose, projection, model);\n}\n"
+            "double g3d_sine(double x) { return g3d_sin(x); }\n", encoding="utf-8", newline="\n")
+        zig = find_zig()
+        obj, dll = source.with_suffix(".obj"), source.with_suffix(".dll")
+        subprocess.run([zig, "clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-builtin",
+                        "-fno-stack-protector", "-nostdinc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(ROOT / "include"), "-I", str(ROOT / "apps/cube3d"), "-c", str(source),
+                        "-o", str(obj)], check=True)
+        subprocess.run([zig, "lld-link", "/dll", "/noentry", "/nodefaultlib", "/machine:x64", "/out:" + str(dll),
+                        "/export:g3d_check", "/export:g3d_axis", "/export:g3d_sine", str(obj)], check=True)
+        cls.math = ctypes.CDLL(str(dll))
+        cls.math.g3d_check.argtypes = [ctypes.c_float, ctypes.c_void_p]
+        cls.math.g3d_axis.argtypes = [ctypes.c_float] * 4 + [ctypes.c_void_p]
+        cls.math.g3d_sine.argtypes, cls.math.g3d_sine.restype = [ctypes.c_double], ctypes.c_double
+
+    def pose(self, degrees):
+        out = (ctypes.c_float * 32)()
+        self.math.g3d_check(degrees, out)
+        return list(out)
+
+    def test_the_poses_of_the_example(self):
+        """Its turns 660, 12060 and 24060: 6.6, 120.6 and 240.6 degrees."""
+        for name, degrees in (("pose_a", 6.6), ("pose_b", 120.6), ("pose_c", 240.6)):
+            theirs = struct.unpack("=32f", bytes.fromhex(SCENE_DATA[name]))
+            self.assertTrue(close(self.pose(degrees), theirs), (name, self.pose(degrees), theirs))
+
+    def test_the_sine(self):
+        import math
+        for i in range(-2000, 2001):
+            x = i * 0.0137
+            self.assertAlmostEqual(self.math.g3d_sine(x), math.sin(x), delta=1e-9)
+
+    def test_a_turn_around_one_axis_is_a_turn(self):
+        import math
+        for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (-1, 0, 0), (0, -1, 0), (0, 0, -1)):
+            out = (ctypes.c_float * 32)()
+            self.math.g3d_axis(30.0, *axis, out)
+            world = [list(out)[16 + 4 * i:19 + 4 * i] for i in range(3)]
+            general = (ctypes.c_float * 32)()
+            # The same turn by the general way: an axis that is not exactly one of the three.
+            self.math.g3d_axis(30.0, axis[0] or 1e-7, axis[1] or 1e-7, axis[2] or 1e-7, general)
+            other = [list(general)[16 + 4 * i:19 + 4 * i] for i in range(3)]
+            for a, b in zip(world, other):
+                self.assertTrue(close(a, b, 1e-5), (axis, world, other))
+            self.assertAlmostEqual(sum(world[i][i] for i in range(3)), 1 + 2 * math.cos(math.radians(30)), places=5)
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class GardeTests(unittest.TestCase):
+    """apps/garde compiled for the PC against the fake kernel: its text and
+    its buttons. What it tries against the kernel is left out of the PC
+    build: that only means something on the console."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.program = compile_program("garde")
+
+    def play(self, script):
+        kernel = FakeKernel(script)
+        result = self.program.xo_app_test_entry(ctypes.byref(kernel.api))
+        self.assertEqual(kernel.violations, 0)
+        self.assertEqual((kernel.graphics, kernel.presents), (False, 0))    # Text only.
+        return result, kernel
+
+    def test_it_says_what_it_is_and_leaves_on_b(self):
+        result, kernel = self.play([(1, A), (1, 0), (1, 0), (1, B)])        # The A that launched it does not count.
+        lines = kernel.lines()
+        self.assertEqual(lines[0], "GARDE : UN PROGRAMME SANS DROITS")
+        self.assertEqual(lines[4], "A     : ECRIRE DANS LE NOYAU")
+        self.assertEqual(lines[10], "B     : QUITTER")
+        self.assertEqual(lines[14], "REGISTRES DE CALCUL : PAS REGARDES ICI")
+        self.assertEqual(lines[16], "")                                     # Nothing was tried.
+        self.assertEqual(lines[19], "EN ROUTE DEPUIS 0 S")
+        self.assertEqual(result, 0)
+        self.assertTrue(all(len(line) <= 64 for line in lines))
+
+    def test_each_button_names_what_it_tries(self):
+        for button, name in ((A, "ECRITURE DANS LE NOYAU"), (X, "LECTURE DU NOYAU"), (0x8000, "INSTRUCTION RESERVEE"),
+                             (0x0200, "CALCUL VECTORIEL")):
+            result, kernel = self.play([(1, 0), (1, button), (1, 0), (1, B)])
+            self.assertEqual(kernel.lines()[16], name + " : PAS TENTE ICI.")
+        result, kernel = self.play([(1, 0), (1, LB), (1, 0), (1, B)])
+        self.assertEqual(kernel.lines()[16], "BOUCLE SANS FIN...")
+        result, kernel = self.play([(1, 0), (1, START), (1, 0), (1, B)])
+        self.assertEqual(kernel.lines()[16], "MEMOIRE : LE NOYAU N'EN PRETE PAS.")
+
+    def test_it_uses_the_memory_it_borrows_and_gives_it_back(self):
+        block = (ctypes.c_uint32 * 0x8000)()
+        given = []
+
+        class Lending(FakeKernel):
+            def memory_take(self, size):
+                assert size == ctypes.sizeof(block)
+                return ctypes.addressof(block)
+
+            def memory_give(self, base): given.append(base)
+
+        for first, said in ((0, "MEMOIRE PRETEE : BONNE"), (1, "MEMOIRE PRETEE : FAUSSE")):
+            ctypes.memset(block, 0, ctypes.sizeof(block))
+            block[0x7fff] = first                                           # Not full of zeros: it must notice.
+            kernel = Lending([(1, 0), (1, START), (1, 0), (1, B)])
+            self.program.xo_app_test_entry(ctypes.byref(kernel.api))
+            self.assertEqual((kernel.lines()[16], kernel.violations), (said, 0))
+            self.assertEqual(block[0x7fff], (0x7fff * 0x01000193 + 1) & 0xffffffff)
+        self.assertEqual(given, [ctypes.addressof(block)] * 2)
+
+    def test_its_result_is_the_seconds_it_ran(self):
+        result, kernel = self.play([(1, 0)] * 160 + [(1, B)])              # 20 ms a turn.
+        self.assertEqual(result, 3)
+        self.assertEqual(kernel.lines()[19], "EN ROUTE DEPUIS 3 S")
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class TachesTests(unittest.TestCase):
+    """apps/taches compiled for the PC: its text, its buttons, how it shares
+    its calculation and what it checks. Its tasks run one after the other
+    here, and what it tries against the kernel is left out."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.program = compile_program("taches")
+
+    class Kernel(FakeKernel):
+        """Time passes, and memory can be had."""
+
+        def __init__(self, script, tasks):
+            super().__init__(script, tasks=tasks)
+            self.block = (ctypes.c_uint32 * 0xc000)()
+            self.taken, self.given = [], []
+
+        def uptime_ms(self):
+            self.time += 10
+            return self.time
+
+        def memory_take(self, size):
+            self.taken.append(size)
+            return ctypes.addressof(self.block)
+
+        def memory_give(self, base): self.given.append(base)
+
+    def play(self, script, tasks=3, kind=None):
+        kernel = (kind or self.Kernel)(script, tasks)
+        result = self.program.xo_app_test_entry(ctypes.byref(kernel.api))
+        self.assertEqual((kernel.violations, kernel.graphics), (0, False))
+        self.assertEqual(len(kernel.taken), len(kernel.given))
+        self.assertTrue(all(len(line) <= 64 for line in kernel.lines()))
+        return result, kernel
+
+    def test_it_says_what_it_is_and_leaves_on_b(self):
+        result, kernel = self.play([(1, A), (1, 0), (1, B)])                # The A that launched it does not count.
+        lines = kernel.lines()
+        self.assertEqual((result, kernel.handed), (0, 0))
+        self.assertEqual(lines[0], "TACHES : UN PROGRAMME SUR PLUSIEURS FILS")
+        self.assertEqual(lines[2], "TACHES DONNEES PAR LE NOYAU, EN PLUS DU PROGRAMME : 3")
+        self.assertEqual(lines[10], "B     : QUITTER")
+
+    def test_the_calculation_is_the_same_however_it_is_shared(self):
+        result, kernel = self.play([(1, 0), (1, A), (1, 0), (1, B)])
+        lines = kernel.lines()
+        self.assertEqual(lines[16], "1 FIL  : 10 MS, RESULTAT BON")
+        for row, threads in ((17, 2), (18, 3), (19, 4)):
+            self.assertEqual(lines[row], "%d FILS : 10 MS, 1,00 FOIS PLUS VITE, RESULTAT BON" % threads)
+        self.assertEqual(lines[20], "MEMOIRE REMPLIE PAR LES TACHES, RELUE PAR LE PROGRAMME : OUI")
+        self.assertEqual(lines[21], "SERVICES REFUSES PENDANT UNE TACHE : PAS REGARDE ICI")
+        self.assertEqual(kernel.handed, 1 + 2 + 3 + 3 + 1)                  # The calculation, the memory, the last.
+        self.assertEqual(kernel.task_results, {})                           # Every one was waited for.
+        self.assertEqual(kernel.taken, [0x30000, 1, 1])
+
+    def test_fewer_threads_or_none_is_no_trouble(self):
+        result, kernel = self.play([(1, 0), (1, A), (1, 0), (1, B)], tasks=1)
+        self.assertEqual([line[:6] for line in kernel.lines()[16:19]], ["1 FIL ", "2 FILS", ""])
+        self.assertEqual(kernel.lines()[20][-5:], ": OUI")
+        result, kernel = self.play([(1, 0), (1, A), (1, 0), (1, B)], tasks=0)
+        self.assertEqual(kernel.lines()[16], "1 FIL  : 10 MS, RESULTAT BON")
+        self.assertEqual(kernel.lines()[17], "")
+        self.assertEqual(kernel.lines()[20], "LE NOYAU N'A DONNE AUCUNE TACHE : RIEN D'AUTRE A ESSAYER.")
+
+    def test_a_wrong_result_is_seen(self):
+        class Wrong(self.Kernel):
+            def task_wait(self, task): return super().task_wait(task) ^ 1
+        result, kernel = self.play([(1, 0), (1, A), (1, 0), (1, B)], kind=Wrong)
+        lines = kernel.lines()
+        self.assertTrue(lines[16].endswith("RESULTAT BON"))                 # No task in this one.
+        for row in (17, 18, 19): self.assertTrue(lines[row].endswith("RESULTAT FAUX"), lines[row])
+        self.assertTrue(lines[20].endswith(": NON"))
+
+    def test_memory_filled_wrongly_is_seen(self):
+        class Wrong(self.Kernel):
+            def task_wait(self, task):
+                if self.taken: self.block[0x4000 * task - 1] ^= 1            # A block's last word.
+                return super().task_wait(task)
+        result, kernel = self.play([(1, 0), (1, A), (1, 0), (1, B)], kind=Wrong)
+        self.assertTrue(kernel.lines()[19].endswith("RESULTAT BON"))
+        self.assertTrue(kernel.lines()[20].endswith(": NON"))
+
+    def test_each_button_names_what_it_tries(self):
+        for button, name in ((0x8000, "ECRITURE DANS LE NOYAU"), (X, "MEMOIRE RENDUE RELUE"), (START, "PILE DEPASSEE"),
+                             (LB, "TACHE SANS FIN")):
+            result, kernel = self.play([(1, 0), (1, button), (1, 0), (1, B)])
+            self.assertEqual(kernel.lines()[20], name + " : PAS TENTE ICI.")
+            self.assertEqual((result, kernel.task_results), (0, {}))
+            result, kernel = self.play([(1, 0), (1, button), (1, 0), (1, B)], tasks=0)
+            self.assertIn(kernel.lines()[20], ("LE NOYAU N'A PAS DONNE DE TACHE.",
+                                               "PAS DE MEMOIRE OU PAS DE TACHE : RIEN ESSAYE."))
+
+    def test_it_can_leave_with_a_task_still_there(self):
+        result, kernel = self.play([(1, 0), (1, 0x0200)])                   # RB
+        self.assertEqual((result, list(kernel.task_results)), (4321, [1]))
+        result, kernel = self.play([(1, 0), (1, 0x0200), (1, 0), (1, B)], tasks=0)
+        self.assertEqual((result, kernel.lines()[20]), (0, "LE NOYAU N'A PAS DONNE DE TACHE."))
 
 
 if __name__ == "__main__":

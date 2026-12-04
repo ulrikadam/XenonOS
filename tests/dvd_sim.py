@@ -110,6 +110,36 @@ class IsoImage:
         raise KeyError(name)
 
 
+class AudioDisc:
+    """tracks: the sound of each track as bytes (a multiple of 2352), or
+    None for a data track of 100 sectors."""
+
+    def __init__(self, tracks):
+        self.kinds, self.starts, self.sound = [], [], b""
+        at = 0
+        for track in tracks:
+            self.starts.append(at)
+            self.kinds.append(track is None)
+            data = bytes(100 * 2352) if track is None else track
+            assert len(data) % 2352 == 0
+            self.sound += data
+            at += len(data) // 2352
+        self.starts.append(at)
+        self.audio_reads = []
+
+    def toc(self):
+        entries = b""
+        for number, (kind, start) in enumerate(zip(self.kinds, self.starts), 1):
+            entries += bytes([0, 0x14 if kind else 0x10, number, 0]) + struct.pack(">I", start)
+        entries += bytes([0, 0x10, 0xaa, 0]) + struct.pack(">I", self.starts[-1])
+        return struct.pack(">HBB", len(entries) + 2, 1, len(self.kinds)) + entries
+
+    def audio(self, sector):
+        self.audio_reads.append(sector)
+        if sector >= self.starts[-1]: return None
+        return self.sound[sector * 2352:(sector + 1) * 2352]
+
+
 class Drive:
     """ATAPI drive. disc: an IsoImage or None (tray empty)."""
 
@@ -123,6 +153,8 @@ class Drive:
         self.stuck = False                  # Busy for ever.
         self.picky = True                   # Answers the question only as libxenon asks it.
         self.mute = False                   # Never names itself, whatever the question.
+        self.silent_count = False           # Does not say how many bytes it offers.
+        self.no_toc = False                 # Refuses the list of tracks.
         self.status, self.error, self.sense = 0x40, 0, (0, 0, 0)
         self.incoming, self.outgoing = None, b""
         self.free_at = 0
@@ -163,6 +195,8 @@ class Drive:
 
     def give(self, data):
         self.outgoing, self.status, self.error = bytes(data), 0x48, 0
+        self.registers[4], self.registers[5] = len(data) & 0xff, len(data) >> 8     # Bytes offered.
+        if self.silent_count: self.registers[4] = self.registers[5] = 0
 
     def run(self, packet):
         code = packet[0]
@@ -180,7 +214,7 @@ class Drive:
         elif code == 0x28:
             sector, count = struct.unpack(">I", packet[2:6])[0], struct.unpack(">H", packet[7:9])[0]
             if self.disc is None: return self.refuse(2, 0x3a)
-            if self.disc == "audio": return self.refuse(5, 0x64)    # Observed with an audio CD.
+            if isinstance(self.disc, AudioDisc): return self.refuse(5, 0x64)    # Observed with an audio CD.
             if self.attention:
                 self.attention = False
                 return self.refuse(6, 0x28)
@@ -189,6 +223,25 @@ class Drive:
                 return self.refuse(2, 0x04, 1)
             data = b"".join(self.disc.read(sector + i) or b"" for i in range(count))
             if len(data) != count * SECTOR: return self.refuse(5, 0x21)
+            self.give(data)
+        elif code == 0x43:
+            if self.disc is None: return self.refuse(2, 0x3a)
+            if self.no_toc: return self.refuse(5, 0x20)
+            if isinstance(self.disc, AudioDisc):
+                data = self.disc.toc()
+            else:                           # A data disc: one data track.
+                data = (struct.pack(">HBB", 18, 1, 1) + bytes([0, 0x14, 1, 0]) + struct.pack(">I", 0)
+                        + bytes([0, 0x14, 0xaa, 0]) + struct.pack(">I", len(self.disc.sectors)))
+            room = struct.unpack(">H", packet[7:9])[0]
+            self.give(data[:room].ljust(-(-len(data[:room]) // 4) * 4, b"\0"))
+            self.registers[4], self.registers[5] = len(data[:room]) & 0xff, len(data[:room]) >> 8
+            if self.silent_count: self.registers[4] = self.registers[5] = 0
+        elif code == 0xbe:
+            if self.disc is None: return self.refuse(2, 0x3a)
+            if not isinstance(self.disc, AudioDisc): return self.refuse(5, 0x64)
+            sector = struct.unpack(">I", packet[2:6])[0]
+            data = self.disc.audio(sector)
+            if data is None or packet[6:9] != b"\0\0\x01" or packet[9] != 0x10: return self.refuse(5, 0x21)
             self.give(data)
         else:
             self.refuse(5, 0x20)

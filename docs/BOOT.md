@@ -21,7 +21,7 @@ sont copiés à `e_entry + 8`. Le noyau réserve donc explicitement ces emplacem
 | Conteneur | ELF32, big endian, ET_EXEC, EM_PPC |
 | Code C | ABI PowerPC 32 bits, sans FP, AltiVec, libc ou petite zone de données |
 | Entrée physique et virtuelle | `0x00100000` |
-| Fenêtre de l'image | `[0x00100000, 0x00200000)` |
+| Fenêtre de l'image | `[0x00100000, 0x00400000)` depuis M60 ; `[0x00100000, 0x00200000)` avant |
 | Segments | Un RX pour le code et les constantes ; un RW pour données/BSS/pile |
 | Secondaires | Branche à `entry + 0x60` ; depuis M27, attente d'une porte puis une pile de 8 Kio par fil ([COEURS.md](COEURS.md)) |
 | Arguments | Réserve de `+8` à `+0x5f`, actuellement ignorée |
@@ -30,15 +30,42 @@ sont copiés à `e_entry + 8`. Le noyau réserve donc explicitement ces emplacem
 | Vidéo | Registres GPU lus en 64 bits ; dessin en RAM après validation |
 
 Les bits R/W/X des segments sont descriptifs : sans MMU ils ne protègent pas
-effectivement la mémoire. Le choix de 1 Mio est une allocation du prototype,
-pas une affirmation d'une ABI officielle à cette adresse.
+effectivement la mémoire. La taille de la fenêtre (1 Mio jusqu'à M59,
+3 Mio depuis M60) est un choix du projet, pas une limite de la console ni
+une affirmation d'une ABI officielle à cette adresse.
+
+### Pourquoi 3 Mio sont possibles (M60)
+
+Lu dans `elf.c` de libxenon (`elf_runFromMemory`, `elf_prepare_run`,
+`elf_prepare_run_s2`) :
+
+1. le réseau et l'USB de XeLL sont arrêtés (`shutdown_drivers`) ;
+2. le chargeur se copie à `0x07F80000`, et le fichier à `0x0DFE0000` ;
+   les cinq autres fils attendent dans cette copie ;
+3. l'image est préparée à partir de `0x08000000` (96 Mio au plus) ;
+4. toute la mémoire de l'adresse 0 à la fin de l'image est recopiée d'un
+   seul coup : c'est ainsi que XeLL lance Linux, qui commence à 0.
+
+L'ancienne place de XeLL (il est lié à partir de 0) est donc déjà écrasée
+avec un noyau de 1 Mio. Aller jusqu'à `0x00400000` ne touche ni au
+chargeur, ni à l'arbre matériel (`0x05FE0000`), ni aux arguments
+(`0x13FC0000`). Le XeLL de la console peut différer de cette version,
+mais il charge bien cette image : démarrage confirmé avec M60
+([VALIDATION.md](VALIDATION.md)).
+
+La fin de la fenêtre est une **réserve** comprise dans l'image mais
+absente du fichier : XeLL la met à zéro avec la BSS, et elle rétrécit
+quand le noyau grandit. Le noyau la surveille ([MEMOIRE.md](MEMOIRE.md)).
 
 Séquence : préserver r3/r4, masquer les interruptions externes, contrôler PIR,
 lire les paramètres vidéo sur le thread 0 dans une structure `.data`, retour
 `rfid` vers une entrée 32 bits en mode réel, remettre la BSS à zéro, créer une
 pile, appeler `kernel_main`. La structure vidéo survit à la remise à zéro.
 Le code conserve l'état CPU non concerné par le masque ; il ne configure pas
-HRMOR, les contrôleurs ou le GPU.
+HRMOR, les contrôleurs ou le GPU. Depuis M40 il met en plus, sur chaque fil,
+les deux bits « calcul à virgule » et « calcul vectoriel » de l'état du
+processeur, comme `startup_from_xell.S` de libxenon ; le code C du noyau
+reste compilé sans ces calculs.
 Cela suppose l'état privilégié réel fourni par le chargeur étudié, dont le
 mappage effectif de la RAM doit encore être vérifié sur la version retenue.
 

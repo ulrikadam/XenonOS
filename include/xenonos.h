@@ -11,6 +11,13 @@ void *xo_copy(void *dst, const void *src, u32 count);
 u32 xo_checksum(const void *src, u32 count);
 u32 xo_selftest(void);
 
+/* Watching memory that nothing should use: how many words are not zero;
+ * fill it with a pattern that differs from word to word; how many words
+ * no longer hold it. The caller sees to the processor's cache. */
+u32 xo_watch_dirty(const volatile u32 *at, u32 words);
+void xo_watch_mark(volatile u32 *at, u32 words);
+u32 xo_watch_changed(const volatile u32 *at, u32 words);
+
 struct xo_mailbox {
     u32 magic;          /* 0x58454e4f = XENO */
     u32 version;
@@ -29,5 +36,9 @@ struct xo_mailbox {
     u32 ticks_fallback; /* 1 when the time base was seen stopped. */
 };
 extern volatile struct xo_mailbox xenonos_mailbox;
+
+/* How many programs can be open at once (docs/PROTECTION.md, step 7): one
+ * for each core that is not the kernel's. They are numbered from 0. */
+#define XO_PROGRAMS 2u
 
 #endif

@@ -25,6 +25,12 @@ void xo_sound_stop(void);               /* Forgets the notes not yet played. */
 u32 xo_sound_busy(void);                /* 1 while notes remain to be rendered. */
 /* Call often: keeps about 30 ms of audio ahead of the controller. */
 void xo_sound_pump(void);
+/* Ready-made sound (an audio CD): how many blocks of 2048 bytes (512 stereo
+ * frames at 48 kHz, 16 bits, low byte first) can be queued now, and the
+ * call that queues one. About a third of a second can wait in the ring. */
+u32 xo_sound_room(void);
+u32 xo_sound_pcm(const u8 *block);
+
 /* Raw position register, for diagnostics: read descriptor in bits 0-4, last
  * valid descriptor in bits 8-12, bytes left in the current one above. */
 u32 xo_sound_position(void);

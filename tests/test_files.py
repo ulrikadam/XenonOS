@@ -189,7 +189,7 @@ class FilesTests(unittest.TestCase):
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
         self.press(B)
         self.assertEqual(self.lib.xo_menu_screen(), MAIN)
-        self.assertEqual(self.lines()[0], "XENONOS M35")
+        self.assertEqual(self.lines()[0], "XENONOS M97")
 
     def test_view_text_and_binary_files(self):
         self.plug()
@@ -207,9 +207,197 @@ class FilesTests(unittest.TestCase):
         self.press(UP)
         self.press(A)
         lines = self.lines()
-        self.assertEqual(lines[:3], ["xenon.elf", "TAILLE : 3004 OCTETS", ".ELF" + "." * 60])
-        self.assertEqual(lines[-2:], ["(DEBUT DU FICHIER SEULEMENT)", "B : RETOUR"])
-        self.assertLessEqual(len(lines), 2 + 12 + 2)
+        self.assertEqual(lines[:3], ["xenon.elf", "TAILLE : 3004 OCTETS", ".ELF" + "." * 59])
+        self.assertEqual(lines[-1], "BAS : PAGE SUIVANTE     B : RETOUR")
+
+    def test_the_key_is_read_several_sectors_at_a_time(self):
+        import random
+        rng = random.Random(11)
+        data = bytes(rng.randrange(256) for _ in range(100000))
+        key = self.plug({"GROS.BIN": data}, sectors_per_cluster=8)
+        self.boot()
+        fs = self.lib.xo_disk_volume(None)
+        entry = FatEntry()
+        self.assertEqual(self.lib.xo_app_find(fs, 0, b"GROS.BIN", ctypes.byref(entry)), 0)
+        out = ctypes.create_string_buffer(100000)
+        done = ctypes.c_uint32()
+        before = len(key.opcodes)
+        self.assertEqual(self.lib.xo_fat_read(fs, entry.cluster, entry.size, 0, out, 100000, ctypes.byref(done)), 0)
+        self.assertEqual((done.value, out.raw), (100000, data))
+        reads = key.opcodes[before:].count(0x28)
+        self.assertLess(reads, 100000 // 8192 + 6)                  # Was 196: one for each sector.
+        # The call itself, at the edges of the key.
+        many = self.lib.xo_usb_storage_read_many
+        block = ctypes.create_string_buffer(16 * 512 + 4)
+        self.assertEqual(many(0, 16, block), 0)
+        self.assertEqual(block.raw[:16 * 512], b"".join(key.image.read(i) for i in range(16)))
+        self.assertEqual(block.raw[16 * 512:], bytes(4))
+        last = key.image.blocks
+        self.assertEqual(many(last - 2, 2, block), 0)
+        for number, count in ((0, 0), (0, 17), (last - 1, 2), (last, 1), (0xffffffff, 2)):
+            self.assertEqual(many(number, count, block), 1, (number, count))
+        self.assertEqual(many(0, 1, None), 1)
+
+    def test_a_refused_run_is_asked_again_once(self):
+        key = self.plug({"GROS.BIN": bytes(range(256)) * 64}, sectors_per_cluster=8)
+        self.boot()
+        self.lib.xo_disk_volume(None)
+        block = ctypes.create_string_buffer(8 * 512)
+        key.bad_reads = 1
+        self.assertEqual(self.lib.xo_usb_storage_read_many(40, 8, block), 0)
+        self.assertEqual(block.raw, b"".join(key.image.read(40 + i) for i in range(8)))
+        key.bad_reads = 2
+        self.assertNotEqual(self.lib.xo_usb_storage_read_many(40, 8, block), 0)
+
+    def test_files_of_a_kind_not_read_yet_say_so(self):
+        self.plug({"Chanson.mp3": b"ID3" + bytes(300), "FILM.MP4": bytes(10), "Notice.pdf": b"%PDF-1.4",
+                   "NOTES.MP3.TXT": b"du texte", "sans point": b"du texte aussi"})
+        self.boot()
+        self.open_browser()
+        for name, said in (("Chanson.mp3", "SON MP3"), ("FILM.MP4", "VIDEO"), ("Notice.pdf", "DOCUMENT PDF")):
+            self.press(A)
+            self.assertEqual(self.lines()[0], name)
+            self.assertEqual(self.lines()[2:], [said, "XENONOS NE SAIT PAS ENCORE LIRE CE GENRE DE FICHIER.",
+                                                "B : RETOUR"])
+            self.press(DOWN)                                            # Not a text: no pages to turn.
+            self.assertEqual(self.lines()[0], name)
+            self.press(B)
+            self.press(DOWN)
+        self.press(A)                                                   # The ending decides, not a word inside.
+        self.assertEqual(self.lines()[2], "du texte")
+        self.press(B)
+        self.press(DOWN)
+        self.press(A)
+        self.assertEqual(self.lines()[2], "du texte aussi")
+
+    # ---- reading a text page by page
+    def read(self, content, name="TEXTE.TXT"):
+        self.plug({name: content}, sectors_per_cluster=2)
+        self.boot()
+        self.open_browser()
+        self.press(A)
+        return self.page()
+
+    def page(self):
+        """(lines of text, footer) of the page shown."""
+        lines = [line for line in screen_text(self.lib)[:-1]]
+        while lines and not lines[-1]:
+            lines.pop()
+        footer = lines.pop()
+        body = lines[4:]
+        while body and not body[-1]:
+            body.pop()
+        return body, footer
+
+    def test_long_text_is_read_page_by_page_to_its_end(self):
+        words = [("mot%d" % n) for n in range(4000)]
+        content = " ".join(words).encode()
+        body, footer = self.read(content)
+        self.assertEqual(footer, "BAS : PAGE SUIVANTE     B : RETOUR")
+        seen, pages = list(body), 1
+        while "FIN DU FICHIER" not in footer:
+            self.press(DOWN)
+            body, footer = self.page()
+            self.assertEqual(self.lines()[1], "TAILLE : %d OCTETS     PAGE %d" % (len(content), pages + 1))
+            seen += body
+            pages += 1
+            self.assertLess(pages, 100)
+        self.assertGreater(pages, 5)
+        self.assertEqual(" ".join(seen).split(), words)             # Every word, once, in order, none cut.
+        self.assertTrue(all(len(line) < self.lib.xo_console_cols() for line in seen))
+        self.press(DOWN)                                            # Nothing after the end.
+        self.assertEqual(self.page()[0], body)
+        # Back to the start, a page at a time: the same pages again.
+        back = []
+        for _ in range(pages - 1):
+            self.press(UP)
+            back = self.page()[0] + back
+        self.assertEqual(" ".join(back + body).split(), words)
+        self.assertEqual(self.page()[1], "BAS : PAGE SUIVANTE     B : RETOUR")
+        self.press(UP)                                              # Nothing before the start.
+        self.assertEqual(self.lines()[1], "TAILLE : %d OCTETS" % len(content))
+        self.press(B)
+        self.assertEqual(self.lines()[0], "FICHIERS DE LA CLE USB")
+
+    def test_other_buttons_turn_the_pages_too(self):
+        content = b"\n".join(b"ligne %d" % n for n in range(200))
+        body, footer = self.read(content)
+        first = body[0]
+        for forward, backward in ((0x0008, 0x0004), (0x0200, 0x0100), (A, UP)):    # Right/left, RB/LB, A.
+            self.press(forward)
+            self.assertNotEqual(self.page()[0][0], first)
+            self.press(backward)
+            self.assertEqual(self.page()[0][0], first)
+
+    def test_lines_are_kept_and_long_ones_cut_between_words(self):
+        cols = 64
+        long_line = "un deux trois " * 10
+        content = ("court\r\n\n" + long_line + "\n" + "x" * 150 + "\nfin").encode()
+        body, footer = self.read(content)
+        self.assertEqual(footer, "B : RETOUR")
+        self.assertEqual(body[:2], ["court", ""])
+        self.assertEqual(" ".join(body[2:5]).split(), long_line.split())
+        self.assertTrue(all(len(line) <= cols - 1 for line in body))
+        self.assertEqual("".join(body[5:8]), "x" * 150)             # No space to cut at: cut where it is full.
+        self.assertEqual(body[8:], ["fin"])
+
+    def test_both_ways_of_writing_accents(self):
+        text = "\xe9t\xe9 no\xebl fa\xe7on o\xf9 d\xe9j\xe0 ma\xf1ana stra\xdfe"
+        body, _ = self.read(text.encode("latin-1"))
+        self.assertEqual(body, [text])
+
+    def test_utf8_text(self):
+        text = "\xe9t\xe9 no\xebl fa\xe7on o\xf9 d\xe9j\xe0 ma\xf1ana stra\xdfe"
+        fancy = "\ufeff" + text + "\n\u2018a\u2019 \u201cb\u201d c\u2013d\u2014e f\u2026 5\xa0\u20ac \u2022 \u4e2d \U0001f600 fin"
+        body, _ = self.read(fancy.encode("utf-8"))
+        self.assertEqual(body, [text, "'a' \"b\" c-d-e f. 5 E * . . fin"])
+
+    def test_text_cut_in_the_middle_of_a_character(self):
+        body, _ = self.read("abc\xe9".encode("utf-8")[:-1])           # The file ends inside a letter.
+        self.assertEqual(body, ["abc\xc3"])
+
+    def test_a_character_across_two_readings_is_not_broken(self):
+        # More than one reading of 16 384 bytes, every character two bytes long.
+        content = ("\xe9" * 40 + "\n").encode("utf-8") * 500
+        body, footer = self.read(content)
+        seen = list(body)
+        while "FIN DU FICHIER" not in footer:
+            self.press(DOWN)
+            body, footer = self.page()
+            seen += body
+        self.assertEqual(seen, ["\xe9" * 40] * 500)
+
+    def test_empty_file(self):
+        body, footer = self.read(b"")
+        self.assertEqual((body, footer), ([], "B : RETOUR"))
+
+    def test_pictures_and_sounds_are_told_by_their_names(self):
+        self.plug({"A.PNG": b"x", "b.jpg": b"x", "C.JPEG": b"x", "D.WAV": b"x", "E.TXT": b"x"})
+        self.boot()
+        self.open_browser()
+        state = PadState(1, 0, 0, 0, 0, 0, 0, 0)
+
+        def choose(row):
+            for buttons in [DOWN, 0] * row + [A]:
+                state.buttons = buttons
+                action = self.lib.xo_menu_input(ctypes.byref(state))
+            state.buttons = 0
+            self.lib.xo_menu_input(ctypes.byref(state))
+            name = ctypes.cast(self.lib.xo_files_selected(), ctypes.POINTER(FatEntry)).contents.name
+            self.lib.xo_files_after_picture(0)
+            for _ in range(row):
+                self.press(UP)
+            return action, name
+        self.assertEqual([choose(row) for row in range(4)],
+                         [(5, b"A.PNG"), (5, b"b.jpg"), (5, b"C.JPEG"), (15, b"D.WAV")])   # Picture; sound file.
+        for code, text in ((7, "CETTE SORTE D'IMAGE N'EST PAS LUE."),
+                           (8, "IMAGE TROP GRANDE (32 MILLIONS DE POINTS AU PLUS)"),
+                           (9, "CE FICHIER N'EST PAS UN SON WAV LISIBLE"), (10, "SON NON PRIS EN CHARGE."),
+                           (11, "FICHIER TROP GROS (32 MO AU PLUS)")):
+            self.lib.xo_files_after_picture(code)
+            self.assertEqual(self.lines()[1], text)
+        self.lib.xo_files_after_picture(12)                          # Unknown: back to the list.
+        self.assertEqual(self.lines()[0], "FICHIERS DE LA CLE USB")
 
     def test_paging_through_a_large_folder(self):
         tree = {"Photo de vacances %02d.jpg" % i: bytes(i) for i in range(33)}
@@ -249,8 +437,8 @@ class FilesTests(unittest.TestCase):
         self.assertEqual(self.entries(), [(True, "PHOTO.BMP", "202"), (False, "NOTES.TXT", "5")])
         self.assertEqual(self.lib.xo_files_selected(), None)
         # A problem is explained, then B returns to the list.
-        for code, text in ((2, "CE FICHIER N'EST PAS UNE IMAGE BMP"), (4, "FICHIER IMAGE INCOHERENT"),
-                           (5, "ERREUR DE LECTURE DE L'IMAGE"),
+        for code, text in ((2, "CE FICHIER N'EST PAS L'IMAGE QUE SON NOM ANNONCE"), (4, "FICHIER IMAGE INCOHERENT"),
+                           (5, "ERREUR DE LECTURE DU FICHIER"),
                            (6, "IMAGE TROP GRANDE (4096 PIXELS DE COTE AU PLUS)")):
             self.lib.xo_files_after_picture(code)
             self.assertEqual(self.lines(), ["PHOTO.BMP", text, "B : RETOUR"])

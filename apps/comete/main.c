@@ -9,6 +9,9 @@
  * Everything is drawn on a grid of 32 x 32 pixel cells, the framebuffer's
  * own tile size: only the few cells that change are redrawn each move.
  */
+/* Saved data is the newest service used here: the game also runs on the
+ * kernels that stop at version 5. */
+#define XO_APP_NEEDS 5
 #include "xo_app.h"
 
 #define CELL 32u

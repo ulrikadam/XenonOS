@@ -37,6 +37,41 @@ u32 xo_smp_rest_on(void);
  * tenth of a millisecond of rest. */
 void xo_smp_rest_main(void);
 
+/* ---- Sleep (docs/COEURS.md) ----
+ * Deeper than rest: a thread that has had nothing to do for half a second
+ * stops altogether, and its own timer wakes it a thousand times a second
+ * to look for work. A job given to a sleeping thread therefore starts
+ * within a millisecond, and the thread then stays awake for the next half
+ * second. Off unless switched on.
+ *
+ * `sleeper` runs on the thread that goes to sleep and returns when it is
+ * awake again; on the console it stops the thread (arch/powerpc/cpu.S),
+ * in the PC tests it is whatever the test supplies. A thread that does
+ * not come back within a tenth of a second is counted lost and is given
+ * no more work. */
+typedef void (*xo_smp_sleeper)(u32 thread);
+void xo_smp_sleep_set(u32 on, xo_smp_sleeper sleeper);
+u32 xo_smp_sleep_on(void);
+/* 1 while the thread is in its sleeping phase (asleep or just looking). */
+u32 xo_smp_asleep(u32 thread);
+/* Times the thread came back from sleep. */
+u32 xo_smp_wakes(u32 thread);
+/* Thread 0, now and then: notes the threads that no longer come back.
+ * Returns the lost threads, bit n for thread n. */
+u32 xo_smp_watch(void);
+u32 xo_smp_lost(void);
+
+/* Thread 1 shares its core with thread 0, and is the only one that can
+ * wake it if it sleeps and does not come back: `guard` is called by
+ * thread 1 at every turn of its loop that finds no work (a thousand times
+ * a second when it sleeps). Null: no guard. */
+typedef void (*xo_smp_guard)(void);
+void xo_smp_guard_set(xo_smp_guard guard);
+
+/* A short rest, for a job that waits for another thread: the core is left
+ * to its other thread for a moment. */
+void xo_smp_pause(void);
+
 /* Bit n set: thread n has reached C. Bit 0 is always set. */
 u32 xo_smp_alive(void);
 /* Bit n set: thread n is working on a job. */
@@ -63,17 +98,19 @@ u32 xo_smp_wait(u32 thread, u32 *result, u32 limit_ms);
 /* ---- Requests from a job to thread 0 ----
  * A job cannot touch the screen or a device, but it can ask thread 0 to do
  * it: a call number and six values go one way, one value comes back. One
- * request at a time, from one job at a time (the running program). */
+ * request at a time for each program that can be open, from its own
+ * thread; the two never wait for each other. A program that does not exist
+ * gets no answer. */
 #define XO_SMP_ASK_VALUES 6u
 /* On the job's thread: sends the request and waits for the answer. Returns
  * 0, without an answer, when thread 0 has asked the job to stop. */
-u32 xo_smp_ask(u32 call, const u32 values[XO_SMP_ASK_VALUES], u32 *answer);
+u32 xo_smp_ask(u32 program, u32 call, const u32 values[XO_SMP_ASK_VALUES], u32 *answer);
 /* On thread 0: 1 and the request when one is waiting. */
-u32 xo_smp_asked(u32 *call, u32 values[XO_SMP_ASK_VALUES]);
-void xo_smp_answer(u32 answer);
+u32 xo_smp_asked(u32 program, u32 *call, u32 values[XO_SMP_ASK_VALUES]);
+void xo_smp_answer(u32 program, u32 answer);
 /* On thread 0: from now on (1) every xo_smp_ask returns 0; or back to
  * normal (0), which also drops a request left unanswered. */
-void xo_smp_ask_stop(u32 stop);
+void xo_smp_ask_stop(u32 program, u32 stop);
 /* PC tests only: who plays thread 0 while xo_smp_ask waits. */
 void xo_smp_ask_hook(void (*server)(void));
 

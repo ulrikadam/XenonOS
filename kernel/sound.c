@@ -120,3 +120,22 @@ void xo_sound_pump(void) {
         queued += XO_SOUND_GRANULE;
     }
 }
+
+u32 xo_sound_room(void) {
+    if (!snd.started) return 0;
+    u32 queued = unplayed();
+    /* Four blocks are always left free: the reader must never be caught up. */
+    if (queued + 5u * XO_SOUND_GRANULE > XO_SOUND_BUFFER_BYTES) return 0;
+    return (XO_SOUND_BUFFER_BYTES - queued) / XO_SOUND_GRANULE - 4u;
+}
+
+u32 xo_sound_pcm(const u8 *block) {
+    if (!snd.started || !block || !xo_sound_room()) return 1;
+    u8 *target = xo_sound_buffer + snd.write;
+    for (u32 i = 0; i < XO_SOUND_GRANULE; ++i) target[i] = block[i];
+    xo_dma_sync(target, XO_SOUND_GRANULE);
+    snd.write = (snd.write + XO_SOUND_GRANULE) % XO_SOUND_BUFFER_BYTES;
+    xo_mmio_write32le(SOUND_POSITION, (((snd.write / XO_SOUND_GRANULE) - 1u) & 0x1fu) << 8);
+    xo_mmio_write32le(SOUND_CONTROL, xo_mmio_read32le(SOUND_TABLE) | 0x01000000u);
+    return 0;
+}

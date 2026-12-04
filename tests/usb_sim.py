@@ -11,7 +11,7 @@ OHCI = (0xea002000, 0xea004000)
 EHCI = (0xea003000, 0xea005000)
 PCI = (0xd0120000, 0xd0128000)           # Configuration space of the OHCI functions.
 CHANGES = 0x1f0000
-POOL_BUS, POOL_BYTES, BLOCK = 0x00180000, 8192, 4096
+POOL_BUS, POOL_BYTES, BLOCK = 0x00180000, 20480, 4096
 
 
 def device_descriptor(vendor, product, device_class=0, packet0=8):
@@ -47,10 +47,14 @@ class Device:
         self.mute_data = False       # NAKs the data stage forever.
         self.requests = []
         self.sent = []               # (endpoint number, bytes) of OUT packets.
+        self.high_speed = False      # Can it talk to the high-speed controller?
+        self.fast = False            # Is it doing so now (set by that controller's reset)?
+        self.config_fast = None      # What it reports then, when that differs.
 
     def reset(self):
         self.address = self.configured = 0
         self.pending_address = None
+        self.fast = False
 
     def setup(self, packet):
         kind, request, value, index, length = struct.unpack("<BBHHH", packet)
@@ -59,7 +63,8 @@ class Device:
             self.response = self.descriptor[:length]
         elif kind == 0x80 and request == 6 and value == 0x0200:
             if self.stall_config: return False
-            self.response = self.config[:length]
+            config = self.config_fast if self.fast and self.config_fast else self.config
+            self.response = config[:length]
         elif kind == 0x00 and request == 5:
             self.pending_address = value
         elif kind == 0x00 and request == 9:
@@ -91,6 +96,28 @@ def wired_pad():
         endpoint(0x81, 3, 32), endpoint(0x01, 3, 32, 8),
         interface(1, 0xff, 0x5d, 0x03, 2), endpoint(0x82, 3, 32, 2), endpoint(0x02, 3, 32, 4)),
         device_class=0xff)
+
+
+class Keyboard(Device):
+    """A boot-protocol keyboard: one interrupt endpoint, reports of 8 bytes
+    (modifiers, a reserved byte, up to six keys down). It accepts the two
+    class requests the driver sends unless `strict` is cleared."""
+
+    def __init__(self, accepts=True, packet=8):
+        super().__init__(0x046d, 0xc31c, configuration(
+            interface(0, 0x03, 0x01, 0x01, 1), bytes([9, 0x21, 0x10, 0x01, 0, 1, 0x22, 65, 0]),
+            endpoint(0x81, 3, packet, 10)))
+        self.accepts, self.class_requests = accepts, []
+
+    def setup(self, packet):
+        kind, request, value, index, length = struct.unpack("<BBHHH", packet)
+        if kind == 0x21:
+            self.class_requests.append((request, value, index))
+            return self.accepts
+        return super().setup(packet)
+
+    def press(self, *usages, modifiers=0):
+        self.reports.append(bytes([modifiers, 0] + list(usages) + [0] * (6 - len(usages))))
 
 
 def wireless_receiver():
@@ -136,6 +163,7 @@ class WifiModule(Device):
         self.mode = mode
         self.pending = []            # Messages waiting on endpoint 1 IN.
         self.stall_out = False       # Refuses the next message.
+        self.deaf_data = False       # Takes no packet on the data pipe any more (M93).
         self.stall_in = False
         self.start_ack = bytes.fromhex("B2ADA9B301010000")      # As observed (M17).
         self.starts = True           # False: acknowledges "MRVL" but never reports event 7.
@@ -394,6 +422,8 @@ class WifiModule(Device):
         if number and self.stall_out:
             self.stall_out = False
             return "STALL"
+        if number == 2 and self.deaf_data:              # M93: takes no packet any more (NAK).
+            return "NAK"
         super().data_out(number, data)
         if number == 2:
             self.data_incoming += bytes(data)
@@ -450,6 +480,9 @@ class UsbKey(Device):
         super().__init__(0x0951, 0x1666, configuration(
             interface(0, 0x08, 0x06, 0x50, 2), endpoint(0x81, 2, 64, 0),
             endpoint(0x02, 2, 64, 0)), packet0=64)
+        # At high speed a key names packets of 512 bytes.
+        self.config_fast = configuration(interface(0, 0x08, 0x06, 0x50, 2), endpoint(0x81, 2, 512, 0),
+                                         endpoint(0x02, 2, 512, 0))
         self.image, self.not_ready = image, not_ready
         self.opcodes, self.pending = [], []
         self.stalled = False
@@ -544,6 +577,9 @@ class Ohci:
         self.frame, self.running, self.reset_at, self.global_power = 0, False, None, False
         self.port = [0] * ports
         self.device = [None] * ports
+        self.away = [False] * ports  # Plug taken by the high-speed controller: nothing seen here.
+        self.slow = [False] * ports
+        self.companion = None        # The Ehci that shares these plugs.
         self.bad_dma = []            # Addresses outside the kernel's pool.
         self.bus_master = True       # PCI command bit: may the controller use memory?
         self.done_head = 0
@@ -591,11 +627,24 @@ class Ohci:
 
     def plug(self, index, device=None, low_speed=False):
         self.device[index] = device or plain_device()
-        self.port[index] = (self.port[index] & 0x100) | 0x10001 | (0x200 if low_speed else 0)
+        self.slow[index] = low_speed
+        if self.away[index]:
+            self.companion.changed(index)
+        else:
+            self.appear(index)
+
+    def appear(self, index):
+        self.port[index] = (self.port[index] & 0x100) | 0x10001 | (0x200 if self.slow[index] else 0)
+
+    def vanish(self, index):
+        self.port[index] = (self.port[index] & 0x100) | 0x10000
 
     def unplug(self, index):
         self.device[index] = None
-        self.port[index] = (self.port[index] & 0x100) | 0x10000
+        if self.away[index]:
+            self.companion.changed(index)
+        else:
+            self.vanish(index)
 
     # ---- one frame of list processing
     def tick(self):
@@ -612,7 +661,8 @@ class Ohci:
 
     def target(self, address):
         for index, device in enumerate(self.device):
-            if device and self.port[index] & 2 and device.address == address and not device.dead:
+            if (device and not self.away[index] and self.port[index] & 2 and device.address == address
+                    and not device.dead):
                 return device
         return None
 
@@ -665,7 +715,9 @@ class Ohci:
             else:
                 current = 0
         else:
-            if device.data_out(number, self.sim.get(current, length)) == "STALL": code = 4
+            taken = device.data_out(number, self.sim.get(current, length))
+            if taken == "NAK": return None                   # Not taken: tried again next frame.
+            if taken == "STALL": code = 4
             current = 0
         self.sim.put32(td, (flags & 0x0fffffff) | (code << 28))
         self.sim.put32(td + 4, current)
@@ -676,12 +728,63 @@ class Ohci:
 
 
 class Ehci:
-    def __init__(self, ports=4, caps=0x01000020):
+    """The high-speed controller, as EHCI 1.0 describes it and as the driver
+    uses it: capability block of 0x20 bytes, the asynchronous list only, no
+    interrupt. It shares its plugs with an Ohci: while its configure flag
+    is set a plug is its own unless it was handed back.
+
+    The list is served each time a register is read, to the end: a
+    transfer is over by the first look the driver takes. Nothing here was
+    observed on a console."""
+
+    def __init__(self, ports=4, caps=0x01000020, sim=None, companion=None):
         self.caps, self.ports = caps, ports
+        self.sim, self.companion = sim, companion
+        if companion: companion.companion = self
         self.cmd, self.sts, self.configured = 0, 0x1000, 1
         self.reset_reads, self.reset_stuck = 0, False
         self.portsc = [0x1000] * ports
+        self.async_list = 0
+        self.resetting = [False] * ports
+        self.never_enables = False       # A port that never comes out of reset enabled.
+        self.dead = False                # Never leaves the halted state.
+        self.bad_dma = []
+        self.transfers = []              # (address, endpoint, pid, bytes asked, bytes done)
+        self.writes = []
+        self.silent_ports = False        # Takes the plugs but sees no device on them.
+        self.never_halts = False         # Told to stop, never says it has.
 
+    # ---- plugs
+    def owned(self, index):
+        return bool(self.configured & 1) and bool(self.cmd & 1) and not self.portsc[index] & 0x2000
+
+    def changed(self, index):
+        """The companion tells that the device on a plug of ours came or went."""
+        present = self.companion.device[index] is not None and not self.silent_ports
+        self.portsc[index] = (self.portsc[index] & 0x3000) | 2 | (1 if present else 0)
+
+    def take_all(self):
+        for index in range(self.ports):
+            self.portsc[index] = 0x1000
+            if self.companion:
+                self.companion.away[index] = True
+                if self.companion.device[index] is not None: self.companion.vanish(index)
+                self.changed(index)
+
+    def give(self, index):
+        self.portsc[index] = 0x3000
+        if self.companion and self.companion.away[index]:
+            self.companion.away[index] = False
+            if self.companion.device[index] is not None:
+                self.companion.device[index].fast = False
+                self.companion.appear(index)
+
+    def give_all(self):
+        for index in range(self.ports):
+            self.give(index)
+            self.portsc[index] = 0x1000
+
+    # ---- registers
     def read(self, off):
         if off == 0x00: return self.caps
         if off == 0x04: return self.ports
@@ -691,18 +794,168 @@ class Ehci:
                 self.reset_reads -= 1
                 return self.cmd | 2
             return self.cmd & ~2
+        self.serve()
         if off == 0x24: return self.sts
+        if off == 0x38:
+            # Where the controller is in the list: at the head once nothing else is linked.
+            head = self.async_list & ~31
+            if self.sim and self.sim.inside(head, 4):
+                following = self.sim.get32(head) & ~31
+                return following if following != head and self.running() else head
+            return self.async_list
         if off == 0x60: return self.configured
         if 0x64 <= off < 0x64 + 4 * self.ports: return self.portsc[(off - 0x64) // 4]
         return 0
 
+    def running(self):
+        return bool(self.cmd & 1) and not self.dead
+
     def write(self, off, value):
+        self.writes.append((off, value))
         if off == 0x20:
+            was = self.cmd
             self.cmd = value
             if value & 2:
                 self.reset_reads = 2
-                if not self.reset_stuck: self.configured = 0
-        elif off == 0x60: self.configured = value & 1
+                if not self.reset_stuck:
+                    self.configured = 0
+                    self.cmd, self.sts, self.async_list = 0x00080000, 0x1000, 0
+                    self.give_all()
+            elif value & 1 and not self.dead:
+                self.sts &= ~0x1000
+            elif not value & 1 and not self.never_halts:
+                self.sts |= 0x1000
+            del was
+        elif off == 0x24:
+            self.sts &= ~(value & 0x3f)                 # Written ones clear.
+        elif off == 0x38:
+            self.async_list = value
+        elif off == 0x60:
+            before, self.configured = self.configured, value & 1
+            if self.configured and not before or (self.configured and self.cmd & 1):
+                self.take_all()
+            elif not self.configured:
+                self.give_all()
+        elif 0x64 <= off < 0x64 + 4 * self.ports:
+            index = (off - 0x64) // 4
+            status = self.portsc[index] & ~(value & 0x2a)   # Change bits written as one are cleared.
+            in_service = bool(status & 4)
+            if not value & 4: status &= ~4                  # Written as zero, the plug goes out of service.
+            if value & 0x2000:
+                if in_service:
+                    # A plug in service does not change hands: this write took it out of
+                    # service at most. libxenon's ehci_adquire_port says "change owner,
+                    # port disabled"; on the console (2026-11-30) the Wi-Fi module's plug,
+                    # asked back while in service, never returned. Deduced from that, not
+                    # observed bit by bit.
+                    self.portsc[index] = status | (value & 0x1000)
+                    return
+                self.give(index)
+                return
+            if value & 0x100:
+                self.resetting[index] = True
+                status = (status | 0x100) & ~4
+            elif self.resetting[index]:
+                self.resetting[index] = False
+                status &= ~0x100
+                device = self.companion.device[index] if self.companion else None
+                if device is not None and status & 1:
+                    device.reset()
+                    if device.high_speed and not self.never_enables:
+                        device.fast = True
+                        status |= 4
+            self.portsc[index] = status | (value & 0x1000)
+
+    # ---- the list
+    def device_at(self, address):
+        for index in range(self.ports):
+            device = self.companion.device[index] if self.companion else None
+            if (device is not None and self.owned(index) and self.portsc[index] & 4 and device.fast
+                    and device.address == address and not device.dead):
+                return device
+        return None
+
+    def serve(self):
+        if not (self.running() and self.cmd & 0x20 and self.configured & 1 and self.sim): return
+        head = self.async_list & ~31
+        queue, seen = head, 0
+        while seen < 8:
+            seen += 1
+            if not self.sim.inside(queue, 48):
+                self.bad_dma.append(queue)
+                return
+            following, info, _, _, _, _, token = self.sim.get32s(queue, 7)
+            if not (info & 0x8000 and token & 0x40):        # Not the idle head.
+                self.run(queue, info)
+            if following & 1 or following & 6 != 2: return
+            queue = following & ~31
+            if queue == head: return
+
+    def run(self, queue, info):
+        sim = self.sim
+        for _ in range(8):
+            token = sim.get32(queue + 24)
+            if token & 0x40: return                         # Halted.
+            if not token & 0x80:
+                # Advance: the next descriptor, if it is there and ready.
+                pointer = sim.get32(queue + 16)
+                if pointer & 1: return
+                descriptor = pointer & ~31
+                if not sim.inside(descriptor, 32):
+                    self.bad_dma.append(descriptor)
+                    return
+                words = list(sim.get32s(descriptor, 8))
+                if not words[2] & 0x80: return
+                kept = token & 0x80000000 if not info & 0x4000 else words[2] & 0x80000000
+                words[2] = (words[2] & 0x7fffffff) | kept
+                sim.put32(queue + 12, descriptor)
+                for i, word in enumerate(words):
+                    sim.put32(queue + 16 + 4 * i, word)
+                token = words[2]
+            descriptor = sim.get32(queue + 12)
+            pid, asked = (token >> 8) & 3, (token >> 16) & 0x7fff
+            buffer = sim.get32(queue + 28)
+            packet = (info >> 16) & 0x7ff
+            pages = [sim.get32(queue + 28 + 4 * i) for i in range(5)]
+            # The pages named must be the ones that follow the first.
+            for i in range(1, 1 + ((buffer & 0xfff) + max(asked, 1) - 1) // 0x1000):
+                assert pages[i] == (buffer & ~0xfff) + i * 0x1000, "a transfer names the wrong page"
+            if asked and not sim.inside(buffer, asked):
+                self.bad_dma.append(buffer)
+                return
+            assert info & 0x3000 == 0x2000, "the queue must be marked high speed"
+            device = self.device_at(info & 0x7f)
+            number = (info >> 8) & 15
+            done, halt, short = 0, 0, False
+            if device is None:
+                return                                      # Nobody answers: tried again for ever.
+            if pid == 2:
+                assert asked == 8 and not token & 0x80000000, "a request is 8 bytes, data toggle 0"
+                if device.setup(sim.get(buffer, 8)): done = 8
+                else: halt = 0x40
+            elif pid == 1:
+                data = device.data_in(number, asked)
+                if data is None: return                     # Not ready: tried again later.
+                if isinstance(data, str): halt = 0x40
+                else:
+                    sim.put(buffer, data)
+                    done, short = len(data), len(data) < asked
+            else:
+                if device.data_out(number, sim.get(buffer, asked)) == "STALL": halt = 0x40
+                else: done = asked
+            self.transfers.append((info & 0x7f, number, pid, asked, done))
+            packets = max(1, -(-done // packet)) if packet else 1
+            toggle = (token ^ (0x80000000 if packets & 1 and not halt else 0)) & 0x80000000
+            token = (token & 0x0000ff00 & ~0xff) | toggle | ((asked - done) << 16) | (token & 0x8c00) | halt
+            sim.put32(queue + 24, token)
+            sim.put32(descriptor + 8, token)
+            if halt:
+                self.sts |= 2
+                return
+            if token & 0x8000 or short: self.sts |= 1
+            if short:
+                alternate = sim.get32(queue + 20)
+                sim.put32(queue + 16, alternate)
 
 
 class PciConfig:
@@ -740,6 +993,9 @@ class Smc:
     def __init__(self):
         self.ready, self.writes = True, []
         self.sensors = None              # Four values of 1/256 degree, or None: no answer.
+        self.cable = None                # Video cable code, or None: no answer.
+        self.clock = None                # Milliseconds since 15 November 2001, or None: no answer.
+        self.asked = []                  # First byte of every message received.
         self.inbox, self.outgoing = [], []   # Messages waiting for the kernel; words being sent.
         self.reading = None
         self.queries = 0
@@ -840,6 +1096,11 @@ class Smc:
         if off == 0x80: self.outgoing.append(value)
         if off == 0x84 and value == 0:
             message, self.outgoing = struct.pack("<%dI" % len(self.outgoing), *self.outgoing), []
+            self.asked.append(message[0])
+            if message[:1] == b"\x04" and self.clock is not None:
+                self.inbox.append(b"\x04" + self.clock.to_bytes(5, "little") + bytes(10))
+            if message[:1] == b"\x0f" and self.cable is not None:
+                self.inbox.append(bytes([0x0f, self.cable]) + bytes(14))
             if message[:1] == b"\x07":
                 self.queries += 1
                 if self.sensors is not None:
@@ -855,6 +1116,281 @@ class Smc:
             self.position = (self.position + 4) % 65536
 
 
+GPU = 0xec806000                     # The page of the display registers of the graphics chip.
+
+
+class Gpu:
+    """The five registers the kernel reads, big-endian, as libxenon's xe.c
+    names them. `blank` decides bit 0x1000 of 0x6534 at each reading. What a
+    real chip puts in the other bits of that register is not known: here
+    they are set to a pattern so that the driver must mask them."""
+
+    def __init__(self):
+        self.regs = {0x110: 0x1e000000, 0x120: 1280, 0x134: 1280, 0x138: 720}
+        self.blank = lambda: False
+        self.reads, self.writes = [], []
+
+    def read(self, off):
+        self.reads.append(off)
+        if off == 0x534: return swap32(0x00020efd | (0x1000 if self.blank() else 0))
+        return swap32(self.regs.get(off, 0))
+
+    def write(self, off, value):
+        self.writes.append((off, swap32(value)))
+        if not self.deaf: self.regs[off] = swap32(value)
+
+    deaf = False                         # True: the chip ignores what is written.
+
+    def tick(self):
+        pass
+
+
+XENOS = 0xec800000                   # First register of the graphics chip.
+
+
+def _good_checksums():
+    """The twenty-four checksums libxenon expects after its test drawing,
+    read in the copy of its code that the kernel carries: not retyped."""
+    import pathlib
+    import re
+    text = (pathlib.Path(__file__).resolve().parents[1] / "kernel/xe_edram.c").read_text(encoding="utf-8")
+    table = re.search(r"uint32_t good_crc\[\] = \{(.*?)\};", text, re.S).group(1)
+    values = [int(word, 16) for word in re.findall(r"0x[0-9A-Fa-f]+", table)]
+    assert len(values) == 24
+    return values
+
+
+CRC_GOOD = _good_checksums()
+XENOS_PAGES = (0x0000, 0x1000, 0x2000, 0x3000, 0x8000)
+
+
+class Xenos:
+    """The command processor of the graphics chip, as libxenon's xe.c
+    drives it: the ring of commands, the microcode, the write-back. Built
+    from what that code does and expects; nothing here was observed on a
+    console. Commands are carried out as soon as the write pointer moves:
+    type 0 packets (register writes), type 2 (nothing), and the type 3
+    packet 0x3f, which calls the commands of another buffer.
+
+    Faults that can be asked for:
+      stuck_busy    register 0x1740 says "busy" for ever;
+      bad_ucode     that word of the second microcode reads back wrong;
+      no_flag       register 0x07d8 never shows libxenon's bit 0x10000000;
+      dead          commands are accepted and never carried out;
+      stuck_3c4c    register 0x3c4c stays busy.
+
+    Drawing is made up too, just enough for the kernel to read something
+    back: the chip's image memory is one colour, plus the fact that
+    something was drawn in it. The packet libxenon's Xe_ResolveInto ends
+    with copies that to the image at the address it was given (the whole
+    image takes the colour; a drawing leaves another value around the
+    point the kernel looks at), then clears the image memory to the clear
+    colour when asked to."""
+
+    def __init__(self):
+        self.regs = {0x0e6c: 0x0f00}
+        self.writes = []                 # (register, value), in order, written by the processor.
+        self.ucode = [[], []]
+        self.at = [0, 0]
+        self.commands = []               # (register, value) written by commands.
+        self.calls = []                  # (address, words) of the buffers called.
+        self.buffers = []                # Their words, as the chip read them.
+        self.memory = None               # (bus address, PC address, bytes) of what the kernel handed over.
+        self.busy = 0                    # Readings of 0x1740 that still say "busy".
+        self.stuck_busy = self.no_flag = self.dead = self.stuck_3c4c = False
+        self.bad_ucode = None
+        self.outside = []                # Addresses used outside the memory handed over.
+        # ---- the chip's own image memory, as libxenon's edram.c talks to it
+        self.log = []                    # ("r" or "w", register, value): every access by the processor.
+        self.edram = {}                  # Its registers, reached through 0x3c40, 0x3c44 and 0x3c48.
+        self.edram_id = 0x4d000031       # What it says it is (made up).
+        self.ed_at = 0
+        self.crc_count = [0, 0, 0, 0]    # Checksums asked for, in each of the four groups of six.
+        self.crc_bad = {}                # {round: {place: value}}: checksums that come out wrong that time.
+        self.crc_always_bad = {}         # {place: value}: wrong every time no round says otherwise.
+        self.extra_3c58 = 0              # Bits that register 0x3c58 shows on top of what was written.
+        # ---- drawing
+        self.regions = []                # (bus address, PC address, bytes): more memory the chip may use.
+        self.image_colour = 0x0badc0de   # What its image memory holds before anything clears it.
+        self.shape = False               # Something was drawn since the last copy.
+        self.shape_colour = 0x00c0ffee
+        self.draws = []                  # The words of each drawing packet.
+        self.resolves = []               # (control, address, pitch, height, colour copied, shape) of each copy.
+
+    # ---- the memory the chip reads and writes itself
+    def spot(self, address, length=4, noted=True):
+        for bus, pc, size in ([self.memory] if self.memory else []) + self.regions:
+            if bus <= address and address + length <= bus + size:
+                return pc + address - bus
+        if noted: self.outside.append(address)
+        return None
+
+    def word(self, address):
+        spot = self.spot(address)
+        return struct.unpack(">I", ctypes.string_at(spot, 4))[0] if spot else 0
+
+    def put(self, address, value):
+        spot = self.spot(address)
+        if spot: ctypes.memmove(spot, struct.pack(">I", value & 0xffffffff), 4)
+
+    # ---- registers, seen from the processor
+    def checksum(self, group):
+        """The next checksum of a group. libxenon drains six of each, then reads six of each."""
+        count = self.crc_count[group]
+        self.crc_count[group] += 1
+        place = group * 6 + count % 6
+        return self.crc_bad.get(count // 6, self.crc_always_bad).get(place, CRC_GOOD[place])
+
+    def read(self, reg):
+        value = self.answer(reg)
+        self.log.append(("r", reg, value))
+        return value
+
+    def answer(self, reg):
+        if reg in (0x3ca4, 0x3ca8):
+            return self.checksum(2 if reg == 0x3ca4 else 3)
+        if reg == 0x3c00:                                # The memory reports it is locked once asked to.
+            value = self.regs.get(reg, 0)
+            return value | 0x400 if value & 0x100 else value
+        if reg == 0x3c58:
+            return self.regs.get(reg, 0) | self.extra_3c58
+        if reg == 0x1740:
+            if self.stuck_busy: return 0x80040000
+            if self.busy:
+                self.busy -= 1
+                return 0x80040000
+            return 0x00040000
+        if reg == 0x1180 or reg == 0x07e8:
+            which = 0 if reg == 0x1180 else 1
+            index, self.at[which] = self.at[which], self.at[which] + 1
+            value = self.ucode[which][index] if index < len(self.ucode[which]) else 0
+            return value ^ 1 if which and index == self.bad_ucode else value
+        if reg == 0x07d8:
+            return self.regs.get(reg, 0) & ~0x10000000 if self.no_flag else self.regs.get(reg, 0)
+        if reg == 0x3c4c:
+            return 0x80000000 if self.stuck_3c4c else 0
+        return self.regs.get(reg, 0)
+
+    def write(self, reg, value):
+        self.writes.append((reg, value))
+        self.log.append(("w", reg, value))
+        if reg == 0x3c44:                            # A checksum, or one of the memory's registers, to read.
+            if value in (0x41, 0x1041):
+                self.regs[0x3c48] = self.checksum(0 if value == 0x41 else 1)
+            else:
+                self.regs[0x3c48] = self.edram.get(value, self.edram_id if value == 0x2000 else 0)
+            self.regs[reg] = value
+        elif reg == 0x3c40:                          # Which of the memory's registers the next value is for.
+            self.ed_at = value
+            self.regs[reg] = value
+        elif reg == 0x3c48:
+            self.edram[self.ed_at] = value
+            self.regs[reg] = value
+        elif reg in (0x117c, 0x07e0, 0x07e4):        # The place in a microcode, for what follows.
+            which = 0 if reg == 0x117c else 1
+            self.at[which] = value
+        elif reg in (0x1180, 0x07e8):
+            which = 0 if reg == 0x1180 else 1
+            table, index = self.ucode[which], self.at[which]
+            table.extend([0] * (index + 1 - len(table)))
+            table[index] = value
+            self.at[which] = index + 1
+        elif reg == 0x00f0:
+            if value & 1: self.regs[0x0710] = self.regs[0x0714] = 0      # The processor's reset.
+            self.regs[reg] = value
+        elif reg == 0x0714:
+            self.regs[reg] = value
+            self.run()
+        else:
+            self.regs[reg] = value
+
+    # ---- commands
+    def run(self):
+        if self.dead: return
+        control = self.regs.get(0x0704, 0)
+        if control & 0x80000000 or not self.regs.get(0x0700): return
+        base, size = self.regs[0x0700], (1 << (control & 0x3f)) * 2      # Words: 2^n quadwords.
+        read, write = self.regs.get(0x0710, 0), self.regs.get(0x0714, 0)
+        words = []
+        while read != write and len(words) < size:
+            words.append(self.word(base + read * 4))
+            read = (read + 1) % size
+        self.execute(words)
+        self.regs[0x0710] = read
+        back = self.regs.get(0x070c, 0)
+        if back: self.put(back & ~3, read)
+
+    def execute(self, words):
+        at = 0
+        while at < len(words):
+            head = words[at]
+            at += 1
+            kind = head >> 30
+            if kind == 2: continue
+            count = ((head >> 16) & 0x3fff) + 1
+            data, at = words[at:at + count], at + count
+            if kind == 0:
+                reg = (head & 0x7fff) << 2
+                for index, value in enumerate(data):
+                    self.command(reg if head & 0x8000 else reg + 4 * index, value)
+            elif kind == 3 and (head >> 8) & 0x7f == 0x3f and len(data) == 2:
+                self.calls.append((data[0], data[1]))
+                spot = self.spot(data[0], 4 * data[1]) if data[1] else None
+                called = list(struct.unpack(">%dI" % data[1], ctypes.string_at(spot, 4 * data[1]))) if spot else []
+                self.buffers.append(called)
+                self.execute(called)
+            elif kind == 3 and (head >> 8) & 0x7f == 0x22:               # Xe_pDrawNonIndexed, Xe_pDrawIndexedPrimitive.
+                self.draws.append(list(data))
+                self.shape = True
+            elif kind == 3 and (head >> 8) & 0x7f == 0x36 and data == [0x00030088]:
+                self.resolve()
+
+    def resolve(self):
+        """The copy at the end of libxenon's Xe_ResolveInto (registers 0x8c60 and after)."""
+        control, address, size = (self.regs.get(reg, 0) for reg in (0x8c60, 0x8c64, 0x8c68))
+        if not control: return
+        pitch, height = size & 0xffff, size >> 16
+        words = pitch * ((height + 31) & ~31)
+        # Step 3 copies into its own 16 KiB, which no test hands over: the
+        # copy is listed with its address, and goes nowhere.
+        spot = self.spot(address, 4 * words, noted=False)
+        self.resolves.append((control, address, pitch, height, self.image_colour, self.shape))
+        if spot:
+            ctypes.memmove(spot, struct.pack(">I", self.image_colour) * words, 4 * words)
+            if self.shape:
+                from native_video import reference_index
+                width = self.regs.get(0x8208, 0) & 0xffff or pitch           # The clip's right edge: the image's width.
+                for y in range(height * 42 // 100 - 8, height * 42 // 100 + 8):
+                    for x in range(width * 44 // 100 - 8, width * 44 // 100 + 8):
+                        ctypes.memmove(spot + 4 * reference_index(x, y, pitch), struct.pack(">I", self.shape_colour), 4)
+        self.shape = False
+        if control & 0x100: self.image_colour = self.regs.get(0x8c78, 0)
+
+    def command(self, reg, value):
+        self.commands.append((reg, value))
+        self.regs[reg] = value
+        if 0x15e0 <= reg < 0x15e0 + 32 * 4:          # A scratch register, written back when its bit is set.
+            number = (reg - 0x15e0) // 4
+            if self.regs.get(0x0770, 0) & (1 << number) and self.regs.get(0x0774):
+                self.put(self.regs[0x0774] + 4 * number, value)
+
+
+class XenosPage:
+    """One 4 KiB page of the chip's registers; they are big-endian."""
+
+    def __init__(self, chip, first):
+        self.chip, self.first = chip, first
+
+    def read(self, off):
+        return swap32(self.chip.read(self.first + off))
+
+    def write(self, off, value):
+        self.chip.write(self.first + off, swap32(value))
+
+    def tick(self):
+        pass
+
+
 SMC = 0xea001000
 
 
@@ -862,10 +1398,15 @@ class Simulator:
     def __init__(self, pool):
         self.pool = pool                 # PC address of the kernel's DMA pool.
         self.time, self.writes, self.reads = 0, [], []
-        self.devices = {OHCI[0]: Ohci(self), OHCI[1]: Ohci(self, ports=5),
-                        EHCI[0]: Ehci(), EHCI[1]: Ehci(ports=5)}
+        self.devices = {OHCI[0]: Ohci(self), OHCI[1]: Ohci(self, ports=5)}
+        self.devices[EHCI[0]] = Ehci(sim=self, companion=self.devices[OHCI[0]])
+        self.devices[EHCI[1]] = Ehci(ports=5, sim=self, companion=self.devices[OHCI[1]])
         self.devices[SMC] = Smc()
+        self.devices[GPU] = Gpu()
+        self.xenos = Xenos()
+        for first in XENOS_PAGES: self.devices[XENOS + first] = XenosPage(self.xenos, first)
         self.drive = None                # dvd_sim.Drive at 0xea001200, when a test adds one.
+        self.hard = None                 # hdd_sim.HardDisk at 0xea001300, when a test adds one.
         self.reads8, self.writes8 = [], []
         for index, base in enumerate(PCI):
             self.devices[base] = PciConfig(self.devices[OHCI[index]])
@@ -896,16 +1437,23 @@ class Simulator:
     def is_drive(self, address):
         return 0xea001200 <= address < 0xea001240
 
+    def is_hard(self, address):
+        return 0xea001300 <= address < 0xea001340
+
     def read8(self, address):
         self.reads8.append(address)
+        if self.hard and self.is_hard(address): return self.hard.read8(address & 0x3f)
         return self.drive.read8(address & 0x3f) if self.drive and self.is_drive(address) else 0xff
 
     def write8(self, address, value):
         self.writes8.append((address, value))
+        if self.hard and self.is_hard(address): self.hard.write8(address & 0x3f, value)
         if self.drive and self.is_drive(address): self.drive.write8(address & 0x3f, value)
 
     def read(self, address):
         self.reads.append(address)
+        if self.is_hard(address):
+            return self.hard.read32() if self.hard and address == 0xea001300 else 0xffffffff
         if self.is_drive(address):
             return self.drive.read32() if self.drive and address == 0xea001200 else 0xffffffff
         device, off = self.find(address)
@@ -913,6 +1461,9 @@ class Simulator:
 
     def write(self, address, value):
         self.writes.append((address, value, self.time))
+        if self.is_hard(address):
+            if self.hard: self.hard.write32(value)
+            return
         if self.is_drive(address):
             if self.drive and address == 0xea001200: self.drive.write32(value)
             return

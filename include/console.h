@@ -38,9 +38,23 @@ void xo_console_hex(u32 value);         /* Always 8 digits. */
 void xo_console_dec(u32 value);
 /* Fixed last row, outside the scrolling area; truncated to the width. */
 void xo_console_status(const char *text, u32 palette_index);
+/* A page put aside whole, and back (a program that waits behind another,
+ * docs/PROTECTION.md, step 7): every cell, the cursor and the colour. */
+struct xo_console_kept {
+    u8 text[XO_CONSOLE_MAX_ROWS][XO_CONSOLE_MAX_COLS];
+    u8 attr[XO_CONSOLE_MAX_ROWS][XO_CONSOLE_MAX_COLS];
+    u32 col, row, color;
+};
+void xo_console_keep(struct xo_console_kept *out);
+/* The status row stays as it is now. Cells put back are drawn again, unless
+ * the console is held. */
+void xo_console_bring(const struct xo_console_kept *in);
 /* Character | palette index << 8 of a scrolling cell; row == rows: status. */
 u32 xo_console_peek(u32 row, u32 col);
 /* Returns 1 once after pixels changed: the caller must flush the framebuffer. */
 u32 xo_console_take_dirty(void);
+/* Where the characters are on the image: the corner of the first one and
+ * how many times the 6 x 9 cell is enlarged. Returns 0 before init. */
+u32 xo_console_place(u32 *left, u32 *top, u32 *scale);
 
 #endif

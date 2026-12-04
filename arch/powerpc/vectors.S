@@ -20,6 +20,52 @@ xo_vector_stub:
 .type xo_exception_entry,@function
 xo_exception_entry:
     mtspr 273, 4            /* SPRG1 = r4 */
+    /* A fault of a program without rights (docs/PROTECTION.md, step 4) is
+     * that program's own: it came from the processor's problem state, on a
+     * thread that runs such a program. What happened is noted in the
+     * thread's frame and the program is left for good, as if the kernel
+     * had ended it during one of its requests (xo_user_exit); the kernel
+     * goes on. Only what a program's own instructions can cause counts:
+     * vectors 0x300 to 0x480 (memory), 0x600 to 0x800 (alignment, program,
+     * floating point), 0xF20 (a vector instruction, not allowed there).
+     * Interrupts, a machine check or a reset say nothing
+     * of the program: problem state cannot mask interrupts (rfid allows
+     * them whenever it enters it). The registers of the program no longer
+     * matter. For a fault of the kernel's, only the condition register and
+     * r5 are changed here: the report shows neither. */
+    mfsrr1 4
+    andi. 4, 4, 0x4000
+    beq 7f
+    cmplwi 3, 0xf20
+    beq 8f
+    cmplwi 3, 0x300
+    blt 7f
+    cmplwi 3, 0x800
+    bgt 7f
+    cmplwi 3, 0x500
+    beq 7f
+8:
+    mfspr 4, 1023
+    rldicl 4, 4, 0, 61
+    sldi 4, 4, 7
+    addis 4, 4, xo_user_frames@ha
+    addi 4, 4, xo_user_frames@l
+    lwz 5, 0(4)
+    cmplwi 5, 0
+    beq 7f
+    stw 3, 72(4)            /* The vector, */
+    mfsrr0 5
+    stw 5, 76(4)            /* the instruction, */
+    mfspr 5, 19
+    stw 5, 80(4)            /* the address it wanted (DAR), */
+    mfspr 5, 18
+    stw 5, 84(4)            /* what it wanted there (DSISR), */
+    mfsrr1 5
+    stw 5, 88(4)            /* and the machine state, which says why for vector 0x700. */
+    lis 3, 0xffff
+    ori 3, 3, 0xfffc        /* XO_USER_FAULT */
+    b xo_user_exit
+7:
     lis 4, xo_crash_frame@ha
     addi 4, 4, xo_crash_frame@l
     stw 3, 64(4)            /* last_vector, even when nested */

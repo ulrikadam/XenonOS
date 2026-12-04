@@ -286,6 +286,29 @@ chaque démarrage ; le renouvellement de la clé de groupe par la box et celui
 du bail d'adresse ne sont pas gérés (la liaison peut donc se dégrader après
 quelques heures) ; aucun trafic vers Internet n'est émis.
 
+## Un module qui ne prend plus les paquets (M93)
+
+Vu sur la console le 3 décembre 2026 (M92) : la clé à l'avant, sur le même
+contrôleur USB que le module wifi, copiée vers le disque dur pendant deux
+minutes ; le module a cessé de prendre nos paquets, le journal s'est coupé,
+et **tout est resté lent jusqu'au redémarrage**. Chaque ligne du journal
+était envoyée deux fois, chaque envoi attendait jusqu'à une seconde, et un
+envoi raté ne coupait jamais la liaison.
+
+Depuis M93 :
+
+- une ligne du journal n'attend pas plus de **200 ms** par envoi (une ligne
+  perdue n'est pas grave) ; les autres envois gardent leur seconde ;
+- **après 5 envois ratés de suite**, la liaison est déclarée perdue :
+  « WIFI : LIAISON PERDUE (ENVOIS SANS REPONSE) », et plus rien n'est
+  essayé ; un envoi qui passe remet le compte à zéro ;
+- pas de reconnexion automatique (elle relit la clé et bloquerait quelques
+  secondes, peut-être en pleine copie) : le menu wifi, ou le redémarrage.
+
+`tests/test_wificonnect.py` : un module simulé qui cesse de prendre les
+paquets (moins d'une seconde perdue en tout, puis rien), et quelques
+envois ratés qui ne coupent pas la liaison.
+
 ## Réseaux retenus (M26)
 
 Demande de l'utilisateur le 29 novembre 2026 : garder les paramètres pour se

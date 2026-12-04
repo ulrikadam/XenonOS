@@ -1,0 +1,24 @@
+{
+  "titre": "Le pont (M80) : la ligne du disque dur orientée vers le fil 0, puis remise",
+  "etapes": [
+    {"voir": "XENONOS", "ligne": 0},
+    {"choisir": "INFORMATIONS"},
+    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "Y", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
+    {"appui": "RB", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL", "puis_voir": "Y : LIGNE 2"},
+    {"voir": "ORIENTATION (Y) : PAS ESSAYEE"},
+    {"noter": "LIGNE  2"},
+    {"appui": "Y", "sur": "ORIENTATION (Y) : PAS ESSAYEE"},
+    {"journal": "PONT : LIGNE 2 AVANT [0-9A-F]{8}, ECRITE 00800188, RELUE", "delai": 10},
+    {"journal": "PONT : LIGNE 2 REMISE [0-9A-F]{8} : COMME AVANT", "delai": 5},
+    {"voir": "ORIENTATION (Y) : AVANT"},
+    {"noter": "ORIENTATION \\(Y\\)"},
+    {"noter": "LIGNE  2"},
+    {"pas_dans_journal": "NUMERO INATTENDU|INTERRUPTIONS COUPEES"},
+    {"appui": "B", "sur": "Y : LIGNE 2", "puis_voir": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
+    {"appui": "B", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+  ]
+}

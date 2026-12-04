@@ -1,0 +1,16 @@
+{
+  "titre": "Remettre en marche le gestionnaire d'alimentation en continu, arrêté pour un essai (après sante.json)",
+  "etapes": [
+    {"voir": "XENONOS", "ligne": 0},
+    {"choisir": "INFORMATIONS"},
+    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "BACK", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "CONTROLEUR D'ALIMENTATION"},
+    {"voir": "EN CONTINU (Y) : ARRET (POUR UN ESSAI)"},
+    {"appui": "Y", "sur": "EN CONTINU (Y) : ARRET (POUR UN ESSAI)", "puis_voir": "MARCHE DEPUIS"},
+    {"journal": "ALIMENTATION : EN CONTINU, MARCHE", "delai": 5},
+    {"appui": "B", "sur": "CONTROLEUR D'ALIMENTATION", "puis_voir": "MATERIEL DE LA CONSOLE"},
+    {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+  ]
+}
