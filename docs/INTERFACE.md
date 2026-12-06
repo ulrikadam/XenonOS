@@ -102,7 +102,7 @@ Chaque page a maintenant le même habit, celui d'un système fini : le
 bandeau du haut, un **titre** avec son pictogramme, une ligne qui dit où
 l'on est, une **fenêtre** avec le contenu, et les boutons en bas.
 
-![Le disque dur, dans XENONOS/IMAGES (simulation sur PC)](images/interface-fichiers.png)
+![Le disque dur, dans XENONOS/IMAGES (simulation sur PC)](images/interface-fichiers-disque.png)
 
 - **L'explorateur** (clé, disque dur, disque) : le chemin, un pictogramme
   par sorte de fichier (dossier, image, musique, vidéo, texte, programme),

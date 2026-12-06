@@ -16,7 +16,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
-from native_video import BACKGROUND, VERSION, Config, MenuInfo, PadState, load_renderer, snapshot, untile  # noqa: E402
+from native_video import (BACKGROUND, VERSION, Config, MenuInfo, PadState, load_renderer, menu_goto,  # noqa: E402
+                          screen_text, snapshot, untile)
 
 PAD = {"A": 0x1000, "B": 0x2000, "X": 0x4000, "Y": 0x8000, "LB": 0x0100, "RB": 0x0200, "DOWN": 0x0002, "UP": 0x0001,
        "RIGHT": 0x0008, "LEFT": 0x0004}
@@ -74,11 +75,16 @@ class Screen:
         self.lib.xo_shell_reset()
 
     def press(self, name):
-        state = PadState(1, PAD[name], 0, 0, 0, 0, 0, 0)
+        state = PadState(1, PAD[name] if isinstance(name, str) else name, 0, 0, 0, 0, 0, 0)
         action = self.lib.xo_menu_input(ctypes.byref(state))
         state.buttons = 0
         self.lib.xo_menu_input(ctypes.byref(state))
         return action
+
+    def goto(self, text):
+        """V1.18.0: from the main menu, the cursor on the card named `text` on the text screen (the cards
+        moved since V1.0.0: Résolution and Avancé came; counting presses picked the wrong pages)."""
+        menu_goto(self.press, lambda: [line for line in screen_text(self.lib)[:-1] if line], text)
 
     def frame(self, now, style=0, face=None):
         """One image, as kernel/main.c draws it: the orders kept, then six bands."""
@@ -155,10 +161,7 @@ def main():
     s.save("apercu-interface-note.png")
     t += 5000
     # The Workshop (Réglages, Atelier), then one of its technical pages.
-    for _ in range(5):
-        s.press("RB")
-    for _ in range(6):
-        s.press("DOWN")
+    s.goto("ATELIER")
     s.press("A")
     t = s.settle(t, "apercu-interface-atelier.png")
     s.press("A")                                   # INFORMATIONS ET ESSAIS: the text screen, in columns.
@@ -166,7 +169,7 @@ def main():
     s.press("B")
     s.press("B")
     # The keyboard (Réglages, Clavier).
-    s.press("UP")                                 # From Atelier to Clavier.
+    s.goto("ESSAI DU CLAVIER")
     s.press("A")
     for k in ("A", "RIGHT", "A", "DOWN", "A"):
         s.press(k)
@@ -176,12 +179,11 @@ def main():
     state.buttons = 0
     lib.xo_menu_input(ctypes.byref(state))
     # Système: À propos, then the question before switching off.
-    s.press("RB")
-    s.press("DOWN")
+    s.goto("A PROPOS")
     s.press("A")
     t = s.settle(t, "apercu-interface-a-propos.png")
     s.press("B")
-    s.press("DOWN")
+    s.goto("ETEINDRE LA CONSOLE")
     s.press("A")
     t = s.settle(t, "apercu-interface-eteindre.png")
     s.press("B")
@@ -222,6 +224,26 @@ def main():
     s.key("X", "Relire")
     s.key("B", "Retour")
     t = s.settle(t, "apercu-interface-materiel.png")
+    # V1.18.0: the audio CD's page (kernel/main.c play_page, written the same way here): it has no description,
+    # the interface reads its text screen. Track 3 of 12, 1:42 of 4:05, volume 8.
+    lib.xo_view_drop()
+    lib.xo_console_home()
+    for colour, text in ((1, b"CD AUDIO\n\n"), (0, b"PISTE 3 SUR 12"), (4, b"\n\n"), (0, b"1:42 SUR 4:05\n")):
+        lib.xo_console_color(colour)
+        lib.xo_console_puts(text)
+    done = 102 * 40 // 245
+    lib.xo_console_color(2)
+    lib.xo_console_puts(b"=" * done)
+    lib.xo_console_color(5)
+    lib.xo_console_puts(b"-" * (40 - done))
+    lib.xo_console_color(0)
+    lib.xo_console_puts(b"\n\nVOLUME 8 SUR 10\n")
+    lib.xo_console_color(5)
+    lib.xo_console_puts(b"\nA : PAUSE     GAUCHE, DROITE : PISTE     HAUT, BAS : VOLUME\n")
+    lib.xo_console_puts(b"LB, RB : 10 SECONDES EN ARRIERE, EN AVANT     B : ARRETER\n")
+    lib.xo_console_color(0)
+    lib.xo_console_clear_below()
+    t = s.settle(t, "apercu-interface-cd.png")
     s.page(VIEW_LIST, "WIFI", "Réseaux Wi-Fi", "Écoute seule : le module n'a rien émis.")
     for i, (name, detail, locked) in enumerate((("Maison", "Canal 6 \xb7 -48 dBm \xb7 WPA2", 1),
                                                  ("Voisin-5G", "Canal 11 \xb7 -71 dBm \xb7 WPA2", 1),
@@ -243,9 +265,11 @@ def main():
     for style, name in ((1, "vagues"), (2, "lumieres"), (3, "aurore"), (4, "arrete")):
         s.frame(t + 3000, style)
         s.save("apercu-fond-%s.png" % name)
-    # No key: its cards greyed, "Pas de clé" under them.
+    # No key: its cards greyed, "Pas de clé" under them (on Accueil, where they are).
+    s.goto("FICHIERS DE LA CLE USB")
     lib.xo_menu_set_key(0)
     s.frame(t + 4000)
+    s.frame(t + 5000)                               # The slide to Accueil over.
     s.save("apercu-interface-sans-cle.png")
     lib.xo_menu_set_key(1)
     lib.xo_shell_goodbye(s.canvas, 96)

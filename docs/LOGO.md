@@ -47,13 +47,13 @@ Pendant ce temps, le texte du démarrage n'est pas affiché mais il va
 toujours au journal. Si le test de la mémoire échoue, ou si une faute
 survient, le texte s'affiche comme avant.
 
-![L'écran de démarrage (rendu sur PC)](../build/apercu-demarrage-simule.png)
+![L'écran de démarrage (rendu sur PC)](images/logo-demarrage.png)
 
 Depuis M123 (vu sur la console le 5 décembre 2026), **le petit chargeur** montre le même écran dès qu'il a l'écran,
 avec « CHARGEMENT » et une barre de quatre pas, pendant qu'il lit XenonOS sur
 la clé ; XenonOS reprend ensuite avec « DEMARRAGE ».
 
-![L'écran du chargeur (rendu sur PC)](../build/apercu-chargement-simule.png)
+![L'écran du chargeur (rendu sur PC)](images/logo-chargement.png)
 
 `tests/test_logo.py` vérifie, point par point, l'écran que dessine le code de
 XenonOS, la barre étape par étape, les écrans trop petits (rien de dessiné),

@@ -126,7 +126,7 @@ Les pistes de données d'un CD audio sont laissées de côté.
 
 Depuis M37 le lecteur a ses commandes :
 
-![Le lecteur de CD (simulation sur PC)](images/lecteur-cd.png)
+![Le lecteur de CD, tel que l'interface le dessine depuis V1.0.0 (simulation sur PC)](images/interface-cd.png)
 
 | Bouton | Effet |
 | --- | --- |
