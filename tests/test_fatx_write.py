@@ -22,6 +22,19 @@ byte), a damaged chain is refused before anything is written, two entries
 on one chain (a move cut by the power) give nothing back, and the power is
 cut at every write.
 
+Since M109 a file or a folder inside XENONOS may be renamed: only the
+entry's length and its 42 bytes of name change, in one sector; a name
+taken (the case aside), a name the writer does not write, XENONOS itself
+and anything outside it are refused; the case alone may change; the same
+name writes nothing; the power cut leaves the old name.
+
+Since M110 a folder inside XENONOS may be deleted with everything in it:
+everything below is read and checked first (a damaged chain, a name too
+long, a loop, too deep or too many: nothing written), then one entry at a
+time as a single deletion, the folder last; B between two, and the power
+cut at every write, leave what is left whole; a chain shared with an entry
+outside is not given back.
+
 Nothing here was observed on a console: the layout follows the Free60
 description, as the reader's tests do.
 """
@@ -41,10 +54,11 @@ FIRST = 1000                                # Where the partition starts on the 
 STAMP = 0x5A8C6000
 (OK, READ_ERROR, WRITE_ERROR, NO_PARTITION, BAD_GEOMETRY, BAD_CHAIN, OUTSIDE, BAD_NAME, EXISTS, NOT_FOUND,
  NOT_FOLDER, FOLDER_FULL, NO_SPACE, FENCE, CHANGED, TOO_LARGE, NOT_OPEN, BUSY, SCATTERED, BAD_CHUNK,
- NOT_EMPTY, IS_FOLDER) = range(22)
+ NOT_EMPTY, IS_FOLDER, TOO_MANY, STOPPED) = range(24)
 RUNS_MOST = 1024                            # As kernel/fatx_write.c.
 HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)
 HOOK_MANY = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)
+TICK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32)
 
 TEXT = b"Bonjour du dossier XENONOS.\r\nDeuxieme ligne.\r\n"
 LONG = bytes((i * 7 + i // 300) & 255 for i in range(3 * 16384 + 8000))       # Three clusters and a half.
@@ -103,7 +117,8 @@ def build(change=None):
                              "/export:xo_fatxw_open", "/export:xo_fatxw_folder", "/export:xo_fatxw_file",
                              "/export:xo_fatxw_cluster_bytes", "/export:xo_fatxw_begin", "/export:xo_fatxw_append",
                              "/export:xo_fatxw_end", "/export:xo_fatxw_abandon", "/export:xo_fatxw_bulk",
-                             "/export:xo_fatxw_delete", "/export:xo_fatxw_move", *objects],
+                             "/export:xo_fatxw_delete", "/export:xo_fatxw_move", "/export:xo_fatxw_rename",
+                             "/export:xo_fatxw_survey", "/export:xo_fatxw_delete_tree", *objects],
                             capture_output=True, text=True)
     assert not result.returncode, result.stdout[-3000:] + result.stderr[-3000:]
     lib = ctypes.CDLL(str(dll))
@@ -116,9 +131,14 @@ def build(change=None):
     lib.xo_fatxw_append.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
     lib.xo_fatxw_delete.argtypes = [ctypes.c_char_p]
     lib.xo_fatxw_move.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    lib.xo_fatxw_rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    word = ctypes.POINTER(ctypes.c_uint32)
+    lib.xo_fatxw_survey.argtypes = [ctypes.c_char_p, word, word, word]
+    lib.xo_fatxw_delete_tree.argtypes = [ctypes.c_char_p, ctypes.c_void_p, word]
     for f in (lib.xo_fatxw_open, lib.xo_fatxw_folder, lib.xo_fatxw_file, lib.xo_fatxw_cluster_bytes,
               lib.xo_fatxw_begin, lib.xo_fatxw_append, lib.xo_fatxw_end, lib.xo_fatxw_abandon,
-              lib.xo_fatxw_delete, lib.xo_fatxw_move):
+              lib.xo_fatxw_delete, lib.xo_fatxw_move, lib.xo_fatxw_rename, lib.xo_fatxw_survey,
+              lib.xo_fatxw_delete_tree):
         f.restype = ctypes.c_uint32
     return lib
 
@@ -207,6 +227,28 @@ class Disk:
 
     def move(self, path, folder):
         return self.lib.xo_fatxw_move(path.encode("latin-1"), folder.encode("latin-1"))
+
+    def rename(self, path, name):                       # M109.
+        return self.lib.xo_fatxw_rename(path.encode("latin-1"), name.encode("latin-1"))
+
+    # ---- a folder and everything in it (M110)
+    def survey(self, path):
+        files, folders, kilobytes = ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32()
+        code = self.lib.xo_fatxw_survey(path.encode("latin-1"), ctypes.byref(files), ctypes.byref(folders),
+                                        ctypes.byref(kilobytes))
+        return code, files.value, folders.value, kilobytes.value
+
+    def delete_tree(self, path, stop_at=None):
+        """(code, entries deleted); B pressed once `stop_at` entries are deleted."""
+        self.ticks = []
+
+        def tick(done, total):
+            self.ticks.append((done, total))
+            return 1 if stop_at is not None and done >= stop_at else 0
+        hook, deleted = TICK(tick), ctypes.c_uint32()
+        code = self.lib.xo_fatxw_delete_tree(path.encode("latin-1"), ctypes.cast(hook, ctypes.c_void_p),
+                                             ctypes.byref(deleted))
+        return code, deleted.value
 
 
 class Reader:
@@ -1180,6 +1222,360 @@ def scenario_move_cuts(lib):
     return None
 
 
+# ---- renaming (M109)
+
+def name_bytes(slot):
+    """The bytes of an entry a renaming may change: its length and its name."""
+    return {slot} | {(slot[0], slot[1] + i) for i in range(2, 44)}
+
+
+def renamed(disk, path, name):
+    """Renames `path` to `name` and checks everything about it. None when all is right."""
+    image = disk.image
+    before = dict(image.data)
+    slot, raw, clusters = entry_of(image, path)
+    folder = raw[1] & 0x10
+    reader = Reader(image)
+    old = reader.find(path)
+    content = reader.listing(old[3]) if folder else reader.content(old)
+    code = disk.rename(path, name)
+    if code != OK:
+        return "%s -> %s: code %d" % (path, name, code)
+    if entry_raw(image, slot) != bytes([len(name)]) + raw[1:2] + name.encode("ascii").ljust(42, b"\xff") + raw[44:]:
+        return path + ": the entry is not the old one with the new name"
+    if not only_bytes(image, before, name_bytes(slot), []):
+        return path + ": a byte changed outside the entry's name"
+    if [c for c in sorted(set(before) | set(image.data)) if before.get(c) != image.data.get(c)] != [slot[0]]:
+        return path + ": more than one sector written"
+    reader = Reader(image)
+    parent = "/".join(path.split("/")[:-1])
+    new = reader.find(parent + "/" + name)
+    if new is None or new[3] != old[3] or new[2] != old[2] or new[1] != old[1]:
+        return path + ": not read back under its new name"
+    if name.lower() != path.split("/")[-1].lower() and reader.find(path) is not None:
+        return path + ": still read under its old name"
+    if (reader.listing(new[3]) if folder else reader.content(new)) != content:
+        return path + ": its content not read back"
+    return others_intact(image)
+
+
+def scenario_rename_series(lib, **layout):
+    image = FatxImage(TREE, **layout)
+    disk = Disk(lib, image)
+    for path, data in (("XENONOS", None), ("XENONOS/MUSIQUE", None), ("XENONOS/MUSIQUE/b.txt", b"dedans"),
+                       ("XENONOS/NOTES.TXT", TEXT), ("XENONOS/VIDE.TXT", b""), ("XENONOS/X.TXT", b"x")):
+        if (disk.folder(path) if data is None else disk.file(path, data)) != OK:
+            return "not made: " + path
+    if disk.pieces("XENONOS/MUSIQUE/LONG.BIN", LONG) != OK:
+        return "not written by pieces"
+    if deleted(disk, "XENONOS/X.TXT"):
+        return "not deleted"
+    longest = "A" * 38 + ".txt"
+    for path, name in (("XENONOS/NOTES.TXT", "Lettre (1).txt"), ("XENONOS/MUSIQUE", "Ma musique"),
+                       ("XENONOS/Ma musique/LONG.BIN", "long-2_final.bin"), ("XENONOS/VIDE.TXT", "vide.txt"),
+                       ("XENONOS/vide.txt", longest), ("XENONOS/" + longest, "X.TXT"),   # A deleted entry's name.
+                       ("XENONOS/Lettre (1).txt", "N"), ("XENONOS/Ma musique", "MUSIQUE")):
+        problem = renamed(disk, path, name)
+        if problem:
+            return problem
+    writes = disk.writes
+    problem = unchanged(disk, lambda: disk.rename("XENONOS/N", "N"), OK)
+    if problem or disk.writes != writes:
+        return "the same name: " + (problem or "written")
+    # Renamed, then deleted: everything given back.
+    return deleted(disk, "XENONOS/MUSIQUE/long-2_final.bin") or deleted(disk, "XENONOS/N")
+
+
+def scenario_rename_refusals(lib):
+    image = FatxImage(TREE)
+    disk = Disk(lib, image)
+    for call, expected in [(lambda: disk.rename("name.txt", "autre.txt"), OUTSIDE),
+                           (lambda: disk.rename("Cache", "Autre"), OUTSIDE),
+                           (lambda: disk.rename("Content/0000000000000000", "Autre"), OUTSIDE),
+                           (lambda: disk.rename("XENONOS/X", "Y"), NOT_FOUND)]:
+        problem = unchanged(disk, call, expected)
+        if problem:
+            return problem
+    for path, data in (("XENONOS", None), ("XENONOS/A", None), ("XENONOS/A/B.TXT", TEXT), ("XENONOS/A/c.txt", b"c"),
+                       ("XENONOS/LIRE.TXT", TEXT)):
+        if (disk.folder(path) if data is None else disk.file(path, data)) != OK:
+            return "not made: " + path
+    for call, expected in [
+        (lambda: disk.rename("XENONOS", "AUTRE"), OUTSIDE), (lambda: disk.rename("xenonos", "AUTRE"), OUTSIDE),
+        (lambda: disk.rename("Content/0000000000000000/Jeu/sauvegarde.bin", "x.bin"), OUTSIDE),
+        (lambda: disk.rename("XENONOS/A/B.TXT", "C.TXT"), EXISTS), (lambda: disk.rename("XENONOS/A", "lire.txt"), EXISTS),
+        (lambda: disk.rename("XENONOS/A/RIEN.TXT", "D.TXT"), NOT_FOUND),
+        (lambda: disk.rename("XENONOS/LIRE.TXT/X", "D.TXT"), NOT_FOLDER),
+        (lambda: disk.rename("XENONOS/A/..", "D"), BAD_NAME),
+    ] + [(lambda bad=bad: disk.rename("XENONOS/LIRE.TXT", bad), BAD_NAME)
+         for bad in ("", "a/b", "a\\b", " lire", "lire ", ".lire", "lire.", "A" * 43, "a*b", "a:b", "caf\xe9",
+                     "XENONOS/LIRE2.TXT", "a\tb")]:
+        problem = unchanged(disk, call, expected)
+        if problem:
+            return problem
+    if disk.begin("XENONOS/EN COURS.BIN") != OK:
+        return "not begun"
+    problem = unchanged(disk, lambda: disk.rename("XENONOS/LIRE.TXT", "D.TXT"), BUSY)
+    if problem:
+        return problem
+    return None if lib.xo_fatxw_abandon() == OK else "not abandoned"
+
+
+def scenario_rename_cuts(lib):
+    """The power cut, or the disk that does not keep it: the old name stays."""
+    template, disk = with_long(lib)
+    for cut, corrupt, expected in ((1, None, WRITE_ERROR), (2, None, OK), (None, 1, WRITE_ERROR)):
+        image = FatxImage(TREE)
+        image.data = dict(template.data)
+        slot, raw, clusters = entry_of(image, "XENONOS/LONG.BIN")
+        disk = Disk(lib, image, cut_at=cut, corrupt_at=corrupt)
+        code = disk.rename("XENONOS/LONG.BIN", "COURT.BIN")
+        if code != expected:
+            return "cut %r, corrupt %r: code %d" % (cut, corrupt, code)
+        if cut == 1 and (changes(template.data, image.data) or Reader(image).find("XENONOS/LONG.BIN") is None):
+            return "cut at 1: something changed"
+        if corrupt is None and not only_bytes(image, template.data, name_bytes(slot), []):
+            return "cut %r: a byte changed outside the name" % cut
+    return None
+
+
+# ---- a folder and everything in it (M110)
+
+Z = bytes(range(256)) * 70
+ALBUM = {"a.txt": TEXT, "SOUS": {"b.bin": LONG, "PLUS": {"c.txt": b"c" * 700}, "VIDE": {}}, "z.bin": Z}
+CONTENTS = {"XENONOS/ALBUM/a.txt": TEXT, "XENONOS/ALBUM/SOUS/b.bin": LONG, "XENONOS/ALBUM/SOUS/PLUS/c.txt": b"c" * 700,
+            "XENONOS/ALBUM/z.bin": Z}
+
+
+def make_tree(disk, path, tree):
+    if disk.folder(path) != OK:
+        raise AssertionError(path)
+    for name, data in tree.items():
+        if isinstance(data, dict):
+            make_tree(disk, path + "/" + name, data)
+        elif disk.file(path + "/" + name, data) != OK:
+            raise AssertionError(name)
+
+
+def with_album(lib, album=ALBUM, **layout):
+    image = FatxImage(TREE, **layout)
+    disk = Disk(lib, image)
+    for path, data in (("XENONOS", None), ("XENONOS/GARDE.TXT", TEXT), ("XENONOS/AUTRE", None),
+                       ("XENONOS/AUTRE/x.txt", b"x")):
+        if (disk.folder(path) if data is None else disk.file(path, data)) != OK:
+            raise AssertionError(path)
+    make_tree(disk, "XENONOS/ALBUM", album)
+    return image, Disk(lib, image)
+
+
+def tree_paths(image, path):
+    reader, out, todo = Reader(image), [], [path]
+    while todo:
+        p = todo.pop()
+        entry = reader.find(p)
+        out.append(p)
+        if entry[1]:
+            todo += [p + "/" + e[0] for e in reader.listing(entry[3])[1]]
+    return out
+
+
+def kept_intact(image):
+    reader = Reader(image)
+    if (reader.content(reader.find("XENONOS/GARDE.TXT")) != (OK, TEXT)
+            or reader.content(reader.find("XENONOS/AUTRE/x.txt")) != (OK, b"x")):
+        return "the rest of XENONOS changed"
+    return others_intact(image)
+
+
+def what_is_left_is_whole(image):
+    """Every file still read under XENONOS/ALBUM holds what it held."""
+    reader = Reader(image)
+    if reader.find("XENONOS/ALBUM") is None:
+        return None
+    for p in tree_paths(image, "XENONOS/ALBUM"):
+        entry = reader.find(p)
+        if entry is None or reader.code:
+            return p + ": listed but not found"
+        if not entry[1] and reader.content(entry) != (OK, CONTENTS[p]):
+            return p + ": not whole"
+    return None
+
+
+def tree_gone(disk, path):
+    """Deletes `path` and everything in it, and checks everything about it."""
+    image = disk.image
+    before = dict(image.data)
+    paths = tree_paths(image, path)
+    slots, raws, clusters = set(), {}, []
+    for p in paths:
+        slot, raw, chain_ = entry_of(image, p)
+        slots.add(slot)
+        raws[slot] = raw
+        clusters += chain_
+    code, deleted = disk.delete_tree(path)
+    if (code, deleted) != (OK, len(paths)):
+        return "%s: code %d, %d deleted of %d" % (path, code, deleted, len(paths))
+    if disk.ticks != [(i, len(paths)) for i in range(1, len(paths) + 1)]:
+        return path + ": told %r" % disk.ticks
+    if any(entry_raw(image, s) != b"\xe5" + raws[s][1:] for s in slots):
+        return path + ": an entry not marked deleted, or more of it changed"
+    if not only_bytes(image, before, slots, clusters):
+        return path + ": a byte changed outside the entries and their chains"
+    if any(table_value(image, c) != 0 for c in clusters):
+        return path + ": clusters not given back"
+    if Reader(image).find(path) is not None:
+        return path + ": still read"
+    return kept_intact(image)
+
+
+def scenario_tree_series(lib, **layout):
+    image, disk = with_album(lib, **layout)
+    before = dict(image.data)
+    kilobytes = sum(-(-len(d) // 1024) for d in CONTENTS.values())
+    if disk.survey("XENONOS/ALBUM") != (OK, 4, 3, kilobytes) or changes(before, image.data):
+        return "counted %r" % (disk.survey("XENONOS/ALBUM"),)
+    if disk.survey("XENONOS/ALBUM/SOUS/VIDE") != (OK, 0, 0, 0):
+        return "an empty folder not counted empty"
+    problem = tree_gone(disk, "XENONOS/ALBUM/SOUS/VIDE") or tree_gone(disk, "XENONOS/ALBUM")
+    if problem:
+        return problem
+    # What was given back is taken again.
+    freed = free_clusters(image, 4)
+    if created(disk, "XENONOS/APRES.BIN", LONG) or entry_of(image, "XENONOS/APRES.BIN")[2] != freed:
+        return "the clusters given back not taken again"
+    return kept_intact(image)
+
+
+def scenario_tree_refusals(lib):
+    image = FatxImage(TREE)
+    disk = Disk(lib, image)
+    checks = [(lambda: disk.delete_tree("XENONOS/A")[0], NOT_FOUND), (lambda: disk.delete_tree("Cache")[0], OUTSIDE),
+              (lambda: disk.delete_tree("Content")[0], OUTSIDE), (lambda: disk.delete_tree("")[0], BAD_NAME),
+              (lambda: disk.survey("Content/0000000000000000")[0], OUTSIDE)]
+    for call, expected in checks:
+        problem = unchanged(disk, call, expected)
+        if problem:
+            return problem
+    image, disk = with_album(lib)
+    for call, expected in [
+        (lambda: disk.delete_tree("XENONOS")[0], OUTSIDE), (lambda: disk.delete_tree("xenonos")[0], OUTSIDE),
+        (lambda: disk.survey("XENONOS")[0], OUTSIDE), (lambda: disk.delete_tree("XENONOS/GARDE.TXT")[0], NOT_FOLDER),
+        (lambda: disk.survey("XENONOS/GARDE.TXT")[0], NOT_FOLDER), (lambda: disk.delete_tree("XENONOS/RIEN")[0], NOT_FOUND),
+        (lambda: disk.delete_tree("XENONOS/ALBUM/..")[0], BAD_NAME),
+        (lambda: disk.delete_tree("Content/0000000000000000/Jeu")[0], OUTSIDE),
+    ]:
+        problem = unchanged(disk, call, expected)
+        if problem:
+            return problem
+    if disk.begin("XENONOS/EN COURS.BIN") != OK:
+        return "not begun"
+    for call in (lambda: disk.delete_tree("XENONOS/ALBUM")[0], lambda: disk.survey("XENONOS/ALBUM")[0]):
+        problem = unchanged(disk, call, BUSY)
+        if problem:
+            return problem
+    return None if lib.xo_fatxw_abandon() == OK else "not abandoned"
+
+
+def nested(levels):
+    tree = {"fond.txt": b"f"}
+    for i in range(levels, 0, -1):
+        tree = {"N%d" % i: tree}
+    return tree
+
+
+def scenario_tree_damaged(lib):
+    """Each damage below the folder, in what would be deleted last: refused
+    before anything is written."""
+    end = 0xffffffff
+    for damage in ("short", "free", "long name", "loop", "folder without chain", "too deep", "too many"):
+        if damage == "too deep":
+            album = {"a.txt": TEXT}
+            album.update(nested(8))
+            image = FatxImage({**TREE, "XENONOS": {"ALBUM": album}})
+        elif damage == "too many":
+            image = FatxImage({**TREE, "XENONOS": {"ALBUM": {"a.txt": TEXT, "A": {"A%03d" % i: {} for i in range(128)},
+                                                            "B": {"B%03d" % i: {} for i in range(128)}}}})
+        else:
+            image, disk = with_album(lib)
+            slot, raw, clusters = entry_of(image, "XENONOS/ALBUM/z.bin")
+            sous = Reader(image).find("XENONOS/ALBUM/SOUS")[3]
+            if damage == "short":                       # Two clusters: it ends after the first.
+                set_table(image, clusters[0], end)
+            elif damage == "free":
+                set_table(image, clusters[1], 0)
+            elif damage == "long name":                 # Below: what is in ALBUM and SOUS would go first.
+                deep = entry_of(image, "XENONOS/ALBUM/SOUS/PLUS/c.txt")[0]
+                image.patch(deep[0], deep[1], bytes([50]))
+            elif damage == "loop":
+                album = Reader(image).find("XENONOS/ALBUM")[3]
+                image.patch(image.cluster_sector(sous), 192, FatxImage.entry("BOUCLE", True, album, 0))
+            else:
+                image.patch(image.cluster_sector(sous), 192, FatxImage.entry("SANS", True, 0, 0))
+        disk = Disk(lib, image)
+        expected = TOO_MANY if damage.startswith("too") else BAD_CHAIN
+        problem = (unchanged(disk, lambda: disk.survey("XENONOS/ALBUM")[0], expected)
+                   or unchanged(disk, lambda: disk.delete_tree("XENONOS/ALBUM")[0], expected))
+        if problem:
+            return damage + ": " + problem
+    return None
+
+
+def scenario_tree_stop(lib):
+    """B after two entries: the rest whole, then finished."""
+    image, disk = with_album(lib)
+    if disk.delete_tree("XENONOS/ALBUM", stop_at=2) != (STOPPED, 2) or disk.ticks != [(1, 8), (2, 8)]:
+        return "not stopped after two: %r" % disk.ticks
+    problem = what_is_left_is_whole(image)
+    if problem:
+        return problem
+    if disk.survey("XENONOS/ALBUM")[1:3] != (2, 3):
+        return "what is left counted %r" % (disk.survey("XENONOS/ALBUM"),)
+    return tree_gone(disk, "XENONOS/ALBUM")
+
+
+def scenario_tree_cuts(lib):
+    """The power cut at each write: what is left is whole, and the deletion
+    can be done again to the end."""
+    template, disk = with_album(lib)
+    finished = False
+    for k in range(1, 40):
+        image = FatxImage(TREE)
+        image.data = dict(template.data)
+        disk = Disk(lib, image, cut_at=k)
+        code, deleted = disk.delete_tree("XENONOS/ALBUM")
+        if code == OK:
+            finished = True
+            break
+        if code != WRITE_ERROR:
+            return "cut at %d: code %d" % (k, code)
+        problem = what_is_left_is_whole(image) or kept_intact(image)
+        if problem:
+            return "cut at %d: %s" % (k, problem)
+        disk = Disk(lib, image)                         # Cut after the folder was marked: already gone.
+        if disk.delete_tree("XENONOS/ALBUM")[0] not in (OK, NOT_FOUND) or Reader(image).find("XENONOS/ALBUM") is not None:
+            return "cut at %d: not finished afterwards" % k
+        problem = kept_intact(image)
+        if problem:
+            return "cut at %d, finished: %s" % (k, problem)
+    return None if finished else "never finished"
+
+
+def scenario_tree_shared(lib):
+    """An entry inside sharing its chain with one outside (a move cut by the
+    power): the one outside keeps it."""
+    image, disk = with_long(lib)
+    slot, raw, clusters = entry_of(image, "XENONOS/LONG.BIN")
+    musique = Reader(image).find("XENONOS/MUSIQUE")[3]
+    image.patch(image.cluster_sector(musique), 0, raw)
+    disk = Disk(lib, image)
+    if disk.delete_tree("XENONOS/MUSIQUE") != (OK, 2):
+        return "not deleted"
+    reader = Reader(image)
+    if reader.content(reader.find("XENONOS/LONG.BIN")) != (OK, LONG) or any(table_value(image, c) == 0 for c in clusters):
+        return "the chain given back under the entry outside"
+    return others_intact(image)
+
+
 def all_good(lib):
     for scenario in (lambda: scenario_series(lib), scenario_refusals, scenario_home_in_other_case,
                      scenario_deleted_place_kept, scenario_full_folder, scenario_place_after, scenario_no_space,
@@ -1192,7 +1588,10 @@ def all_good(lib):
                      lambda: scenario_stream_series(lib, bulk=True), scenario_stream_bulk_not_kept,
                      lambda: scenario_delete_series(lib), scenario_delete_refusals, scenario_delete_bad_chain,
                      scenario_delete_shared, scenario_delete_changed_meanwhile, lambda: scenario_move_series(lib),
-                     scenario_delete_cuts, scenario_move_cuts):
+                     scenario_delete_cuts, scenario_move_cuts, lambda: scenario_rename_series(lib),
+                     scenario_rename_refusals, scenario_rename_cuts, lambda: scenario_tree_series(lib),
+                     scenario_tree_refusals, scenario_tree_damaged, scenario_tree_stop, scenario_tree_cuts,
+                     scenario_tree_shared):
         try:
             if (scenario() if scenario.__name__ == "<lambda>" else scenario(lib)) is not None:
                 return False
@@ -1275,6 +1674,47 @@ FAULTS = [
      "(references). */\n"),
     ("more than the first byte marked", "    w.slot_offset = at;\n    u32 code = put(number, w.fresh);",
      "    w.slot_offset = at;\n    w.fresh[at + 1u] ^= 1u;\n    u32 code = put(number, w.fresh);"),
+    # Renaming (M109).
+    ("renamed over a name already there",
+     "    if (other.here && (other.sector != f.sector || other.offset != f.offset)) return XO_FATXW_EXISTS;\n", ""),
+    ("a name the writer does not write",
+     "    if (!good_name(new_name, fresh)) return XO_FATXW_BAD_NAME;          /* Too long too, or a folder's path. */\n", ""),
+    ("XENONOS itself renamed", "if ((code = resolve(path, 0, &parent, &name, &length)) != XO_FATXW_OK) return code;   /* XENONOS: never (M109)",
+     "if ((code = resolve(path, 1, &parent, &name, &length)) != XO_FATXW_OK) return code;   /* XENONOS: never (M109)"),
+    ("more than the name written", "    p[0] = (u8)fresh;\n", "    p[0] = (u8)fresh;\n    p[0x34] ^= 1u;\n"),
+    ("the old length kept", "    p[0] = (u8)fresh;\n", ""),
+    ("the end of the old name kept", "    for (u32 i = 0; i < NAME_MOST; ++i) p[2u + i] = i < fresh ? (u8)new_name[i] : 0xffu;",
+     "    for (u32 i = 0; i < fresh; ++i) p[2u + i] = (u8)new_name[i];"),
+    ("the same name written again", "    if (unchanged) return XO_FATXW_OK;                                  /* Nothing to write. */\n", ""),
+    ("the case alone refused",
+     "    if (other.here && (other.sector != f.sector || other.offset != f.offset)) return XO_FATXW_EXISTS;",
+     "    if (other.here) return XO_FATXW_EXISTS;"),
+    # The checks after the write (found again by the new name, no longer by the old one)
+    # and the entry read again just before are second guards: put() already reads back.
+    # A folder and everything in it (M110).
+    ("XENONOS itself deleted whole",
+     "if ((code = resolve(path, 0, &parent, &name, &length)) != XO_FATXW_OK) return code;   /* XENONOS: never (M110)",
+     "if ((code = resolve(path, 1, &parent, &name, &length)) != XO_FATXW_OK) return code;   /* XENONOS: never (M110)"),
+    ("the tree not checked first",
+     "    if ((code = survey(f.cluster, &files, &folders, &kilobytes)) != XO_FATXW_OK) return code;   /* First. */\n",
+     "    (void)kilobytes;\n"),
+    ("a loop not seen", "                            if (tree.cluster[i] == place) return XO_FATXW_BAD_CHAIN;   /* A loop. */",
+     "                            if (tree.cluster[i] == place && 0) return XO_FATXW_BAD_CHAIN;"),
+    ("too deep let through", "if (known == TREE_FOLDERS || tree.depth[k] + 1u >= TREE_DEPTH) return XO_FATXW_TOO_MANY;",
+     "if (known == TREE_FOLDERS) return XO_FATXW_TOO_MANY;"),
+    ("a name too long let through by the check",
+     "                    if (p[0] > NAME_MOST || place > w.clusters) return XO_FATXW_BAD_CHAIN;\n"
+     "                    if (p[1] & FOLDER_BIT) {",
+     "                    if (place > w.clusters) return XO_FATXW_BAD_CHAIN;\n                    if (p[1] & FOLDER_BIT) {"),
+    ("a file's chain not checked first",
+     "                        if (place ? count != most : size != 0u) return XO_FATXW_BAD_CHAIN;\n", ""),
+    ("B not obeyed", "        if (tick && tick(done, total)) return XO_FATXW_STOPPED;            /* B, between two. */",
+     "        if (tick) tick(done, total);"),
+    ("the folder itself kept", "    code = delete_named(parent, name, length);\n", "    code = XO_FATXW_OK;\n"),
+    ("the table's sector read once for a whole chain",
+     "        if (number != cached) {                 /* M110: one read for each sector of the table. */",
+     "        if (cached == BAD) {"),
+    # TREE_FOLDERS is kept by the array's size: taking it out would write past it, which proves nothing.
 ]
 
 
@@ -1407,6 +1847,38 @@ class WriterTests(unittest.TestCase):
     def test_move_the_power_cut_at_every_write(self):
         self.assertIsNone(scenario_move_cuts(self.lib))
 
+    # ---- renaming (M109)
+    def test_rename(self):
+        self.assertIsNone(scenario_rename_series(self.lib))
+        self.assertIsNone(scenario_rename_series(self.lib, sectors=0x40000))
+
+    def test_rename_refusals_change_nothing(self):
+        self.assertIsNone(scenario_rename_refusals(self.lib))
+
+    def test_rename_the_power_cut(self):
+        self.assertIsNone(scenario_rename_cuts(self.lib))
+
+    # ---- a folder and everything in it (M110)
+    def test_a_folder_and_everything_in_it(self):
+        self.assertIsNone(scenario_tree_series(self.lib))
+        self.assertIsNone(scenario_tree_series(self.lib, sectors=0x40000))
+        self.assertIsNone(scenario_tree_series(self.lib, scatter=True))
+
+    def test_a_folder_and_everything_in_it_refusals(self):
+        self.assertIsNone(scenario_tree_refusals(self.lib))
+
+    def test_a_damaged_tree_changes_nothing(self):
+        self.assertIsNone(scenario_tree_damaged(self.lib))
+
+    def test_b_between_two_entries(self):
+        self.assertIsNone(scenario_tree_stop(self.lib))
+
+    def test_a_tree_the_power_cut_at_every_write(self):
+        self.assertIsNone(scenario_tree_cuts(self.lib))
+
+    def test_a_tree_with_a_chain_shared_outside(self):
+        self.assertIsNone(scenario_tree_shared(self.lib))
+
     def test_each_rule_taken_out_is_noticed(self):
         self.assertTrue(all_good(self.lib))
         for name, *change in FAULTS:
@@ -1426,7 +1898,8 @@ class KernelTests(unittest.TestCase):
             calls = re.findall(r"xo_fatxw_(open|folder|file)\(", text)
             if calls and source.name != "fatx_write.c":
                 users[source.name] = calls
-        self.assertEqual(users, {"disk.c": ["open", "folder", "open", "file", "open", "folder", "open", "open"]})
+        # V1.8.0: a folder the user names (xo_disk_new_folder), the last one.
+        self.assertEqual(users, {"disk.c": ["open", "folder", "open", "file", "open", "folder", "open", "open", "folder"]})
         pieces = {}
         for source in (ROOT / "kernel").glob("*.c"):                    # By pieces: the copy only (M92).
             found = re.findall(r"xo_fatxw_(begin|append|end|abandon|cluster_bytes)\(", source.read_text(encoding="utf-8"))
@@ -1455,6 +1928,32 @@ class KernelTests(unittest.TestCase):
         self.assertIn("        xo_hdd_write_gate(1);\n        code = xo_fatxw_delete(path);\n"
                       "        xo_hdd_write_gate(0);\n", disk)
         self.assertIn("        xo_hdd_write_gate(1);\n        code = xo_fatxw_move(path, folder);\n"
+                      "        xo_hdd_write_gate(0);\n", disk)
+
+    def test_a_tree_from_disk_c_only(self):
+        # M110: the check reads only (the gate closed); the deletion behind the gate.
+        users = {}
+        for source in (ROOT / "kernel").glob("*.c"):
+            found = re.findall(r"xo_fatxw_(survey|delete_tree)\(", source.read_text(encoding="utf-8"))
+            if found and source.name != "fatx_write.c":
+                users[source.name] = found
+        self.assertEqual(users, {"disk.c": ["survey", "delete_tree"]})
+        disk = (ROOT / "kernel/disk.c").read_text(encoding="utf-8")
+        self.assertIn("    u32 code = path ? hard_writer() : XO_FATXW_BAD_NAME;\n"
+                      "    if (!code) code = xo_fatxw_survey(path, files, folders, kilobytes);\n    return code;\n", disk)
+        self.assertIn("        xo_hdd_write_gate(1);\n        code = xo_fatxw_delete_tree(path, tick, deleted);\n"
+                      "        xo_hdd_write_gate(0);\n", disk)
+
+    def test_rename_from_disk_c_only(self):
+        # M109: from the menu's START, after the keyboard and the confirmation, behind the gate.
+        users = {}
+        for source in (ROOT / "kernel").glob("*.c"):
+            found = re.findall(r"xo_fatxw_rename\(", source.read_text(encoding="utf-8"))
+            if found and source.name != "fatx_write.c":
+                users[source.name] = found
+        self.assertEqual(users, {"disk.c": ["xo_fatxw_rename("]})
+        disk = (ROOT / "kernel/disk.c").read_text(encoding="utf-8")
+        self.assertIn("        xo_hdd_write_gate(1);\n        code = xo_fatxw_rename(path, name);\n"
                       "        xo_hdd_write_gate(0);\n", disk)
 
     def test_the_driver_has_three_commands(self):

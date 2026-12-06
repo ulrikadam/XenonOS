@@ -1,9 +1,10 @@
 #include "screen.h"
+#include "version.h"
 
 void xo_screen_boot(u32 selftest_error, const struct xo_video_config *video,
                     u32 msr, u32 pir) {
     xo_console_color(XO_TITLE);
-    xo_console_puts("XENONOS M97\n\n");
+    xo_console_puts("XENONOS " XO_VERSION "\n\n");
     xo_console_color(XO_WHITE);
     xo_console_puts("BONJOUR ! NOYAU DEMARRE\n");
     xo_console_color(selftest_error ? XO_RED : XO_GREEN);
@@ -113,6 +114,10 @@ static void word(const char *name, u32 value) {
     xo_console_hex(value);
 }
 
+/* V1.5.1: set while the backup holds the console's keys (kernel/main.c,
+ * backup_run): the registers that may carry a piece of them are not shown. */
+volatile u32 xo_screen_hide_registers;
+
 u32 xo_screen_crash(const struct xo_crash_frame *f, const struct xo_video_config *video,
                     volatile u32 *pixels, u32 capacity_bytes) {
     if (!f) return 1;
@@ -132,12 +137,16 @@ u32 xo_screen_crash(const struct xo_crash_frame *f, const struct xo_video_config
     word("  PIR ", f->pir);
     xo_console_putc('\n');
     word("LR ", f->lr);
-    word("  CTR ", f->ctr);
+    if (!xo_screen_hide_registers) word("  CTR ", f->ctr);
     word("  R1 ", f->r1);
     xo_console_putc('\n');
-    word("R0 ", f->r0);
-    word("  R3 ", f->r3);
-    word("  R4 ", f->r4);
+    if (xo_screen_hide_registers) {             /* 40 columns at most, as the rest. */
+        xo_console_puts("R0 R3 R4 CTR : CACHES (SAUVEGARDE)");
+    } else {
+        word("R0 ", f->r0);
+        word("  R3 ", f->r3);
+        word("  R4 ", f->r4);
+    }
     xo_console_puts("\n\n");
     xo_console_color(XO_GREY);
     xo_console_puts("NOYAU ARRETE. RIEN N'A ETE ECRIT SUR LA CONSOLE.\n");

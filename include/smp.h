@@ -36,6 +36,9 @@ u32 xo_smp_rest_on(void);
 /* Thread 0, when its turn of the main loop found nothing to do: about a
  * tenth of a millisecond of rest. */
 void xo_smp_rest_main(void);
+/* V1.9.0: thread 0 rests until events() differs from seen or limit ticks of
+ * now() have passed (the "rest" switch is the caller's to check). */
+u32 xo_smp_rest_main_until(u32 (*events)(void), u32 seen, u32 (*now)(void), u32 limit);
 
 /* ---- Sleep (docs/COEURS.md) ----
  * Deeper than rest: a thread that has had nothing to do for half a second
@@ -81,6 +84,9 @@ u32 xo_smp_beats(u32 thread);
 /* Jobs a thread has finished, and how long its last one took. */
 u32 xo_smp_jobs(u32 thread);
 u32 xo_smp_last_ms(u32 thread);
+/* M125: the thread's time on jobs since it started, in time-base ticks
+ * (they wrap: differences only). */
+u32 xo_smp_worked(u32 thread);
 
 /* Hands a job to the best free thread: one whose core is otherwise idle if
  * there is one, the kernel's own core last, the least used among equals.

@@ -55,7 +55,7 @@ SOURCE = r'''
 #include "user.h"
 #include "vm.h"
 #include "team.h"
-#include "launcher.h"
+#include "shell.h"                      /* V1.18.0: the guide's panel (struct xo_shell_panel). */
 #define XO_NETLOG_WIDTH 100u
 static u32 turn;
 #define FAIL(...) do { printf("BROKEN RULE line %d, turn %u: ", __LINE__, turn); printf(__VA_ARGS__); printf("\n"); fflush(stdout); exit(3); } while (0)
@@ -374,6 +374,18 @@ void xo_files_resume(const char *name, u32 failed, u32 code) {
 }
 u32 xo_menu_input(const struct xo_pad_state *pad) { (void)pad; return 0; }
 void xo_menu_files(void) { menu_files = 1; }
+/* V1.15.0: the player and its document are not this model's; LECTEUR.XOA is never found. */
+static void pcm_reset(void) {}
+struct xo_fat *xo_disk_volume(u32 *problem) { if (problem) *problem = 0; return &volume; }
+u32 xo_app_find(struct xo_fat *fs, u32 directory_cluster, const char *name, struct xo_fat_entry *out) {
+    (void)fs; (void)directory_cluster; (void)name; (void)out;
+    return 1;
+}
+u32 xo_disk_mounts(void) { return 0; }
+void xo_files_after_picture(u32 problem) { (void)problem; kernel_text(); }
+/* V1.17.0: a WAV without LECTEUR.XOA goes to the kernel's player; none here. */
+u32 xo_wav_is(const char *name) { (void)name; return 0; }
+static void play_file(void) {}
 
 /* What a program finds and does: each request checks its world first. */
 static u32 serve(u32 call, const u32 *values) {
@@ -429,8 +441,11 @@ static u32 waiting(void) {
 }
 
 /* The panel: what it offers is checked, the user's answer is random. */
-static u32 panel(const char *line1, const char *const *choices, u32 count, u32 helper) {
-    MUST(line1 && count >= 2 && count <= 3);
+static u32 panel(struct xo_shell_panel *p_, u32 helper) {
+    const char *line1 = p_->name;               /* V1.18.0: what is open, and the choices, in one record. */
+    const char *const *choices = p_->choices;
+    u32 count = p_->count;
+    MUST(line1[0] && p_->label[0] && count >= 2 && count <= 3 && p_->danger == count - 1u);
     if (!strcmp(choices[0], "Revenir au programme")) {          /* In the menu. */
         u32 k = waiting(), c = rnd(3);
         MUST(count == 2 && !strcmp(choices[1], "Arr\xeater le programme") && !helper && k < XO_PROGRAMS);
@@ -527,7 +542,7 @@ static void launch(void) {
     place_expected = free_place;
     launching = XO_PROGRAMS;
     u32 before = resumed;
-    run_program();
+    run_program(xo_disk_current(0), xo_files_selected(), xo_disk_source(), xo_files_directory(), 0);
     MUST(resumed == before + 1u);                   /* One outcome, always shown. */
     if (free_place >= XO_PROGRAMS || alone) {
         MUST(launching == XO_PROGRAMS && resumed_failed && resumed_code == XO_APP_READ_ERROR);
@@ -645,9 +660,10 @@ FAULTS = [
     ("a stop left for the menu", "    loop.app_stop = 0;\n    if (opened[program].lost) {", "    if (opened[program].lost) {"),
     ("the one behind answered for the screen", "    return call == CALL_UPTIME || call == CALL_SLEEP ||",
      "    return call != 0u || call == CALL_SLEEP ||"),
-    ("the one behind served as the one in front", "    serving = program;                          /* Whose memory, files and save. */\n", ""),
-    ("a wait behind answered at once", "        if (loop.uptime_ms - behind_sleep[program].since < ms) return;\n", ""),
-    ("a wait behind never answered", "        if (loop.uptime_ms - behind_sleep[program].since < ms) return;\n", "        return;\n"),
+    ("the one behind served as the one in front", "        serving = program;                      /* Whose memory, files and save. */\n", ""),
+    ("a wait behind answered at once", "            if (loop.uptime_ms - behind_sleep[program].since < ms) return;\n", ""),
+    ("a wait behind never answered", "            if (loop.uptime_ms - behind_sleep[program].since < ms) return;\n",
+     "            return;\n"),
     ("a wait begun behind waited again",
      "    if (behind_sleep[program].noted && xo_smp_asked(program, &call, values) && call == CALL_SLEEP) xo_smp_answer(program, 0);\n", ""),
     ("any wait ended when brought back", "    if (behind_sleep[program].noted && xo_smp_asked(", "    if (xo_smp_asked("),
@@ -742,13 +758,15 @@ class FormTests(unittest.TestCase):
 
     def test_who_answers_a_program(self):
         """attend_program the one in front, which only front() calls; serve_behind the
-        one behind, once at each turn of attend_program and of the menu; bring_back
-        ends a wait begun behind."""
-        self.assertEqual(MAIN.count("xo_smp_answer("), 4)
-        behind = function(MAIN, "static void serve_behind(void) {")
-        self.assertEqual(behind.count("xo_smp_answer("), 2)
+        one behind, once at each turn of attend_program and of the menu (V1.17.0: and
+        of the guide's panel and the picture shown, through serve_media; serve_aside
+        answers, the player's pad and drawing too); bring_back ends a wait begun behind."""
+        self.assertEqual(MAIN.count("xo_smp_answer("), 6)
+        behind = function(MAIN, "static void serve_aside(u32 program) {")
+        self.assertEqual(behind.count("xo_smp_answer("), 4)
         self.assertEqual(function(MAIN, "static void bring_back(u32 program) {").count("xo_smp_answer("), 1)
-        self.assertEqual(len(re.findall(r"\bserve_behind\(\);", MAIN)), 2)
+        self.assertEqual(len(re.findall(r"\bserve_behind\(\);", MAIN)), 3)
+        self.assertEqual(len(re.findall(r"\bserve_media\(\);", MAIN)), 2)
         self.assertEqual(MAIN.count("attend_program(program, opened[program].helper, &leave)"), 1)
         self.assertEqual(len(re.findall(r"\battend_program\(", MAIN)), 2)       # Its definition and that call.
 

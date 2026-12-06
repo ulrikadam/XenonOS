@@ -199,6 +199,13 @@ u32 xo_fat_file_sector(struct xo_fat *fs, u32 cluster, u32 *lba) {
     return XO_FAT_OK;
 }
 
+#ifndef XO_IN_LOADER                   /* M130: the kernel's only; the loader stays as it is. */
+u32 xo_fat_next_cluster(struct xo_fat *fs, u32 cluster, u32 *next) {
+    if (!fs || !fs->mounted || fs->list || !next || !valid(fs, cluster)) return XO_FAT_BAD_CHAIN;
+    return follow(fs, cluster, next);
+}
+#endif
+
 void xo_fat_forget(struct xo_fat *fs) {
     if (fs) fs->data_cached = fs->walk_cluster = 0;
 }

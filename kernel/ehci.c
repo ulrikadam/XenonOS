@@ -43,6 +43,12 @@ enum { USBCMD = 0x00, USBSTS = 0x04, USBINTR = 0x08, ASYNCLISTADDR = 0x18, CONFI
 enum { AT_HEAD = 0, AT_WORK = 128, AT_TD = 256, AT_SETUP = 640, AT_DATA = 768, LINE = 128, TDS = 3, DATA_BYTES = 256,
        AREA_BYTES = 1024 };
 
+#ifndef XO_IN_LOADER
+static u32 irq_wanted;                      /* V1.9.0: its interrupts allowed whenever it runs. */
+#define EHCI_IRQS 0x33u                     /* The EHCI standard's, as Linux's ehci-hcd: async advance, fatal,
+                                             * error, transfer done; not the plugs' change (looked at by the
+                                             * driver itself). */
+#endif
 static struct {
     u32 on, op, ports;
     u8 *memory;
@@ -134,8 +140,27 @@ u32 xo_ehci_start(u32 index, u8 *memory, u32 bus) {
     }
     xo_delay_ms(100);                           /* The plugs settle. */
     e.on = 1;
+#ifndef XO_IN_LOADER
+    if (irq_wanted) set(USBINTR, EHCI_IRQS);    /* V1.9.0. */
+#endif
     return XO_EHCI_OK;
 }
+
+#ifndef XO_IN_LOADER
+/* V1.9.0 (the user's decision): allowed or not, now if it runs and at each
+ * start; what it asked for, cleared (each bit by writing it). */
+void xo_ehci_irq(u32 on) {
+    irq_wanted = on != 0;
+    if (e.on) set(USBINTR, on ? EHCI_IRQS : 0);
+}
+
+u32 xo_ehci_irq_ack(void) {
+    if (!e.on) return 0;
+    u32 status = reg(USBSTS) & 0x3fu;
+    if (status) set(USBSTS, status);
+    return status;
+}
+#endif
 
 void xo_ehci_stop(void) {
     if (!e.op) return;
@@ -165,6 +190,35 @@ void xo_ehci_release(u32 port) {
         xo_delay_ms(5);
     }
 }
+
+#ifndef XO_IN_LOADER
+/* V1.17.0 (the user's "ok pour tout": "pourquoi la souris ne fonctionne
+ * qu'après un redémarrage"). While the key is fast this controller has every
+ * plug of its side: the switch looked at each once and gave the others
+ * back. A device plugged in later on one of them stayed here, unseen: a plug
+ * left empty may have no power (it is given it, as libxenon's
+ * ehci_adquire_port ends with 0x1001), and a plug of the ordinary
+ * controller comes back here when its device is unplugged (EHCI 1.0,
+ * 4.2.2). Each device that arrives is given back the switch's way. */
+u32 xo_ehci_watch(u32 keep, u32 *states) {
+    u32 given = 0;
+    if (!e.on) return 0;
+    for (u32 port = 0; port < e.ports; ++port) {
+        u32 at = PORTSC + port * 4u, status = reg(at);
+        if (states) states[port] = status;
+        if (port == keep || status == 0xffffffffu) continue;
+        if (!(status & PORT_POWER)) {
+            set(at, (status | PORT_POWER) & ~(PORT_ENABLED | PORT_CHANGES));
+            status = reg(at);
+        }
+        if ((status & PORT_CONNECT) && !(status & PORT_OWNER) && !(status & PORT_ENABLED)) {
+            xo_ehci_release(port);
+            given |= 1u << port;
+        }
+    }
+    return given;
+}
+#endif
 
 u32 xo_ehci_connected(u32 port) {
     if (!e.on || port >= e.ports) return 0;

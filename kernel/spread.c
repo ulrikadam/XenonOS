@@ -38,11 +38,15 @@ void xo_spread_limit(u32 helpers) {
 }
 
 void xo_spread_wide(u32 copies, u32 fills) {
-    wide_copies = copies != 0;
-    wide_fills = fills != 0;
+    wide_copies = copies > XO_WIDE_VECTOR ? XO_WIDE_VECTOR : copies;       /* V1.9.0: the way itself is kept. */
+    wide_fills = fills > XO_WIDE_VECTOR ? XO_WIDE_VECTOR : fills;
 }
 
-u32 xo_spread_wide_now(void) { return wide_copies | wide_fills << 1; }
+u32 xo_spread_wide_now(void) { return (wide_copies != 0) | (u32)(wide_fills != 0) << 1; }
+
+u32 xo_spread_vector_now(void) {
+    return (wide_copies == XO_WIDE_VECTOR) | (u32)(wide_fills == XO_WIDE_VECTOR) << 1;
+}
 
 u32 xo_spread_last(void) { return last_parts; }
 

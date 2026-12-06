@@ -2,8 +2,10 @@
   "titre": "Le disque dur relié au service en continu (M84) : ce qu'il a compté, puis arrêt",
   "etapes": [
     {"voir": "XENONOS", "ligne": 0},
-    {"choisir": "INFORMATIONS"},
-    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"choisir": "ATELIER"},
+    {"appui": "A", "sur": "A : OUVRIR", "puis_voir": "LES ESSAIS DES JALONS PASSES"},
+    {"choisir": "INFORMATIONS ET ESSAIS"},
+    {"appui": "A", "sur": "A : OUVRIR", "puis_voir": "X : MATERIEL"},
     {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
     {"appui": "BACK", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "CONTROLEUR D'ALIMENTATION"},
     {"voir": "EN CONTINU (Y) : MARCHE DEPUIS"},
@@ -16,6 +18,7 @@
     {"voir": "EN CONTINU (Y) : MARCHE DEPUIS"},
     {"appui": "B", "sur": "CONTROLEUR D'ALIMENTATION", "puis_voir": "MATERIEL DE LA CONSOLE"},
     {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
-    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "LES ESSAIS DES JALONS PASSES"},
+    {"appui": "B", "sur": "LES ESSAIS DES JALONS PASSES", "puis_voir": "LB RB : SECTIONS"}
   ]
 }

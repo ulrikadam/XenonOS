@@ -148,6 +148,24 @@ u32 xo_xe_turned(void);
 u32 xo_xe_scene_start(u8 *memory, u32 bus, const struct xo_gpu_screen *shown, volatile u32 *pixels, u32 color,
                       struct xo_draw_report *report);
 u32 xo_xe_scene_mesh(const void *vertices, u32 vertex_count, const unsigned short *indices, u32 index_count);
+/* M127 (V1.2.0), for the interface's trial: what is drawn next in the image
+ * is laid over what is there with its picture's transparency (1) or covers
+ * it (0); and the image finished without being shown, copied by the chip
+ * into the image at `target` (a multiple of 4096, laid out as the image
+ * shown). libxenon's Xe_SetSrcBlend, Xe_SetDestBlend, Xe_SetBlendOp and
+ * Xe_ResolveInto. */
+u32 xo_xe_scene_blend(u32 on);
+u32 xo_xe_scene_show_into(u32 color, u32 target, struct xo_draw_report *report);
+/* V1.8.0 (the interface drawn by the chip): what the next object carries
+ * when it carries `address`: a picture `width` x `height` points, `pitch`
+ * points a row (a multiple of 32), laid out as the image shown, smoothed
+ * when drawn larger (`smooth`); 0 for the address: the image's own size
+ * again. 1 when taken. */
+u32 xo_xe_scene_picture(u32 address, u32 width, u32 height, u32 pitch, u32 smooth);
+/* What is drawn next is laid over what is there, its colours already
+ * weighed by its transparency (libxenon's settings: one, one less the
+ * source's transparency, added). */
+u32 xo_xe_scene_blend_over(void);
 u32 xo_xe_scene_draw(u32 mesh, const u32 *pose, const u32 *light, u32 picture);
 u32 xo_xe_scene_show(u32 color, struct xo_draw_report *report);
 void xo_xe_scene_end(void);

@@ -1,5 +1,12 @@
 # Le lanceur graphique (M34)
 
+> **Depuis M124, ce lanceur est remplacé par l'interface décrite dans
+> [INTERFACE.md](INTERFACE.md)** (sept sections, LB et RB, fond animé). Ce
+> qui suit est l'histoire de M34 à M123. **Depuis V1.18.0** le panneau du
+> bouton guide est dessiné par l'interface elle-même (plus bas), et le code
+> du lanceur de M34 (`kernel/launcher.c`, `kernel/skin.c`) est retiré : il
+> n'était plus appelé. Les images de cette page sont celles de l'époque.
+
 Depuis M34 le menu principal n'est plus une liste de texte mais une grille
 de cases, avec une barre d'état en haut et une bande de messages en bas.
 
@@ -51,6 +58,43 @@ Le plus léger possible :
   deux ou trois fois plus grandes.
 
 Coût total : environ 4 Ko dans le noyau.
+
+## Le panneau du bouton guide (V1.18.0)
+
+Demandé par l'utilisateur le 6 décembre 2026 : « il faut refaire tout le
+menu du bouton guide, il a encore l'ancienne interface », puis, sur la
+maquette : « Oui, écris le panneau ».
+
+![Le panneau sur le lecteur (simulation sur PC)](images/panneau-guide.png)
+
+![Le panneau depuis le menu, un programme en attente (simulation sur PC)](images/panneau-attente.png)
+
+*Images produites par le vrai code de l'interface (`kernel/shell.c`,
+`kernel/paint.c`) compilé pour un PC (`tests/test_v1180.py`), sur l'écran du
+lecteur et sur celui du menu simulés : ce ne sont pas des photos de la
+console.*
+
+Le panneau a l'allure des fenêtres de l'interface (comme « Éteindre la
+console ») : l'image d'en dessous assombrie, une carte arrondie au bord de
+la couleur de l'interface, et dedans :
+
+- **en haut**, XenonOS, puis la température, le Wi-Fi et l'heure, comme la
+  barre du menu ;
+- **ce qui est ouvert** : la note et « En lecture · 3 / 12 » au-dessus du
+  titre du morceau pour le lecteur ; pour un autre programme, « Programme
+  ouvert · fil 2 » (« · un autre attend » s'il y en a un derrière) ou « En
+  attente derrière le menu », au-dessus de son nom ;
+- **une ligne par choix**, chacune avec son pictogramme (lecture, pause,
+  suivant, précédent, maison, programmes, arrêt), la ligne choisie de la
+  couleur de l'interface, « Arrêter » en rouge ;
+- **en bas**, A Valider, B Fermer, la croix pour choisir.
+
+Les choix ne changent pas : haut et bas, A, B ou le bouton guide pour
+fermer. Le panneau est redessiné sur l'image remise telle qu'elle était à
+chaque changement (`panel` dans `kernel/main.c`, `xo_shell_panel` dans
+`kernel/shell.c`) ; quand la puce dessine le menu, l'image cachée la suit
+d'abord. Trois pictogrammes nouveaux (pause, suivant, précédent) ne sont
+faits qu'en petite taille, pour la réserve du noyau.
 
 ## Le volet système (M35)
 
@@ -146,6 +190,22 @@ Le programme **CHRONO** le montre : A lance soixante secondes de travail ;
 garde-le ouvert pendant ce temps, reviens après une minute, et le résultat
 est déjà là ([PROGRAMMES.md](PROGRAMMES.md)).
 
+## Le lecteur derrière le menu (V1.17.0)
+
+Le lecteur de sons ([LECTEUR.md](LECTEUR.md)) gardé ouvert **continue de
+jouer** : le noyau lui répond aussi pour son son et son document. Le
+panneau du bouton GUIDE change pour lui :
+
+- ouvert depuis le menu pendant qu'il joue derrière : « En lecture : »
+  et le nom du morceau, puis « Revenir au lecteur », « Pause ou reprise »,
+  « Morceau suivant », « Morceau précédent », « Arrêter le lecteur » ;
+- ouvert dans le lecteur : les choix habituels, plus « Pause ou reprise »,
+  « Morceau suivant », « Morceau précédent ».
+
+Le panneau a maintenant six lignes au plus (`XO_SHELL_PANEL_CHOICES` depuis V1.18.0). Un son
+choisi dans Fichiers pendant que le lecteur attend lui est donné, et il
+revient devant.
+
 ## Toutes les pages dans le même style (M37)
 
 ![Une page habillée (simulation sur PC)](images/page.png)
@@ -191,10 +251,13 @@ d'icônes dans l'explorateur, pas d'animation.
 
 ## Tests
 
-`tests/test_launcher.py` (11 tests) dessine le lanceur et le volet sur PC et relit
-l'image : une seule case choisie et la bonne, dans trois tailles d'image ;
+`tests/test_launcher.py` (11 tests, retirés avec le lanceur en V1.18.0) dessinait le
+lanceur et le volet sur PC et relisait l'image : une seule case choisie et la bonne, dans trois tailles d'image ;
 chaque case a un dessin qui lui est propre et qui tient dans la case ; un
 déplacement ne modifie que deux cases ; la barre et la bande ont chacune
 leur place ; les textes trop longs sont coupés ; gauche et droite sautent
 bien une colonne. L'aspect sur un téléviseur ne se teste pas : il se
-regarde.
+regarde. Depuis V1.18.0, `tests/test_v1180.py` dessine le nouveau panneau
+(l'image assombrie, la carte au milieu, la ligne choisie qui descend d'une
+ligne à chaque fois, en 720 et en 480 lignes, un nom trop long coupé) et
+`tests/test_panel.py` fait tourner le vrai `panel`.

@@ -13,7 +13,7 @@
 
 _Static_assert(XO_TASK_STACK(0) >= XO_APP_USER_SHIFT + XO_APP_END + XO_VM_USER_PAGE, "nothing below the first stack");
 _Static_assert(XO_TASK_STACK(1) >= XO_TASK_STACK(0) + XO_TASK_STACK_BYTES + XO_VM_USER_PAGE, "nothing between the stacks");
-_Static_assert(XO_TASK_STACK(XO_TASKS_MOST) <= XO_HEAP_BASE + XO_USER_HEAP_SHIFT, "below the memory lent");
+_Static_assert(XO_TASK_STACK(XO_TASKS_MOST) <= XO_LEND_BASE + XO_USER_HEAP_SHIFT, "below the memory lent");
 
 /* ---- which program each thread works for: the program plus one ---- */
 #define FIRST_THREAD 2u                         /* Threads 0 and 1 are the kernel's own core. */
@@ -138,6 +138,8 @@ u32 xo_team_may(u32 program, u32 thread, u32 request) {
     case XO_REQUEST_TASK_DONE:
     case XO_REQUEST_TASK_WAIT:
     case XO_REQUEST_PAD:                        /* Written to, never read. */
+    case XO_REQUEST_PLAYER_PAD:                 /* V1.14.0: the same. */
+    case XO_REQUEST_MOUSE:
     case XO_REQUEST_SLEEP:
     case XO_REQUEST_UPTIME:
         return 1;

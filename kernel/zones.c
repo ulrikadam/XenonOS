@@ -72,11 +72,12 @@ void xo_heap_reset(void) {
 void xo_heap_open(u32 open) { heap_open = open ? 1u : 0u; }
 u32 xo_heap_is_open(void) { return heap_open; }
 
-void *xo_heap_take(u32 bytes, u32 owner) {
+void *xo_heap_take_above(u32 bytes, u32 owner, u32 lowest) {
     if (!heap_open || !bytes || !owner || owner > 0xffu) return 0;
-    if (bytes > XO_HEAP_END - XO_HEAP_BASE) return 0;
+    if (lowest < XO_HEAP_BASE) lowest = XO_HEAP_BASE;
+    if (lowest >= XO_HEAP_END || bytes > XO_HEAP_END - lowest) return 0;
     u32 wanted = (bytes + XO_BLOCK_BYTES - 1u) / XO_BLOCK_BYTES, run = 0;
-    for (u32 i = 0; i < XO_HEAP_BLOCKS;) {
+    for (u32 i = (lowest - XO_HEAP_BASE + XO_BLOCK_BYTES - 1u) / XO_BLOCK_BYTES; i < XO_HEAP_BLOCKS;) {
         if (owner_of[i]) {
             i += length_at[i] ? length_at[i] : 1u;      /* Over the whole piece at once. */
             run = 0;
@@ -95,6 +96,8 @@ void *xo_heap_take(u32 bytes, u32 owner) {
     }
     return 0;
 }
+
+void *xo_heap_take(u32 bytes, u32 owner) { return xo_heap_take_above(bytes, owner, XO_HEAP_BASE); }
 
 /* The block a piece starts at, or XO_HEAP_BLOCKS when nothing taken starts there. */
 static u32 piece_at(const void *base) {

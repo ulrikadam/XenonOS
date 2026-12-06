@@ -54,18 +54,7 @@ lib.xo_menu_start(ctypes.byref(info))
 lib.xo_screen_status(42, 0, None)
 save("menu.png")
 
-# The graphical main menu, with an invented address and temperature.
-assert lib.xo_gfx_begin(ctypes.byref(c), case.buf, c.bytes) == 0
-lib.xo_launcher_forget()
-lib.xo_launcher_show(c.width, c.height, 4, "M34   Wifi connect\xe9   62 \xb0C".encode("latin-1"),
-                     b"WIFI : RECONNECTE, ADRESSE 192.168.1.20")
-pixels = bytearray()
-for row in untile(c, case.buf):
-    for word in row:
-        pixels.extend(((word >> 8) & 255, (word >> 16) & 255, (word >> 24) & 255))
-Image.frombytes("RGB", (c.width, c.height), bytes(pixels)).save(OUT / "lanceur.png", optimize=True)
-print("simulation: lanceur.png")
-lib.xo_gfx_stop()
+# The graphical main menu of M34 went with V1.18.0 (docs/images/lanceur.png stays, as it was).
 
 frame = CrashFrame(vector=0x700, srr0=0x00100abc, srr1_high=0x90000000, srr1=0x00081000,
                    lr=0x00100a40, r1=0x0010bfd0, nesting=1, last_vector=0x700)   # Invented values.

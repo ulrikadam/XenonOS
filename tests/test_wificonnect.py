@@ -9,7 +9,10 @@ import os
 import struct
 import unittest
 import test_wifiscan as base
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import Config, MenuInfo, NetCommand, PadState, WifiLink, snapshot
+from test_net import BOUND, IDLE, SELECTING, Client, asked
+from test_wpa import NEW_KEY, OTHER_KEY
 from usb_sim import WifiModule
 
 ap = base.ap
@@ -550,8 +553,7 @@ class ConnectTests(unittest.TestCase):
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         info = MenuInfo(0, 0x1000, 0, c)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(5):
-            self.press(PAD_UP)
+        menu_goto(self.press, lambda: [x for x in screen_text(self.lib)[:-1] if x], "RESEAUX WIFI", PAD_DOWN, 0x0200)
         self.press(PAD_A)
         self.assertEqual(self.press(PAD_A), 7)
         self.assertEqual(self.lib.xo_wifi_scan_page(), 0)
@@ -601,6 +603,200 @@ class ConnectTests(unittest.TestCase):
         self.assertEqual(self.press(PAD_X), ACTION_WIFI_JOIN)       # The test without passphrase is still there.
         self.assertEqual(self.lib.xo_menu_screen(), MENU_WIFI_RESULT)
 
+
+    # ---- the lease kept up (M101)
+    def dhcp_state(self):
+        return Client.from_address(self.lib.xo_wifi_dhcp())
+
+    def lease_turns(self, now, turns=20):
+        """Turns of the main loop at one moment of its clock: the lease's step, then the link's frames."""
+        for _ in range(turns):
+            self.lib.xo_wifi_lease(now)
+            command = NetCommand()
+            self.lib.xo_wifi_service(ctypes.byref(command))
+            self.sim.delay(1)
+
+    def test_the_lease_is_asked_again_half_way(self):
+        module = self.online()
+        c = self.dhcp_state()
+        self.assertEqual((c.state, c.address, c.noted, c.seconds), (BOUND, 0xc0a80125, 0, 86400))
+        self.lease_turns(5000, 5)                                   # Its time starts at the next turn.
+        self.assertEqual((c.bound_at, c.noted, len(module.dhcp_seen)), (5000, 1, 2))
+        self.lease_turns(5000 + 43199999, 5)
+        self.assertEqual(len(module.dhcp_seen), 2)                  # Not yet.
+        self.lease_turns(5000 + 43200000, 20)
+        self.assertEqual(module.dhcp_seen[2:], [(3, self.LAN["address"], 342, b"\xff" * 6, b"\x80\x00")])
+        kind, _, ciaddr, flags, options = asked(module.dhcp_frames[2])
+        self.assertEqual((kind, ciaddr, flags, options[50]), (3, bytes(4), b"\x80\x00", self.LAN["address"]))
+        self.assertNotIn(54, options)                               # Asked again, as after a restart.
+        self.assertEqual((c.state, c.address, c.bound_at), (BOUND, 0xc0a80125, 5000 + 43200000))
+        self.assertEqual(self.lib.xo_wifi_online(), 1)
+        self.assertFalse([line for line in self.log() if "ADRESSE" in line])     # The same address: nothing to say.
+        self.ping(module, 4)                                        # Still answered.
+        self.lease_turns(5000 + 43200001, 15)
+        self.assertEqual(len(module.ping_replies), 1)
+
+    def test_a_lease_run_out_then_found_again(self):
+        module = self.online()
+        self.lease_turns(0, 3)
+        module.dhcp_answers = False                                 # The router stops answering.
+        self.lease_turns(43200000, 3)
+        self.lease_turns(43210000, 3)
+        self.assertEqual([seen[0] for seen in module.dhcp_seen], [1, 3, 3, 3])
+        self.lease_turns(86400000, 3)                               # Run out: given up, asked afresh.
+        c = self.dhcp_state()
+        self.assertEqual((c.state, c.address), (SELECTING, 0))
+        self.assertEqual([seen[0] for seen in module.dhcp_seen], [1, 3, 3, 3, 1])
+        self.assertIn("WIFI : ADRESSE PERDUE, DEMANDEE A NOUVEAU", self.log())
+        sent = len(module.frames)
+        self.lib.xo_netlog_line(b"BONJOUR")
+        self.lib.xo_wifi_log()                                      # No address: the lines wait.
+        self.assertEqual(len(module.frames), sent)
+        self.ping(module, 1)                                        # Nor is anyone answered.
+        module.dhcp_answers = True
+        self.lease_turns(86402000, 40)
+        self.assertEqual([seen[0] for seen in module.dhcp_seen][5:], [1, 3])
+        self.assertEqual((c.state, c.address, c.bound_at), (BOUND, 0xc0a80125, 86402000))
+        self.assertEqual(module.ping_replies, [])
+        lines = self.log()
+        self.assertIn("WIFI : ADRESSE DONNEE A NOUVEAU PAR LA BOX", lines)
+        self.assertIn("BONJOUR", lines[0])                          # The line that waited.
+        self.ping(module, 2)
+        self.lease_turns(86403000, 15)
+        self.assertEqual(len(module.ping_replies), 1)
+        self.assertEqual((self.lib.xo_wifi_online(), module.left), (1, []))
+
+    def test_a_router_gone_silent_ends_the_link(self):
+        module = self.online()
+        self.lease_turns(0, 3)
+        module.dhcp_answers = False
+        for now in (43200000, 86400000, 86402000, 86404000, 86406000):
+            self.lease_turns(now, 3)
+        self.assertEqual([seen[0] for seen in module.dhcp_seen], [1, 3, 3, 1, 1, 1, 1])
+        self.assertEqual((self.lib.xo_wifi_online(), module.left), (1, []))
+        self.lease_turns(86408000, 3)                               # Four DISCOVERs unanswered: it leaves.
+        self.assertEqual((self.lib.xo_wifi_online(), len(module.left)), (0, 1))
+        self.assertEqual((self.dhcp_state().state, self.dhcp_state().address), (IDLE, 0))
+        lines = self.log()
+        self.assertIn("WIFI : LA BOX NE DONNE PLUS D'ADRESSE", lines)
+        self.assertEqual(lines.count("WIFI : LA BOX NE DONNE PLUS D'ADRESSE"), 1)
+        self.lease_turns(90000000, 3)                               # Gone: nothing more.
+        self.assertEqual(len(module.dhcp_seen), 7)
+
+    def test_y_asks_the_lease_again_now(self):
+        module = self.online()
+        self.lease_turns(1000, 3)
+        self.lib.xo_wifi_renew()
+        self.lease_turns(2000, 20)
+        self.assertEqual([seen[0] for seen in module.dhcp_seen], [1, 3, 3])
+        self.assertNotIn(54, asked(module.dhcp_frames[2])[4])
+        c = self.dhcp_state()
+        self.assertEqual((c.state, c.bound_at), (BOUND, 2000))
+        # Refused four times in a row: the address given up, then the link.
+        module.dhcp["verdict"] = 6
+        self.lib.xo_wifi_renew()
+        self.lease_turns(3000, 20)
+        self.assertEqual((c.state, c.address, c.refused), (SELECTING, 0, 1))
+        self.assertEqual(self.lib.xo_wifi_online(), 1)
+        for now in (5000, 7000, 9000):
+            self.lease_turns(now, 20)
+        self.assertEqual([seen[0] for seen in module.dhcp_seen], [1, 3, 3, 3, 1, 3, 1, 3, 1, 3])
+        self.assertEqual((self.lib.xo_wifi_online(), len(module.left)), (0, 1))
+        self.lib.xo_wifi_renew()                                    # No link: Y does nothing.
+        self.assertEqual(self.dhcp_state().state, IDLE)
+
+    # ---- the group key renewed (M102)
+    def rekey(self, module, key, index, turns=20, **options):
+        module.data_pending.append(module.delivered(module.ap.address, module.ap.group_first(key, index, **options)))
+        self.serve(turns)
+
+    def test_the_group_key_renewed(self):
+        module = self.online()
+        keys = len(module.keys)
+        at_connection = module.keys[keys - 1]                       # The group's, as installed when connecting.
+        self.assertEqual(self.lib.xo_wifi_group_renewals(), 0)
+        self.rekey(module, NEW_KEY, 2)
+        self.assertEqual(module.ap.group_seconds, [True])           # Acknowledged, as the access point expects.
+        (installed,) = module.keys[keys:]
+        self.assertEqual((installed[:5], installed[5], installed[6]), (at_connection[:5], NEW_KEY, at_connection[6]))
+        self.assertEqual(self.lib.xo_wifi_group_renewals(), 1)
+        self.assertIn("WIFI : CLE DE GROUPE RENOUVELEE (1)", self.log())
+        self.rekey(module, OTHER_KEY, 1)
+        self.assertEqual((module.ap.group_seconds, module.keys[-1][5]), ([True, True], OTHER_KEY))
+        self.assertEqual(self.lib.xo_wifi_group_renewals(), 2)
+        self.assertIn("WIFI : CLE DE GROUPE RENOUVELEE (2)", self.log())
+        self.ping(module, 1)                                        # The link still answers.
+        self.serve(15)
+        self.assertEqual(len(module.ping_replies), 1)
+        self.assertEqual((self.lib.xo_wifi_online(), module.left, self.hub.bad_dma), (1, [], []))
+        self.lib.xo_wifi_disconnect()                               # A new link counts from nothing.
+        self.assertEqual(self.lib.xo_wifi_online(), 0)
+
+    def test_group_messages_that_are_refused(self):
+        module = self.online()
+        ap, keys = module.ap, len(module.keys)
+        good = ap.group_first(NEW_KEY, 2)
+        forged = good[:81] + bytes([good[81] ^ 1]) + good[82:]
+        for frame in (forged, forged, ap.group_first(NEW_KEY, 2, key_data=ap.rsn), ap.first()):
+            module.data_pending.append(module.delivered(ap.address, frame))
+        self.serve(40)
+        # Nothing installed, nothing answered.
+        self.assertEqual((len(module.keys), ap.group_seconds, self.lib.xo_wifi_group_renewals()), (keys, [], 0))
+        lines = self.log()
+        for line in ("WIFI : MESSAGE DE CLE MAL SIGNE, IGNORE", "WIFI : MESSAGE DE CLE INUTILISABLE, IGNORE",
+                     "WIFI : LA BOX REDEMANDE LA CLE DE LIAISON (NON GERE)"):
+            self.assertEqual(lines.count(line), 1, line)            # Once per link, however many.
+        self.assertFalse([line for line in lines if "RENOUVELEE" in line])
+        self.rekey(module, NEW_KEY, 2)                              # The next one is taken.
+        self.assertEqual((ap.group_seconds, self.lib.xo_wifi_group_renewals()), ([True], 1))
+        self.assertEqual(self.lib.xo_wifi_online(), 1)
+
+    def test_the_module_refusing_the_group_key(self):
+        module = self.online()
+        module.key_results = {5: 3}
+        self.rekey(module, NEW_KEY, 2)
+        self.assertEqual((module.ap.group_seconds, self.lib.xo_wifi_group_renewals()), ([], 0))     # Not acknowledged.
+        self.assertIn("WIFI : NOUVELLE CLE DE GROUPE REFUSEE PAR LE MODULE, CODE 0003", self.log())
+        module.key_results = {}
+        self.rekey(module, NEW_KEY, 2)                              # The box tries again, with a new counter.
+        self.assertEqual((module.ap.group_seconds, self.lib.xo_wifi_group_renewals()), ([True], 1))
+
+    def test_frames_handed_to_the_way_out_and_one_sent(self):
+        # M103: once served, each frame also goes to the hook; xo_wifi_send sends one with the link's address.
+        seen = []
+        hook = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint32)(
+            lambda data, length: seen.append(ctypes.string_at(data, length)))
+        module = self.online()
+        try:
+            self.lib.xo_wifi_on_frame(ctypes.cast(hook, ctypes.c_void_p))
+            self.ping(module, 3)
+            self.serve(15)
+            self.assertEqual(len(module.ping_replies), 1)           # Served as before...
+            pings = [f for f in seen if f[12:14] == b"\x08\x00" and f[23] == 1]
+            self.assertEqual(len(pings), 1)                         # ...and handed on, as Ethernet II.
+            self.assertEqual((pings[0][:6], pings[0][30:34]), (WifiModule.MAC, self.LAN["address"]))
+            self.assertEqual(ctypes.string_at(self.lib.xo_wifi_mac(), 6), WifiModule.MAC)
+            arp = (b"\xff" * 6 + WifiModule.MAC + b"\x08\x06"
+                   + struct.pack(">HHBBH6s4s6s4s", 1, 0x0800, 6, 4, 1, WifiModule.MAC, self.LAN["address"], bytes(6),
+                                 self.LAN["router"]))
+            replies = len(module.arp_replies)
+            self.assertEqual(self.lib.xo_wifi_send(arp, len(arp)), 0)
+            self.assertEqual(len(module.arp_replies), replies + 1)  # The network saw it go.
+            self.assertEqual(module.arp_replies[-1], arp)
+            self.lib.xo_wifi_disconnect()
+            self.assertNotEqual(self.lib.xo_wifi_send(arp, len(arp)), 0)    # No link: nothing sent.
+        finally:
+            self.lib.xo_wifi_on_frame(None)
+
+    def test_no_group_key_without_the_link(self):
+        module = self.online()
+        ap = module.ap
+        message = ap.group_first(NEW_KEY, 2)
+        self.lib.xo_wifi_disconnect()
+        keys = len(module.keys)
+        module.data_pending.append(module.delivered(ap.address, message))
+        self.serve(10)
+        self.assertEqual((len(module.keys), ap.group_seconds), (keys, []))
 
 if __name__ == "__main__":
     unittest.main()

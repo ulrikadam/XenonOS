@@ -29,6 +29,8 @@ void xo_console_tap(void (*tap)(char));
  * Releasing the hold repaints the whole screen from the recorded text. */
 void xo_console_hold(u32 on);
 void xo_console_home(void);
+/* M125: counts the pages started with xo_console_home (include/view.h). */
+u32 xo_console_generation(void);
 /* Moves the cursor inside the scrolling area; ignored when out of range. */
 void xo_console_goto(u32 row, u32 col);
 void xo_console_clear_below(void);

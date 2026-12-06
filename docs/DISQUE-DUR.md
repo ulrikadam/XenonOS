@@ -554,14 +554,16 @@ code de M96 ; **aucune nouvelle commande au disque dur**.
 
 - **Dans `XENONOS`** (sur le disque dur, dans `XENONOS` ou l'un de ses
   dossiers), le curseur sur un fichier ou un dossier : la ligne « START :
-  EFFACER OU DEPLACER » s'affiche au-dessus des touches. START ouvre « QUE
+  EFFACER OU DEPLACER » (depuis M109 : « START : EFFACER, DEPLACER OU
+  RENOMMER ») s'affiche au-dessus des touches. START ouvre « QUE
   FAIRE DE CE FICHIER ? » : EFFACER ou DÉPLACER VERS… (haut et bas, A
   choisit, B annule). **Nulle part ailleurs** : ni à la racine, ni sur
   `XENONOS` lui-même, ni dans `Content`, ni dans un dossier vide.
 - **EFFACER** : l'écran « ECRIRE SUR LE DISQUE DUR ? » (nom, dossier,
   taille), puis **A : EFFACER**. Un dossier qui contient encore quelque
   chose n'est pas proposé : « CE DOSSIER N'EST PAS VIDE : EFFACE D'ABORD
-  CE QU'IL CONTIENT. »
+  CE QU'IL CONTIENT. » (Depuis M110, il est effacé avec tout ce qu'il
+  contient : voir « Effacer un dossier plein ».)
 - **DÉPLACER VERS…** (les fichiers seulement) : la liste des dossiers, lue
   sur le disque (`XENONOS` et ceux qui sont directement dedans, douze au
   plus), sans celui où est le fichier ; A choisit ; l'écran « DE … VERS
@@ -594,7 +596,122 @@ message d'un programme ouvert ; la copie vers un autre dossier et vers
 quoi, le journal sans noms. `tests/test_essai.py` : START refusé dans les
 pages des fichiers.
 
+**Depuis M105**, la copie part aussi du disque : un fichier d'un CD de
+données, ou une piste d'un CD audio en WAV, dans `XENONOS` seulement, par le
+même écrivain (voir [DISQUE.md](DISQUE.md)).
+
+### Renommer (M109)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M109 »), point 7
+de [A-FAIRE.md](A-FAIRE.md). **Aucune nouvelle commande au disque dur.**
+
+- **Dans `XENONOS`**, START sur un fichier ou un dossier : une ligne de
+  plus, **RENOMMER** (la dernière : EFFACER, DÉPLACER VERS… pour un fichier,
+  RENOMMER ; un dossier a EFFACER et RENOMMER).
+- **Le clavier de l'écran** s'ouvre (le même que pour le mot de passe du
+  wifi ; un clavier USB tape aussi), **le nom actuel déjà écrit** : X efface,
+  A ajoute, START valide, B annule. Cet écran n'est jamais lu depuis le PC
+  (comme les autres claviers).
+- **Le nom est jugé avant tout** : lettres sans accent, chiffres, espace et
+  `- _ . ( )` seulement, ni espace ni point au début ou à la fin, 42
+  caractères au plus, différent de l'ancien. Sinon l'écran dit pourquoi :
+  **A : CORRIGER** rouvre le clavier sur ce qui a été tapé, B annule.
+- **L'écran « ECRIRE SUR LE DISQUE DUR ? »** : l'ancien nom, le nouveau, le
+  dossier ; pour IMAGES, MUSIQUE, VIDEOS ou TEXTES, l'avertissement que les
+  copies de ce genre n'iront plus dans ce dossier (X dans `XENONOS` en
+  recrée un vide). **A : RENOMMER**, B annule.
+- **Ce qui est écrit** (`xo_fatxw_rename`, `kernel/fatx_write.c`) : la
+  fiche, en place — sa longueur et ses 42 octets de nom, **rien d'autre**
+  (ni la chaîne, ni la taille, ni les dates) : **un seul secteur**, relu.
+  Coupé par le courant, le fichier garde l'ancien nom ou le nouveau, jamais
+  un mélange. Refusé : un nom déjà pris dans le dossier (majuscules et
+  minuscules confondues ; changer seulement la casse est permis), `XENONOS`
+  lui-même, tout ce qui est hors de `XENONOS`. Le même nom n'écrit rien.
+- Les mêmes gardes qu'avant : la porte du pilote ouverte seulement autour
+  de l'appel, rien avec un programme ouvert ; le journal dit « RENOMMAGE
+  CONFIRME » et le résultat, **jamais l'ancien nom ni le nouveau**.
+
+`tests/test_fatx_write.py` : des fichiers et des dossiers renommés, un nom
+de 42 caractères, la casse seule, le nom d'une fiche effacée repris, le
+même nom (rien d'écrit), puis effacés (tout rendu) ; les refus ; le courant
+coupé et le disque qui ne garde pas l'écriture (l'ancien nom reste) ;
+**huit défauts volontaires de plus**, chacun vu. `tests/test_hdd_write.py`
+: tout le chemin (START, RENOMMER, le clavier sur le nom actuel, START, la
+confirmation, A), un seul secteur et seuls les octets du nom changés, les
+mauvais noms et A : CORRIGER, B à chaque étape, un nom pris, la casse seule,
+un dossier (et l'avertissement), un disque qui refuse ; qui appelle quoi, le
+journal sans noms. **Pas encore vu sur la console.**
+
 **Essayé le 4 décembre 2026 par l'utilisateur, réussi** : une copie vers
 un dossier choisi avec X, puis ce fichier déplacé et effacé avec START ;
 le tableau de bord Xbox intact. Le journal n'a rien reçu pendant l'essai :
 seuls les écrans ont été vus.
+
+### Effacer un dossier plein (M110)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M110 »), point 8
+de [A-FAIRE.md](A-FAIRE.md). **Aucune nouvelle commande au disque dur.**
+
+- **Le même chemin** : dans `XENONOS`, START sur un dossier qui contient
+  quelque chose, EFFACER.
+- **Tout est lu et vérifié avant**, sans rien écrire (la porte du pilote
+  reste fermée) : chaque fiche, chaque place, la chaîne de chaque fichier
+  aussi longue que sa taille le dit, pas de boucle, huit niveaux, 256
+  dossiers et 16 384 fiches au plus. **Un dossier abîmé ou trop grand est
+  refusé avant tout** (« FICHIER OU DOSSIER INCOHERENT » ou « TROP DE
+  FICHIERS, DE DOSSIERS OU DE NIVEAUX », puis « RIEN N'A ETE FAIT »).
+- **L'écran « ECRIRE SUR LE DISQUE DUR ? »** : le nom, le dossier, ce qu'il
+  y a dedans (fichiers, dossiers, taille), « XENONOS NE SAIT PAS LES
+  RECUPERER ENSUITE » ; **A : TOUT EFFACER**, B annule.
+- **Ensuite, une fiche après l'autre** (`xo_fatxw_delete_tree`) : la
+  première du dossier, ou celle du premier dossier non vide en dessous ;
+  chacune exactement comme un effacement simple (sa fiche marquée effacée,
+  puis ses grappes rendues, sauf si une autre fiche part de la même
+  grappe) ; **le dossier lui-même en dernier**. L'écran compte (« 3 SUR 7
+  EFFACES »).
+- **B arrête entre deux fiches** : ce qui est effacé le reste, ce qui reste
+  est intact et se lit comme avant ; on peut recommencer plus tard. Une
+  coupure de courant fait de même (au pire, des grappes marquées prises
+  sans plus personne pour les lire : de la place perdue, rien d'abîmé).
+- Les mêmes gardes : `XENONOS` lui-même et tout ce qui est hors de
+  `XENONOS` refusés, rien avec un programme ouvert, le journal ne donne que
+  des nombres (entrées, secteurs, secondes), **jamais un nom**.
+- Pour aller plus vite, la chaîne d'un fichier est lue un secteur de la
+  table à la fois au lieu d'une grappe à la fois (`chain_count`) : les
+  mêmes vérifications.
+
+`tests/test_fatx_write.py` : un dossier à trois niveaux effacé (seuls les
+premiers octets des fiches et leurs chaînes dans la table changent, tout
+rendu et repris ensuite), un dossier vide, les refus, sept sortes de
+dommages (chaîne trop courte ou vers une grappe libre, nom trop long,
+boucle, dossier sans grappe, trop profond, trop de dossiers) sans rien
+écrire, B après deux fiches, le courant coupé à chaque écriture puis
+l'effacement repris jusqu'au bout, une chaîne partagée avec une fiche hors
+du dossier gardée ; **neuf défauts volontaires de plus**, chacun vu.
+`tests/test_hdd_write.py` : tout le chemin (START, EFFACER, l'écran compté,
+A), B puis la reprise, un dossier abîmé refusé avant tout ; qui appelle
+quoi, le journal sans noms. **Réussi sur la console le 4 décembre 2026**,
+par l'utilisateur : un dossier de `XENONOS` contenant un fichier (mis là
+par un déplacement), « DEDANS : 1 FICHIER », puis « DOSSIER EFFACE AVEC
+TOUT CE QU'IL CONTENAIT » ; le journal : 2 entrées, 4 secteurs écrits, en
+moins d'une seconde ; X dans `XENONOS` l'a ensuite recréé vide ; le
+tableau de bord Xbox intact.
+
+## Nouveau dossier, plusieurs copies (V1.8.0)
+
+Demandé par l'utilisateur le 5 décembre 2026.
+
+- **BACK dans XENONOS** (à toute profondeur) : un nouveau dossier, dont le
+  nom se tape au clavier de l'écran (les mêmes caractères que pour
+  renommer, 42 au plus), puis sa confirmation et A. Un nom déjà pris dans
+  le dossier est refusé avant toute écriture. L'écrivain du disque dur
+  fait ce qu'il fait déjà pour les quatre dossiers de XENONOS : une grappe
+  libre, sa place dans la table, une fiche dans le dossier, chaque secteur
+  relu. Jamais hors de XENONOS.
+- **Le clavier a un curseur** : LB et RB le déplacent dans le nom, on tape
+  et on efface là où il est.
+- **Plusieurs fichiers d'un coup** (marqués par RB ou LB sur la clé ou un
+  disque), et **tout un CD** : un fichier après l'autre, chacun par la
+  copie ordinaire ; un nom déjà pris devient « nom (2) » ; B arrête le
+  fichier en cours (tout ce qu'il a pris est rendu) et la suite ; ce qui
+  est déjà copié reste.

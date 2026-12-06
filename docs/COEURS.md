@@ -579,3 +579,39 @@ chiffre aux deux passages (1923 et 1937 Mo/s en copie), ce qui fait
 penser que la mémoire devient la limite ; ces mesures ne le prouvent pas.
 Les grandes images passent d'habitude par les cinq fils : c'est le gain en
 partage qui compte surtout pour elles.
+
+## Copies et remplissages par le calcul vectoriel (V1.9.0, M138)
+
+Décidé par l'utilisateur le 5 décembre 2026 (« on termine le CPU en
+1 fois »). L'unité vectorielle du processeur lit et écrit 16 octets à la
+fois ; `start.S` l'allume sur les six fils depuis M40, comme libxenon.
+
+- `arch/powerpc/vmx.S` : `xo_vmx_copy` et `xo_vmx_fill`, des blocs de
+  128 octets à des adresses multiples de 16, avec les registres vectoriels
+  `v0` à `v7` (ceux qu'une fonction peut changer) ; le remplissage passe
+  sa valeur par quatre mots de son propre cadre de pile. Un fil dont
+  l'unité vectorielle n'est pas allumée prend la voie 64 bits (`wide.S`),
+  avec les mêmes arguments. C'est le seul fichier construit avec les
+  vecteurs (`-maltivec`) ; il n'entre pas dans le petit chargeur.
+- `kernel/words.c` : la voie 2 (vecteurs) quand la source et la
+  destination sont alignées de la même façon sur 16 octets (jusqu'à trois
+  mots un par un d'abord), sinon la voie 64 bits si elles le sont sur 8.
+- Au démarrage (`copies_vector`, à la suite de la vérification de M62) :
+  la même vérification pour les vecteurs ; puis 4 Mo copiés et remplis
+  par les deux voies sur un fil, six fois chacune, en alternant ; les
+  vecteurs ne sont gardés, pour les copies et pour les remplissages chacun,
+  que s'ils gagnent 5 % sans perdre plus de 2 % (`xo_wide_better`). Le
+  journal donne les vitesses (« COPIES : VECTEURS EXACTS, ... ») ; la page
+  des copies aussi.
+- Le dessin en profite par les copies de l'image et ses effacements
+  (`kernel/spread.c` partage toujours le travail entre les fils).
+
+## Le fil 0 au repos jusqu'à la prochaine interruption (V1.9.0, M138)
+
+Quand des appareils sont servis par interruption
+([EXCEPTIONS.md](EXCEPTIONS.md), étape 8), le fil 0, quand il n'a rien à
+faire, se met à la priorité la plus basse jusqu'à ce qu'une interruption
+soit comptée (un appareil, le gestionnaire d'alimentation, le disque, la
+minuterie), une milliseconde au plus (le rythme de la manette)
+(`xo_smp_rest_main_until`). Avant, il se reposait quelques microsecondes à
+chaque tour. Une image attend de même le retour de balayage compté.

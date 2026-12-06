@@ -30,13 +30,28 @@ noyau ne sonde pas d'adresse qu'il ne connaît pas.
 | `00400000` | 4 Mo | programme de la clé | un `.XOA` et sa pile |
 | `00800000` | 9 Mo | image cachée | ce que dessine un programme avant de le montrer |
 | `01100000` | 9 Mo | image mise de côté | l'écran gardé pendant le volet du bouton guide |
-| `01A00000` | 4 Mo | deuxième programme | réservé par M66, pas encore utilisé ([PROTECTION.md](PROTECTION.md), étape 7) |
-| `01E00000` | 2 Mo | — | sans emploi |
-| `02000000` | 32 Mo | fichier d'image | le fichier PNG ou JPEG lu en entier |
-| `04000000` | 64 Mo | décodage | mémoire de travail du décodeur |
-| `08000000` | 128 Mo | image décodée | quatre octets par point |
-| `10000000` | 192 Mo | **à distribuer** | le distributeur |
-| `1C000000` | 64 Mo | laissée | XeLL et l'image à l'écran : jamais touchée |
+| `01A00000` | 4 Mo | deuxième programme | réservé par M66 ([PROTECTION.md](PROTECTION.md), étape 7) |
+| `01E00000` | 450 Mo | **à distribuer** | le distributeur (depuis M126 ; 418 Mo jusqu'à V1.9.1) ; les programmes empruntent au-dessus de `10000000` |
+| `1E000000` | 32 Mo | laissée | l'image à l'écran (`1E000000`, environ 3,6 Mo) et ce qui reste au-dessus : regardée seulement (M126) |
+
+**Depuis M126 (V1.1.0)**, demandé par l'utilisateur le 5 décembre 2026
+(« continue le développement pour intégrer à 100 % le matériel », puis
+« Ok la mémoire ») : les trois zones des images (le fichier, 32 Mo ; le
+décodage, 64 Mo ; l'image décodée, 128 Mo) et les 2 Mo sans emploi ne sont
+plus des zones fixes. Ils font partie du distributeur, qui passe de 192 à
+**418 Mo**, et les images PNG et JPEG y empruntent leurs trois zones le
+temps d'être lues et montrées, puis les rendent ([IMAGES.md](IMAGES.md)).
+Toute la mémoire a maintenant un rôle : « sans emploi : 0 Mo ».
+
+Jusqu'à M125, la carte avait onze zones :
+
+| Adresse | Taille | Zone (jusqu'à M125) |
+| --- | --- | --- |
+| `01E00000` | 2 Mo | sans emploi |
+| `02000000` | 32 Mo | fichier d'image |
+| `04000000` | 64 Mo | décodage |
+| `08000000` | 128 Mo | image décodée |
+| `10000000` | 192 Mo | à distribuer |
 
 ### La réserve du noyau (M60)
 
@@ -93,9 +108,16 @@ MEMOIRE : ZONES 0A LIBRE 00800000 ECRAN ........ ........ CODE 0000
 - Fil 0 seulement : aucun verrou.
 
 Ce qu'il ne fait pas : pas de petits objets (ce n'est pas un `malloc`),
-pas de déplacement des morceaux pour boucher les trous, et **aucune
-protection** : un programme peut toujours écrire n'importe où, le noyau
-tourne sans traduction d'adresses.
+pas de déplacement des morceaux pour boucher les trous. (Depuis la
+protection des étapes 1 à 7, un programme sans droits ne voit que ce qui
+lui est prêté.)
+
+**Les programmes empruntent au-dessus de `10000000`** (M126,
+`xo_heap_take_above` et `XO_LEND_BASE`) : leurs pages ne montrent qu'une
+fenêtre de 256 Mo, où la mémoire prêtée est placée à son adresse plus
+`21000000` ([PROTECTION.md](PROTECTION.md)) ; ils ont donc les 192 Mo du
+haut du distributeur, comme avant. Le noyau, lui, emprunte depuis le bas
+(les images d'abord) : les deux se gênent le moins possible.
 
 ## Pour les programmes (version 6 des services)
 
@@ -115,7 +137,8 @@ besoin : BONJOUR demande toujours la version 1, COMETE la version 5.
 
 ## L'essai de la mémoire et le distributeur
 
-L'essai de M39 écrit partout entre `02000000` et `1C000000`. Il saute
+L'essai de M39 écrit partout entre `02000000` et `1C000000` (depuis M126
+entre `01E00000` et `1C000000` : tout le distributeur). Il saute
 désormais toute tranche de 16 Mo dans laquelle un morceau est prêté, et le
 dit (« MO LAISSES »). Aujourd'hui rien n'est prêté quand on peut lancer
 l'essai : la précaution sert pour la suite.
@@ -145,10 +168,41 @@ démarrage, la page, l'essai sur la vraie mémoire, les deux services aux
 programmes), et le fait que l'image à l'écran soit bien là où on la croit
 sur chaque console.
 
+## Le haut de la mémoire, regardé seulement (M126)
+
+Les 64 Mo au-dessus du distributeur (`1C000000` jusqu'au bout) sont laissés
+à ce qui démarre la console : la première partie de XeLL, notre chargeur,
+et l'image à l'écran (`1E000000`, environ 3,6 Mo). Le noyau n'y écrit que
+l'image à l'écran. Avant que le reste puisse un jour être prêté, il faut
+savoir si quelqu'un d'autre s'en sert encore (la puce graphique, le
+code qui a lancé XeLL). M126 **regarde seulement** :
+
+- vingt secondes après l'allumage, puis toutes les minutes, le noyau
+  calcule une somme de chaque mégaoctet (l'image à l'écran mise à part),
+  un mégaoctet par tour de sa boucle ; le cache est rafraîchi avant ;
+- il compte les mégaoctets dont la somme a **changé** d'un passage à
+  l'autre ;
+- le journal le dit (« MEMOIRE DU HAUT : PASSAGE 3, MO REGARDES 60, MO
+  CHANGES 0 », à chacun des cinq premiers passages, puis quand le compte
+  change), et la page Mémoire de l'Atelier aussi.
+
+Si rien ne change pendant de longues séances, une étape suivante (sur
+décision) pourra proposer d'en prêter une partie. Rien n'y est écrit
+avant.
+
+**Fait en V1.10.0** (« on fait la mémoire », 6 décembre 2026) : aucune
+séance n'a jamais vu changer un seul de ces mégaoctets ; les **32 Mo sous
+l'écran** (`1C000000` à `1E000000`) entrent dans le distributeur, qui passe
+à **450 Mo**, et l'essai de la mémoire les essaie aussi. Les 32 Mo à partir
+de l'écran restent regardés seulement : une image de 1080 lignes, si un
+jour elle devenait possible, y prendrait 8 Mo. La liste des ordres de
+dessin de l'interface (64 Kio) est empruntée au distributeur quand
+l'interface démarre (de la place gagnée dans la fenêtre du noyau).
+
 ## Suite possible
 
-- faire passer les zones de travail des images par le distributeur, au
-  lieu de 224 Mo réservés en permanence ;
+- ~~faire passer les zones de travail des images par le distributeur~~ :
+  fait en M126 ;
 - charger des fichiers plus gros que les zones fixes ;
 - la protection de la mémoire entre programmes, qui demande d'abord la
   traduction d'adresses : un chantier à part, du côté du processeur.

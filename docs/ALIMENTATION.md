@@ -21,11 +21,54 @@ libxenon. Rien n'est repris de mémoire.
 | Chose | Pourquoi pas |
 | --- | --- |
 | Régler l'horloge | ce serait un ordre ; et rien dans le code de référence ne le fait |
-| Allumer ou éteindre un voyant | un ordre : seulement sur demande expresse |
+| Allumer ou éteindre un voyant | un ordre : seulement sur demande expresse. **Demandé le 5 décembre 2026 : fait en M129, en essai** (plus bas) |
 | Ouvrir ou fermer le tiroir | un ordre : seulement sur demande expresse |
 | Ventilateurs, tension, vitesse du processeur | un ordre, et dangereux : seulement sur demande expresse |
 | Demander l'état du tiroir, la version du contrôleur, la cause de l'allumage | le code de référence ne pose pas ces questions : pas de source sûre |
 | Réagir au bouton d'alimentation | d'abord voir ce que le contrôleur envoie vraiment |
+
+## Les voyants de la façade, un essai (M129, V1.4.0)
+
+Demandé par l'utilisateur le 5 décembre 2026 : « un réglage des led
+avant », puis « la Xbox slim a quatre led plus une centrale ». Page
+**Réglages › Avancé › Voyants (essai)** : A envoie le choix de la ligne.
+Les deux messages sont ceux de libxenon, avec leur forme :
+
+- `99 o v` (`xenon_smc_set_led`) pour les quatre lumières : `o` = 1 quand
+  XenonOS les commande, 0 pour les rendre à la console ; `v` dit
+  lesquelles. XeLL envoie `99 00 00` à chaque démarrage, Linux `99 01 63`
+  pour son logo ;
+- `8C e 00` (`xenon_smc_set_power_led`) pour la lumière du milieu :
+  `e` = 1 allumée, 3 éteinte (XeLL envoie `8C 01 00`).
+
+**Sur la console (V1.5.0, 5 décembre 2026, par l'utilisateur)** : les
+quatre lumières de la Slim **n'ont que du vert**. `99 01 0F` (« rouges »)
+n'allume rien, `99 01 FF` (« orange ») allume les quatre en vert,
+`99 01 F0` (« vertes ») n'a rien allumé, cause inconnue. `10`, `20`, `40`,
+`80` en allument une chacune, `00` les éteint, le motif de Linux et la
+lumière centrale marchent. « Comme la console » ne change rien à l'œil :
+la console les rallume à sa prochaine raison (une manette).
+
+Depuis V1.5.1 :
+
+| Ligne | Message |
+| --- | --- |
+| Quatre lumières : comme la console | `99 00 00` |
+| Quatre lumières : allumées | `99 01 FF` |
+| Quatre lumières : éteintes | `99 01 00` |
+| Quatre lumières : seulement la 1, 2, 3, 4 | `99 01 10`, `20`, `40`, `80` |
+| Quatre lumières : une par une | `99 01 10`, `20`, `40`, `80`, une seconde chacune, puis `99 00 00` |
+| Quatre lumières : le motif de Linux | `99 01 63` |
+| Lumière centrale : allumée | `8C 01 00` |
+| Lumière centrale : éteinte | `8C 03 00` |
+
+**Pas vérifié** : quel bit allume quelle lumière, et de quelle couleur.
+Les quatre bits du haut en vert et ceux du bas en rouge, c'est ce que
+suggère le logo de Linux ; libxenon ne le dit pas. L'essai le dira (« une
+par une » montre l'ordre). Rien n'est gardé : au démarrage suivant, XeLL
+rend à la console ses propres lumières. Jamais au démarrage, jamais par un
+appui venu du PC ; toujours aucun message pour le ventilateur, la tension
+ou la vitesse.
 
 ## L'horloge
 

@@ -13,6 +13,15 @@
 #define GPU_HEIGHT 0x6138u
 #define GPU_BLANK_STATUS 0x6534u
 #define GPU_IN_BLANK 0x1000u
+/* V1.9.0 (the user's decision of 5 December 2026): the blank's interrupt.
+ * Linux names 0x6540 R500_DxMODE_INT_MASK and writes 0 there when the chip
+ * interrupts (arch/powerpc/platforms/xenon/interrupt.c, Free60's 7.3); the
+ * public R5xx registers, as Linux's radeon driver uses them (rs600d.h):
+ * bit 0 of 0x6540 allows the first screen's blank to interrupt, 0x10
+ * written to 0x6534 acknowledges it. */
+#define GPU_INT_MASK 0x6540u
+#define GPU_BLANK_INT 0x1u
+#define GPU_BLANK_ACK 0x10u
 
 void xo_gpu_screen(struct xo_gpu_screen *out) {
     if (!out) return;
@@ -88,3 +97,10 @@ u32 xo_gpu_count_blank_share(const struct xo_gpu_count *count) {
     if (total < 1000u) return 0;
     return count->blank_ticks / (total / 1000u);
 }
+
+/* V1.9.1: the whole register, read only (bit 0 a blank occurred, bit 12 in
+ * the blank, bit 16 its interrupt raised: rs600d.h). */
+u32 xo_gpu_blank_status(void) { return xo_mmio_read32be(GPU_BASE + GPU_BLANK_STATUS); }
+
+void xo_gpu_blank_irq(u32 on) { xo_mmio_write32be(GPU_BASE + GPU_INT_MASK, on ? GPU_BLANK_INT : 0); }
+void xo_gpu_blank_ack(void) { xo_mmio_write32be(GPU_BASE + GPU_BLANK_STATUS, GPU_BLANK_ACK); }

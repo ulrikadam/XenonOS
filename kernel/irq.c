@@ -77,6 +77,35 @@ static struct { volatile u32 armed, count, none, at, odd_seen, odd, odd_after; }
 static struct { volatile u32 armed, count, first, at; } clock[XO_IRQ_THREADS];
 static struct { volatile u32 armed, count, serve; } smc[XO_IRQ_THREADS];
 static struct { volatile u32 armed, count, serve; } hdd[XO_IRQ_THREADS];
+static struct { volatile u32 armed, count; } dvd[XO_IRQ_THREADS];
+/* V1.9.0: the devices served, one bit a number (number / 4), and their counts. */
+static struct { volatile u32 served, count[32]; } device[XO_IRQ_THREADS];
+
+static u32 servable(u32 number) {
+    return number == XO_IRQ_DVD || number == XO_IRQ_OHCI0 || number == XO_IRQ_EHCI0 || number == XO_IRQ_OHCI1
+           || number == XO_IRQ_EHCI1 || number == XO_IRQ_ENET || number == XO_IRQ_GRAPHICS;
+}
+
+void xo_irq_device_serve(u32 thread, u32 number, u32 on) {
+    if (thread >= XO_IRQ_THREADS || !servable(number)) return;
+    u32 bit = 1u << (number / 4u);
+    if (on) {
+        device[thread].count[number / 4u] = 0;
+        device[thread].served = device[thread].served | bit;
+    } else {
+        device[thread].served = device[thread].served & ~bit;
+    }
+}
+
+u32 xo_irq_device_serving(u32 thread, u32 number) {
+    return thread < XO_IRQ_THREADS && number < 0x80u && (device[thread].served >> (number / 4u) & 1u);
+}
+
+u32 xo_irq_devices_served(u32 thread) { return thread < XO_IRQ_THREADS ? device[thread].served : 0; }
+
+u32 xo_irq_device_count(u32 thread, u32 number) {
+    return thread < XO_IRQ_THREADS && number < 0x80u ? device[thread].count[number / 4u] : 0;
+}
 
 void xo_irq_signal_arm(u32 thread, u32 on) {
     if (thread >= XO_IRQ_THREADS) return;
@@ -139,11 +168,31 @@ u32 xo_irq_hdd_armed(u32 thread) { return thread < XO_IRQ_THREADS && hdd[thread]
 
 u32 xo_irq_smc_armed(u32 thread) { return thread < XO_IRQ_THREADS && smc[thread].armed; }
 
+void xo_irq_dvd_arm(u32 thread, u32 on) {
+    if (thread >= XO_IRQ_THREADS) return;
+    if (on) {
+        dvd[thread].count = 0;
+        signal[thread].none = signal[thread].odd_seen = signal[thread].odd = signal[thread].odd_after = 0;
+    }
+    dvd[thread].armed = on ? 1u : 0u;
+}
+
+u32 xo_irq_dvd_armed(u32 thread) { return thread < XO_IRQ_THREADS && dvd[thread].armed; }
+
 u32 xo_irq_external(u32 thread, u32 number, u32 now) {
     thread &= XO_IRQ_THREADS - 1u;
-    u32 armed = signal[thread].armed || clock[thread].armed || smc[thread].armed || hdd[thread].armed;
+    u32 armed = signal[thread].armed || clock[thread].armed || smc[thread].armed || hdd[thread].armed
+             || dvd[thread].armed || device[thread].served;
+    if (number < 0x80u && (device[thread].served >> (number / 4u) & 1u)) {        /* V1.9.0. */
+        device[thread].count[number / 4u] = device[thread].count[number / 4u] + 1u;
+        return XO_IRQ_GO_ON;
+    }
     if (hdd[thread].armed && number == XO_IRQ_HDD && (hdd[thread].serve || hdd[thread].count < XO_IRQ_HDD_LIMIT)) {
         hdd[thread].count = hdd[thread].count + 1u;
+        return XO_IRQ_GO_ON;
+    }
+    if (dvd[thread].armed && number == XO_IRQ_DVD && dvd[thread].count < XO_IRQ_DVD_LIMIT) {
+        dvd[thread].count = dvd[thread].count + 1u;
         return XO_IRQ_GO_ON;
     }
     if (smc[thread].armed && number == XO_IRQ_SMC && (smc[thread].serve || smc[thread].count < XO_IRQ_SMC_LIMIT)) {
@@ -181,6 +230,7 @@ u32 xo_irq_clock_first(u32 thread) { return thread < XO_IRQ_THREADS ? clock[thre
 u32 xo_irq_clock_at(u32 thread) { return thread < XO_IRQ_THREADS ? clock[thread].at : 0; }
 u32 xo_irq_smcs(u32 thread) { return thread < XO_IRQ_THREADS ? smc[thread].count : 0; }
 u32 xo_irq_hdds(u32 thread) { return thread < XO_IRQ_THREADS ? hdd[thread].count : 0; }
+u32 xo_irq_dvds(u32 thread) { return thread < XO_IRQ_THREADS ? dvd[thread].count : 0; }
 u32 xo_irq_signal_odd(u32 thread, u32 *number, u32 *after) {
     if (thread >= XO_IRQ_THREADS || !signal[thread].odd_seen) return 0;
     if (number) *number = signal[thread].odd;

@@ -16,6 +16,7 @@
  * again as if nothing had happened.
  */
 #define XO_APP_TASKS 3
+#define XO_APP_NEEDS 9                   /* Tasks (V1.14.0's version 10 not needed). */
 #include "xo_app.h"
 
 #define KERNEL_ADDRESS 0x00100000u      /* Where the kernel's first instruction is. */

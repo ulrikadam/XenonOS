@@ -209,7 +209,7 @@ class TeamTests(unittest.TestCase):
         self.team(4, 3)
         everything = set(range(200)) - {number["TASK_WORK"]}        # That one is for the tasks.
         meanwhile = {number[name] for name in ("EXIT", "TASKS", "TASK_START", "TASK_DONE", "TASK_WAIT",
-                                               "PAD", "SLEEP", "UPTIME")}
+                                               "PAD", "SLEEP", "UPTIME", "PLAYER_PAD", "MOUSE")}   # V1.14.0: written only.
         def allowed(): return {n for n in range(200) if self.lib.xo_team_may(MAIN, n)}
         self.assertEqual(allowed(), everything)                     # kernel/user.c judges the rest.
         self.lib.xo_team_start(8, 9, 10)
@@ -361,7 +361,7 @@ class FormTests(unittest.TestCase):
         self.order(end, "programs[program].running = 0;", "if (!programs_open()) {", "vector_install(0xc00u, xo_vector_stub);",
                    "xo_user_reset(program);", "xo_team_reset(program);")
         opened = self.between("static u32 team_open(", "static u32 team_close(")
-        self.order(opened, "xo_heap_take(tasks * XO_TASK_STACK_BYTES, XO_OWNER_OF(program))",
+        self.order(opened, "xo_heap_take_above(tasks * XO_TASK_STACK_BYTES, XO_OWNER_OF(program), XO_LEND_BASE)",
                    "xo_spread_fill((volatile u32 *)stacks", "xo_vm_user_map(program, XO_TASK_STACK(index)",
                    "if (xo_team_add(program, thread) != index) continue;", "xo_smp_run_on(thread, user_member",
                    "!xo_team_is_ready(program, index); ++ms", "if (!xo_team_is_ready(program, index)) return 0;")      # One at a time.
@@ -396,8 +396,8 @@ class FormTests(unittest.TestCase):
 
     def test_memory_is_kept_as_long_as_a_thread_may_use_it(self):
         ended = self.between("static void program_ended(u32 program, u32 result) {", "static void front(")
-        came = self.between("static void lost_came_back(void) {", "static void run_program(void) {")
-        run = self.between("static void run_program(void) {", "static struct {")
+        came = self.between("static void lost_came_back(void) {", "static void run_program(")
+        run = self.between("static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 source, u32 directory, u32 media) {", "static struct {")
         self.order(came, "xo_smp_busy() >> opened[program].lost & 1u", "opened[program].lost = programs[program].running ? team_close(program) : 0;",
                    "if (opened[program].lost) continue;", "if (programs[program].running) user_end(program);",
                    "xo_heap_give_all(XO_OWNER_OF(program));", "opened[program].state = OPEN_NONE;")
@@ -421,11 +421,11 @@ class FormTests(unittest.TestCase):
     def test_memory_goes_back_to_the_program_that_asked_and_no_other(self):
         take = self.between("static void *api_memory_take(", "static void api_memory_give(")
         give = self.between("static void api_memory_give(", "}")
-        self.assertIn("xo_heap_take(bytes, XO_OWNER_OF(serving))", take)
+        self.assertIn("xo_heap_take_above(bytes, XO_OWNER_OF(serving), XO_LEND_BASE)", take)       # M126: above the lent part.
         self.assertIn("if (xo_heap_owner(base) == XO_OWNER_OF(serving)) xo_heap_give(base);", give)
         # The one that waits is served for itself, and the one before is named again after (serve_behind).
         self.assertEqual(sorted(re.findall(r"\bserving = ([^;]*);", self.main)), ["program"] * 4 + ["was"])
-        behind = self.between("static void serve_behind(void) {", "\n}\n")
+        behind = self.between("static void serve_aside(u32 program) {", "\n}\n")     # V1.17.0: serve_behind's.
         self.order(behind, "u32 was = serving;", "serving = program;", "u32 result = serve(call, values);", "serving = was;",
                    "xo_smp_answer(program, result);")
         # Nothing of that name inside a function: it would hide this one (as happened while M66 was written).
@@ -454,7 +454,7 @@ class FormTests(unittest.TestCase):
 
     def test_a_program_with_all_rights_is_given_no_task(self):
         for table in ("static struct xo_api api = {", "static struct xo_api remote_api = {"):
-            self.assertIn("0, no_task_start, no_task, no_task\n", self.between(table, "};"))
+            self.assertIn("0, no_task_start, no_task, no_task, ", self.between(table, "};"))
 
 
 if __name__ == "__main__":

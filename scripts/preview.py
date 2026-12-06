@@ -37,3 +37,16 @@ frame = CrashFrame(vector=0x700, srr0=0x00100abc, srr1_high=0x90000000, srr1=0x0
                    lr=0x00100a40, r1=0x0010bfd0, nesting=1, last_vector=0x700)
 assert lib.xo_screen_crash(ctypes.byref(frame), ctypes.byref(c), buf, c.bytes) == 0
 save("apercu-exception-simule.png")
+
+# M122: the start-up screen, its bar at four steps of six; and the logo alone, for the documentation.
+assert lib.xo_boot_screen(ctypes.byref(c), buf, 4, 6, 1, b"DEMARRAGE") == 0
+save("apercu-demarrage-simule.png")
+x0, y0 = (c.width - 216) // 2, (c.height - 216) // 2 - c.height // 14
+logo = Image.open(ROOT / "build" / "apercu-demarrage-simule.png").crop((x0, y0, x0 + 216, y0 + 216))
+logo.save(ROOT / "docs/images/logo-xenonos.png")
+logo.resize((432, 432), Image.NEAREST).save(ROOT / "docs/images/logo-xenonos-x2.png")
+print("Logo, as the kernel draws it (PC rendering): docs/images/logo-xenonos.png")
+
+# M123: the loader's start-up screen, two steps of four.
+assert lib.xo_boot_screen(ctypes.byref(c), buf, 2, 4, 1, b"CHARGEMENT") == 0
+save("apercu-chargement-simule.png")

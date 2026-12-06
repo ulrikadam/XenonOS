@@ -1,13 +1,14 @@
 """Windows-only native harness, also used to generate the simulated preview."""
 import ctypes
 import functools
+import re
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from build import find_zig
+from build import find_zig, XENOS_INIT_FLAGS
 
 
 class Snapshot(ctypes.Structure):
@@ -155,6 +156,9 @@ EXPORTS = {
     "xo_menu_files": (None, []),
     "xo_menu_selection": (ctypes.c_uint32, []),
     "xo_smc_power_off": (ctypes.c_uint32, []),
+    "xo_smc_set_led": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_smc_set_power_led": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_led_choice": (ctypes.c_uint32, []),
     "xo_smc_sensors": (ctypes.c_uint32, [ctypes.POINTER(ctypes.c_uint32)]),
     "xo_usb_storage_generation": (ctypes.c_uint32, []),
     "xo_usb_storage_blocks": (ctypes.c_uint32, []),
@@ -178,6 +182,96 @@ EXPORTS = {
     "xo_test_app_window": (ctypes.c_void_p, []),
     "xo_test_flush_calls": (ctypes.c_uint32, []),
     "xo_console_hold": (None, [ctypes.c_uint32]),
+    "xo_canvas_begin": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.POINTER(Config), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_backdrop_prepare": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_backdrop_rows": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_backdrop_lights": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_shell_face": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_shell_panel": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),               # V1.18.0.
+    "xo_shell_reset": (None, []),
+    "xo_canvas_clip": (None, [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]),
+    "xo_canvas_unclip": (None, [ctypes.c_void_p]),
+    "xo_font_small": (None, []),                    # Data: its address only (test_interface).
+    "xo_files_open_program": (ctypes.c_uint32, [ctypes.c_char_p]),
+    "xo_paint_round": (None, [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                              ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_paint_frame": (None, [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                              ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_paint_fill": (None, [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_paint_blend": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_paint_blend_layer": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_paint_float": (ctypes.c_uint32, [ctypes.c_int32, ctypes.c_uint32]),
+    "xo_canvas_layer": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_canvas_clear_rows": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_xe_scene_picture": (ctypes.c_uint32, [ctypes.c_uint32] * 5),
+    "xo_xe_scene_blend_over": (ctypes.c_uint32, []),
+    "xo_disk_copy_many": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                            ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_files_copy_list": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_files_copy_destination": (ctypes.c_char_p, []),
+    "xo_files_after_copy_many": (None, [ctypes.c_void_p]),
+    "xo_disk_new_folder": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_files_new_folder": (ctypes.c_char_p, []),
+    "xo_files_after_new_folder": (None, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_disk_disc_kind": (ctypes.c_uint32, []),
+    "xo_disk_disc_sample": (ctypes.c_void_p, []),
+    "xo_paint_text": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_char_p,
+                                        ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_paint_icon": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_int, ctypes.c_uint32,
+                             ctypes.c_uint32]),
+    "xo_paint_disc": (None, [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_section": (ctypes.c_uint32, []),
+    "xo_menu_entries": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_menu_entry_label": (ctypes.c_char_p, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_entry_detail": (ctypes.c_char_p, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_section_label": (ctypes.c_char_p, [ctypes.c_uint32]),
+    "xo_menu_set_programs": (None, [ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_menu_program": (ctypes.c_char_p, []),
+    "xo_menu_set_settings": (None, [ctypes.c_uint32, ctypes.c_uint32]),
+    # M125: drawing in bands, the pages described, their words in French, the version.
+    "xo_paint_list_start": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_paint_list_stop": (None, [ctypes.c_void_p]),
+    "xo_canvas_band": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_paint_replay": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_paint_list_wipe": (None, [ctypes.c_void_p]),
+    "xo_shell_note": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_shell_moving": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_shell_goodbye": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_shell_accent": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_shell_page_layout": (ctypes.c_uint32, []),
+    "xo_menu_set_look": (None, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_accent": (ctypes.c_uint32, []),
+    "xo_menu_rest": (ctypes.c_uint32, []),
+    "xo_menu_rest_minutes": (ctypes.c_uint32, []),
+    "xo_menu_hold": (None, [ctypes.c_void_p]),
+    "xo_french_line": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_french_known": (ctypes.c_uint32, []),
+    "xo_console_generation": (ctypes.c_uint32, []),
+    "xo_view_begin": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p]),
+    "xo_view_place": (None, [ctypes.c_char_p]),
+    "xo_view_row": (None, [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_view_scroll": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_view_line": (None, [ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_view_gauge": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_view_key": (None, [ctypes.c_uint32, ctypes.c_char_p]),
+    "xo_view_empty": (None, [ctypes.c_char_p]),
+    "xo_view_keys_text": (None, [ctypes.c_char_p]),
+    "xo_view_now": (ctypes.c_void_p, []),
+    "xo_view_drop": (None, []),
+    "xo_files_open_hard_folder": (ctypes.c_uint32, [ctypes.c_char_p]),
+    "xo_keyboard_look": (None, [ctypes.c_void_p]),
+    "xo_smp_worked": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_heap_take_above": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_xe_scene_blend": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_xe_scene_show_into": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_menu_set_key": (None, [ctypes.c_uint32]),
+    "xo_menu_entry_ready": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_backdrop": (ctypes.c_uint32, []),
+    "xo_menu_motion": (ctypes.c_uint32, []),
+    "xo_boot_screen": (ctypes.c_uint32, [ctypes.POINTER(Config), ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32,
+                                         ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p]),
+    "xo_video_cell": (None, [ctypes.POINTER(Config), ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32, ctypes.c_uint32,
+                             ctypes.c_uint32, ctypes.c_char, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_gfx_begin": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_gfx_stop": (None, []),
     "xo_gfx_active": (ctypes.c_uint32, []),
@@ -211,7 +305,107 @@ EXPORTS = {
     "xo_files_copy_folder": (ctypes.c_char_p, []),
     "xo_disk_delete": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32)]),
     "xo_disk_move": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_disk_rename": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_files_new_name": (ctypes.c_char_p, []),
+    "xo_files_after_rename": (None, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_files_named": (None, [ctypes.c_uint32]),
+    "xo_disk_delete_tree": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32),
+                                              ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_disk_survey": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32),
+                                         ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_files_erase_total": (ctypes.c_uint32, []),
+    "xo_xenos_trial": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_leftover_read": (None, [ctypes.c_void_p]),
+    "xo_ata_prepare": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_leftover_as_xell": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_smc_bridge": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_void_p]),
+    "xo_smc_bridge_gate": (None, [ctypes.c_uint32]),
+    "xo_smc_sound_on": (ctypes.c_uint32, []),
+    "xo_hdmi_sound_trial": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_files_after_delete_all": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_disk_home_folders": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_dvd_read_many": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_iso_fast": (None, [ctypes.c_void_p]),
+    "xo_disk_measure": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                          ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_files_after_measure": (None, [ctypes.c_void_p]),
+    "xo_disk_disc_speed": (ctypes.c_uint32, []),
+    "xo_dvd_set_speed": (ctypes.c_uint32, []),
+    "xo_dvd_waits": (None, [ctypes.c_void_p]),
+    "xo_dvd_on_idle": (None, [ctypes.c_void_p]),
+    "xo_dvd_changes": (ctypes.c_uint32, []),
+    "xo_disk_tray": (None, [ctypes.c_uint32]),
+    "xo_disk_changed": (ctypes.c_uint32, []),
+    "xo_files_watch": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_net_set_wired": (None, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_net_arp_ask": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                         ctypes.c_uint32]),
+    "xo_net_arp_answer": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                            ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_net_udp": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                     ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+                                     ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_net_udp_for": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_dns_allowed": (ctypes.c_uint32, [ctypes.c_char_p]),
+    "xo_dns_query": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p]),
+    "xo_dns_answer": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
+                                        ctypes.c_void_p]),
+    "xo_dns_public": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_inet_open": (None, [ctypes.c_void_p]),
+    "xo_inet_close": (None, [ctypes.c_void_p]),
+    "xo_inet_lookup": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+                                         ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                         ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_inet_step": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                       ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_inet_fetch": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+                                        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p,
+                                        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                        ctypes.c_uint32]),
+    "xo_net_tcp": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                     ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+                                     ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                     ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_net_tcp_for": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                         ctypes.c_void_p]),
+    "xo_tcp_start": (None, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                            ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                            ctypes.c_uint32]),
+    "xo_tcp_step": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                      ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_tcp_forget": (None, [ctypes.c_void_p]),
+    "xo_http_allowed": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p]),
+    "xo_http_request": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p]),
+    "xo_http_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_wifi_on_frame": (None, [ctypes.c_void_p]),
+    "xo_wifi_send": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_wifi_mac": (ctypes.c_void_p, []),
+    "xo_wifi_losses": (ctypes.c_uint32, []),
+    "xo_wifi_retry_wait": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_menu_ask_internet": (None, []),
+    "xo_net_wired": (ctypes.c_uint32, []),
+    "xo_dhcp_start": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_dhcp_stop": (None, [ctypes.c_void_p]),
+    "xo_dhcp_renew": (None, [ctypes.c_void_p]),
+    "xo_dhcp_bound": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_dhcp_step": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p,
+                                       ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_dhcp_renews_in": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_wifi_lease": (None, [ctypes.c_uint32]),
+    "xo_wifi_renew": (None, []),
+    "xo_wifi_dhcp": (ctypes.c_void_p, []),
+    "xo_wifi_group_renewals": (ctypes.c_uint32, []),
+    "xo_dvd_read_audio_many": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_disk_copy_target": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_disk_copy_size": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_disk_copy_track": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p,
+                                             ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_disk_copy_run": (ctypes.c_uint32, []),
+    "xo_wpa_group_keep": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_wpa_group_input": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p,
+                                             ctypes.c_void_p]),
+    "xo_wpa_group_forget": (None, [ctypes.c_void_p]),
     "xo_disk_copy": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p,
                                        ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
     "xo_disk_copy_name": (None, [ctypes.c_char_p, ctypes.c_char_p]),
@@ -225,11 +419,14 @@ EXPORTS = {
     "xo_save_write": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_void_p,
                                         ctypes.c_uint32, ctypes.c_void_p]),
     "xo_usb_storage_write": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_usb_storage_write_many": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_disk_write_many": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
     "xo_disk_write": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
     "xo_enet_start": (ctypes.c_uint32, []),
     "xo_enet_started": (ctypes.c_uint32, []),
     "xo_enet_mac": (ctypes.c_void_p, []),
     "xo_enet_mac_is_real": (ctypes.c_uint32, []),
+    "xo_enet_found": (ctypes.c_uint32, []),
     "xo_enet_link": (ctypes.c_uint32, []),
     "xo_enet_send": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32]),
     "xo_enet_receive": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
@@ -244,6 +441,7 @@ EXPORTS = {
     "xo_netlog_take": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_netlog_dropped": (ctypes.c_uint32, []),
     "xo_command_parse": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_command_allowed": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
     "xo_netlog_usb_line": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
                                              ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]),
     "xo_console_tap": (None, [ctypes.c_void_p]),
@@ -263,6 +461,7 @@ EXPORTS = {
     "xo_keyboard_text": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_keyboard_length": (ctypes.c_uint32, []),
     "xo_keyboard_close": (None, []),
+    "xo_keyboard_preset": (None, [ctypes.c_char_p]),
     "xo_menu_private": (ctypes.c_uint32, []),
     "xo_sha1_start": (None, [ctypes.c_void_p]),
     "xo_sha1_add": (None, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]),
@@ -335,7 +534,35 @@ EXPORTS = {
     "xo_words_copy": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_words_fill": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_words_not": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
-    "xo_wide_check": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_wide_check": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_spread_vector_now": (ctypes.c_uint32, []),
+    "xo_irq_device_serve": (None, [ctypes.c_uint32] * 3),
+    "xo_irq_device_serving": (ctypes.c_uint32, [ctypes.c_uint32] * 2),
+    "xo_irq_devices_served": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_irq_device_count": (ctypes.c_uint32, [ctypes.c_uint32] * 2),
+    "xo_enet_irq": (None, [ctypes.c_uint32]),
+    "xo_enet_irq_ack": (ctypes.c_uint32, []),
+    "xo_usb_irq": (None, [ctypes.c_uint32] * 2),
+    "xo_usb_irq_ack": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_usb_running": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_ehci_irq": (None, [ctypes.c_uint32]),
+    "xo_ehci_irq_ack": (ctypes.c_uint32, []),
+    "xo_gpu_blank_irq": (None, [ctypes.c_uint32]),
+    "xo_gpu_blank_ack": (None, []),
+    "xo_gpu_blank_status": (ctypes.c_uint32, []),
+    "xo_edid_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_xenos_edid": (ctypes.c_void_p, [ctypes.c_void_p]),
+    "xo_xenos_survey": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_xenos_hd": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_survey_sum": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_survey_take": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_leftover_read": (None, [ctypes.c_void_p]),
+    "xo_menu_set_devices": (None, [ctypes.c_uint32] * 2),
+    "xo_menu_devices_wanted": (ctypes.c_uint32, []),
+    "xo_menu_hd_page": (None, []),
+    "xo_smp_rest_main_until": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_test_vmx_blocks": (ctypes.c_uint32, []),
+    "xo_test_vmx_wrong": (ctypes.c_uint32, []),
     "xo_wide_better": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_test_wide_reset": (None, []),
     "xo_test_wide_blocks": (ctypes.c_uint32, []),
@@ -395,8 +622,6 @@ EXPORTS = {
     "xo_usb_poll": (None, []),
     "xo_test_set_hooks": (None, [ctypes.c_void_p] * 3),
     "xo_test_set_hooks8": (None, [ctypes.c_void_p] * 2),
-    "xo_skin_show": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
-    "xo_skin_forget": (None, []),
     "xo_console_place": (ctypes.c_uint32, [ctypes.POINTER(ctypes.c_uint32)] * 3),
     "xo_keymap": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_keyboard_type": (ctypes.c_uint32, [ctypes.c_uint32]),
@@ -431,10 +656,6 @@ EXPORTS = {
     "xo_disk_source": (ctypes.c_uint32, []),
     "xo_disk_audio": (ctypes.c_uint32, []),
     "xo_files_open_hard": (None, []),
-    "xo_launcher_show": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p]),
-    "xo_launcher_forget": (None, []),
-    "xo_launcher_panel": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p,
-                                 ctypes.POINTER(ctypes.c_char_p), ctypes.c_uint32, ctypes.c_uint32]),
     "xo_gfx_touch_all": (None, []),
     "xo_smp_rest_set": (None, [ctypes.c_uint32]),
     "xo_smp_rest_on": (ctypes.c_uint32, []),
@@ -445,7 +666,30 @@ EXPORTS = {
     "xo_iso_mount": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p]),
     "xo_iso_sectors": (ctypes.c_uint32, []),
     "xo_iso_wide": (ctypes.c_uint32, []),
+    "xo_udf_mount": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_udf_fast": (None, [ctypes.c_void_p]),
+    "xo_udf_report": (ctypes.c_void_p, []),
+    "xo_udf_place": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_disk_udf": (ctypes.c_uint32, []),
+    "xo_hfs_mount": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_hfs_fast": (None, [ctypes.c_void_p]),
+    "xo_hfs_report": (ctypes.c_void_p, []),
+    "xo_hfs_place": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_disk_hfs": (ctypes.c_uint32, []),
+    "xo_usb_poll_more": (ctypes.c_uint32, []),
+    "xo_usb_player": (ctypes.c_void_p, [ctypes.c_uint32]),
+    "xo_usb_mouse_take": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_usb_hub_ports": (ctypes.c_uint32, []),
+    "xo_shell_hit": (ctypes.c_uint32, [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_menu_set_resolution": (None, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_resolution_choice": (ctypes.c_uint32, []),
+    "xo_menu_resolution_page": (None, []),
+    "xo_disk_disc_problem": (ctypes.c_uint32, []),
     "xo_disk_select": (None, [ctypes.c_uint32]),
+    "xo_disk_current": (ctypes.c_void_p, [ctypes.c_void_p]),                 # V1.17.1.
+    "xo_disk_mounts": (ctypes.c_uint32, []),
+    "xo_disk_hard_document": (ctypes.c_void_p, [ctypes.c_void_p]),
+    "xo_disk_hard_forget": (None, []),
     "xo_disk_on_disc": (ctypes.c_uint32, []),
     "xo_files_open_disc": (None, []),
     "xo_keymap_select": (None, [ctypes.c_uint32]),
@@ -644,6 +888,44 @@ class OfProgram:
         return functools.partial(function, self._program)
 
 
+# The public number shown on the screen (include/version.h, since V1.0.0).
+VERSION = re.search(r'#define XO_VERSION "([^"]+)"', (ROOT / "include/version.h").read_text(encoding="utf-8")).group(1)
+
+RENDERER_SOURCES = ("video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "edid",
+                 "../tests/host_usb_shim")
+_variants = 0
+
+
+def load_variant(path, old, new):
+    """The same library with one rule taken out of one kernel file (M105):
+    that file compiled again, every other object of load_renderer kept."""
+    global _variants
+    load_renderer()
+    zig, out = find_zig(), ROOT / "build/host-tests"
+    name = Path(path).stem
+    text = (ROOT / path).read_text(encoding="utf-8")
+    assert text.count(old) == 1, old
+    _variants += 1
+    source = out / ("variant%d-%s.c" % (_variants, name))
+    source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+    changed = source.with_suffix(".obj")
+    subprocess.run([zig, "clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-builtin",
+                    "-fno-stack-protector", "-nostdinc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-but-set-variable",
+                    *(XENOS_INIT_FLAGS if name == "xenos_init" else []),
+                    "-I", str(ROOT / "include"), "-c", str(source), "-o", str(changed)], check=True)
+    objects = [str(changed) if Path(other).name == name else str(out / (Path(other).name + ".obj"))
+               for other in RENDERER_SOURCES]
+    dll = out / ("variant%d.dll" % _variants)
+    subprocess.run([zig, "lld-link", "/dll", "/noentry", "/nodefaultlib", "/machine:x64",
+                    "/out:" + str(dll), *("/export:" + export for export in EXPORTS), *objects], check=True)
+    lib = ctypes.CDLL(str(dll))
+    for export, (restype, argtypes) in EXPORTS.items():
+        getattr(lib, export).restype = restype
+        getattr(lib, export).argtypes = argtypes
+    return lib
+
+
 def load_renderer():
     """Compile the real video, console and screen code for Windows x64."""
     global _library
@@ -653,14 +935,14 @@ def load_renderer():
     out = ROOT / "build/host-tests"
     out.mkdir(parents=True, exist_ok=True)
     objects = []
-    for name in ("video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "launcher", "hdd", "fatx", "fatx_write", "cdaudio", "skin", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "vm", "user", "team",
-                 "../tests/host_usb_shim"):
+    for name in RENDERER_SOURCES:
         obj = out / (Path(name).name + ".obj")
         subprocess.run([zig, "clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding",
                         "-fno-builtin", "-fno-stack-protector", "-nostdinc", "-std=c11",
                         "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),
                         *(["-fwrapv"] if name == "xe_edram" else []),      # As the kernel's build does.
                         *(["-fwrapv", "-fno-strict-aliasing"] if name == "xe_draw" else []),
+                        *(XENOS_INIT_FLAGS if name == "xenos_init" else []),       # As the kernel's build does (M111).
                         "-c", str(ROOT / "kernel" / (name + ".c")), "-o", str(obj)], check=True)
         objects.append(str(obj))
     dll = out / "display.dll"
@@ -679,6 +961,24 @@ def untile(config, buf):
     """Rows of raw pixel words in screen order, via the independent formula."""
     return [[buf[reference_index(x, y, config.pitch)] for x in range(config.width)]
             for y in range(config.height)]
+
+
+def menu_goto(press, lines, text, down=0x0002, rb=0x0200):
+    """M124: from the main menu, the cursor on the entry `text`: RB from
+    section to section, then DOWN within it. `lines` gives the text screen's
+    non-empty rows (the title, the section's line, its entries, the hint)."""
+    for _ in range(7):
+        rows = lines()
+        hint = next(i for i, r in enumerate(rows) if r.startswith("LB RB : SECTIONS"))
+        entries = rows[2:hint]
+        for i, row in enumerate(entries):
+            if row[2:] == text or row[2:].startswith(text + " : "):     # A setting shows its value.
+                cursor = next(k for k, e in enumerate(entries) if e.startswith("> "))
+                for _ in range((i - cursor) % len(entries)):
+                    press(down)
+                return
+        press(rb)
+    raise AssertionError("no entry %r in the main menu" % text)
 
 
 def screen_text(lib):

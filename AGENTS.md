@@ -53,14 +53,75 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   inside XENONOS on the hard disk's files (never at the root, on XENONOS
   itself, elsewhere or on an empty list), then the confirmation and A;
   never with a program open, and the journal never names the file nor the
-  folders. The copy's folder may be chosen with X on its confirmation,
+  folders. Since M109 (the user's decision) the same START also renames a
+  file or a folder (`xo_fatxw_rename` <- `xo_disk_rename` <- `hdd_rename`):
+  the entry's length and 42 bytes of name in place, one sector, nothing
+  else; never XENONOS itself; a name taken in the folder (the case aside)
+  refused; the new name typed on the screen's keyboard (`XO_MENU_RENAME`,
+  private: never read from the PC) and judged before the confirmation;
+  neither name logged. Since M110 (the user's decision) EFFACER on a folder
+  that is not empty deletes it with everything in it: `xo_fatxw_survey`
+  (read only, the gate closed) checks and counts everything below first
+  (names, places, each file's chain, no loop, 8 levels, 256 folders, 16384
+  entries), nothing written if anything is wrong; then
+  `xo_fatxw_delete_tree` deletes one entry at a time as `xo_fatxw_delete`
+  does, the folder last, B between two (`hdd_delete_all`, counts only in
+  the journal). The copy's folder may be chosen with X on its confirmation,
   among XENONOS and the folders directly inside it, read from the hard
-  disk (`xo_disk_home_folders`, read only). Any other use (other
-  files, other folders, copying, deleting) waits for its own announced
+  disk (`xo_disk_home_folders`, read only). Since M105 (the user's
+  decision) the copy also comes from the disc: a file of a data disc, or a
+  track of an audio CD as "Piste NN.wav" (a WAV header, then the sound as
+  the disc holds it), through the same writer (`copy_core`); the folders'
+  list is read aside (`aside`) so that the disc stays mounted. Any other
+  use (other files, other folders, deleting) waits for its own announced
   step. `tests/test_hdd_write.py` checks the
   driver's locks (and takes each one out) and the whole flow byte by byte.
   Remote trials never press X, Y or START on the hard disk's or the USB
   key's files and only B on the writing screens: writing is the user's.
+- The disk's and the drive's controllers prepared by XenonOS (M114, the
+  user's decision, `kernel/atainit.c`): libxenon's xenon_ata_init and
+  xenon_atapi_init followed step by step, never copied (GRUB's code, GPL
+  version 3 or later): the configuration words 0xD0110060/80 and
+  0xD0108060/80, the control word's low bits (0xEA001318/1218), IDENTIFY
+  DEVICE (EC) to both, INQUIRY to the drive, the port's check and the
+  controllers' reset (6 then 2). Nothing else; the identity read is wiped.
+  From the hardware page's A and its question, never with a program open
+  or from a press sent by the PC; the disk's service stopped first. Since
+  M119 (the user's decision) also once at power-on (`ata_prepare` in
+  `kernel_main`, before the loop, the disk's service not started yet).
+- The keys and the NAND onto the USB key (M130, the user's decision,
+  `kernel/backup.c`, `docs/SAUVEGARDE.md`): Réglages › Avancé › Sauvegarde,
+  its warning, then A; refused for a press sent by the PC, while the PC's
+  commands or the Internet are open, or with a program open. Read only for
+  the console, as libxenon: the fuses (`xo_fuse_line`,
+  `arch/powerpc/fuses.S`), and the NAND controller (0xEA00C000) with its
+  status cleared, an address, commands 02 (logical page: the header and
+  the keyvault, since V1.5.1), 03 (raw page) and 00 only, after the same
+  refusals for both; never the logical window 0xC8000000 (thread 0's
+  translations have no such segment: V1.5.0 stopped there on the console);
+  its configuration only through `xo_backup_quiet` (when its interrupt is
+  on: libxenon's sfcx_init value, `config & ~0x3CC`) and
+  `xo_backup_restore` (its own value back, the status cleared first, read
+  again), V1.5.2, the user's decision; never a
+  write, erase, DMA or unlock command; an eMMC, another size or a
+  controller that interrupts is left alone. Written: only CLES.SAV (512
+  bytes) and NAND.SAV (17 301 504 bytes) at the key's root, existing, blank
+  or already ours, rewritten in place along their own chains, read back;
+  since V1.5.3 NAND.SAV by runs of up to 16 sectors inside one cluster
+  (`xo_disk_write_many` <- `xo_usb_storage_write_many`, WRITE (10), kept
+  out of the loader), the kernel's turn four times a second meanwhile.
+  The secrets never reach the journal, the screen, a document, a test
+  fixture taken from a console, or the agent: never read, hash, copy or
+  archive those files. The work area is wiped. `tests/test_backup.py`
+  takes each rule out (`FAULTS`). Neither file nor `fuses.S` nor
+  `backup.c` goes into the loader. While it runs, a red screen hides R0,
+  R3, R4 and CTR (`xo_screen_hide_registers`).
+- Hard disk, since V1.8.0 (the user's request): a folder the user names
+  inside XENONOS (`xo_disk_new_folder` <- `hdd_new_folder`, BACK then the
+  keyboard then the confirmation), and copies of several files or a whole
+  CD (`xo_disk_copy_many`, a name taken becomes "name (2)", never a
+  replacement; a CD goes into a new "CD NN" folder). The keyboard has a
+  cursor (LB, RB).
 - Storage: the ONLY permitted write is the one in `docs/SAUVEGARDE.md`:
   rewriting in place the single 512-byte sector of an existing `*.SAV` file
   that is blank or already a XenonOS save (`kernel/save.c` ->
@@ -68,11 +129,73 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   or resize a file; never write a directory entry, the FAT, the boot sector
   or the partition table. SCSI opcodes are limited to 00, 03, 12, 25, 28,
   2A, 35. Tests compare the whole simulated key before and after a save.
+  Since M124 the kernel keeps its own settings the same way, in
+  `REGLAGES.SAV` at the key's root (`settings_load`, `settings_save` in
+  `kernel/main.c`, `docs/INTERFACE.md`): read once, rewritten only by A on
+  "FOND ANIME", "ANIMATIONS DES PAGES" and, since V1.0.0 (M125), "COULEUR
+  DE L'INTERFACE" and "VEILLE" (version 2, 9 bytes; version 1 still read);
+  the blank file comes with the kit and is copied by the user, never over
+  another. `WIFI.SAV` and
+  `REGLAGES.SAV` are never a program's save (`xo_user_is_kernel_save`).
+- Disc formats: ISO 9660 (`kernel/iso.c`) and, since V1.7.0 (the user's
+  request), UDF (`kernel/udf.c`), tried only when no ISO 9660 volume was
+  found (`mount_disc` in `kernel/disk.c`); a disc of both stays ISO 9660.
+  The UDF reader has no packet of its own: the sectors `disk.c` hands it
+  (READ) and the last sector from READ TOC. Every tag is checked (kind,
+  checksum, version, place, CRC when it fits), every length, count and
+  chain is bounded; `tests/test_udf.py` reads damaged discs and takes
+  rules out (`FAULTS`). Since V1.13.0 (the user's request) a Mac's disc
+  (`kernel/hfs.c`: HFS, HFS Plus, HFSX, an HFS wrapper, an Apple partition
+  map), tried only when neither ISO 9660 nor UDF was found, the same READ
+  only; every node, record, key, block and chain checked and bounded, no
+  name ever compared (the catalog is searched by ID), nodes of 8 KiB at
+  most; `tests/test_v1130.py` reads damaged discs and takes rules out
+  (`FAULTS`). The tray stays the console's button: the drive refuses START
+  STOP UNIT, and the system controller's 0x8B (Free60's wiki only) was
+  declined by the user on 6 December 2026: never send it without a new yes.
 - Disc drive (`kernel/dvd.c`): read only. The only packets are INQUIRY
-  (12), REQUEST SENSE (03), READ (28), READ TOC (43) and READ CD (BE). Never send a packet that writes,
-  changes a drive setting or carries a drive key; no game discs. Never
+  (12), REQUEST SENSE (03), READ (28), READ TOC (43), READ CD (BE) and,
+  since M99, SET CD SPEED (BB). Never send a packet that writes, changes
+  any other drive setting or carries a drive key; no game discs. The one
+  setting (M99, the user's decision, 4 December 2026): SET CD SPEED with
+  the read speed 0xFFFF and the write speed 0xFFFF, no data, volatile,
+  sent only by the measure of a data disc between its two passes
+  (`xo_dvd_set_speed` <- `xo_disk_disc_speed` <- `disc_measure`); never
+  at opening, never for an audio CD. V1.8.0 sent START STOP UNIT (1B)
+  from START on the disc's page; this console's drive refused it (sense
+  05/81/00) and V1.9.0 took the button and the packet out (the user's
+  decision): never send it again without a new yes. Since V1.8.0 a disc
+  neither ISO 9660 nor UDF is named from its sectors 32, 0 and 16 (READ
+  only; an Xbox game is never read further). Never
   access the internal hard disk's controller (0xea001300): the tests check
-  both after every test.
+  both after every test. Since M98 (the user's decision) a READ carries up
+  to 16 sectors (`xo_dvd_read_many`), taken through the data register as
+  libxenon's non-DMA path does, each sector waited for and a failure
+  between two seen at once; libxenon's DMA path would mean new controller
+  writes and needs its own yes. `tests/test_disc.py` takes each rule of a
+  run out (`DVD_FAULTS`). Since M105 a READ CD carries up to 16 sectors of
+  sound too (`xo_dvd_read_audio_many`), taken in the blocks the drive
+  offers (each as long as it says; a block that cannot be meant is taken
+  and dropped, never left waiting), for a track's copy only; if the drive
+  refuses runs, the copy reads one sector at a time. Remote trials never
+  press Y on "CD AUDIO" (it copies to the hard disk). X on a file of a data disc measures the reading
+  (`xo_disk_measure`): read only, nothing kept. The driver counts its waits
+  (`xo_dvd_waits`: waits, states read, 1 ms pauses), timing only. Since
+  M128 it also counts the packets the drive took (`xo_dvd_packets`) and
+  reads its state once on request (`xo_dvd_status`, as every wait does):
+  no new packet, no new register. Remote
+  trials never press X on the disc's page. Since M100 the driver calls the
+  kernel's hook (`xo_dvd_on_idle` <- `disc_idle` in `kernel/main.c`) about
+  every 20 ms while it waits: one `step()` with `loop.working` set, so the
+  menu takes no button, never while a program is open, never inside
+  itself. B is obeyed between two commands only (a spin-up's rest) or once
+  the command under way is over: never leave a command half done. A disc
+  changed under a mounted volume (sense key 6, or a tray message of the
+  system controller, read only) makes `xo_disk_current` give nothing until
+  the browser reads the disc again from its root (`xo_disk_renew`); since
+  M106 a fresh mount clears that note too (a tray moved while nothing was
+  mounted is no change: seen on the console with M105). The
+  copy and the measure set `loop.working` too: only their own B is read.
 - Wi-Fi module: volatile commands only. Never write its flash or permanent
   settings. Send the firmware start message ("MRVL") only after the boot
   ROM has answered in the same call: sent to a running firmware it blocks
@@ -84,16 +207,59 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
 - Scanning is passive (the module listens, transmits nothing). The module
   only transmits to join a network the user picked on the screen, or one
   they chose to remember.
+- Group key renewal (M102): while the link is up only the KCK, the KEK and
+  the replay counter are kept (`group_keys` in `kernel/wifiscan.c`, struct
+  `xo_wpa_group`); `link_down()` is the only place the link goes down and
+  forgets them. A new group key is installed with the same volatile key
+  command as when connecting, wiped from memory, then acknowledged. Only
+  counts are logged. A pairwise rekey by the access point is not handled
+  (logged once per link).
+- Reconnection (M107): a link lost by itself (`xo_wifi_losses`: cut by the
+  access point, a deaf or gone module, no address any more; never one left
+  on purpose) is joined again by `wifi_reconnect`, the power-on way, after
+  `xo_wifi_retry_wait` (10 s to 30 min, about 69 minutes in all, then it
+  gives up), only from the main menu or the network's page, never with a
+  program open, during a long operation or on the Wi-Fi's pages. Y on the
+  network's page tries at once.
 - Secrets: the Wi-Fi passphrase, the master key (PMK), session keys, every
   hardware (MAC) address and the neighbours' network names must never reach
   the network log, a document or a test fixture taken from real life.
   `WIFI.SAV` holds name + PMK of remembered networks, unencrypted: never
   print, log or commit one. Screens showing such data are "private": the
   remote `TEXTE` command refuses to send them (`xo_menu_private`).
-- Network: fixed link-local address on the cable, no DHCP there. On Wi-Fi:
-  DHCP (private addresses only), ARP, ping, the UDP log and the UDP command
-  port. No DNS, no TCP, nothing meant to leave the local network. Remote
-  commands can do what the pad can do, plus reading non-private text.
+- Network: on the cable, since M101, DHCP from the home router (private
+  addresses only), the fixed link-local address meanwhile and when no
+  router answers; on Wi-Fi: DHCP likewise. One pure client for both
+  (`xo_dhcp_step` in `kernel/net.c`): a lease is asked again half way
+  (requested address, no server named, every 10 s), given up at its end or
+  after four refusals in a row; the Wi-Fi link is left when no address can
+  be had, and its log waits while it has none. The name server given is
+  used by the way out only. ARP, ping, the UDP log and the UDP command
+  port. No TCP. The way out (M103, the user's decision): a switch, closed at
+  every power-on, opened only by A on "OUVRIR INTERNET ?" from the real pad
+  (refused while a remote press is under way, `loop.remote_until`), closed
+  by START or power-off; while open, `kernel/inet.c` alone sends beyond the
+  home network: an ARP question for the first hop, then one DNS question
+  for a name of the list in `kernel/dns.c` (only "gnudb.gnudb.org"), to the
+  name server of the lease; answers checked (source, ports, number,
+  question) and only a public address kept. Then (M104) one TCP
+  connection opened by the console only (`kernel/tcp.c`; it never listens:
+  a segment opening towards it is ignored), to the address found, port 80,
+  through the router, for one page of the list in `kernel/http.c` (only
+  "/~cddb/cddb.cgi" without any parameter on "gnudb.gnudb.org"); 8 KB kept
+  at most, 10 s at most. Nothing about the user is ever sent. gnudb's CDDB
+  commands require an e-mail address in "hello": the user's decision
+  (M105), never in the code, the docs or a test. Anything more needs its
+  own announced step. Remote trials never press Y, A or START on the "RESEAU"
+  page (the console's address would change, a name would be looked up,
+  the Internet opened) and only B on "OUVRIR INTERNET ?". Remote
+  commands can do what the pad can do, plus reading non-private text, but
+  only while the user opened them (M108): closed at every power-on, opened
+  by BACK on the "RESEAU" page from the real pad only (never while a remote
+  press is under way), closed by BACK or power-off; closed, only PING is
+  answered (`xo_command_allowed`, checked before anything else, even before
+  the log is addressed to the sender). Remote trials never press BACK on
+  the "RESEAU" page, and need the user to open the lock first.
   A numbered command is carried out once: `remote_seen` keeps the last
   sixteen numbers (M83; with only the last one, M82 carried out late
   copies again, two presses too many). Keep at least that many, and keep
@@ -102,7 +268,10 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   `scripts/essais/*.json` with those two commands only: one button of its
   list at a time, never GUIDE; the screen read again and checked before
   every press; never A on the error screen's trial, power off, forgetting
-  the Wi-Fi networks, the pad test or a program; only B on their
+  the Wi-Fi networks, the pad test or a program (since M124 also
+  "LANCER ..." of the section Programmes), nor on "FOND ANIME",
+  "ANIMATIONS DES PAGES", "COULEUR DE L'INTERFACE" and "VEILLE" (each A
+  rewrites `REGLAGES.SAV`; since V1.14.0 also the Résolution's rows); only B on their
   confirmation screens; nothing while a program is in front; from the
   main menu only; it stops at the first surprise. Its rules live in the
   script, never in a trial file; `tests/test_essai.py` checks each one.
@@ -114,7 +283,38 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   message that sets a fan speed, a light, a voltage, the processor speed,
   the clock or moves the tray without the user's express request
   (`docs/MATERIEL.md`, `docs/ALIMENTATION.md`). A question the reference
-  code does not ask is not asked.
+  code does not ask is not asked. Since M129 (the user's request): the
+  front's lights, libxenon's 0x99 (`xo_smc_set_led`) and 0x8C
+  (`xo_smc_set_power_led`), sent only by `leds_set` from A on a row of
+  Réglages › Avancé › Voyants (`led_choice` in `kernel/main.c`), never at
+  power-on, never from a press sent by the PC, nothing kept (XeLL gives the
+  console its lights back at every power-on). Remote trials never press A
+  on those rows. Since M111 (the user's decision, path B
+  of `docs/DEMARRAGE-SANS-XELL.md`): message 0x11, the controller's I2C
+  bridge to the ANA chip and the HDMI DDC, only while the screen's
+  preparation runs (`xo_smc_bridge_gate`) and only with libxenon's
+  sub-commands (0x10/0x11 read, 0x20/0x21/0x60 write, 0x03/0x05 the DDC's
+  lock). Since M116: 8D 01 01, the sound switch, during the HDMI sound's
+  preparation only (`xo_smc_sound_on`, the same gate), after libxenon's
+  eleven I2C writes to the HDMI chip when the monitor is HDMI; never the
+  general outputs of the analogue sound. Since M117: XeLL's "irqs preinit"
+  at every power-on (`smc_preinit`; since M119 right after what the loader
+  left is read, before the screen, as XeLL does): 0xEA00106C = 0x01000000,
+  0xEA001064 = 0x10, 0xEA00105C = 0x0C000000, in that order, never read
+  first. The time bases are never reset by the kernel.
+- What XenonOS prepares at power-on (M119, the user's decision,
+  `kernel_main`, `docs/DEMARRAGE-SANS-XELL.md`): what XeLL's second stage
+  prepares, in its order: what the loader left read first
+  (`xo_leftover_read`), then `smc_preinit` (M117), the screen
+  (`video_prepare`, M111; since M123 only when the screen found at the
+  entry is not already libxenon's, `boot_video_ready`: XeLL's or the
+  loader's is kept); since M122, once the screen shows the logo, the
+  HDMI sound (`hdmi_prepare`, M116, without the notes) and the disk and the
+  drive (`ata_prepare`, M114), all before the loop. Each preparation has one way in, shared with its trial; the trials
+  stay. After xenos_init the ten registers the entry reads are read again
+  (`video_read_again`, read only); the entry's reading stays the fallback.
+  The journal says it all (`boot_log`) once it has begun.
+  `tests/test_boot_prepare.py` checks the order and takes each rule out.
 - Hardware inventory (`kernel/hardware.c`): description registers are only
   read, and only at the places the reference code itself uses. Do not add
   a place from memory. The memory test destroys 0x02000000-0x1C000000:
@@ -140,6 +340,68 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   Never hand a program a function that touches a device from its own
   thread; a new service needs its `remote_` twin and its `serve` case.
   What they wait on before the gate opens must be loaded data, not BSS.
+- More USB devices (V1.14.0, the user's decision: "Le hub, la souris,
+  plusieurs manettes"), in `kernel/usb.c` under `#ifndef XO_IN_LOADER`
+  only (the small loader stays `8dbc7e5a`): five more pipes per controller
+  at the end of its block (`AT_PIPES`, two lines each, linked only by their
+  own skipped ED, each line written only while its queue is empty); pads
+  for players 2 to 4 (the receiver's other places, other wired pads) with
+  libxenon's lights (usbctrl.c); a boot mouse (usbhid.c's SET_PROTOCOL);
+  one hub on a console's plug (usbhub.c: descriptor, ports powered, reset
+  and identified on its interrupt's change). Never a hub behind a hub,
+  never a USB key behind a hub. The mouse's clicks become the menu's
+  presses one at a time (`pointer_feed` in `kernel/main.c`), never in a
+  program or a long operation. Programs see them through version 10
+  (`player_pad`, `mouse`), checked in `kernel/user.c`, allowed during tasks
+  (written only). `tests/test_v1140.py` with the simulator's `Hub` and
+  `Mouse`.
+- The sound player (V1.15.0, M146, the user's decision: "lecteur multimedia
+  multi format", "tout le format audio", "Un programme LECTEUR.XOA", the
+  three decoders downloaded with his yes): `apps/lecteur`, a program without
+  rights like the others (`docs/LECTEUR.md`). Its decoders, minimp3 (CC0),
+  dr_flac and stb_vorbis (public domain), are copied unchanged into
+  `apps/lecteur/third_party/` (SHA-256 pinned by `tests/test_v1150.py`,
+  `THIRD_PARTY.md`), each built in a file of its own (`mp3.c`, `flac.c`,
+  `ogg.c`): never edit them, never add one whose licence is not free or is
+  GPL version 3. Since V1.16.0 (the user's "Oui, avec l'AAC") also faad2
+  2.11.4 (GPL version 2 or later, `third_party/faad2/`, its 38 files built
+  without their warnings through `apps/lecteur/sources.txt`) and minimp4
+  (CC0) for AAC and M4A: unchanged, pinned by `tests/test_v1160.py`, and
+  faad2's "Code from FAAD2 is copyright (c) Nero AG, www.nero.com" stays on
+  the screen while an AAC plays (its licence's section 2c). Opus needs its
+  own download yes. The player's screen (V1.16.0: `dessin.c`, `spectre.c`,
+  `police.c` from `scripts/make_lecteur_assets.py`, never edited by hand)
+  is drawn in its own memory and given by `gfx_blit`; it builds the
+  kernel's `png.c` and `jpeg.c` for the album's pictures, nothing else of
+  the kernel.
+  Version 11 (`doc_name`, `doc_read`, `sound_pcm`, `sound_waiting`): the
+  document is the one file the browser gave (`open_media` in
+  `kernel/main.c`, LECTEUR.XOA from the key's root only), read only, for
+  that program only, forgotten at its end, never named in the journal;
+  since V1.17.1 (`document_volume`) a key's document through the key
+  itself whatever the browser shows, while the key's generation is the
+  same; a hard disk's through its own mount (`xo_disk_hard_document`,
+  M105's `aside`: nothing is written to the hard disk with a program open);
+  a disc's only while the browser shows the mount it was opened on
+  (`xo_disk_mounts`);
+  `sound_pcm` goes through `xo_wav_convert` (the WAV player's conversion),
+  bounded; all four checked in `kernel/user.c`; neither tasks nor an
+  ordinary program behind get them. Version 12 (V1.17.0, the user's "ok
+  pour tout"): `orders` (the guide button's pause, next, previous, a new
+  sound opened, each given once; the bit `XO_ORDER_BEHIND` while it waits)
+  and `doc_next` (the document becomes the next or previous sound of its
+  folder in the browser's order, `xo_files_playable`, the folder read 16
+  entries at a time, twice at most, `document.folder` noted at
+  `open_media`), both checked in `kernel/user.c`. Since V1.17.0 WAV files
+  go to LECTEUR.XOA too (the user's "les fichiers .wav doivent s'ouvrir
+  aussi avec lecteur.xoa"); without it on the key the kernel's player plays
+  them (`play_file` from `open_media`). A sound opened while the player
+  waits behind becomes its document (`XO_ORDER_NEW`) and brings it back.
+  `scripts/build.py` builds every C file of a program's folder, `main.c`
+  first, with its own `libc/` headers (`-isystem`), then those its
+  `sources.txt` names (`app_sources`: "noyau" with every warning, "tiers"
+  without, after an "options" line); a program with one file is built as
+  before.
 - High-speed USB (`kernel/ehci.c`, `docs/USB.md`): on request only, for the
   key only. Follow libxenon's tinyehci for every register sequence (start
   order, port reset timings, one queue linked then unlinked). Any failure
@@ -150,7 +412,16 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
 - A plug is handed back to OHCI with its enable bit cleared in the same
   write, asked again until the owner bit reads back (`xo_ehci_release`,
   as libxenon's `ehci_adquire_port`): a plug in service does not change
-  hands. At power-on the key switches by itself only when nothing but a
+  hands. Since V1.17.0 (the user's "ok pour tout", after "pourquoi la
+  souris ne fonctionne qu'après un redémarrage"), while the key is fast,
+  the other plugs of its controller are looked at four times a second
+  (`fast_watch` in `kernel/usb.c`, `xo_ehci_watch` in `kernel/ehci.c`, both
+  under `#ifndef XO_IN_LOADER`): a plug without power is given it (its
+  owner unchanged, libxenon's 0x1001), and a device that arrives on a plug
+  of the fast controller is handed to OHCI the same way; the key's plug is
+  never written. `tests/test_v1170.py` runs it against the simulator's
+  EHCI routing (a plug given back returns when its device goes, EHCI 1.0
+  4.2.2) and a plug given back without power, both read, not observed. At power-on the key switches by itself only when nothing but a
   keyboard shares its controller (`fast_boot`).
 - The Wi-Fi pipes stay in the bulk list when the key comes or goes on the
   same controller (`storage_attach`, `storage_detach`).
@@ -159,6 +430,22 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
 - The 8 KiB before that page receive runs of up to sixteen sectors
   of the key (`xo_usb_storage_read_many`): page-aligned and two pages
   long, because one OHCI transfer descriptor cannot span more.
+- The Wi-Fi's data path (V1.6.0, the user's decision): a whole frame per
+  IN transfer into the pool's last page (`AT_WIFI_FRAMES`, received at +0,
+  sent at +2048), a send as one transfer on the data pipe's OUT line of its
+  own (`AT_WIFI3_ED`), never a read withdrawn for it; the kernel drains the
+  module between two commands of the key (`xo_usb_storage_on_turn` <-
+  `usb_storage_turn`, every 10 ms at most, never inside itself). The key is
+  taken fast at power-on even with the Wi-Fi module and the pads' receiver
+  as neighbours (`fast_boot`, M43B's way, before the Wi-Fi is joined). A
+  module deaf after a loss is started again once (`xo_wifi_restart`, its
+  trial's way, nothing on the screen). All of it is out of the small loader
+  (`XO_IN_LOADER`, passed to every loader C source): keep it identical.
+- The key's EDs head an OHCI controller's bulk list only while the key is
+  at ordinary speed (`KEY_ON_LIST`, V1.7.0): at high speed it is the other
+  controller's, and the Wi-Fi's pipes then start that list themselves (with
+  V1.6.0 they were appended after the key's EDs gone elsewhere, the list
+  stayed off, and the module heard nothing: seen on the console).
 - Everything a USB controller reads or writes lives in `xo_usb_pool`. Keep
   its one-writer-per-cache-line layout and call `xo_dma_sync` around every
   access (`docs/USB.md`). A pending asynchronous read must be withdrawn
@@ -167,8 +454,10 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   start) are kept in the same order; do not "improve" them without a test
   on real hardware.
 - PNG and JPEG pictures (`kernel/png.c`, `kernel/jpeg.c`) are decoded in
-  three fixed areas above 32 MiB (`XO_FILE_BASE`, `XO_WORK_BASE`,
-  `XO_PIXELS_BASE` in `kernel/main.c`), by a job on a helper thread. The
+  three areas borrowed from the distributor for one picture and given back
+  on every way out (`picture_memory` in `kernel/main.c`, since M126; until
+  then fixed areas above 32 MiB), by a job on a helper thread that is
+  given those areas (`decode_job(&shot)`). The
   decoders keep their tables in static memory: one decoding at a time,
   and nothing else may call them meanwhile. Sound files are streamed,
   never loaded whole.
@@ -181,6 +470,32 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   `Xe_SetFrameBufferSurface` does; the user decided it. It is called from
   the trial on the chip's page only, never at start. Any other register
   written, and any other use of this one, needs a new express decision.
+  Since V1.9.0 (the user's decision): the screen's blank interrupt,
+  `xo_gpu_blank_irq` (0x6540 at 1, or 0, Linux's value) and
+  `xo_gpu_blank_ack` (0x10 at 0x6534), the public R5xx registers as
+  Linux's radeon driver uses them; only from the devices' table of
+  `kernel/main.c`. Never 0xED0 or any other interrupt of the chip.
+  Since M111 (the user's decision): the screen's trial (A on that page,
+  then A on its question; never with a program open or from a press sent
+  by the PC; since M119 also once at power-on, before anything is drawn)
+  runs libxenon's `xenos_init`, its text unchanged
+  between the marks of `kernel/xenos_init.c` (never edit it by hand:
+  `scripts/xenos_from_libxenon.py`, which also writes
+  `tests/xenos_golden.json`, what the original does on the PC): its writes
+  to the chip, to the general outputs (0xEA001020, 0xEA001034) and its
+  ANA/DDC messages, as XeLL does at every power-on. It never reads the
+  flash: an SD cable and a board that would need it are refused before
+  anything is written. Its waits end after WAIT_MOST reads.
+- What the loader left (M113, `kernel/leftover.c`): read once at power-on
+  (since M119 first thing, before anything is prepared), logged ("LAISSE AU
+  DEPART"), nothing written: only places libxenon reads
+  (the processor's speed 0x200_0006_1188, the disk's and the drive's
+  configuration words 0xD0110060/80, 0xD0108060/80 and 0xEA001318/1218, the
+  general outputs 0xEA001020/34/38); each thread's time base read by
+  itself. Since V1.11.0 also, for the sound's lead, the audio controller's
+  words libxenon or Linux read (0xEA001600 + 0, 4, 8, 0x14, 0x18) and the
+  bridge's line 12 (0xEA000040), read once. Never the system controller's registers (reading some takes what
+  they hold), never the network address.
 - 3D (`kernel/xe.c`, `kernel/xe_ucode.c`, `docs/3D.md`): decided by the
   user, step by step. Every register write, value and command packet is
   libxenon's `drivers/xenos/xe.c` (BSD licence), in the same order; the
@@ -228,6 +543,32 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   the journal first. A step is started by a button,
   never at power-on, logs before it touches the chip, and never waits
   without end. A new step is announced to the user before it is written.
+- The chip draws the interface (V1.8.0, step 9 of `docs/3D.md`, the user's
+  express decision): `chip_ui_*` in `kernel/main.c`. The one exception to
+  "never at power-on": started once from the main loop after the fast key,
+  the Wi-Fi, the translation, the controller's service and REGLAGES.SAV,
+  from the main menu, no program open; then a check (points drawn into the
+  hidden image and read back, without and with half a point's shift) before
+  the interface is the chip's. Each image: the background at half size
+  (`chip_back_canvas`), the face on a premultiplied layer
+  (`xo_canvas_layer`, `xo_paint_blend_layer`) only when it changed, the
+  chip laying both (`xo_xe_scene_picture`, `xo_xe_scene_blend_over`, only
+  libxenon's calls) straight into the image shown after the blank. Any
+  refusal, any other user of the chip (`chip_scene` sets `chip_ui.lost`,
+  the 3D page, the screen's and the flip's trials): the processor draws as
+  before; taken back from the main menu. The switch in Réglages › Avancé
+  is never pressed from the PC; REGLAGES.SAV version 3 (4 since V1.9.0,
+  the devices' switch in the eleventh byte; versions 1 to 3 still read).
+- The chip for the interface, a trial (M127, step 8 of `docs/3D.md`, the
+  user's choice): `chip_ui_trial` in `kernel/main.c`, from the Workshop's
+  question only (A; never at power-on, never from a press sent by the PC,
+  never with a program open), nothing sent unless the chip shows the
+  kernel's image (`chip_shows_ours`). It draws into the hidden image only
+  (`xo_xe_scene_show_into`, libxenon's `Xe_ResolveInto`) with libxenon's
+  blend settings (`xo_xe_scene_blend`: `Xe_SetSrcBlend`, `Xe_SetDestBlend`,
+  `Xe_SetBlendOp`, brought by the script like the rest), reads points back
+  and logs them. The interface itself does not use the chip: that needs a
+  new decision once the console has said what the chip does.
 - The kernel's window is 0x00100000-0x00400000 (`XO_KERNEL_END`, also in
   `arch/powerpc/kernel.ld` and `scripts/verify_elf.py`; a test compares
   them). The image fills it: what is left is the reserve, cleared by XeLL,
@@ -235,13 +576,112 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   works above 0x05FE0000 and copies everything from 0 to the image's end:
   read `docs/BOOT.md` before moving either end. No other boot change in
   the same version.
+- XenonOS's 256 KiB image for FreeMyXe (M120, the user's decision,
+  `scripts/xell_image.py`, `tests/test_xell_image.py`): the first 16 KiB of
+  FreeMyXe 1.2.1's `xell-2f.bin` byte for byte (XeLL Reloaded's first
+  stage, recognised by its SHA-256; its HID1/TSCR writes stay XeLL's own,
+  as today), then `build/xenon-loader.elf` gzipped, zeros and XeLL's
+  footer. Never edit the first stage, never build it from another
+  original. The image goes on the key in place of `xell-2f.bin` only with
+  the user's express yes (M121), the original kept; the script itself never
+  touches a key. Done on the second key on 4 December 2026 (M121, booted):
+  its `xell-2f.bin` is the image, the original saved in
+  `outputs/sauvegarde-xell-2026-12-04/`; on that key XenonOS is
+  `NOYAU.ELF` and `xenon.elf` is the loader. Never put the image on the
+  other key, nor change any other file of `BadUpdatePayload`, without a new
+  express yes.
+- XenonOS's small loader (M118, the user's decision, `loader/`,
+  `arch/powerpc/loader_start.S`, `docs/DEMARRAGE-SANS-XELL.md`): linked at
+  0x01000000 and kept under 0x01100000, built apart
+  (`build/xenon-loader.elf`) from the kernel's own USB and FAT code. It
+  reads only the USB key, and only the file NOYAU.ELF at its root; it
+  touches no disk, drive, network, flash or processor register. Since
+  M123 (the user's decision) it also prepares the screen when it is not
+  already libxenon's: XeLL's three settings of the system controller
+  (M117's values), then `xo_xenos_trial` (xenos_init and its gated
+  messages, kernel/xenos_init.c and kernel/smc.c built in), then the logo
+  with "CHARGEMENT" and a bar of four steps (`screen_start`,
+  `screen_step`); a screen already ready is kept; without one nothing is
+  drawn. Never the HDMI sound, never any other message (since V1.11.0, the
+  1080's survey's ANA reads too, read only, before the screen is set). `loader/elfload.c` checks everything before the
+  first byte is written (the kernel's window, the entry 0x00100000, the
+  mark "_arg"); `tests/test_loader.py` runs it against the real kernel and
+  damaged copies and takes each rule out (`FAULTS`). Before the jump:
+  libxenon's `usb_shutdown` writes, in its order; the threads let go as
+  libxenon's `elf_run` does (1 to 5 at entry + 0x60 with r3 = PIR, r4 =
+  that address, r5 = 0; thread 0 at the entry, 64-bit real mode, r3 =
+  XeLL's device tree address, r4 = the entry, r5 = 0). Its loaded bytes
+  compressed must fit XeLL's 256 KiB image beside a first stage. Putting
+  it in place of `xell-2f.bin` is M119's, with the user's express yes.
 - Memory (`kernel/zones.c`, `docs/MEMOIRE.md`): every part of the memory
   the kernel uses is declared once in `zones_boot` (`kernel/main.c`); a
   new fixed area is added there, never as a bare address elsewhere. The
   distributor (`xo_heap_*`) is for thread 0 only and stays closed when the
   map does not hold together. The memory size is the model's, 512 MiB:
-  never probe an address to "measure" it. The memory test skips whatever
-  the distributor has handed out.
+  never probe an address to "measure" it. Since M126 the distributor holds
+  everything no zone holds (`01E00000` to `1C000000`, 418 MiB); since
+  V1.10.0 (the user's decision, "on fait la mémoire") also the 32 MiB just
+  below the screen, never seen changed by `top_watch` in any session
+  (`01E00000` to `1E000000`, 450 MiB; the memory test goes as far);
+  programs borrow above `XO_LEND_BASE` only (`xo_heap_take_above`), the
+  part their pages can show (all of it, up to `1E000000`). The 32 MiB from
+  the screen up are only read (`top_watch`, a sum of each MiB, the screen
+  left out): never write there, nor hand it out, without the user's
+  decision. The memory test skips whatever the distributor has handed out.
+  The interface's drawing orders (`ui_list`, 64 KiB) are borrowed when it
+  starts (V1.10.0, room made in the kernel's window); without a
+  distributor the text stays.
+- The 1080's trials (V1.10.0, the user's request, `hd_trial` in
+  `kernel/main.c`, Réglages › Atelier): read and measure only. No public
+  source gives the settings of a 1080-line mode (libxenon stops at 720
+  lines, XeLL is libxenon, Linux keeps the mode it finds): never guess the
+  ANA's or the display's registers. Since V1.11.0 the source is this
+  console's own dashboard (the survey), used by V1.12.0's trial only. The
+  television's EDID is the one libxenon read at power-on
+  (`xo_xenos_edid`), parsed by `kernel/edid.c` (untrusted, every length
+  and sum checked, `tests/test_v1100.py` with damaged ones); nothing that
+  names the set (maker, model, serial, name) is ever logged or shown.
+- The 1080's survey (V1.11.0, the user's decision, "oui on fait ça"):
+  `xo_xenos_survey` (`kernel/xenos_init.c`, outside libxenon's marks) READS
+  only: the ANA registers libxenon's `xenos_init_ana_new` writes or reads,
+  each through `xenon_smc_ana_read` with the bridge gate open around them,
+  and the graphics chip's registers libxenon's `xenos_set_mode` and its two
+  phases write; `tests/test_v1110.py` derives both lists from libxenon's
+  text. Its one caller is the small loader, only when the screen at the
+  entry is not libxenon's, before anything is prepared; the result is left
+  at `XO_SURVEY_BASE` (0x010F0000, `arch/powerpc/loader.ld` asserts the
+  loader stays below), its mark cleared otherwise, taken by the kernel first
+  thing (`xo_survey_take`, sum checked) and its mark wiped. Writing those
+  values to set a mode needs its own decision. The small loader is
+  `8dbc7e5a` since; the image for FreeMyXe is rebuilt by
+  `scripts/xell_image.py` from the same original.
+- The 1080p's trial (V1.12.0, the user's decision, "Oui, écris l'essai"):
+  `xo_xenos_hd` (`kernel/xenos_init.c`, outside libxenon's marks, not in
+  the loader) runs `xenos_init`'s steps with `xenos_set_mode` given a mode
+  built from the survey of this console's dashboard (journal of 6 December
+  2026): libxenon's HDMI 720p ANA table with the six values of `hd_ana`,
+  then the sixteen registers of `hd_gpu` with the dashboard's values; the
+  image's address and colours stay the kernel's. Refused before any write
+  on another board (not a 0x5841 Trinity), a Corona, another cable or an
+  older ANA. Its one caller is `hd_set` (`kernel/main.c`), from the 1080's
+  page, A then A on its question; never at power-on, never from a press
+  sent by the PC, never with a program open; the screen's interrupt let go
+  and the chip's interface dropped first. Kept only by the real pad's A
+  within `HD_KEEP_MS` (15 s, `now - since`); B or nothing, and
+  `video_prepare` (libxenon's 720p) comes back. Since V1.14.0 (the user's
+  decision) Réglages › Résolution may keep it across power-offs:
+  `REGLAGES.SAV` version 5 (byte 11), set again once at power-on by
+  `hd_boot` (after the settings, before the chip's interface) only when the
+  TV's EDID says 1080p at 60 Hz and `xo_xenos_hd` accepts the board; the
+  way back is LB + RB + B held 3 s on any real pad (`hd_escape_turn`, done
+  by the main loop), never from the PC; the Workshop's trial never writes
+  the settings. Without that setting it is never kept across a
+  power-off. Since V1.13.0 (seen on the console: the 1080p was silent) the
+  HDMI sound is prepared again after each of the two (`hd_sound_again`:
+  `hdmi_prepare`, the power-on's way, as libxenon runs xenon_sound_init
+  after xenos_init). `tests/test_v1120.py` checks that the 85 surveyed registers
+  end as the dashboard had them on the board model. Any other mode, or
+  keeping it at power-on, needs its own decision.
 - A program is built without floating point unless it says
   `#define XO_APP_FLOAT 1` (`scripts/build.py`); it has no library either
   way. Numbers are handed to the kernel through memory, never as
@@ -265,6 +705,35 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   writes 0x74 at +0x68 of its own block of the controller, as XeLL does
   (since M73: with 0 the clock that waits came in, M72 on the console), and
   nothing else; `tests/test_signal.py` runs it, and takes each rule out.
+  Since V1.9.0 (M138, the user's decision, `docs/EXCEPTIONS.md` step 8 of
+  the next devices): the devices served by the continuous service
+  (`device_kinds` in `kernel/main.c`: the drive 0x24, the USB controllers
+  0x2C, 0x30, 0x34, 0x38, the wired network 0x4C, the screen's blank
+  0x58) are only counted inside the interrupt (`xo_irq_device_serve`,
+  `kernel/irq.c`); everything else happens in thread 0's loop: joined from
+  the main loop only (never inside a driver's wait or with a program
+  open), a line only if it holds XeLL's value (M74, the waiting bits set
+  aside), the device's request cleared first, then the line (Linux's
+  value), then the device allowed (OHCI 0x80000012, EHCI 0x33, the
+  network's 0x00010054, the screen's 0x6540 bit 0); each turn the devices
+  that asked are cleared before the level is let down again; let go
+  (forbidden in the device first, the line given back its very value) at
+  more than its share a second (200 the screen, 2 000 the drive, 4 000 the
+  others), at more than 16 requests a packet plus 20 for the drive, when
+  the screen's tenth of a second does not give 3 to 12 blanks, when the
+  service stops, by the switch of Réglages › Avancé (never from the PC),
+  and the screen before its trial. Nothing is sent to a device. The sound
+  has no interrupt (Linux's snd-xenon gets none): never guess one.
+  Thread 0 rests until a counted interrupt or a millisecond
+  (`xo_smp_rest_main_until`); `tests/test_v190.py` and
+  `tests/test_smcserve.py` check all of it. Since V1.9.1 (M139, the
+  user's "ok pour tout") the kernel's OHCI transfer descriptors carry
+  libxenon's delay-interrupt 1 (`TD_FRESH`; the loader keeps 7, its code
+  unchanged): with 7 the ordinary controllers never interrupted (seen on
+  the console). Read only, for the journal: 0x6534 whole during the
+  screen's tenth of a second, and the second PCI word (command and state)
+  of the chip's block (0xD0010004) and of the ordinary controllers'
+  (0xD0120004, 0xD0128004); never written.
 - A duration is `now - start`, unsigned, with `start` noted as it is:
   never moved (`| 1u`, `+ 1`), not even to keep it from being zero. Keep
   "was it noted" in a separate word. From M29 to M64 a program that was
@@ -327,10 +796,28 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   from (`save_of`). One stopped from the menu's panel is told before
   anything it asked is looked at. `tests/test_kept.py` runs this part of
   `main.c` against a model; `--faults` takes protections out one at a
-  time: add one for each new rule there. A program's end clears
+  time: add one for each new rule there. The one exception (V1.17.0, the
+  user's "laisser le lecteur au second plan tout en gardant la lecture
+  active"): the program holding the document (`media_program`, the
+  player) is also answered behind for `media_behind_may` (its sound, its
+  document, its orders, its pad, its drawing), up to eight requests a turn
+  (`serve_aside`); its pad is answered empty and its drawing answered
+  without touching the image; its `sound_pcm` is refused (0) while another
+  program is in front. The guide's panel and the picture shown serve it
+  too (`serve_media`), the one in front included while the panel is up.
+  While a picture is read and prepared (`load_picture`) the player alone
+  is served (`serve_player`, V1.17.1). The kernel's own players (CD, WAV,
+  the sound's trial), the copies and the measures do not: it waits. `tests/test_v1170.py` (BehindServiceTests)
+  runs that code and takes each of its rules out; add a fault there for a
+  new one, and never widen `behind_may` for it. A program's end clears
   `loop.app_stop` (`program_ended`): the panel closes at once while a
   stop is asked, and with M67 the menu's panel did (seen on the console).
   `tests/test_panel.py` runs the real panel.
+- Since V1.14.0 the files of `SIZE_FILES` (`scripts/build.py`: the
+  browser, the menu, the HFS and UDF readers, the Wi-Fi's scans and joins;
+  since V1.17.1 the hard disk's writer, `kernel/fatx_write.c`) are built
+  with `-Os`, for the kernel's window: never put a drawing loop or a
+  device's timing there.
 - The build refuses a name that hides another one (`-Wshadow`): while M66
   was written, a local counter hid the global it was meant to set, and a
   program that never stopped asking would have starved the kernel.
@@ -344,7 +831,14 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   something else than 0 to keep them on, and a wrong word found by the
   trial must keep them off until a trial that could run finds none. Ordinary memory only, never
   a device. `foo.S` and `foo.c` would share one object file: name them
-  apart (`wide.S`, `words.c`).
+  apart (`wide.S`, `words.c`). Since V1.9.0 (M138, the user's decision)
+  `arch/powerpc/vmx.S` copies and fills by 16 bytes with the vector unit
+  (v0 to v7 only, the volatile ones; the only file built with
+  `-maltivec`, never in the loader; a thread whose MSR[VEC] is off goes
+  the 64-bit way): `copies_vector` checks it after the 64-bit way was found
+  exact, then keeps it for the copies or the fills only where
+  `xo_wide_better` says it wins. The C code stays without vectors, and no
+  interrupt may use them.
 - Processor and controller registers: read or write only what libxenon or
   XeLL (in `work/`) read or write themselves, with the same values where
   it is a write. Nothing from memory. Allowed by the user beyond that, for
@@ -393,9 +887,25 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   Since M86: the disk's state register (0xEA001307, as the driver reads
   it at each command) read once just before joining, nothing sent (0xff:
   not joined); the driver counts its commands; the disk let go at once
-  when its requests outnumber those commands by more than 20. Any
+  when its requests outnumber those commands by more than 20. Allowed
+  too (M128, the disc drive's trial only, `disc_trial` from the Workshop's
+  question, never at power-on, from a press sent by the PC or with a
+  program open; the service stopped first and started again after if it
+  ran): line 1 (0xEA000014) read and, only if it reads 0x00800489 once
+  the waiting bits are set aside, the drive's state read once
+  (0xEA001207; 0xff: nothing done), then 0 at 0xEA00106C, line 1 joined
+  (0x00800189, Linux's) then given back its very value, thread 0's level
+  at 0x14 then 0x7C, 0x74 to end, with one xo_dvd_probe and eight
+  xo_dvd_read of sector 16 (and the driver's REQUEST SENSE when refused),
+  then 0x01000000 at 0xEA00106C; nothing written to the drive. Any
   other line, target or value, Linux's 0, any other write to the bridge or
-  a device's routing needs its own yes.
+  a device's routing needs its own yes. Allowed too (V1.9.0, M138, "Oui,
+  fais tout"): lines 1, 4, 5, 6, 7 and 10 joined (0x00800180 | number / 4)
+  while the continuous service runs and the devices' switch is on, as
+  described under Interrupts, each given back its very value; the USB
+  controllers' interrupt registers (OHCI 0x0C, 0x10, 0x14; EHCI USBSTS,
+  USBINTR), the network's 0x20 (read) and 0x24, the chip's 0x6540 and
+  0x6534, with the values written there.
 - Address translation (`arch/powerpc/vm_entry.S`, `kernel/vm.c`,
   `docs/PROTECTION.md`): decided by the user, step by step. What sets the
   processor up and what loads a translation are libxenon's own lines,
@@ -447,11 +957,60 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   masked, its timer running and still well above zero, thread 1 guarding.
   Never touch HID1, never clear the wake-up bits of TSCR. A woken thread must not rely on any register:
   everything it needs comes back from its sleep frame.
-- Once the menu is up the text console is never shown raw: `kernel/skin.c`
-  redraws its characters in the launcher's look (`ui_draw` in
-  `kernel/main.c`). Pages are still written as console text; do not draw a
-  kernel page with xo_gfx_* directly. A program owns the image only between
-  `gfx_start` and `gfx_end` (`ui.app`).
+- The logo and the start-up screen (M122, `docs/LOGO.md`): the tile's
+  shapes come from `scripts/make_logo.py` only (`kernel/logo_data.c` is
+  never edited by hand; `tests/test_logo.py` compares it with the script);
+  the logo never recalls the Xbox's. From the screen's preparation until
+  the launcher takes the image, `boot_screen_*` holds the console
+  (`xo_console_hold`: text kept and sent to the journal, not drawn) and
+  `xo_boot_screen` draws the logo, a bar of `BOOT_STEPS` and its word
+  ("DEMARRAGE"; the loader's "CHARGEMENT" since M123); a failed
+  memory self-test shows its text at once, a crash screen starts the
+  console again, and without the launcher the text comes back.
+- The interface (M124, the user's decision, `docs/INTERFACE.md`): once the
+  menu is up the text console is never shown raw. `ui_draw`
+  (`kernel/main.c`) draws every image: the animated background
+  (`kernel/paint.c`), then the face (`kernel/shell.c`: the sections' cards,
+  or any other page's text in a panel). `kernel/shell.c` only draws: what
+  the buttons do stays in `kernel/menu.c`, and the text screen underneath
+  stays up to date, for the PC (`TEXTE`) and the tests. Pages are still
+  written as console text; do not draw a kernel page with xo_gfx_* or
+  xo_paint_* directly. Since V1.0.0 (M125) a page may also describe itself
+  for the drawing (`include/view.h`: `xo_view_begin` and the rest, after
+  its console text, in written French); the description holds only while
+  the console shows that page (`xo_console_generation`). A page without
+  one is read from the console by `kernel/shell.c`, its words written back
+  through `kernel/french.c`'s table (kept sorted, each form its word with
+  accents: `tests/test_interface.py` checks both); never change a console
+  text to please the drawing. Each image (M125): thread 0 keeps the lights
+  and the face as drawing orders (`xo_paint_list`), then six bands
+  (`ui_band_job`, thread 0 and the helper threads) each draw their rows of
+  the background and replay the orders on those rows only: a job calls
+  `xo_backdrop_rows` and `xo_paint_replay` for its own band and touches
+  nothing else; the list, the letters and the pictograms are only read; one
+  late (200 ms) leaves helpers off until the next power-on. What is typed
+  leaves the orders once the image is drawn (`xo_paint_list_wipe`). Images
+  are timed on the screen's blanks (`present_blank`, `face.period`); the
+  rest (Réglages, Veille) only dims the screen and slows the drawing, and a
+  press that ends it does nothing else (`xo_menu_hold`). The load shown is
+  a measure of time only (`xo_smp_worked`, thread 0's rest and waits). `kernel/ui_assets.c` (letters and pictograms) is made by
+  `scripts/make_ui_assets.py` only, never edited by hand
+  (`tests/test_interface.py` compares). The letters come from Aileron
+  (public domain, `THIRD_PARTY.md`); never a font whose licence is not
+  free. The trials of the past milestones live in the Workshop
+  (Réglages › Atelier): keep every one. Since V1.18.0 (the user's "il
+  faut refaire tout le menu du bouton guide") the guide button's panel is
+  the interface's too (`xo_shell_panel` in `kernel/shell.c`, called by
+  `panel` in `kernel/main.c` over the image put back as it was before each
+  drawing); the launcher of M34 and its skin (`kernel/launcher.c`,
+  `kernel/skin.c`) are gone. A program owns the image only
+  between `gfx_start` and `gfx_end` (`ui.app`).
+- Public builds are numbered from V1.0.0 (M125, the user's decision;
+  his "V1.2.5" was an example): a milestone that adds something is the next
+  V1.x.0, a correction the next V1.x.y. `include/version.h` (`XO_VERSION`)
+  is the only place in the code; the journal's first line, the screen and
+  the archives' names follow it; the documents keep the milestones' M names
+  and say both.
 - What is typed on a USB keyboard is never logged; the last report is
   wiped after reading.
 - Programs draw in a hidden image (`XO_BACK_BASE` in `kernel/main.c`),
@@ -462,7 +1021,11 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
 
 - Build: `python scripts/build.py`, then
   `python -m unittest discover -s tests -v` (Windows x64; the tests compile
-  the same C for the PC and run it against simulated hardware).
+  the same C for the PC and run it against simulated hardware). Since
+  V1.9.0 `python scripts/tests_paralleles.py` runs the same suite on
+  several processes, each in its own copy of the project outside it (the
+  tests write into build/host-tests): same verdict, about a third of the
+  time.
 - Report PC validation and console validation separately
   (`docs/VALIDATION.md`). A PC test never proves PowerPC execution. The
   images in `docs/images/` are PC simulations, not console screenshots.

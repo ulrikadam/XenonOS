@@ -13,7 +13,7 @@ from native_video import load_renderer
 
 MEMORY = 0x20000000
 BLOCK = 0x10000
-BASE, END = 0x10000000, 0x1C000000
+BASE, END, LEND = 0x01E00000, 0x1E000000, 0x10000000     # M126: 418 MiB, V1.10.0: 450; programs above LEND.
 LOW, KERNEL, PROGRAMS, IMAGES, WORK, HEAP, KEPT = range(7)
 PROGRAM, TRIAL = 2, 3
 
@@ -124,6 +124,18 @@ class HeapTests(unittest.TestCase):
         self.assertEqual((state.total, state.taken, state.pieces), (END - BASE, 5 * BLOCK, 4))
         self.assertEqual(state.largest, END - BASE - 5 * BLOCK)
 
+    def test_above_a_place(self):
+        # M126: programs borrow above LEND (the part their pages show); the kernel from the lowest address.
+        above = self.lib.xo_heap_take_above
+        self.assertEqual(above(BLOCK, 2, LEND), LEND)
+        self.assertEqual(self.take(BLOCK), BASE)
+        self.assertEqual(above(BLOCK, 2, LEND), LEND + BLOCK)
+        self.assertEqual(above(BLOCK, 2, LEND + 1), LEND + 2 * BLOCK)         # Rounded up to a whole block.
+        self.assertEqual(above(BLOCK, 2, 0), BASE + BLOCK)                    # Below the distributor: from its start.
+        self.assertEqual(above(BLOCK, 2, END), 0)
+        self.assertEqual(above(END - LEND + 1, 2, LEND), 0)
+        self.assertEqual(above(END - LEND - 3 * BLOCK, 2, LEND), LEND + 3 * BLOCK)
+
     def test_what_is_refused(self):
         self.assertEqual(self.take(0), 0)
         self.assertEqual(self.take(BLOCK, owner=0), 0)
@@ -173,8 +185,8 @@ class HeapTests(unittest.TestCase):
         self.assertEqual(taken(piece, 1), 1)
         self.assertEqual(taken(piece + 2 * BLOCK - 1, 1), 1)
         self.assertEqual(taken(piece + 2 * BLOCK, BLOCK), 0)
-        self.assertEqual(taken(0x02000000, BASE - 0x02000000), 0)       # Everything below.
-        self.assertEqual(taken(0x02000000, BASE - 0x02000000 + 1), 1)
+        self.assertEqual(taken(0x01000000, BASE - 0x01000000), 0)       # Everything below.
+        self.assertEqual(taken(0x01000000, BASE - 0x01000000 + 1), 1)
         self.assertEqual(taken(BASE + 0x01000000, 0x01000000), 0)       # A sixteen-megabyte slice of the test.
         self.assertEqual(taken(END, 0x04000000), 0)
         self.assertEqual(taken(0, 0xffffffff), 1)

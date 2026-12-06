@@ -1,0 +1,46 @@
+# LECTEUR.XOA : les fichiers C compilés avec lui en plus de ceux de ce dossier (V1.16.0),
+# chemins depuis ce dossier (scripts/build.py, tests/test_v1150.py).
+#   noyau   : un fichier du noyau, tel quel, avec tous ses avertissements (les images des pochettes).
+#   options : les réglages des lignes « tiers » qui suivent.
+#   tiers   : le code d'autrui, gardé tel quel, compilé sans ses avertissements (THIRD_PARTY.md).
+noyau ../../kernel/png.c
+noyau ../../kernel/jpeg.c
+options -DHAVE_INTTYPES_H=1 -DHAVE_STRING_H=1 -DHAVE_MEMCPY=1 '-DPACKAGE_VERSION="2.11.4"' -Ithird_party/faad2/include -Ithird_party/faad2/libfaad
+tiers third_party/faad2/libfaad/bits.c
+tiers third_party/faad2/libfaad/cfft.c
+tiers third_party/faad2/libfaad/common.c
+tiers third_party/faad2/libfaad/decoder.c
+tiers third_party/faad2/libfaad/drc.c
+tiers third_party/faad2/libfaad/drm_dec.c
+tiers third_party/faad2/libfaad/error.c
+tiers third_party/faad2/libfaad/filtbank.c
+tiers third_party/faad2/libfaad/hcr.c
+tiers third_party/faad2/libfaad/huffman.c
+tiers third_party/faad2/libfaad/ic_predict.c
+tiers third_party/faad2/libfaad/is.c
+tiers third_party/faad2/libfaad/lt_predict.c
+tiers third_party/faad2/libfaad/mdct.c
+tiers third_party/faad2/libfaad/mp4.c
+tiers third_party/faad2/libfaad/ms.c
+tiers third_party/faad2/libfaad/output.c
+tiers third_party/faad2/libfaad/pns.c
+tiers third_party/faad2/libfaad/ps_dec.c
+tiers third_party/faad2/libfaad/ps_syntax.c
+tiers third_party/faad2/libfaad/pulse.c
+tiers third_party/faad2/libfaad/rvlc.c
+tiers third_party/faad2/libfaad/sbr_dct.c
+tiers third_party/faad2/libfaad/sbr_dec.c
+tiers third_party/faad2/libfaad/sbr_e_nf.c
+tiers third_party/faad2/libfaad/sbr_fbt.c
+tiers third_party/faad2/libfaad/sbr_hfadj.c
+tiers third_party/faad2/libfaad/sbr_hfgen.c
+tiers third_party/faad2/libfaad/sbr_huff.c
+tiers third_party/faad2/libfaad/sbr_qmf.c
+tiers third_party/faad2/libfaad/sbr_syntax.c
+tiers third_party/faad2/libfaad/sbr_tf_grid.c
+tiers third_party/faad2/libfaad/specrec.c
+tiers third_party/faad2/libfaad/ssr.c
+tiers third_party/faad2/libfaad/ssr_fb.c
+tiers third_party/faad2/libfaad/ssr_ipqf.c
+tiers third_party/faad2/libfaad/syntax.c
+tiers third_party/faad2/libfaad/tns.c

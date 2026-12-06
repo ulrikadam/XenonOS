@@ -1381,6 +1381,33 @@ void Xe_pInitControl(struct XenosDevice *xe)
 	xe->dirty |= DIRTY_CONTROL|DIRTY_MISC;
 }
 
+#line 1457 "libxenon/drivers/xenos/xe.c"
+void Xe_SetSrcBlend(struct XenosDevice *xe, unsigned int blend)
+{
+	assert(blend < 32);
+	xe->controlpacket[1] &= ~0x1F;
+	xe->controlpacket[1] |= blend;
+	xe->dirty |= DIRTY_CONTROL;
+}
+
+#line 1465 "libxenon/drivers/xenos/xe.c"
+void Xe_SetDestBlend(struct XenosDevice *xe, unsigned int blend)
+{
+	assert(blend < 32);
+	xe->controlpacket[1] &= ~(0x1F<<8);
+	xe->controlpacket[1] |= blend<<8;
+	xe->dirty |= DIRTY_CONTROL;
+}
+
+#line 1473 "libxenon/drivers/xenos/xe.c"
+void Xe_SetBlendOp(struct XenosDevice *xe, unsigned int blendop)
+{
+	assert(blendop < 8);
+	xe->controlpacket[1] &= ~(0x7<<5);
+	xe->controlpacket[1] |= blendop<<5;
+	xe->dirty |= DIRTY_CONTROL;
+}
+
 #line 1657 "libxenon/drivers/xenos/xe.c"
 void Xe_InvalidateState(struct XenosDevice *xe)
 {
@@ -4387,6 +4414,24 @@ static void draw_close(struct XenosDevice *xe, u32 color) {
     Xe_Sync(xe);
 }
 
+/* M127 (V1.2.0): for the interface's trial. What follows is drawn over what
+ * is there with the picture's own transparency (libxenon's blend settings,
+ * colour only), or not; the control packet goes back to libxenon's default
+ * at the start of each image (Xe_InvalidateState). */
+static void draw_blend(struct XenosDevice *xe, int on) {
+    Xe_SetSrcBlend(xe, on ? XE_BLEND_SRCALPHA : XE_BLEND_ONE);
+    Xe_SetDestBlend(xe, on ? XE_BLEND_INVSRCALPHA : XE_BLEND_ZERO);
+    Xe_SetBlendOp(xe, XE_BLENDOP_ADD);
+}
+
+/* The end of an image that is not shown: libxenon's Xe_Resolve, into
+ * another image of the same size (Xe_ResolveInto, colour, both cleared). */
+static void draw_close_into(struct XenosDevice *xe, struct XenosSurface *into, u32 color) {
+    Xe_SetClearColor(xe, color);
+    Xe_ResolveInto(xe, into, XE_SOURCE_COLOR, XE_CLEAR_COLOR | XE_CLEAR_DS);
+    Xe_Sync(xe);
+}
+
 /* ---- end of what the script brings ---- */
 #pragma clang diagnostic pop
 #undef rput32
@@ -4635,6 +4680,9 @@ u32 xo_xe_scene_mesh(const void *vertices, u32 vertex_count, const unsigned shor
 
 /* One object of the image being made. `pose`: thirty-two numbers, `light`:
  * four, as bit patterns. `picture` is what the object carries, as in step 6. */
+static struct XenosSurface scene_custom;           /* V1.8.0: a picture of its own size. */
+static u32 scene_custom_on;
+
 u32 xo_xe_scene_draw(u32 mesh, const u32 *pose, const u32 *light, u32 picture) {
     struct XenosDevice *xe = &device;
     if (!scene_ready() || !mesh || mesh > scene.meshes || !pose || !light || (picture & 0xfffu)) return 0;
@@ -4645,7 +4693,9 @@ u32 xo_xe_scene_draw(u32 mesh, const u32 *pose, const u32 *light, u32 picture) {
         scene.opened = 1;
     }
     struct XenosSurface *texture = Xe_GetFramebufferSurface(xe);
-    if (picture) {
+    if (picture && scene_custom_on && picture == scene_custom.ptr) {
+        texture = &scene_custom;                    /* V1.8.0. */
+    } else if (picture) {
         memcpy(&scene_picture, texture, sizeof(scene_picture));
         scene_picture.ptr = picture;
         scene_picture.base = (void *)(__UINTPTR_TYPE__)picture;
@@ -4682,4 +4732,82 @@ u32 xo_xe_scene_show(u32 color, struct xo_draw_report *report) {
 void xo_xe_scene_end(void) {
     scene.on = scene.opened = scene.meshes = scene.draws = 0;
     cleared = prepared = drawn = turned = 0;
+}
+
+/* ---- M127 (V1.2.0): the interface's trial ----
+ * What is drawn next in the image being made is laid over what is there
+ * with its picture's transparency (1), or covers it (0). */
+u32 xo_xe_scene_blend(u32 on) {
+    struct XenosDevice *xe = &device;
+    if (!scene_ready() || on > 1u) return 0;
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    if (!scene.opened) {
+        draw_open(xe);
+        scene.opened = 1;
+    }
+    draw_blend(xe, (int)on);
+    return !gate.stopped;
+}
+
+/* The image is finished, but not shown: the chip copies it into the image
+ * at `target` (the address it uses, a multiple of 4096, laid out as the
+ * image shown), and its image memory takes `color` for the next one. */
+static struct XenosSurface scene_into;
+u32 xo_xe_scene_show_into(u32 color, u32 target, struct xo_draw_report *report) {
+    struct xo_draw_report unused;
+    struct XenosDevice *xe = &device;
+    if (!report) report = &unused;
+    blank(report);
+    if (!scene_ready() || !target || (target & 0xfffu)) return refuse(report, XO_DRAW_NOT_READY);
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    if (!scene.opened) draw_open(xe);
+    memcpy(&scene_into, Xe_GetFramebufferSurface(xe), sizeof(scene_into));
+    scene_into.ptr = target;
+    scene_into.base = (void *)(__UINTPTR_TYPE__)target;
+    draw_close_into(xe, &scene_into, color);
+    scene.opened = scene.draws = 0;
+    report->frames = gate.frames;
+    if (gate.stopped) {
+        scene.on = 0;
+        report->line = gate.line;
+        return refuse(report, gate.why);
+    }
+    return XO_DRAW_OK;
+}
+
+/* ---- V1.8.0 (the user's decision, 5 December 2026: the chip draws the
+ * interface): a picture of its own size, and laying over with colours
+ * already weighed by their transparency. Only libxenon's functions and
+ * values (Xe_GetFramebufferSurface's description with its size changed,
+ * libxenon's use_filtering; Xe_SetSrcBlend, Xe_SetDestBlend, Xe_SetBlendOp). */
+u32 xo_xe_scene_picture(u32 address, u32 width, u32 height, u32 pitch, u32 smooth) {
+    if (!address) {
+        scene_custom_on = 0;
+        return 1;
+    }
+    if ((address & 0xfffu) || !width || !height || pitch < width || (pitch & 31u) || width > 4096u || height > 4096u)
+        return 0;
+    memcpy(&scene_custom, Xe_GetFramebufferSurface(&device), sizeof(scene_custom));
+    scene_custom.ptr = address;
+    scene_custom.base = (void *)(__UINTPTR_TYPE__)address;
+    scene_custom.width = (int)width;
+    scene_custom.height = (int)height;
+    scene_custom.wpitch = (int)(pitch * 4u);
+    scene_custom.use_filtering = smooth ? 1 : 0;
+    scene_custom_on = 1;
+    return 1;
+}
+
+u32 xo_xe_scene_blend_over(void) {
+    struct XenosDevice *xe = &device;
+    if (!scene_ready()) return 0;
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    if (!scene.opened) {
+        draw_open(xe);
+        scene.opened = 1;
+    }
+    Xe_SetSrcBlend(xe, XE_BLEND_ONE);
+    Xe_SetDestBlend(xe, XE_BLEND_INVSRCALPHA);
+    Xe_SetBlendOp(xe, XE_BLENDOP_ADD);
+    return !gate.stopped;
 }

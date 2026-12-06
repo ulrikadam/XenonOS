@@ -143,6 +143,64 @@ toujours pas de bibliothèque : `apps/cube3d/g3d_math.h` fournit sinus,
 racine et les matrices (perspective, déplacement, rotation), avec les
 conventions de l'exemple du cube de libxenon.
 
+### Version 10 : les autres manettes et la souris (V1.14.0)
+
+`player_pad(joueur, &etat)` donne la manette du joueur 2, 3 ou 4 (1 : la
+première seule ; `pad` les donne toutes ensemble), et `mouse(&souris)` la
+souris : ses boutons (1 gauche, 2 droit, 4 milieu), son pointeur sur l'image
+(il part du milieu) et les crans de la molette depuis le dernier appel. Les
+programmes sans droits les ont aussi (`kernel/user.c` vérifie l'adresse
+donnée), même pendant leurs tâches : le noyau y écrit seulement.
+
+### Version 11 : le document et le son du programme (V1.15.0)
+
+Pour [LECTEUR.XOA](LECTEUR.md), le premier à s'en servir.
+
+| Service | Rôle |
+| --- | --- |
+| `doc_name(nom, place)` | le nom du document (coupé à `place` octets, zéro final compris) ; rend sa taille, 0 sans document |
+| `doc_read(où, sortie, octets)` | lit le document comme `file_read` lit un fichier : les octets lus, 0 sans document, après sa fin ou une fois son volume changé |
+| `sound_pcm(échantillons, images, fréquence, canaux)` | donne du son au noyau : des échantillons de 16 bits dans l'ordre du processeur, 1 ou 2 canaux, 4 000 à 192 000 images par seconde, 4 096 images au plus ; rend celles prises (0 : la file est pleine) ; 0 image : le dernier morceau est joué, complété de silence |
+| `sound_waiting()` | les millisecondes de son qui restent à entendre |
+
+Le **document** est le fichier que l'utilisateur a ouvert dans
+l'explorateur et que le noyau a donné à ce programme (un son, pour le
+lecteur), sur la clé, un disque ou le disque dur : en lecture seule, à ce
+programme seul, oublié à sa fin. Depuis V1.17.1 il reste lisible quand
+l'explorateur change de support (la clé par elle-même, le disque dur par un
+montage à part), sauf un disque, lu seulement sur son montage. Le noyau met le son à 48 000 images par
+seconde (`kernel/wav.c`, la conversion des WAV) et le joint à la file du
+contrôleur. `sound_pcm` ne se mélange pas avec `sound_note`.
+`kernel/user.c` vérifie chaque adresse (et, pour le son, l'alignement, le
+nombre d'images, la fréquence, les canaux) ; ni les tâches ni le programme
+qui attend derrière n'ont ces services.
+
+Depuis V1.15.0, un programme peut être fait de **plusieurs fichiers C**
+(tous ceux de son dossier, `main.c` d'abord) et apporter les en-têtes de sa
+propre petite bibliothèque C dans un dossier `libc/` : `scripts/build.py`
+les compile tous avec les mêmes options. Depuis V1.16.0, un fichier
+`sources.txt` dans son dossier nomme d'autres fichiers C à compiler avec
+lui : `noyau` (un fichier du noyau, tel quel, avec tous ses
+avertissements), `tiers` (du code d'autrui, tel quel, sans ses
+avertissements), précédés au besoin d'une ligne `options`
+([LECTEUR.md](LECTEUR.md) : les décodeurs d'images du noyau et faad2).
+
+### Version 12 : les ordres du bouton GUIDE, les autres sons du dossier (V1.17.0)
+
+Pour [LECTEUR.XOA](LECTEUR.md) encore.
+
+| Service | Rôle |
+| --- | --- |
+| `orders()` | `XO_ORDER_BEHIND` (le bit de poids fort) tant que le programme attend derrière le menu, plus le dernier ordre du bouton GUIDE, donné une fois : `XO_ORDER_PAUSE`, `XO_ORDER_NEXT`, `XO_ORDER_PREVIOUS`, ou `XO_ORDER_NEW` (un autre son a été ouvert : le document est maintenant celui-là) |
+| `doc_next(pas, nom, place, où)` | le document devient le son suivant (1) ou précédent (−1) de son dossier, dans l'ordre de l'explorateur (0 : il reste le même) ; son nom copié comme `doc_name`, `où[0]` sa place (depuis 1), `où[1]` le nombre de sons du dossier ; rend sa taille, 0 s'il n'y en a pas (le document ne change pas) |
+
+Ils ne servent qu'au programme qui tient le document. **Derrière le
+menu**, ce programme-là reçoit aussi une réponse pour son son, son
+document, ses ordres, sa manette (qui ne dit rien) et son dessin (laissé
+de côté), jusqu'à huit demandes par tour ([PROTECTION.md](PROTECTION.md)) :
+il peut continuer de jouer. `kernel/user.c` vérifie le pas (−1, 0 ou 1), la
+place (1 à 4 096 octets), les adresses et l'alignement de `où`.
+
 ### Version 9 : tâches sur plusieurs fils (M63)
 
 Pour les programmes sans droits. Le programme écrit
@@ -283,6 +341,8 @@ l'exemple fourni : texte, heure, boutons, lecture de `LISEZMOI.TXT`.
 - Deux programmes ouverts au plus, un seul devant (M67, [LANCEUR.md](LANCEUR.md)).
   Celui qui attend derrière n'a de réponse, jusqu'à son retour, que pour
   l'heure, les attentes, ses fichiers, sa sauvegarde et sa mémoire (M69), et
-  ne lit ses fichiers que sur le support d'où il a été lancé.
+  ne lit ses fichiers que sur le support d'où il a été lancé. Depuis
+  V1.17.0, celui qui tient le document (le lecteur) a aussi son son, son
+  document et ses ordres (version 12).
 - La zone `0x00400000`–`0x007fffff` est supposée libre : le noyau n'y met
   rien, mais son contenu laissé par le chargeur XeLL n'a pas été examiné.

@@ -1,0 +1,139 @@
+# Installing XenonOS
+
+*Version française : [docs/INSTALLATION.md](docs/INSTALLATION.md).*
+
+This guide installs the ready-made files of a release
+(`XenonOS-vX.Y.Z-USB.zip`, on the
+[Releases page](https://github.com/ulrikadam/XenonOS/releases)). Nothing
+needs to be compiled. To build the files yourself instead, see
+[Build from source](README.md#build-from-source).
+
+> XenonOS is a hobby project. It writes nothing to the console's flash
+> (NAND), eFuses or firmware, and it cannot run Xbox 360 games. You use it
+> at your own risk.
+
+## What you need
+
+- **An Xbox 360 that can already start XeLL**, for example through a
+  software exploit chain such as ABadAvatar / BadUpdate → FreeMyXe → XeLL
+  on dashboard 17559, or a hardware-modified console. **XenonOS contains no
+  exploit**: getting XeLL to start is outside this project.
+- Tried on Xbox 360 S consoles ("Trinity" and "Corona" boards). Other models
+  are untested; the Wi-Fi driver is for the Slim's internal module.
+- A **USB key formatted in FAT32** (the one your exploit chain already uses
+  is fine).
+- A **wireless Xbox 360 controller** (wired ones and a USB keyboard or mouse
+  work too).
+
+## What is in the zip
+
+| File | What it is | Where it goes |
+| --- | --- | --- |
+| `xenon.elf` | XenonOS itself (the kernel) | root of the key (way 1), or renamed `NOYAU.ELF` (ways 2 and 3) |
+| `xenon-loader.elf` | XenonOS's small loader: it reads `NOYAU.ELF` from the key and starts it | renamed `xenon.elf` (ways 2 and 3) |
+| `LECTEUR.XOA` | The sound player (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV) | root of the key |
+| `BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Sample programs (`COMETE` is a small game, `CUBE3D` turns a 3D cube) | root of the key |
+| `GAMME.*`, `MIRE.*`, `ETOILE.BMP`, `TETE.BMP`, `LIVRE.TXT` | Sample sounds, pictures and a text | anywhere on the key |
+| `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV` | Blank save files (512 zero bytes): the game's record, the interface's settings, the remembered Wi-Fi networks | root of the key, **only if the key has none yet** |
+| `CLES.SAV`, `NAND.SAV` | Blank files for the optional backup of the console's keys and NAND | root of the key, only if you want that backup |
+| `xenon-crashtest.elf` | A build that faults on purpose, to test the error screen | **not** for normal use |
+| `INSTALL.txt`, `INSTALLATION.txt`, `GUIDE.txt`, `THIRD_PARTY.txt`, `LICENSE.txt`, `SHA256SUMS.txt` | This guide, the trial notes, the licences, the files' checksums | not needed on the key |
+
+XenonOS never creates a file on the key: it can only rewrite the 512 bytes
+of a `.SAV` file that already exists. That is why the blank files are
+provided. **Never overwrite a `.SAV` file you already have** (your record,
+your settings, your remembered networks).
+
+## Three ways to start it
+
+### Way 1: XeLL starts XenonOS (the simplest)
+
+1. Copy `xenon.elf` to the **root** of the key. Keep a copy of any
+   `xenon.elf` that was already there.
+2. Copy `LECTEUR.XOA`, the programs and the sample files you want.
+3. Start your chain up to XeLL. XeLL shows its blue screen, finds
+   `xenon.elf` and starts XenonOS.
+
+XeLL's blue screen shows the console's keys and serial numbers: never
+photograph it for others, never publish it.
+
+### Way 2: XenonOS's small loader (same blue screen)
+
+1. Rename the kit's `xenon.elf` to **`NOYAU.ELF`** and copy it to the root.
+2. Rename `xenon-loader.elf` to **`xenon.elf`** and copy it to the root.
+3. Start your chain. XeLL starts the loader, which shows the XenonOS logo
+   with "CHARGEMENT", reads `NOYAU.ELF` and starts it. XeLL does not know
+   the name `NOYAU.ELF`: if the XenonOS menu appears, the loader did its
+   job.
+
+This way only prepares way 3.
+
+### Way 3: without XeLL's blue screen (FreeMyXe 1.2.1 only)
+
+FreeMyXe starts a 256 KiB image, `BadUpdatePayload/xell-2f.bin`: XeLL's
+first stage, then XeLL's blue screen. XenonOS can make a copy of that image
+where the blue screen is replaced by its small loader; the first 16 KiB of
+your original are kept byte for byte.
+
+1. Get the source code of the same release (Source code zip on the release
+   page) and Python 3.11 or later on a Windows PC.
+2. Put the kit's `xenon-loader.elf` into a folder `build/` of the source
+   tree, or build it yourself with `python scripts/build.py`.
+3. Copy **your own** `xell-2f.bin` from the key to the PC and **keep this
+   original safe**: it is your way back.
+4. Run `python scripts/xell_image.py path\to\xell-2f.bin`. It checks the
+   original (it must be FreeMyXe 1.2.1's) and writes
+   `build/xell-xenonos.bin`; nothing is written if a check fails.
+5. Put `build/xell-xenonos.bin` on the key as
+   `BadUpdatePayload/xell-2f.bin`, with `NOYAU.ELF` and `xenon.elf` as in
+   way 2. Change nothing else in `BadUpdatePayload`.
+6. Start your chain: the dashboard's picture freezes a moment, black, then
+   the XenonOS logo and its menu. No blue screen.
+
+To go back to XeLL: copy your original `xell-2f.bin` back.
+
+## Before every start
+
+- **Unplug the network cable and turn the console's Wi-Fi off before
+  starting the exploit chain**, as its authors advise (the exploit runs on
+  the dashboard). Plug the cable again once XenonOS is on screen: XenonOS
+  never talks to Xbox Live.
+- No flash image (`updflash.bin`, `updxell.bin`) and no `$SystemUpdate`
+  folder may be on any storage XeLL can see.
+
+## First steps
+
+| Button | In the menu |
+| --- | --- |
+| LB / RB | previous / next section (Accueil, Programmes, Multimédia, Fichiers, Réseau, Réglages, Système) |
+| D-pad or left stick | previous / next card |
+| A | open |
+| B | back (one press brings you back to the section) |
+| Guide | while a program runs: its panel (resume, keep it open behind the menu, stop it) |
+
+The interface is in French. A few places to start:
+
+- **Programmes**: the `.XOA` programs found at the root of the key.
+- **Fichiers › Clé USB**: your files; **A** on a picture shows it, on a
+  sound opens the sound player, on a text reads it.
+- **Réseau › Réseaux Wi-Fi**: join your WPA2 network with the on-screen
+  keyboard (**Y** remembers it for the next start, in `WIFI.SAV`).
+- **Réglages**: animated background, colour, rest, resolution (720p or
+  1080p, kept for the next start; way back: hold **LB + RB + B** for three
+  seconds).
+- **Système › Éteindre**: switch the console off.
+
+More details: [README.md](README.md) and the French documentation in
+[`docs/`](docs).
+
+## Good to know
+
+- `WIFI.SAV` keeps your networks' derived keys **unencrypted**: anyone who
+  reads the key can join them. "Oublier" in Réseau clears it.
+- After the optional backup (Réglages › Avancé › Sauvegarde), `CLES.SAV`
+  and `NAND.SAV` hold your console's secrets: **never share or publish
+  them**.
+- After writing to the internal hard disk, wait 30 seconds before switching
+  the console off.
+- Removing XenonOS: delete `xenon.elf`, `NOYAU.ELF` and the `.XOA` files
+  (and put your original `xell-2f.bin` back if you used way 3).

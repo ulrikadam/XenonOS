@@ -13,8 +13,18 @@
  * what remains (arch/powerpc/kernel.ld, scripts/verify_elf.py). */
 #define XO_KERNEL_BASE 0x00100000u
 #define XO_KERNEL_END 0x00400000u
-#define XO_HEAP_BASE 0x10000000u        /* What is handed out: 192 MiB that nothing else uses. */
-#define XO_HEAP_END 0x1c000000u
+/* What is handed out: since M126 (V1.1.0) every part of the memory that
+ * no zone holds, 418 MiB (192 MiB until then: the pictures' 224 MiB and
+ * 2 MiB without use were fixed zones). Since V1.10.0 (the user's request
+ * of 6 December 2026, "on fait la mémoire") also the 32 MiB just below the
+ * screen (0x1C000000 to 0x1E000000), never seen changed by top_watch in
+ * any session since M126: 450 MiB. The 32 MiB from the screen up stay
+ * left alone, looked at only. */
+#define XO_HEAP_BASE 0x01e00000u
+#define XO_HEAP_END 0x1e000000u
+/* What programs borrow comes from above this: the part of the distributor
+ * their pages can show (include/user.h, XO_USER_HEAP_SHIFT), 224 MiB. */
+#define XO_LEND_BASE 0x10000000u
 #define XO_HEAP_BLOCKS ((XO_HEAP_END - XO_HEAP_BASE) / XO_BLOCK_BYTES)
 #define XO_ZONE_MAX 16u
 
@@ -46,6 +56,8 @@ u32 xo_heap_is_open(void);
 /* Rounded up to whole blocks, lowest address that fits. 0 when closed,
  * when `bytes` or `owner` is 0, or when nothing that large is left. */
 void *xo_heap_take(u32 bytes, u32 owner);
+/* M126: the same, the piece at `lowest` or above (XO_LEND_BASE for programs). */
+void *xo_heap_take_above(u32 bytes, u32 owner, u32 lowest);
 u32 xo_heap_give(const void *base);             /* 0 when given back; 1 when nothing taken starts there. */
 u32 xo_heap_give_all(u32 owner);                /* Pieces given back. */
 u32 xo_heap_size(const void *base);             /* Bytes of the piece that starts there, 0 otherwise. */

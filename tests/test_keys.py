@@ -71,7 +71,7 @@ class KeyTests(unittest.TestCase):
         # The end of the periodic list now leads to the keyboard: address 1, endpoint 1 IN, 8 bytes.
         self.assertEqual(self.sim.get32(block + 2304 + 12), block + 2432)
         self.assertEqual(self.sim.get32(block + 2432), 1 | (1 << 7) | 0x1000 | (8 << 16))
-        self.assertEqual(self.sim.get32(block + 2432 + 12), 0)
+        self.assertEqual(self.sim.get32(block + 2432 + 12), block + 2816)     # V1.14.0: then the other pipes.
 
     def test_low_speed_keyboard(self):
         self.attach(Keyboard(), low_speed=True)
@@ -124,7 +124,7 @@ class KeyTests(unittest.TestCase):
         self.lib.xo_usb_poll()
         self.assertIn("CLAVIER DEBRANCHE", self.lines())
         self.assertEqual(self.lib.xo_usb_keyboard(), 0)
-        self.assertEqual(self.sim.get32(POOL_BUS + 2304 + 12), 0)
+        self.assertEqual(self.sim.get32(POOL_BUS + 2304 + 12), POOL_BUS + 2816)     # V1.14.0: the other pipes.
         self.assertEqual(self.keys(), [])
         fresh = Keyboard()
         hub.plug(2, fresh)

@@ -4,11 +4,17 @@ simulated (tests/usb_sim.py, tests/fat_image.py): no Xbox hardware involved.
 """
 import ctypes
 import os
+import re
 import unittest
+from pathlib import Path
 from fat_image import FatImage
+from native_video import VERSION  # The title's number.
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, FatEntry, MenuInfo,
                           PadState, load_renderer, screen_text, snapshot)
 from usb_sim import OHCI, Simulator, UsbKey, wired_pad
+
+ROOT = Path(__file__).resolve().parents[1]
 
 UP, DOWN, A, B = 0x0001, 0x0002, 0x1000, 0x2000
 MAIN, FILES = 0, 5
@@ -69,8 +75,7 @@ class FilesTests(unittest.TestCase):
         self.lib.xo_menu_input(ctypes.byref(state))
 
     def open_browser(self):
-        for _ in range(3):
-            self.press(DOWN)
+        menu_goto(self.press, self.lines, "FICHIERS DE LA CLE USB")
         self.press(A)
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
 
@@ -81,6 +86,37 @@ class FilesTests(unittest.TestCase):
             if line[:2] in ("> ", "  ") and len(line) > 50:
                 result.append((line[0] == ">", line[2:50].rstrip(), line[51:].strip()))
         return result
+
+    def test_a_programs_question_b_goes_back_to_the_section(self):
+        # M125: a program chosen in the section Programmes opens at its question; B goes straight back
+        # (it went back to the key's list, then B again).
+        tree = dict(TREE)
+        tree["COMETE.XOA"] = b"XOAP" + bytes(200)
+        self.plug(tree)
+        self.boot()
+        names = b"COMETE.XOA".ljust(16, b"\0")
+        self.lib.xo_menu_set_programs(names, 1)
+        menu_goto(self.press, self.lines, "LANCER COMETE")
+        state = PadState(1, A, 0, 0, 0, 0, 0, 0)
+        self.assertEqual(self.lib.xo_menu_input(ctypes.byref(state)), 64)      # XO_ACTION_PROGRAM: the caller opens it.
+        state.buttons = 0
+        self.lib.xo_menu_input(ctypes.byref(state))
+        self.assertEqual(self.lib.xo_files_open_program(b"COMETE.XOA"), 1)       # What kernel/main.c does then.
+        self.assertEqual(self.lines()[0], "COMETE.XOA")
+        self.assertEqual(self.lines()[-1], "A : LANCER     B : ANNULER")
+        self.press(B)
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_section()), (MAIN, 1))
+        # Chosen in the key's list instead, B goes back to the list, as before.
+        self.open_browser()
+        for _ in range(4):
+            if self.entries() and [e for e in self.entries() if e[0]][0][1] == "COMETE.XOA":
+                break
+            self.press(DOWN)
+        self.press(A)
+        self.assertEqual(self.lines()[-1], "A : LANCER     B : ANNULER")
+        self.press(B)
+        self.assertEqual(self.lib.xo_menu_screen(), FILES)
+        self.assertIn("DOSSIER : RACINE DE LA CLE", self.lines())
 
     # ---- storage
     def test_key_is_identified_and_started(self):
@@ -189,7 +225,7 @@ class FilesTests(unittest.TestCase):
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
         self.press(B)
         self.assertEqual(self.lib.xo_menu_screen(), MAIN)
-        self.assertEqual(self.lines()[0], "XENONOS M97")
+        self.assertEqual(self.lines()[0], "XENONOS " + VERSION)
 
     def test_view_text_and_binary_files(self):
         self.plug()
@@ -250,11 +286,12 @@ class FilesTests(unittest.TestCase):
         self.assertNotEqual(self.lib.xo_usb_storage_read_many(40, 8, block), 0)
 
     def test_files_of_a_kind_not_read_yet_say_so(self):
-        self.plug({"Chanson.mp3": b"ID3" + bytes(300), "FILM.MP4": bytes(10), "Notice.pdf": b"%PDF-1.4",
+        # V1.15.0: an MP3 goes to LECTEUR.XOA (tests/test_v1150.py); V1.16.0: an M4A too; a WMA is still not read.
+        self.plug({"Chanson.wma": b"ID3" + bytes(300), "FILM.MP4": bytes(10), "Notice.pdf": b"%PDF-1.4",
                    "NOTES.MP3.TXT": b"du texte", "sans point": b"du texte aussi"})
         self.boot()
         self.open_browser()
-        for name, said in (("Chanson.mp3", "SON MP3"), ("FILM.MP4", "VIDEO"), ("Notice.pdf", "DOCUMENT PDF")):
+        for name, said in (("Chanson.wma", "SON WMA"), ("FILM.MP4", "VIDEO"), ("Notice.pdf", "DOCUMENT PDF")):
             self.press(A)
             self.assertEqual(self.lines()[0], name)
             self.assertEqual(self.lines()[2:], [said, "XENONOS NE SAIT PAS ENCORE LIRE CE GENRE DE FICHIER.",
@@ -388,15 +425,21 @@ class FilesTests(unittest.TestCase):
             for _ in range(row):
                 self.press(UP)
             return action, name
-        self.assertEqual([choose(row) for row in range(4)],
-                         [(5, b"A.PNG"), (5, b"b.jpg"), (5, b"C.JPEG"), (15, b"D.WAV")])   # Picture; sound file.
+        header = (ROOT / "include/menu.h").read_text(encoding="utf-8")
+        media = re.findall(r"XO_ACTION_\w+", header[header.index("enum { XO_ACTION_NONE"):].split("};")[0]).index(
+            "XO_ACTION_MEDIA")
+        self.assertEqual([choose(row) for row in range(4)],               # Picture; V1.17.0: a WAV to LECTEUR.XOA.
+                         [(5, b"A.PNG"), (5, b"b.jpg"), (5, b"C.JPEG"), (media, b"D.WAV")])
         for code, text in ((7, "CETTE SORTE D'IMAGE N'EST PAS LUE."),
                            (8, "IMAGE TROP GRANDE (32 MILLIONS DE POINTS AU PLUS)"),
                            (9, "CE FICHIER N'EST PAS UN SON WAV LISIBLE"), (10, "SON NON PRIS EN CHARGE."),
-                           (11, "FICHIER TROP GROS (32 MO AU PLUS)")):
+                           (11, "FICHIER TROP GROS (32 MO AU PLUS)"),
+                           (12, "PAS ASSEZ DE MEMOIRE LIBRE POUR CETTE IMAGE :")):          # M126.
             self.lib.xo_files_after_picture(code)
             self.assertEqual(self.lines()[1], text)
-        self.lib.xo_files_after_picture(12)                          # Unknown: back to the list.
+        self.lib.xo_files_after_picture(13)                          # V1.15.0: no player on the key.
+        self.assertEqual(self.lines()[1:3], ["CE SON SE LIT AVEC LECTEUR.XOA,", "A COPIER A LA RACINE DE LA CLE USB."])
+        self.lib.xo_files_after_picture(14)                          # Unknown: back to the list.
         self.assertEqual(self.lines()[0], "FICHIERS DE LA CLE USB")
 
     def test_paging_through_a_large_folder(self):

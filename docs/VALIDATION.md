@@ -1,5 +1,1975 @@
 # Validation — 29 et 30 novembre 2026
 
+## Jalon M150, version V1.18.0 (le panneau du bouton guide dans le style de l'interface) : tests PC
+
+**La demande** (6 décembre 2026) : « il faut refaire tout le menu du bouton
+guide, il a encore l'ancienne interface » ; sur la maquette montrée : « Oui,
+écris le panneau ». V1.18.0 contient aussi V1.17.1 (jamais copiée seule).
+
+**Le panneau** ([LANCEUR.md](LANCEUR.md)) : dessiné par l'interface
+(`xo_shell_panel`, `kernel/shell.c`) avec ses lettres et ses pictogrammes,
+sur l'image du programme ou du menu assombrie : XenonOS et l'état, ce qui
+est ouvert (« En lecture · 3 / 12 » et le titre pour le lecteur, la place
+venant de `doc_next`), une ligne par choix avec son pictogramme, la ligne
+choisie de la couleur de l'interface, « Arrêter » en rouge, A B et la croix.
+`panel` (`kernel/main.c`) remet l'image telle qu'elle était avant chaque
+dessin ; quand la puce dessine le menu, l'image cachée la suit d'abord
+(comme à l'extinction). Trois pictogrammes nouveaux, en petite taille
+seulement. **Le lanceur de M34** (sa grille, `kernel/launcher.c`, et son
+habillage des pages, `kernel/skin.c`), plus appelé depuis M124, est retiré
+avec ses essais (`tests/test_launcher.py`, `tests/test_skin.py`) : le
+panneau seul faisait passer la réserve à 857,6 Kio ; elle est maintenant de
+878 Kio. Le petit chargeur reste `8dbc7e5a`.
+
+Tests sur PC (`tests/test_v1180.py`, 8 tests ; `tests/test_panel.py` et
+`tests/test_kept.py` adaptés ; la suite entière : 1607 tests,
+aucun échec ; les 31 défauts de `tests/test_kept.py --faults` vus) : le
+panneau dessiné par le vrai `shell.c` sur une image connue, assombrie
+partout et rien hors d'elle, la carte au milieu ; la ligne choisie qui
+descend d'une ligne à chaque choix ; en 480 lignes, la carte qui tient et
+un nom trop long coupé ; les choix et leurs pictogrammes de chaque panneau ;
+les trois pictogrammes en petite taille seulement, ajoutés en dernier (les
+autres gardent leur numéro). Images : `docs/images/panneau-guide.png`,
+`panneau-attente.png` (simulations sur PC).
+
+**Console : pas encore essayé.** À regarder : le panneau sur un programme
+qui dessine (le lecteur, COMETE), sur un programme en texte, et depuis le
+menu quand la puce dessine l'interface (l'image derrière doit être celle
+du menu, pas une ancienne).
+
+## Jalon M149, version V1.17.1 (correction : la musique quand l'explorateur change de support) : tests PC
+
+**V1.17.0 sur la console (6 décembre 2026, journal `build/journal-v1.17.0.txt`)** :
+démarrée en 1080p, aucune faute. **La souris** : au démarrage, la clé
+rapide ; les prises vides du contrôleur rapide y étaient restées (état
+`00001000` : alimentées, au contrôleur rapide) ; le hub branché à 20 h 42
+a été rendu par la surveillance (« USB RAPIDE : PRISE 2 RENDUE AU
+CONTROLEUR ORDINAIRE »), puis le hub de 5 ports et la souris derrière lui
+trouvés dans la même seconde, le pointeur à l'écran. La cause était donc
+la prise vide jamais rendue, pas son alimentation. **Le lecteur** : ouvert,
+gardé derrière le menu, revenu devant, gardé de nouveau : « la musique
+continue derrière le menu » (l'utilisateur), mais « si j'ouvre une image la
+musique s'arrête ». Le journal montre pourquoi : chaque fois, juste avant,
+l'explorateur était allé sur le disque dur (un morceau de la clé n'était
+lu que si l'explorateur montrait la clé) ou l'avait remonté (un morceau du
+disque dur n'était lu que sur le même montage).
+
+**La correction** : le morceau d'une clé est lu par la clé elle-même, quoi
+que montre l'explorateur, tant qu'elle n'a pas été rebranchée ; celui du
+disque dur par un montage à lui (le `aside` de M105), gardé tant que le
+programme est ouvert (rien n'est écrit sur le disque dur pendant ce temps) ;
+celui d'un disque comme avant, seulement sur son montage (il peut être
+changé). Pendant qu'une image se lit puis se prépare, le noyau sert aussi le
+lecteur, et lui seul. `kernel/fatx_write.c` est compilé pour la taille
+(18,0 → 15,7 Kio) : sans cela la correction faisait passer la réserve sous
+la limite (857,6 Kio) ; elle reste à 862 Kio. Le petit chargeur reste
+`8dbc7e5a`.
+
+Tests sur PC (`tests/test_v1171.py`, 6 tests ; la règle du document dans
+`tests/test_v1150.py`, le service pendant l'image dans `tests/test_v1170.py` ;
+la suite entière : 1617 tests, aucun échec) : un morceau de la clé
+lu quand l'explorateur montre un disque ou le disque dur, plus du tout sans
+la clé ou après l'avoir rebranchée ; un morceau d'un disque seulement sur son
+montage ; un morceau du disque dur sur son montage à lui, l'explorateur
+ailleurs ou le disque dur remonté ; ce montage dans le vrai `disk.c` contre
+le disque dur simulé (une identification de plus, gardée, refaite pour un
+nouveau document, rien d'écrit) ; le lecteur servi seul pendant une image,
+et ces deux règles ôtées une à une, vues.
+
+**Console : pas encore essayé.** À regarder : un morceau de la clé, puis
+le disque dur et une image ; un morceau du disque dur, l'explorateur
+remonté.
+
+## Jalon M148, version V1.17.0 (le lecteur au second plan, les morceaux du dossier, la souris branchée après) : tests PC
+
+**Les demandes** (6 décembre 2026, V1.16.0 copiée sur la clé) : « pourquoi
+la souris ne fonctionne qu'après un redémarrage », « comment laisser le
+lecteur au second plan tout en gardant la lecture active », « pouvoir
+changer de musique du même dossier sans devoir quitter », « ajouter aussi
+quelques commandes du lecteur au bouton guide » ; sur le plan présenté :
+« ok pour tout », et « les fichiers .wav doivent s'ouvrir aussi avec
+lecteur.xoa ».
+
+**La souris** ([USB.md](USB.md)) : dans le journal de V1.16.0, aucun hub au
+démarrage et rien de nouveau ensuite ; en V1.14.0, le hub présent au
+démarrage avait été rendu par le passage à haute vitesse. Un appareil
+branché plus tard sur une prise du contrôleur rapide n'était donc jamais
+regardé. Depuis V1.17.0, tant que la clé est rapide, les autres prises de
+ce contrôleur sont regardées quatre fois par seconde : alimentées si elles
+ne le sont pas, et ce qui y arrive rendu au contrôleur ordinaire
+(`xo_ehci_watch`, `fast_watch`, hors du petit chargeur). La prise de la clé
+n'est jamais écrite. Le journal dit l'état de chaque prise une fois, puis
+chaque prise rendue.
+
+**Le lecteur** ([LECTEUR.md](LECTEUR.md)) : gardé ouvert par le bouton
+GUIDE, il continue de jouer derrière le menu sans rien dessiner ni lire la
+manette, et redessine tout en revenant ; les morceaux du dossier (dans
+l'ordre de l'explorateur, WAV compris) à la suite, sans silence entre deux,
+gauche et droite pour le précédent et le suivant (le précédent après trois
+secondes reprend le morceau), « 3 / 12 » en haut ; LT et RT pour une minute ;
+au bouton GUIDE, « Pause ou reprise », « Morceau suivant », « Morceau
+précédent » (et « Revenir au lecteur », « Arrêter le lecteur » depuis le
+menu) ; un son choisi pendant qu'il attend lui est donné. Les WAV s'ouvrent
+avec lui ; sans lui, le lecteur du noyau les joue comme avant.
+
+**Le noyau** : la version 12 des services (`orders`, `doc_next`, vérifiés
+par `kernel/user.c`) ; le programme qui tient le document servi derrière le
+menu pour son son, son document et ses ordres, huit demandes par tour, sa
+manette vide, son dessin laissé de côté, son son refusé si un autre
+programme est devant (`serve_aside`), aussi pendant le panneau du bouton
+GUIDE et l'image montrée (`serve_media`) ; le panneau à six lignes. La
+réserve passe de 870 à 862 Kio (au-dessus de la limite de 860), le petit
+chargeur reste `8dbc7e5a`, l'image pour FreeMyXe `e76867d8`.
+
+Tests sur PC (`tests/test_v1170.py`, 26 tests ; anciens essais adaptés à ce
+qui a changé exprès : les numéros des requêtes, la version 12 devenue
+valide, le WAV donné au lecteur, le panneau et le service du programme
+derrière ; la suite entière : 1611 tests, aucun échec) :
+
+- trois morceaux d'un dossier joués **l'un après l'autre, chaque
+  échantillon une fois, sans rien entre eux**, la fin dite une fois ;
+  « 1 / 3 » puis « 3 / 3 » à l'écran ; un son illisible au milieu sauté ;
+  droite, gauche, gauche après quatre secondes (le même morceau depuis son
+  début) ; gauche sur le premier, droite sur le dernier ; que des sons
+  illisibles après (retour au morceau, là où il en était) ; la gâchette
+  gauche ;
+- **derrière le menu** : le son continue, la manette n'est jamais lue ni
+  l'image envoyée ; pause et reprise par les ordres (rien n'est donné
+  pendant), le morceau suivant, tout redessiné en revenant ; un autre son
+  ouvert pendant ce temps, aussi pendant qu'il montre une erreur ;
+- `api_doc_next` et `api_orders` (le code de `main.c` tel quel) sur un
+  dossier de 44 entrées lu par morceaux de 16 ; les deux requêtes de la
+  version 12 et leurs mauvaises adresses ;
+- **le service du programme derrière** (`serve_aside`, `serve_behind`,
+  `serve_media` tels quels) : un programme ordinaire n'a que ce qu'il avait,
+  une demande par tour ; le lecteur huit, sa manette vide, son dessin jamais
+  servi, son son refusé si un autre est devant, son attente ; puis **chacune
+  des 11 règles ôtée une à une, et chaque fois vue** ; les 31 défauts de
+  `tests/test_kept.py --faults` toujours vus ;
+- **la souris** : sur le simulateur, une prise rendue qui revient au
+  contrôleur rapide quand on y débranche quelque chose (norme EHCI 1.0,
+  4.2.2) et une prise rendue sans alimentation : la souris branchée après
+  est trouvée en moins d'une demi-seconde de surveillance, la clé reste
+  rapide et lue, sa prise jamais écrite ; rien ne se passe quand la clé
+  n'est pas rapide. **Ces deux comportements ont été lus, pas observés** :
+  le journal de l'essai dira lequel était en cause.
+
+Images : `docs/images/lecteur.png`, `lecteur-1080.png` (simulations sur PC,
+« Lecteur · 1 / 1 » et la nouvelle ligne des boutons).
+
+**Console : pas encore essayé** (V1.16.0 non plus). À regarder : la souris
+branchée après le démarrage (et la ligne « USB RAPIDE : PRISES » du
+journal), la musique qui continue derrière le menu sans hacher pendant
+que l'interface se dessine, les commandes du bouton GUIDE, un dossier
+joué jusqu'au bout.
+
+## Jalon M147, version V1.16.0 (le lecteur : l'AAC, un écran refait, les barres du son) : tests PC
+
+**V1.15.0 sur la console (6 décembre 2026)** : « ok le programme
+fonctionne » ; le journal montre six ouvertures de `LECTEUR.XOA` (« UN SON
+EST DONNE A LECTEUR.XOA », « SANS DROITS, LANCE SUR LE FIL »), une mise en
+attente par le bouton guide, aucune faute. Puis l'utilisateur : « j'ai un
+fichier .m4a, il ne fonctionne pas » (le M4A n'était pas lu), « il faut
+refaire l'interface au complet, c'est très moche », « peut-être des petites
+barres de visualisation du son » ; et, sur la maquette proposée : « Oui,
+avec l'AAC » (le téléchargement de faad2 2.11.4 et de minimp4, avec leurs
+noms, sources et tailles dits avant).
+
+**Le lecteur** ([LECTEUR.md](LECTEUR.md)) : l'AAC dans une boîte MP4
+(`.M4A` : faad2, minimp4) et en trames ADTS (`.AAC`), le saut exact d'un
+M4A ; un écran refait (son image dans sa mémoire, les lettres lisses de
+l'interface à six tailles, la pochette de l'album décodée par les décodeurs
+PNG et JPEG du noyau, 36 barres du son tirées d'une transformée de Fourier
+de ce qu'on entend) ; la phrase de faad2 pour un AAC. 1,2 Mo.
+`scripts/build.py` compile aussi ce que nomme le `sources.txt` d'un
+programme. **Le noyau** ne change que l'explorateur, qui donne aussi les
+`.AAC` et `.M4A` au lecteur ; sa réserve reste à 870 Kio, le petit chargeur
+à `8dbc7e5a`.
+
+Tests sur PC (`tests/test_v1160.py`, 13 tests ; `tests/test_v1150.py`
+adapté au nouvel écran ; la suite entière : 1585 tests, aucun échec) : le
+M4A et l'AAC à plus de 18 dB du son de départ, chaque fréquence du bon côté,
+leurs étiquettes et la phrase de faad2 ; le saut de dix secondes d'un M4A à
+la seconde près ; les pochettes d'un MP3, d'un FLAC et d'un M4A retrouvées
+sur l'écran simulé, en 720p et en 1080p ; un son de 1 kHz qui fait monter
+sa bande (la 19e), des barres à zéro en pause ; 219 M4A et AAC abîmés ;
+faad2 et minimp4 inchangés (empreintes), les lettres égales à ce que fait
+leur script. Images : `docs/images/lecteur.png`, `lecteur-1080.png`
+(simulations sur PC).
+
+**Console : pas encore essayé.** À regarder : le `.m4a` de l'utilisateur,
+que le son ne hache pas avec les barres (le dessin et le décodage partagent
+un fil), et l'allure de l'écran sur le téléviseur.
+
+## Jalon M146, version V1.15.0 (le lecteur de sons LECTEUR.XOA) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026 : « je veux que tu écrives un
+lecteur multimédia multi format », puis ses choix : tous les formats audio
+d'abord, un programme `LECTEUR.XOA`, et le téléchargement de minimp3,
+dr_flac et stb_vorbis ([LECTEUR.md](LECTEUR.md), [THIRD_PARTY.md](../THIRD_PARTY.md)).
+
+**Le noyau** : la version 11 des services des programmes (`doc_name`,
+`doc_read`, `sound_pcm`, `sound_waiting`), vérifiée dans `kernel/user.c` ;
+`open_media` (`kernel/main.c`) donne le son choisi dans l'explorateur à
+`LECTEUR.XOA` pris à la racine de la clé ; `run_program` sait lancer un
+programme d'un autre volume que celui qu'on parcourt ; `xo_disk_mounts`
+(`kernel/disk.c`) compte les montages d'un disque ou du disque dur. Les WAV
+restent au lecteur du noyau. L'explorateur rend le code 18 pour un son du
+lecteur : le 6 était déjà « créer le dossier XENONOS » du disque dur (vu
+par `tests/test_hdd_write.py` au premier essai). Réserve du noyau :
+870 Kio (au-dessus des 860 demandés).
+
+**Le programme** (`apps/lecteur`, 209 Ko, sans droits) : MP3, MP2, MP1,
+FLAC, Ogg Vorbis, AIFF (et WAV s'il en reçoit), étiquettes ID3, Vorbis et
+AIFF, sauts exacts en FLAC, AIFF et Ogg, estimés en MPEG ; sa petite
+bibliothèque C et cinq fichiers C (`scripts/build.py` compile maintenant
+tous les fichiers d'un programme).
+
+Tests sur PC (`tests/test_v1150.py`, 27 tests ; la suite entière : 1572
+tests, aucun échec) : les sons de `tests/sons/` (faits par
+`scripts/make_sounds.py` avec ffmpeg, à partir de sons de synthèse) rendus à
+l'échantillon près (FLAC, WAV, AIFF, FLAC à six canaux mélangé) ou à plus
+de 18 dB (MP3 constant et variable, MP2, Ogg), chaque fréquence du bon
+côté ; les sauts, la pause, le volume, réécouter ; les messages ; 144
+fichiers abîmés ; la conversion de `sound_pcm` identique à celle du lecteur
+WAV ; le document refusé à un autre programme, après une clé rebranchée ou
+un disque remonté ; l'explorateur. Le petit chargeur reste `8dbc7e5a`.
+
+**Console : pas encore essayé.** À regarder : que le son ne hache pas, que
+le décodage aille assez vite sur un fil sans droits, et des sons de la clé
+de l'utilisateur (MP3, FLAC, OGG), y compris depuis un disque ou le disque
+dur.
+
+## Jalon M145, version V1.14.1 (la flèche de la souris, le clic immédiat) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026, après l'essai de V1.14.0 :
+« elle est mal dessinée » et « si je sélectionne un wav en 3ème position ça
+fait 3 appuis en bas puis A, c'est long ? ».
+
+**V1.14.0 sur la console (6 décembre 2026)** : Réglages › Résolution garde
+le 1080p ; le secours LB + RB + B rend le 720p ; au redémarrage, « 1080P :
+AU DEMARRAGE, PASSE, CODE 0 », le son refait, l'écran en 1080p avant
+l'interface ; la manette 2 se lie (« MANETTE 2 CONNECTEE ») ; un hub
+Realtek de 5 ports (`0BDA:5411`) et, derrière lui, un récepteur Logitech
+(`046D:C537`) reconnu comme souris : le pointeur, des clics (la recherche
+Wi-Fi, un WAV joué).
+
+**La flèche** (`kernel/shell.c`) : le pointeur classique, 12 sur 19 points,
+le contour sombre et l'intérieur blanc, dessiné ligne par ligne. **Le clic**
+(`pointer_feed`, `kernel/main.c`) : plus d'attente de 40 ms entre deux
+appuis ; chacun attend seulement la réponse du précédent, et tous sont
+donnés avant l'image suivante : la ligne cliquée s'ouvre d'un coup.
+
+Tests sur PC : la flèche dessinée point pour point (deux couleurs, rien
+d'autre), et plus d'attente dans `pointer_feed`. Le petit chargeur et
+l'image ne changent pas.
+
+## Jalon M144, version V1.14.0 (Résolution, le hub, la souris, plusieurs manettes) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026 : « ok pour le 1080 mais dans
+reglage ils faut ajouter un menu RESOLUTION / et on travail ca dans la meme
+etape / Le hub, la souris, plusieurs manettes », puis ses deux choix : la
+souris avec un **pointeur et le clic**, et pour revenir du 1080p
+**LB + RB + B tenus 3 secondes**.
+
+**Réglages › Résolution** (`kernel/menu.c`, `resolution_choose` dans
+`kernel/main.c`) : 720p ou 1080p. Le 1080p est l'essai de V1.12.0 (A dans
+les 15 secondes le garde) ; gardé, il est écrit dans `REGLAGES.SAV`
+(version 5, un douzième octet) et remis à chaque démarrage (`hd_boot`), une
+fois les réglages lus et avant que la puce dessine l'interface, seulement
+si le téléviseur dit prendre le 1080p à 60 Hz (sa description, déjà lue
+pour le son) et sur la carte et le câble du relevé ; sinon le 720p reste et
+le journal dit pourquoi. Le son HDMI est préparé de nouveau après. Jamais
+par un appui venu du PC. **Le secours** : LB + RB + B tenus 3 secondes sur
+n'importe quelle manette, sans programme ouvert : le 720p revient et reste
+pour les démarrages suivants. L'essai de l'Atelier reste, et n'écrit jamais
+dans les réglages.
+
+**Plusieurs manettes** (`kernel/usb.c`, hors du petit chargeur) : les
+trois autres places du récepteur sans fil, une deuxième, troisième ou
+quatrième manette filaire ; les joueurs 2 à 4 dans l'ordre où elles se
+lient, chacun avec son voyant comme libxenon les allume (`usbctrl.c` :
+filaire `01 03 n`, sans fil `00 00 08 40+n`, n = 2 + joueur − 1). Le menu
+obéit à toutes ; la manette 1 reste celle que suit le code du chargeur.
+
+**La souris** (`usbhid.c` de libxenon : le protocole simple « boot ») : une
+flèche par-dessus l'interface ; un clic gauche sur une section, une carte,
+une ligne d'une liste ou un bouton de la barre du bas devient les appuis
+qui la choisissent, puis A (ou ce bouton) ; le clic droit est B, celui du
+milieu A, la molette haut et bas. Les appuis vont au menu un par un, comme
+ceux d'une manette, jamais pendant un programme ou une opération longue.
+
+**Le hub** (`usbhub.c` de libxenon) : un hub sur une prise de la console,
+son descripteur, chaque port alimenté puis, à chaque changement que son
+point d'interruption signale, remis à zéro et identifié ; derrière lui :
+manettes, clavier, souris. Pas de hub derrière un hub, pas de clé USB
+derrière lui (elle reste sur les prises de la console).
+
+**Les programmes** (version 10 des services) : la manette d'un joueur (1 à
+4) et la souris (ses boutons, son pointeur, sa molette), pour les
+programmes de tous les genres ; vérifiées par `kernel/user.c`, permises
+pendant les tâches (écrites seulement).
+
+**La place** : cinq fichiers de pure logique (le navigateur, le menu, les
+lecteurs HFS et UDF, la recherche et la connexion du Wi-Fi), jamais dans
+une boucle de dessin, sont désormais compilés pour la taille (`-Os`,
+`scripts/build.py`) : la réserve du noyau reste à 877 Kio (seuil 860). Le
+petit chargeur ne change pas (`8dbc7e5a`), ni l'image (`e76867d8`).
+
+1544 tests passent sur PC, dont `tests/test_v1140.py` (nouveau) : les
+quatre places du récepteur et les joueurs 2 à 4 avec leurs voyants, trois
+manettes filaires, la limite de cinq liaisons par contrôleur, une souris
+(lente, sans molette), un hub et ce qui est derrière (débranché, rebranché,
+le hub retiré), la clé et le hub refusés derrière lui, la page Résolution,
+les zones cliquables de l'interface et le pointeur dessiné, les deux
+requêtes de la version 10. Le simulateur (`tests/usb_sim.py`) a désormais
+un hub et une souris, écrits d'après la norme USB 2.0.
+
+Ce que le PC ne dit pas : ton hub, ta souris et tes manettes sur la
+console ; et si le téléviseur suit le 1080p dès le démarrage.
+
+## Jalon M143, version V1.13.0 (le son HDMI après le 1080p, les disques de Mac) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026 : « ok pour le corectif mais
+ajoute ca aussi », sur trois limites : le tiroir, les disques de Mac (HFS),
+l'essai du lecteur par interruption (M128). Pour le tiroir, la seule source
+trouvée est le wiki Free60 (message 8B du contrôleur, sans explication) :
+l'utilisateur a choisi « Non, pas le tiroir ». Il reste au bouton de la
+console.
+
+**Le son HDMI après chaque nouvelle préparation de l'écran**
+(`hd_sound_again`, `kernel/main.c`) : juste après le passage en 1080p (avant
+que les 15 secondes ne comptent) et après le retour au 720p, la préparation
+du son HDMI du démarrage (les onze réglages de la puce HDMI, puis le message
+8D 01 01), comme libxenon lance toujours `xenon_sound_init` après
+`xenos_init`. Le journal le dit (« SON HDMI : PREPARE DE NOUVEAU APRES
+L'ECRAN »). Elle relit aussi la description du téléviseur : la page du 1080
+ne dit plus « PAS D'EDID » après le passage. La ligne périmée « MANQUE LES
+REGLAGES ... (AUCUNE SOURCE) » est remplacée.
+
+**Les disques de Mac** (`kernel/hfs.c`, nouveau) : HFS, HFS Plus, HFSX, un
+volume HFS Plus dans une enveloppe HFS ; au début du disque ou dans la
+première partition Apple_HFS d'une carte de partitions Apple. Écrit d'après
+les descriptions publiques d'Apple (Inside Macintosh: Files et Devices, la
+note technique TN1150). Essayé seulement quand le disque n'est ni ISO 9660
+ni UDF, avec la même commande `READ`. Les noms en Latin-1 (les accents de
+HFS Plus remis sur leur lettre, Mac OS Roman pour HFS) ; ce que le Finder
+cache n'est pas montré (un nom qui commence par un point, les dossiers
+privés de HFS Plus, le drapeau « invisible ») ; un fichier de 4 Go ou plus
+apparaît vide. La copie vers le disque dur et la mesure de la lecture
+marchent comme pour les autres disques.
+
+1523 tests passent sur PC, dont `tests/test_v1130.py` (nouveau, avec
+`tests/hfs_image.py`) : douze sortes de volumes HFS Plus et HFSX (blocs de
+512 à 4096 octets, nœuds de 4 et 8 Ko, arbres à plusieurs étages, catalogue
+en morceaux, fichiers en douze morceaux, enveloppe, carte Apple à 512 et
+2048 octets, entrées à 512 octets d'écart), huit de HFS (blocs de 1536
+octets décalés des secteurs, fichiers sans fil retrouvés), les noms, ce qui
+est caché, la lecture par paquets jamais à cheval sur deux morceaux, la
+page du disque ; 240 disques abîmés au hasard sans lecture hors du disque
+ni au-delà d'un tampon ; et **cinq règles retirées une à une, chacune
+vue** (`FAULTS`). Le petit chargeur ne change pas (`8dbc7e5a`). Réserve
+du noyau : 875 Kio.
+
+Ce que le PC ne dit pas : si le DVD de l'utilisateur est un HFS, un HFS
+Plus ou autre chose (V1.8.0 l'a seulement nommé), et si le son du 1080p
+revient sans la première note hachée.
+
+**V1.13.0 sur la console (6 décembre 2026)** :
+
+- **le son du 1080p** : « SON HDMI : PREPARE DE NOUVEAU APRES L'ECRAN »,
+  « FAIT, CODE 0 », onze réglages, aucun raté ; « son fonctionne tout de
+  suite en 1080 », dit l'utilisateur. La page du 1080 relit le téléviseur
+  (plus de « PAS D'EDID »).
+- **le DVD de Mac est lu** : « DISQUE : MAC, HFS+, CARTE APPLE, DEBUT 4 »,
+  « BLOC 4096, NOEUD 8192, FICHIERS 5349, DOSSIERS 125 » ; 45 secteurs en
+  38 lectures pour le monter, deux redemandées pendant que le disque
+  prenait sa vitesse. « les noms et dossiers OK », dit l'utilisateur.
+- **M128, le lecteur par interruption, essayé pour la première fois** :
+  réussi. 9 commandes, 9 réussies, 9 paquets, 17 interruptions (1 pour
+  INQUIRY, 2 pour chaque lecture), état `50` ; la ligne 1 valait
+  `01C00489` avant, reliée `00800189`. La table des appareils de V1.9.0
+  avait déjà relié le lecteur : 34 interruptions pendant la lecture du DVD.
+- **la première note de l'essai du son est hachée, en 720p aussi** : ce
+  n'est donc pas le 1080p. Cause probable : les notes ne sont préparées que
+  32 ms à l'avance, et l'appui qui les lance change aussi la page (une
+  image plus longue à dessiner). L'utilisateur : « c'est pas grave car si
+  je lis un wav ca ne le fait pas » : laissé tel quel.
+
+## Jalon M142, version V1.12.0 (l'essai du 1080p, retour tout seul au 720p) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026 : « Oui, écris l'essai », après
+le relevé de V1.11.0 (le tableau de bord de sa console en 1080p).
+
+**Le 1080p à la façon de libxenon, avec les nombres de la console**
+(`xo_xenos_hd`, `kernel/xenos_init.c`, hors du texte de libxenon) : les
+étapes de `xenos_init` de libxenon, son texte inchangé, mais avec un mode
+fait du relevé : 2200×1125 en tout, 1920×1080 montrés, progressif, l'image
+toujours en 1280×720 ; la table HDMI 720p de libxenon pour la puce vidéo,
+avec les six valeurs que le tableau de bord a autrement (le balayage
+numérique `12` à `15`, l'horloge `D0`, `D1`) ; puis les seize registres de
+la puce graphique que le mode de libxenon laisse autrement que le tableau de
+bord (le redimensionneur qui agrandit l'image de 3/2, et huit registres de
+synchronisation). L'adresse de l'image et ses couleurs restent celles de
+XenonOS. Refusé sur une autre carte ou un autre câble (les nombres sont
+ceux de cette console), avant toute écriture.
+
+**L'essai** : Réglages › Atelier › « Le 1080 », A, puis A sur la question
+« Essayer le 1080p ? » ; jamais au démarrage, jamais par un appui venu du
+PC, jamais avec un programme ouvert. Puis une page « Garder ce mode ? » :
+seul A de la vraie manette dans les 15 secondes le garde (jusqu'à
+l'extinction : le démarrage suivant est en 720p) ; B, ou rien, et le 720p
+de libxenon revient tout seul (la préparation de l'écran déjà essayée sur la
+console), même si l'écran reste noir. Le journal dit chaque étape (« 1080P :
+... »). L'interface dessinée par la puce est reprise ensuite depuis le menu
+principal, et le retour de balayage par interruption relié à nouveau.
+
+Correction : la ligne de résumé du relevé lit la hauteur totale à `6010`
+(là où libxenon l'écrit) ; elle disait « TOTAL 2200X1 ».
+
+1499 tests passent sur PC, dont `tests/test_v1120.py` (nouveau) : contre le
+modèle de la carte, **les 85 registres relevés finissent tels que le
+tableau de bord les avait**, sauf l'adresse de l'image, ses couleurs, un
+bit d'état et le `06AC` de libxenon ; les écritures sont celles du 720p de
+libxenon plus les seize valeurs du tableau de bord ; une Corona, un autre
+câble, une vieille puce vidéo ou un contrôleur muet : refusés sans rien
+écrire ; et, par la forme et les pages, la question, les 15 secondes, le A
+de la seule manette et le retour au 720p. Le petit chargeur ne change pas
+(`8dbc7e5a`).
+
+Ce que le PC ne dit pas : que le téléviseur affiche ce 1080p (le retour au
+720p est là pour ça), et que le son HDMI suive (son horloge dépend de celle
+de l'image : il peut se taire en 1080p).
+
+**V1.12.0 sur la console (6 décembre 2026)** : le relevé dit « TOTAL
+2200X1125 » ; le 1080p passe (« CODE 0, 510 ECRITURES, 26 MESSAGES, RATES
+0 ») et l'utilisateur l'a gardé par A : « images ok mais pas de son ». Le
+son revient avec « Son sans XeLL (essai) » (« SON HDMI : FAIT, CODE 0 ») :
+la préparation de l'écran efface les réglages du son de la puce HDMI, et
+XenonOS ne les refaisait pas (corrigé en V1.13.0). La première note de
+l'essai du son est hachée. Six registres relevés ont d'autres valeurs que
+dans le relevé de V1.11.0 (`6024`, `6054`, `6058`, `6060`, `6064`,
+`6068`) : le tableau de bord les choisit à chaque démarrage, et le 1080p
+est passé avec les anciennes.
+
+## Jalon M141, version V1.11.0 (le relevé du 1080, et une piste pour le son) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026, après les recherches (aucune
+source publique complète pour le 1080 : la page « Modesetting » de Free60
+n'a que des valeurs incohérentes de la puce graphique et aucune de la puce
+vidéo ; libxenon s'arrête à 720 lignes) : « oui on fait ça », et « cette
+solution pourrait nous donner aussi des pistes pour le son ? ».
+
+**Le relevé du 1080** (la méthode de l'outil Dumpana de Free60) : quand le
+petit chargeur trouve un écran qui n'est pas celui de libxenon (celui du
+tableau de bord de Microsoft, tel que la console nous arrive), il **lit**
+d'abord, avant de rien régler :
+
+- les 98 registres de la puce vidéo (ANA) que libxenon écrit ou lit, par la
+  lecture de libxenon (`xenon_smc_ana_read`, le pont I2C du gestionnaire
+  d'alimentation) ;
+- les 85 registres de la puce graphique que le réglage d'un mode de
+  libxenon écrit (`xenos_set_mode` et ses deux phases).
+
+Rien n'est écrit dans l'une ou l'autre puce. Le relevé est laissé en
+mémoire à `010F0000`, scellé par une somme ; le noyau le prend tout de
+suite au démarrage (refusé s'il est abîmé), efface sa marque, et l'écrit
+dans le journal (« RELEVE DU DEPART : IMAGE ..., VUE ..., TOTAL ... », puis
+« RELEVE ANA ... » et « RELEVE ECRAN ... »). La page du 1080 de l'Atelier
+le dit aussi et le réécrit dans le journal à chaque fois. Si le tableau de
+bord est réglé en 1080p, on aura ainsi les vrais réglages du 1080 de cette
+console ; une étape suivante, sur décision, pourra s'en servir.
+
+Le petit chargeur change donc pour la première fois depuis M123 :
+`8dbc7e5a` (au lieu de `322c6aa4`), 47 562 octets compressés dans l'image
+de 256 Kio ; l'image pour FreeMyXe (`build/xell-xenonos.bin`, `e76867d8`)
+est refaite avec le même premier étage de XeLL, vérifié.
+
+**La piste du son** : au démarrage, avant que XenonOS ne règle le son, le
+noyau lit les mots du contrôleur du son que libxenon ou Linux lisent
+(`EA001600` + 0, 4, 8, 14, 18) et la ligne 12 du pont (celle du son),
+tels que la console arrive (« SON AU DEPART : ... »). libxenon écrit
+`1D08001C` dans le mot 8 et Linux `1C08001C` : si le système de Microsoft y
+laisse un bit que ni l'un ni l'autre n'utilise, ce sera une piste pour
+l'interruption du son. Rien n'est écrit.
+
+1490 tests passent sur PC, dont `tests/test_v1110.py` (nouveau) : le relevé
+contre le modèle de la carte (tout est lu, rien n'est écrit, les questions
+à la puce vidéo sont celles de libxenon), un gestionnaire muet, 600
+relevés abîmés ou au hasard refusés par le noyau, les places tirées du code
+de libxenon lui-même, et les mots du son lus sans rien écrire.
+
+Ce que le PC ne dit pas : ce que le tableau de bord laisse vraiment, et si
+les lectures de la puce vidéo répondent toutes sur la console.
+
+**V1.11.0 sur la console (le 6 décembre 2026, 1 h 24, sur la clé
+941B-222B, le tableau de bord réglé en 1080p)** : le nouveau petit chargeur
+démarre XenonOS comme avant ; le relevé est complet (98 lectures de la puce
+vidéo, aucune ratée). Ce que le tableau de bord laisse :
+
+- la puce graphique balaie un écran **1920×1080 progressif** : total
+  2200×1125 (`6000` = `897`, `6010` = `464`), zone active 1920 colonnes
+  (`6004` = `00BF083F`) et 1080 lignes (`6014` = `00290461`), les mêmes
+  nombres que la norme CEA du 1080p à 60 Hz ;
+- son image reste en **1280×720** (`6134` = `500`, `6138` = `2D0`, vue
+  `6584` = `050002D0`), agrandie par le redimensionneur de la puce
+  (`6590` = 1, rapport `65B4` = `65C4` = `00AAAAA0`, soit 2/3) ;
+- la puce vidéo ne diffère du réglage HDMI 720p de libxenon que par **sept
+  registres** : `00` = `2C1` (au lieu de `C1`), `12` = `F852D750`,
+  `13` = `60780898`, `14` = `0006D02D`, `15` = `52020465` (le balayage
+  numérique) et `D0` = `559D5`, `D1` = `259D5` (l'horloge, 148,5 MHz au lieu
+  de 74,25).
+
+**Le son au départ** : le mot de commande vaut `1D08001C`, exactement la
+valeur de libxenon (pas un bit de plus) ; les deux sorties tournent ; et la
+ligne 12 du pont porte les bits « une demande attend » (`01C01091`) : le
+contrôleur du son **lève bien une demande**, avec les réglages de libxenon.
+Ce qui l'efface reste à trouver.
+
+## Jalon M140, version V1.10.0 (la mémoire du haut, et les essais du 1080) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026 : « on continue avec ces 2
+points » (les 64 Mo du haut surveillés seulement ; 720p seulement, pas de
+1080p), puis, après les recherches, « on fait la mémoire, et écris déjà
+dans l'os une batterie de test pour la 1080 ».
+
+**La mémoire** : le distributeur prend aussi les **32 Mo juste sous
+l'écran** (`1C000000` à `1E000000`), qu'aucune séance n'a jamais vus
+changer depuis M126 : il passe de 418 à **450 Mo** ; l'essai de la mémoire
+va aussi loin ; les programmes peuvent y emprunter (leurs pages le
+montrent). Les 32 Mo à partir de l'écran restent regardés seulement. Pour
+faire de la place dans le noyau, la liste des ordres de dessin de
+l'interface (64 Kio) est empruntée au distributeur au départ de
+l'interface : la réserve du noyau remonte à 916 Kio (861 avec V1.9.1).
+
+**Le 1080 : une batterie d'essais qui ne change jamais l'écran**
+(Réglages › Atelier › « Le 1080 (essais, l'écran ne change pas) ») :
+
+- **le téléviseur** : la description (EDID) que libxenon lit à chaque
+  démarrage pour le son HDMI, lue par `kernel/edid.c` d'après les normes
+  publiques VESA et CEA-861 : le mode préféré, le 1080p à 60, 50 ou 24 Hz,
+  le 1080i, le 720p, l'horloge la plus haute ; jamais le fabricant, le
+  modèle ni le numéro de série ;
+- **la mémoire** : une image 1080 à l'adresse de l'écran prend 8 Mo, dont
+  5 au-dessus de l'image d'aujourd'hui : jamais changés depuis l'allumage ?
+- **le processeur** : le fond animé dessiné par un fil en 1280×720, en
+  1920×1080 et en 960×540 (ce que la puce agrandirait), chronométré, dans
+  un morceau du distributeur rendu aussitôt ;
+- **la puce** : une image 1080 tient dans ses 10 Mo de mémoire interne ;
+- **ce qui manque** : les réglages de l'écran en 1080, qu'aucune source ne
+  donne (libxenon s'arrête à 720 lignes, XeLL aussi, Linux garde le mode
+  qu'il trouve). La batterie ne les écrit jamais.
+
+Le petit chargeur garde son code : identique (`322c6aa4`).
+
+1480 tests passent sur PC, dont `tests/test_v1100.py` (nouveau) : un
+téléviseur Full HD, un écran de 720 lignes, un moniteur qui dit le 1080 par
+ses seuls réglages, des descriptions abîmées (trop courte, pas un EDID,
+somme fausse, version 2, extension abîmée, blocs qui débordent) et 3 000
+descriptions au hasard ; l'EDID lu par la vraie préparation du son HDMI est
+celui que la batterie lit ; et, par la forme, que la batterie n'écrit dans
+aucun appareil. Le lanceur de tests en parallèle garde l'ordre des noms
+dans chaque processus (des tests en dépendent, comme dans la suite
+entière) : 91 s.
+
+Ce que le PC ne dit pas : ce que dit le vrai téléviseur, les vrais temps de
+dessin, et que les 32 Mo prêtés restent sans autre usage sur la console.
+
+**V1.10.0 sur la console (le 6 décembre 2026, 0 h 58)** : démarrage sans
+erreur, « TEST MEMOIRE OK » avec les 32 Mo de plus, la zone « A
+DISTRIBUER » de `1C200000` octets (450 Mo), charge au repos 3 à 5 %. Le haut
+regardé : 28 Mo, aucun changé. La batterie du 1080 : **le téléviseur
+préfère 1920×1080 à 60 Hz** (horloge jusqu'à 220 MHz) et accepte le 1080p à
+60 et 50 Hz et le 720p (pas le 1080i ni le 1080p à 24 Hz d'après sa
+description) ; une image 1080 prendrait 8 Mo, dont 4 au-dessus de celle
+d'aujourd'hui, jamais changés ; le fond animé par un seul fil : 31 ms en
+720, 71 ms en 1080, 17 ms en demi-1080 (ce que la puce agrandit) ; la puce
+tient l'image. Il ne manque que les réglages de l'écran en 1080.
+
+## Jalon M139, version V1.9.1 (l'USB ordinaire qui interrompt, et ce que dit l'écran) : tests PC
+
+Demandé par l'utilisateur le 6 décembre 2026 : « Oui, cherche » (pourquoi
+l'USB ordinaire et l'écran restent muets), puis « ok pour tout ».
+
+**V1.9.0 sur la console (le 5 décembre 2026, 23 h 51)** : démarrage sans
+erreur ; l'interface toujours dessinée par la puce ; charge au repos 3 à 4 %.
+Les vecteurs sont exacts : remplir passe de 1 960 à 2 218 Mo/s (gardés),
+copier de 535 à 552 Mo/s seulement (la copie reste en 64 bits). Six
+appareils reliés ; en deux minutes, la clé rapide a interrompu 8 fois et le
+lecteur 2 fois (ça marche) ; le réseau câblé 0 (câble débranché, la
+console était en Wi-Fi) ; **l'USB ordinaire 0 fois**, et **l'écran 0 fois
+en un dixième de seconde** : rendu tout seul, comme prévu. Le fil 0 s'est
+reposé environ 340 fois par seconde, un repos sur dix écourté par une
+interruption. Aucun garde-fou déclenché.
+
+**La cause pour l'USB ordinaire**, trouvée dans le code de XenonOS : chaque
+transfert portait « ne jamais interrompre » (le délai d'interruption à 7,
+`TD_FRESH` dans `kernel/usb.c`) ; le contrôleur n'avait donc jamais rien à
+dire. libxenon y met 1 (`drivers/usb/ohci.c`) : c'est la valeur du noyau
+désormais ; le petit chargeur garde 7, son code reste identique
+(`322c6aa4`).
+
+**L'écran** : Linux 7.3 montre que l'interruption de la puce arrive (il la
+fait taire quand elle déborde), sans dire vers quel fil ; et ses pilotes
+rallument l'interruption PCI de leurs appareils. Rien n'est écrit de
+nouveau : pendant le dixième de seconde de la vérification, le noyau lit
+chaque milliseconde le registre `0x6534` entier (bit 0 : un retour a eu
+lieu ; bit 16 : son interruption est levée ; bit 12 : dans le retour), et
+une fois le mot de commande et d'état PCI de la puce (`0xD0010004`) ; le
+journal le dit (« APPAREILS : ECRAN, AVANT ..., BIT0 ..., BIT16 ...,
+RETOUR ... SUR ..., PCI ... »). De même, en lecture seule, le mot PCI des
+deux contrôleurs USB ordinaires à leur liaison (« RELIE, PCI ... ») : le
+bit `0x400` y dirait « interruption coupée ».
+
+**Le son** : aucune source ne dit comment son contrôleur interrompt (le
+pilote de Linux lui-même n'en reçoit pas) ; il reste interrogé.
+
+1468 tests passent sur PC, dont `tests/test_v191.py` (nouveau) : le
+délai de libxenon dans le noyau et l'ancien dans le chargeur, un seul
+endroit qui fabrique les transferts, le registre de l'écran lu en entier
+sans écriture, et, par la forme, les lectures de la vérification et les
+seuls mots PCI annoncés. La réserve du noyau est à 861 Kio (seuil 860).
+
+Ce que le PC ne dit pas : que le vrai contrôleur USB ordinaire interrompt
+maintenant (le journal comptera « U0 » et « U1 »), et ce que la puce montre.
+
+**V1.9.1 sur la console (le 6 décembre 2026, 0 h 19)** : démarrage sans
+erreur, charge au repos 3 à 4 %, une image ouverte, un son WAV joué sans
+retard. **L'USB ordinaire interrompt** : 691 fois en une minute sur l'USB 1
+(celui du Wi-Fi et du récepteur des manettes) ; l'USB 0 n'en a pas dit
+(seul le clavier y est branché, et il ne parle que quand on tape). Le mot
+PCI des deux contrôleurs ordinaires vaut `02800156` : interruption
+permise (le bit `0x400` est à 0). Le fil 0 : 35 498 repos en une minute,
+3 708 écourtés (deux fois plus qu'avec V1.9.0). Remplir par les vecteurs :
+1 982 puis 2 357 Mo/s (+19 %). Aucun garde-fou déclenché.
+
+**L'écran** : « AVANT 00010001, BIT0 85 BIT16 85 RETOUR 4 SUR 100, PCI
+00100002 ». La puce lève bien son drapeau d'interruption (bit 16) à chaque
+retour, et l'acquittement l'efface (le drapeau revient au retour suivant) ;
+son mot PCI dit l'interruption permise et aucune en attente. Le signal ne
+va donc pas de la puce au processeur : la route manque, et aucune source ne
+la décrit (Linux ne fait que la faire taire). L'écran reste comme avant :
+les images se calent en lisant `0x6534`, ce qui marche.
+
+## Jalon M138, version V1.9.0 (le processeur au complet : les appareils par interruption, le calcul vectoriel) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : « on termine le CPU en
+1 fois », sur la ligne du point du matériel « l'USB, le réseau, le son et
+l'écran sont encore surveillés en boucle ; le calcul vectoriel n'est pas
+utilisé », puis, après le plan et les sources trouvées, « Oui, fais tout ».
+Et : « non on enlèvera le bouton start pour ouvrir ».
+
+**V1.8.0 sur la console (le 5 décembre 2026)** : la vérification de la
+puce au démarrage réussie (« VERIFICATION BONNE, DEMI-POINT 1 », l'interface
+dessinée par la puce : « OUI ») ; le dessin passe de 15 ms à 3 à 5 ms au
+repos, la charge de 19 % à 3 à 6 % ; « c'est fluide », dit l'utilisateur.
+Deux pistes d'un CD copiées d'un coup (« COPIE FAITE, 2 SUR 2 », 65 Mo en
+77 s). Le second DVD est nommé : « FORMAT HFS (MAC) ». Le lecteur de cette
+console **refuse** START STOP UNIT (refus 05/81/00) : le bouton du tiroir
+est retiré en V1.9.0.
+
+**Les appareils par interruption** (`kernel/main.c`, tableau
+`device_kinds`, et `kernel/irq.c`), à la suite du gestionnaire
+d'alimentation et du disque dur ([EXCEPTIONS.md](EXCEPTIONS.md), étape 8 des
+appareils suivants) :
+
+- le lecteur (ligne 1, numéro `0x24`), les quatre contrôleurs USB (lignes 4
+  à 7 : USB 0 lent et rapide, USB 1 lent et rapide) et le réseau câblé
+  (ligne 10, `0x4C`) : chaque ligne n'est reliée au fil 0 (la valeur de
+  Linux) que si elle porte celle que XeLL y laisse (M74) ; la demande
+  laissée levée est d'abord effacée ; puis l'appareil est autorisé à
+  interrompre, avec les valeurs des normes publiques (OHCI : `80000012`,
+  EHCI : `33`, sans le changement des prises) et de Linux pour le réseau
+  (`00010054`, le pilote `xenon_net`) ;
+- l'écran : son retour de balayage (numéro `0x58`, sans ligne du pont),
+  autorisé dans la puce (`0x6540` à 1, acquitté par `0x10` dans `0x6534`,
+  les registres R5xx publics tels que le pilote radeon de Linux les
+  emploie) ; vérifié un dixième de seconde : entre 3 et 12 retours doivent
+  venir, sinon il est rendu aussitôt ;
+- l'interruption ne fait que compter ; chaque tour du fil 0 efface ce que
+  chaque appareil a demandé avant de rouvrir le niveau ; plus que sa part
+  par seconde (200 pour l'écran, 2 000 pour le lecteur, 4 000 pour les
+  autres), ou pour le lecteur plus de 16 demandes par paquet (et 20 de
+  marge) : l'appareil est rendu (interdit dans l'appareil, sa ligne remise
+  à sa valeur exacte) ;
+- le fil 0 se repose jusqu'à la prochaine interruption (une milliseconde
+  au plus, le rythme de la manette), au lieu de quelques microsecondes ;
+  les images se calent sur l'interruption de l'écran ;
+- **le son reste interrogé** : le pilote de Linux lui-même n'en reçoit
+  jamais (« give me an interrupt, please! ») ; aucune source ne dit
+  comment ;
+- Réglages › Avancé › « Interruptions des appareils » (oui par défaut)
+  les rend tous ou les relie à nouveau ; gardé dans `REGLAGES.SAV`,
+  version 4 (onze octets) ; jamais par un appui venu du PC.
+
+**Le calcul vectoriel** (`arch/powerpc/vmx.S`) : copies et remplissages par
+16 octets avec l'unité vectorielle, par blocs de 128 octets ; un fil dont
+l'unité n'est pas allumée prend la voie 64 bits. Au démarrage, une fois la
+voie 64 bits trouvée exacte : la même vérification pour les vecteurs, puis
+4 Mo copiés et remplis par les deux voies, six fois chacune ; les vecteurs
+ne sont gardés que là où ils gagnent 5 % sans jamais perdre plus de 2 %.
+Le dessin en profite par les copies et les effacements de l'image.
+
+**Le tiroir** : le bouton START de la page du disque et son paquet (START
+STOP UNIT) sont retirés ; les noms des disques restent.
+
+**Les tests plus rapides** : `scripts/tests_paralleles.py` lance la suite
+sur plusieurs processus, chacun dans sa propre copie du projet (hors du
+projet) : moins de 2 minutes (113 s, 8 processus) au lieu d'environ six minutes.
+
+Le petit chargeur garde son code : identique (`322c6aa4`). La réserve du noyau passe à
+865 Kio (le seuil de l'essai reste à 860 : la prochaine addition devra faire de la place).
+
+1462 tests passent sur PC, dont `tests/test_v190.py` (nouveau,
+33 tests) : chaque numéro compté pendant qu'il est servi et masqué après,
+les autres jamais servis ; les écritures exactes de chaque appareil
+(autoriser, effacer, interdire) sur les appareils simulés ; `vmx.S` suivi
+instruction par instruction (copie, remplissage, la pile du remplissage
+où qu'elle soit, la voie 64 bits sans vecteurs) ; toutes les tailles et
+tous les départs par les vecteurs ; le repos du fil 0 ; le réglage ; et,
+par la forme, l'ordre de la liaison et du retour, les garde-fous, le
+service, l'image calée sur l'écran et la disparition du tiroir.
+
+Ce que le PC ne dit pas : que chaque appareil lève son interruption tel que
+XeLL le laisse, que les registres l'effacent comme les normes le disent,
+que l'écran envoie bien `0x58` au fil 0 (la vérification d'un dixième de
+seconde le dira dans le journal, « APPAREILS : ECRAN, VERIFIE ... »), ce
+que le repos fait gagner, et si les vecteurs vont plus vite que la voie
+64 bits sur la vraie console (le journal : « COPIES : VECTEURS ... »).
+
+## Jalon M137, version V1.8.0 (la puce dessine l'interface, et les fichiers) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : « on va intégrer le GPU pour
+que l'OS l'utilise partout où c'est possible », puis, après le plan, « ok
+pour tout mais ajoute tout ça en même temps » : la création de dossiers sur
+le disque dur, un curseur dans le nom qu'on renomme, plusieurs fichiers
+copiés d'un coup, une piste dont le nom est déjà pris, tout un CD audio
+copié, et un bouton pour le tiroir ; plus la reconnaissance des DVD qui ne
+sont ni ISO 9660 ni UDF.
+
+**V1.7.0 sur la console (21 h 25 à 21 h 30)** : la clé est passée en haute
+vitesse au démarrage à l'avant **et** le Wi-Fi s'est connecté (« WIFI :
+RECONNECTE, ADRESSE 192.168.0.x ») : la correction de V1.7.0 tient. Une
+sauvegarde complète en 26 s (environ 2 min avec V1.5.4), le journal reçu
+par le Wi-Fi d'un bout à l'autre, sans « LIAISON PERDUE » : la première
+sauvegarde où le Wi-Fi tient. Le second DVD de l'utilisateur : lu sans
+erreur, mais ni ISO 9660 ni UDF (« NON LU, CODE 302 ») ; son secteur 16 ne
+porte aucune des deux marques.
+
+**La puce pour l'interface** (`chip_ui_*` dans `kernel/main.c`, deux
+fonctions de plus dans `kernel/xe_draw.c`, un calque dans `kernel/paint.c`) :
+
+- mise en route à chaque démarrage (l'accord exprès de l'utilisateur),
+  une fois que le reste a eu son tour et que les réglages sont lus ;
+- une vérification d'abord : un fond d'une couleur, trois points du calque
+  et un carré à moitié transparent, dessinés par la puce dans l'image
+  cachée et relus, sans puis avec un demi-point de décalage ; l'interface
+  n'est à la puce que si les points reviennent justes (à 3 près) ;
+- à chaque image : le fond animé calculé par le processeur en demi-taille
+  (quatre fois moins de points), agrandi et lissé par la puce ; la face
+  (cartes, textes, barre du haut) dessinée par le processeur sur un calque
+  transparent **seulement quand elle change**, posée par la puce
+  par-dessus ; l'image finie écrite par la puce dans l'image affichée, au
+  retour de balayage : le processeur ne la recopie plus ;
+- tout refus de la puce, un programme en 3D, un essai de l'Atelier : le
+  processeur redessine comme avant, et la puce est reprise ensuite depuis
+  le menu principal ; Réglages › Avancé › « Dessin par la puce » l'arrête
+  ou la remet (gardé dans REGLAGES.SAV, version 3).
+
+**Les fichiers et le lecteur** :
+
+- RB marque un fichier, LB tous ceux du dossier (ou aucun) ; Y copie les
+  fichiers marqués, chacun dans le dossier de son genre ou dans celui
+  choisi par X ; un nom déjà pris devient « nom (2) » (jusqu'à 99), rien
+  n'est jamais remplacé ; B arrête le fichier en cours (rendu) et la suite ;
+- sur un CD audio, X copie tout le CD dans un nouveau dossier « CD 01 »
+  (« CD 02 » s'il existe, et ainsi de suite) de MUSIQUE ;
+- BACK dans XENONOS sur le disque dur : un nouveau dossier, nommé au
+  clavier, après sa confirmation ;
+- le clavier a un curseur : LB et RB le déplacent, on tape et on efface
+  là où il est (le Wi-Fi et le renommage en profitent) ;
+- START sur la page du disque ouvre ou ferme le tiroir (START STOP UNIT,
+  la norme publique : un paquet nouveau, la décision de l'utilisateur) ;
+- un disque ni ISO 9660 ni UDF est nommé : jeu Xbox (« MICROSOFT*XBOX*MEDIA »
+  au secteur 32, jamais lu plus loin), disque de Mac (HFS), sinon les huit
+  premiers octets de son secteur 16 dans le journal.
+
+Le petit chargeur garde son code : identique (`322c6aa4`).
+
+1432 tests passent sur PC, dont `tests/test_v180.py` (nouveau) : le
+marquage, trois fichiers copiés puis recopiés sous « (2) », B qui arrête,
+tout un CD dans « CD 01 » puis « CD 02 », la piste dont le nom est pris, un
+nouveau dossier et son nom déjà pris, le curseur, les disques nommés, le
+tiroir dans les deux sens et son refus, le calque (une forme après l'autre
+sur un calque puis posée = dessinée directement, à 4 niveaux près sur 3 000
+essais), les nombres de la puce, et, par la forme, la mise en route, la
+vérification et le retour au processeur. La réserve du noyau passe à
+874 Kio (le seuil de l'essai à 860).
+
+Ce que le PC ne dit pas : que la vraie puce lisse le fond agrandi, pose le
+calque au point près (la vérification au démarrage le dira dans le
+journal), qu'elle tient à chaque image, et ce qu'on y gagne ; que le
+lecteur accepte START STOP UNIT ; et ce qu'est le second DVD (le journal le
+dira).
+
+## Jalon M136, version V1.7.0 (le Wi-Fi avec la clé rapide, et les DVD UDF) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : « Les deux d'un coup ».
+
+**V1.6.0 sur la console (20 h 37)** : la clé est bien passée en haute
+vitesse au démarrage, à l'avant, à côté du module Wi-Fi et du récepteur
+des manettes (« CLE RAPIDE AU DEMARRAGE AVEC SES VOISINS 3 », « CLE USB :
+HAUTE VITESSE »), mais plus aucun message n'arrivait au module : « MODULE
+WIFI : ECHEC ENVOI 00000001 » (délai dépassé), « WIFI : ECHEC 1 A L'ETAPE
+0 ». Le câble a pris le relais (192.168.0.x).
+
+**La cause** : le Wi-Fi s'accrochait derrière la clé dans la liste du
+contrôleur lent, alors que la clé était passée sur le contrôleur rapide ;
+cette liste n'était donc jamais remise en marche, et le module n'entendait
+plus rien. Reproduit sur PC à l'identique (envoi en délai dépassé, rien
+reçu par le module, liste éteinte). M43B avait réussi avec la clé à
+l'arrière, où le Wi-Fi n'est pas sur le même contrôleur ; et l'essai PC
+des prises de l'avant vérifiait que le Wi-Fi s'ouvrait, pas qu'un message
+lui parvenait.
+
+**La correction** : la clé ne compte dans la liste du contrôleur lent que
+tant qu'elle n'est pas passée en haute vitesse (`KEY_ON_LIST`,
+`kernel/usb.c`). Le petit chargeur garde son code : identique
+(`322c6aa4`).
+
+**Les DVD de données de l'utilisateur (20 h 39 à 20 h 44)** : le premier
+est lu (ISO 9660, 1 136 448 secteurs, sans Joliet : ses noms longs
+s'affichent en majuscules, comme le disque les porte) ; le second est lu
+sans erreur par le lecteur, mais n'a pas de volume ISO 9660 (« DISQUE : NON
+LU, CODE 302 ») : sans doute un disque au seul format UDF.
+
+**Le lecteur UDF** (`kernel/udf.c`, nouveau) : essayé seulement quand le
+disque n'a pas de volume ISO 9660 (un disque des deux formats reste lu
+comme avant). La même commande `READ`, plus la liste des pistes
+(`READ TOC`, déjà employée pour les CD audio) pour connaître le dernier
+secteur. UDF 1.02 à 2.60 : partitions simples, virtuelles (disques gravés
+en plusieurs fois, avec leur table à la fin), « sparable » (disques
+réinscriptibles), de métadonnées (UDF 2.50). Le journal dit ce qui a été
+lu (« DISQUE : UDF 2.01, SECTEURS n, CARTES 0021 ») ou où la lecture s'est
+arrêtée (« ETAPE n, RECONNU xx, ANCRE n »). La ligne ISO 9660 dit
+désormais « JOLIET » ou « SANS JOLIET » au lieu de « NOMS LONGS » ou
+« NOMS COURTS », qui prêtait à confusion.
+
+1405 tests passent sur PC. `tests/udf_image.py` (nouveau) écrit des
+disques UDF d'après les normes, sans rien partager avec le lecteur du
+noyau ; `tests/test_udf.py` (nouveau) : chaque format avec chaque façon de
+ranger les fichiers (entrées simples ou étendues, descripteurs courts,
+longs ou étendus, données dans l'entrée, morceaux séparés ou non
+enregistrés, suite des descripteurs ailleurs, entrées indirectes), les
+noms (accents, 16 bits, trop longs), les dossiers par pages, l'ancre à
+d'autres places et la dernière session, des volumes et des fichiers abîmés
+(une erreur, jamais une lecture hors du disque ni au-delà d'une zone),
+six règles retirées une à une (`FAULTS`), et le passage par le lecteur et
+la page du disque. `tests/test_ehci.py` : un message parvient au module
+après le passage de la clé en haute vitesse, dans les deux ordres.
+
+La réserve du noyau passe de 945 à 922 Kio (le lecteur UDF) : le seuil de
+l'essai descend à 900 Kio, avec la prochaine place à regagner (la zone de
+64 Kio de la copie, à prendre au distributeur).
+
+Ce que le PC ne dit pas : que le second DVD est bien un disque UDF de ces
+formes-là (le journal le dira), et que le Wi-Fi tient enfin pendant une
+sauvegarde.
+
+## Jalon M135, version V1.6.0 (l'USB à 100 %, trois étapes) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : « non ça ne règle pas le
+problème à la source, il faut avoir le contrôle des ports USB à 100 % »,
+puis « fais 1, 2 et 3 d'un coup ». Avec V1.5.4, la sauvegarde a réussi
+mais le Wi-Fi est tombé (« LIAISON PERDUE (ENVOIS SANS REPONSE) ») et le
+module est resté sourd (« AUCUN RESEAU RETENU A PORTEE »).
+
+**La cause à la racine** : le module Wi-Fi rendait ses données au noyau
+par paquets de 64 octets, un seul paquet préparé à chaque tour du noyau ;
+et l'envoi et la réception partageaient une même ligne de mémoire, si bien
+que chaque envoi retirait la lecture en attente. Le noyau occupé ailleurs,
+le module ne pouvait plus rien rendre, se remplissait, refusait les envois
+et restait bloqué.
+
+1. **Le Wi-Fi par trames entières** : une lecture prend une trame
+   complète, le contrôleur rassemblant lui-même ses paquets ; un envoi part
+   d'un seul transfert, sur une ligne de mémoire à lui (plus aucune lecture
+   retirée) ; les deux tampons de trame sont la dernière page de la zone USB
+   (24 Ko au lieu de 20) ; et entre deux commandes de la clé, le noyau vide
+   le module au plus toutes les 10 ms.
+2. **La clé en haute vitesse au démarrage, même avec ses voisins** (le
+   module Wi-Fi et le récepteur des manettes, à l'avant), comme M43B le
+   faisait à la demande : le Wi-Fi n'est pas encore rejoint à ce moment-là.
+3. **Un module sourd remis en route** : après une perte, si aucun réseau
+   retenu n'est entendu, le module est remis en route une fois (comme son
+   essai), puis la reconnexion est retentée.
+
+Le petit chargeur garde son propre code (`XO_IN_LOADER`) : il est
+identique (`322c6aa4`), l'image de 256 Kio aussi.
+
+1372 tests passent sur PC. `tests/usb_sim.py` : le faux module Wi-Fi
+rend ses données paquet par paquet comme sur le bus, et le contrôleur
+simulé les rassemble en une trame ; un paquet vide termine une trame de
+paquets entiers. `tests/test_usb_full.py` (nouveau) : les trois étapes par
+la forme, et le chargeur. Tous les essais du Wi-Fi (connexion, clé de
+groupe, DHCP, sortie vers Internet) passent par le nouveau chemin.
+
+Ce que le PC ne dit pas : que le vrai module termine ses trames comme
+supposé (un paquet court, ou vide), que la clé rapide à l'avant ne gêne
+pas la manette au démarrage, et que la remise en route rend l'ouïe au
+module.
+
+## Jalon M134, version V1.5.4 (la vraie cause des 30 images par seconde, et le Wi-Fi après son essai) : tests PC
+
+**Console : réussi le 5 décembre 2026, 19 h 39, par l'utilisateur.** Au
+repos, au menu : « 150 IMAGES EN 10 S », « POURQUOI : DEMANDE 0,
+CHANGEMENT 0, MOUVEMENT 0, FOND 150 », **« CHARGE 19 % »** (38 à 50 %
+avant). Le Wi-Fi rejoint seul au démarrage.
+
+**V1.5.3 sur la console (5 décembre 2026, 19 h 18)** : démarrée, Wi-Fi
+reconnecté. La nouvelle ligne du journal a donné la cause des 30 images
+par seconde : « POURQUOI : DEMANDE 155 à 172, MOUVEMENT 135 à 215, FOND 0 »
+par tranche de 10 s. Le tour de l'USB demandait une image 20 fois par
+seconde (un reste de l'écran en texte), et chaque demande faisait croire à
+l'interface qu'elle bougeait. Puis « Wi-Fi barré » : le journal, rendu par
+le câble, montre « WIFI : DECONNECTE » suivi de l'essai du module Wi-Fi.
+Ce n'était pas une panne : cet essai (comme la recherche des réseaux)
+quitte le réseau exprès, et rien ne le rejoignait ensuite.
+
+Demandé par l'utilisateur : « Oui, écris V1.5.4 ». Corrigé :
+
+- le tour de l'USB et celui de l'horloge ne demandent plus d'image quand
+  l'interface est là : elle dessine d'elle-même ce qui change ;
+- après l'essai du module Wi-Fi ou la recherche des réseaux, le réseau
+  retenu est rejoint aussitôt, dès le retour au menu ou à la page Réseau
+  (la machinerie de M107, sans attendre).
+
+Ce que j'avais proposé de plus, « dire pourquoi le Wi-Fi est perdu »,
+existe déjà (« LIAISON PERDUE (ENVOIS SANS REPONSE / VOIE DE DONNEES / LA
+BOX A COUPE) », « LA BOX NE DONNE PLUS D'ADRESSE ») : aucune de ces lignes
+n'est apparue ce soir-là.
+
+1 365 tests passent sur PC (1 363 avant ; `tests/test_reading_pace.py` : le tour de
+l'USB sans image, le Wi-Fi rejoint après l'essai ou la recherche).
+
+## Jalon M133, version V1.5.3 (l'USB partagé pendant la sauvegarde, et les images de l'interface) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : « ok pour la 1.5.3, mais le
+souci de wifi vient des ports usb, il faut absolument les gérer à 100 % »,
+puis « Oui, écris V1.5.3 ».
+
+- `NAND.SAV` écrit et relu par 16 secteurs à la fois (WRITE (10) avec un
+  nombre de secteurs, toujours dans le fichier, jamais au-delà d'une grappe),
+  au lieu d'un : environ 16 fois moins de commandes sur le contrôleur que la
+  clé partage avec le Wi-Fi ;
+- le tour du noyau quatre fois par seconde pendant la copie (une fois toutes
+  les 16 pages de blocs jusque-là) ; un Wi-Fi perdu pendant la copie est
+  rejoint aussitôt après ;
+- le journal dit, toutes les 10 secondes, **pourquoi** l'interface a dessiné
+  ses images (« INTERFACE : POURQUOI : DEMANDE, CHANGEMENT, MOUVEMENT, FOND,
+  HORLOGE ») : V1.5.2 restait à 30 images par seconde au repos sans cause
+  connue.
+
+1 363 tests passent sur PC (1 360 avant). `tests/test_save.py` : 16 secteurs par une
+seule commande sur la clé simulée, refusé au-delà ; `tests/usb_sim.py`
+accepte ces écritures ; `tests/test_backup.py` : moins d'une commande pour
+quatre secteurs, et un défaut de plus (une suite qui déborde sur la grappe
+suivante) ; `tests/test_reading_pace.py` et `tests/test_wifiretry.py` : le
+tour du noyau pendant la copie, la reconnexion après.
+
+Ce que le PC ne dit pas : si le Wi-Fi tient vraiment pendant la sauvegarde,
+et ce qui garde l'interface à 30 images par seconde (le journal le dira).
+
+## Jalon M132, version V1.5.2 (la manette, la charge, et la NAND de la sauvegarde) : tests PC
+
+**Console : réussi le 5 décembre 2026, par l'utilisateur** (V1.5.2). La
+page : « écrites et relues ». Le journal, reçu après le retour du Wi-Fi :
+« SAUVEGARDE : CLES 0 (CLE DU LECTEUR : OUI), NAND 0, 32768 PAGES, 0
+MARQUEES » et « CONTROLEUR TROUVE 000231D4, PENDANT 00023010, REMIS COMME
+AVANT ». La charge au repos : 23 % (39 à 50 % avant). Défaut vu : le
+Wi-Fi tombe pendant la sauvegarde (la clé avant et le module Wi-Fi sont
+sur le même contrôleur USB) et ne revient qu'au menu.
+
+**V1.5.1 sur la console (5 décembre 2026, par l'utilisateur)** :
+
+- images du disque dur : lues en 2,6 s au lieu de 9 s (« un peu mieux ») ;
+  sons : premier bloc en 71 à 446 ms ; plus lents juste après un
+  démarrage (« après 2-3 min c'est mieux »), sans mesure de la cause ;
+- voyants : 1 en haut à gauche, 2 en haut à droite, 3 en bas à gauche,
+  4 en bas à droite ; le motif de Linux, 2 et 3 ; « comme la console »
+  ne change rien à l'œil ;
+- charge jamais sous 39 %, et « ça réagit pas tout le temps » : le journal
+  montre 30 images par seconde en permanence. Cause : chaque message de la
+  manette forçait une image (`publish`), donc l'écran se croyait toujours
+  en mouvement, et la manette était lue moins souvent ;
+- **la sauvegarde** : `CLES.SAV` écrit et relu (clé CPU, fusibles), la clé
+  du lecteur et la NAND refusées : le contrôleur avait ses interruptions
+  allumées (`000230D4`, code 9). Le garde-fou a joué son rôle.
+
+Demandé par l'utilisateur : « Oui, écris V1.5.2 ». Corrigé :
+
+- un message de la manette ne force plus d'image ; une page écrite de
+  nouveau en demande une (le compteur des pages entre dans ce que
+  l'interface surveille) ;
+- le registre de configuration du contrôleur de la NAND : la valeur de
+  libxenon pour le temps de la sauvegarde, puis la sienne, relue
+  ([SAUVEGARDE.md](SAUVEGARDE.md)).
+
+1 360 tests passent sur PC (1 356 avant). `tests/test_backup.py` : la vraie
+configuration de la console (`000230D4`) reçoit `00023010` puis
+`000230D4`, l'état effacé avant ; rien n'est écrit à un contrôleur déjà
+calme ; un contrôleur qui garde ses interruptions est laissé tranquille ;
+**dix-huit défauts volontaires** (quatre de plus : pas remis, écrit sans
+raison, une autre valeur que celle de libxenon, l'état pas effacé).
+`tests/test_reading_pace.py` : la manette ne force plus d'image.
+
+## Jalon M131, version V1.5.1 (une correction : ce que la console a montré) : tests PC
+
+**V1.5.0 sur la console (5 décembre 2026, par l'utilisateur)** : démarrée
+par la clé sans écran bleu ; tout ce qui est préparé au démarrage, le
+Wi-Fi, les réglages, la protection, le disque dur par interruption :
+bons. Mais :
+
+- **la sauvegarde s'est arrêtée** dès A (écran rouge : exception 300,
+  donnée `C8000000`, dans la lecture par la fenêtre de la NAND) : la table
+  des adresses du fil 0 n'a pas cette fenêtre. Rien n'a été écrit ;
+- les images et les sons du disque dur **très lents** : une image lue en
+  9 s, parce que la lecture redessinait l'écran après chaque morceau de
+  32 Ko (depuis V1.0.0) ;
+- les voyants : rouge et orange impossibles (la Slim n'a que du vert),
+  `F0` n'allume rien, le reste marche ;
+- « pourquoi le cpu est à 40-50 % sans rien faire ? » : le fond animé.
+
+Demandé par l'utilisateur : « Oui, écris V1.5.1 ». Corrigé :
+
+- le keyvault est lu par le contrôleur de la NAND (commande `02`, lecture
+  logique, comme libxenon ; accord de l'utilisateur), après les mêmes
+  refus que la NAND ; plus aucune lecture par la fenêtre ;
+- pendant la sauvegarde, l'écran rouge cache R0, R3, R4 et CTR ;
+- une image se lit en redessinant l'écran 4 fois par seconde, et de même
+  pendant sa préparation ; un son dit au journal quand il a commencé ;
+- le fond seul : 15 images par seconde au lieu de 30 ;
+- les voyants : « allumées » (`FF`), « éteintes », « seulement la 1 » à
+  « la 4 », sans rouge ni orange.
+
+1 356 tests passent sur PC (1 352 avant). `tests/test_backup.py` : la fausse console
+n'a plus de fenêtre (une lecture à `C8000000` est une faute), la lecture
+logique de l'en-tête et du keyvault (33 pages), les refus avant les clés
+(la clé du lecteur « NON LUE »), **quatorze défauts volontaires** (un de
+plus : les clés lues sans ces refus). `tests/test_reading_pace.py`
+(nouveau) : la lecture et la préparation d'une image, le fond seul, le
+début d'un son, l'écran rouge pendant la sauvegarde. `tests/test_leds.py`
+et `tests/test_menu.py` : la nouvelle liste des voyants.
+
+Le noyau garde **954 Ko** de réserve : sous l'ancien seuil des essais
+(960 Ko). Les sections de l'image sont alignées sur 4 Ko : quelques octets
+de plus coûtent une page entière. Les données qu'on pourrait déplacer sont
+pour l'essentiel les tables de XeLL reprises telles quelles : le seuil
+passe à 940 Ko, et la prochaine grosse étape devra faire de la place
+(grands tampons pris au distributeur, ou l'interface dessinée par la puce)
+plutôt que de le baisser encore.
+
+Ce que le PC ne dit pas : la vitesse retrouvée sur la vraie console, et la
+lecture logique du vrai contrôleur.
+
+## Jalon M130, version V1.5.0 (la sauvegarde des clés et de la NAND) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026, avec un écran
+d'avertissement et un garde-fou contre la lecture par le réseau
+([SAUVEGARDE.md](SAUVEGARDE.md)). Rien n'est écrit dans la console ; sur la
+clé USB, seulement `CLES.SAV` et `NAND.SAV`, copiés vides d'abord. Le
+chargeur et l'image de 256 Kio sont **identiques** à M124.
+
+1 352 tests passent sur PC (1 336 avant). Nouveaux ou changés :
+
+- `tests/test_backup.py` (nouveau) exécute le vrai `kernel/backup.c`, avec
+  les vrais `kernel/fat.c` et `kernel/crypto.c`, contre une console
+  simulée (douze lignes de fusibles, l'en-tête de la NAND, un keyvault
+  chiffré comme la console le fait, avec une clé du lecteur dedans, le
+  contrôleur de la NAND et 16 Mo bruts) et une clé USB FAT32 dont les
+  grappes sont dispersées. Vérifié : `CLES.SAV` contient exactement le
+  texte attendu, `NAND.SAV` la NAND octet pour octet, **rien d'autre ne
+  change sur la clé** ; le contrôleur ne reçoit que les commandes `03` et
+  `00`, jamais sa configuration ; rien du tout pour une eMMC, un
+  contrôleur qui interrompt ou une autre taille ; un fichier qui n'est pas
+  à nous, ou d'une autre taille, laissé tel quel ; une autre clé CPU laisse
+  la clé du lecteur dehors ; B arrête ; une page marquée est comptée et
+  copiée ; un contrôleur muet, une clé qui refuse d'écrire, une relecture
+  différente sont dits ; la mémoire de travail est effacée. **Treize
+  défauts volontaires**, tous vus. Par la forme : aucun secret vers le
+  journal ni l'écran, les refus avant toute lecture, le chargeur sans
+  rien de tout cela ;
+- `tests/test_menu.py` : Avancé › Sauvegarde, son avertissement, B, A ;
+  les deux pages illisibles depuis le PC ;
+- `tests/test_essai.py` : jamais A, et seulement B sur l'avertissement,
+  pour les essais à distance.
+
+Le noyau garde **962 Ko** de réserve : à 2 Ko du seuil des essais
+(960 Ko). Le prochain jalon devra faire de la place, ou l'utilisateur
+décider d'un autre seuil.
+
+**Console : pas encore essayé** (ni V1.0.0 à V1.4.0). Ce que le PC ne dit
+pas : la vraie NAND, le vrai keyvault, le vrai contrôleur, et le temps
+d'écriture sur la vraie clé.
+
+## Jalon M129, version V1.4.0 (Réglages › Avancé, les voyants en essai) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : un menu dans Réglages
+(« tweets sauf si ta une meilleure idée » : **Avancé**), « un réglage des
+led avant », puis « la Xbox slim a quatre led plus une centrale ». Deux
+messages au gestionnaire d'alimentation, ceux de libxenon : `99` (les
+quatre lumières) et `8C` (la lumière du milieu), seulement depuis la page
+Voyants ([ALIMENTATION.md](ALIMENTATION.md)). Le chargeur et l'image de 256
+Kio sont **identiques** à M124.
+
+1 336 tests passent sur PC (1 328 avant). Nouveaux ou changés :
+
+- `tests/test_leds.py` (nouveau) : les deux messages octet par octet
+  contre le contrôleur simulé (`99 00 00`, `99 01 F0`, `8C 01 00`,
+  `8C 03 00`...) ; rien d'écrit quand le contrôleur n'est pas prêt ; la
+  table de `kernel/main.c` dans l'ordre des lignes du menu ; « une par
+  une » finit par rendre les lumières à la console ; refusé pour un appui
+  venu du PC ; appelé seulement par l'action de la page ; toujours aucun
+  message de ventilateur, de tension ou de vitesse ;
+- `tests/test_menu.py` : Réglages › Avancé › Voyants, A donne la ligne,
+  B revient ; huit lignes dans Réglages ;
+- `tests/test_essai.py` : les essais à distance n'appuient jamais sur A
+  sur une ligne des voyants.
+
+Les deux nouvelles fonctions restent **hors du petit chargeur**, qui
+reprend `kernel/smc.c` : il est identique (`322c6aa4`), et l'image de
+256 Kio aussi.
+Le noyau garde 970 Ko de réserve (seuil des essais : 960 Ko).
+
+**Console : pas encore essayé** (ni V1.0.0 à V1.3.0). Ce que le PC ne dit
+pas : quelle lumière s'allume, et de quelle couleur.
+
+## Jalon M128, version V1.3.0 (le lecteur de disque par interruption, un essai) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : « Oui continue et on fera
+une batterie de test après », après l'annonce de l'écriture dans la ligne
+1 du pont ([EXCEPTIONS.md](EXCEPTIONS.md), étape 7 des appareils
+suivants). Écritures : la ligne 1 du pont reliée au fil 0 (`00800189`, la
+valeur de Linux) puis remise, et celles de l'essai du disque dur de M82
+(l'horloge à 0 puis comme XeLL la laisse, le niveau du fil 0 à `0x14`
+puis `0x7C`, `0x74` pour finir). Rien dans le lecteur. Le chargeur et
+l'image de 256 Kio sont **identiques** à M124.
+
+1 328 tests passent sur PC (1 311 avant). Nouveaux ou changés :
+
+- `tests/test_discirq.py` (nouveau) exécute les vraies fonctions
+  (`disc_trial`, `xo_interrupt`, `kernel/irq.c`) contre un modèle : le
+  contrôleur du fil 0, la ligne 1 du pont, l'horloge, le gestionnaire
+  d'alimentation, et un lecteur qui garde levée la demande du démarrage
+  tant que son état n'est pas lu (ce que le disque dur a montré en M85).
+  Vérifié : une interruption comptée par commande, ou deux si chaque
+  demande est vue deux fois ; sans disque, chaque lecture refusée et sa
+  question comptées ; l'horloge qui revient arrête l'essai ; un autre
+  numéro masque le fil comme avant ; une interruption coupée ne bloque
+  rien ; **rien du tout** si la minuterie est arrêtée, si la ligne n'est
+  pas comme XeLL la laisse ou si aucun lecteur ne répond ; et à chaque
+  fois, tout est remis. **Quatorze défauts volontaires**, tous vus : un
+  niveau qui laisse entrer le gestionnaire d'alimentation, un autre numéro
+  sur la ligne, la ligne pas reliée, pas remise ou mise à 0, la ligne pas
+  vérifiée, l'absence du lecteur pas vue, l'état pas lu avant de relier,
+  l'horloge pas arrêtée ou pas remise, le niveau pas remis, le compteur
+  laissé armé, pas de nouvelle ouverture après une commande, l'horloge
+  qui revient pas vue ;
+- `tests/test_menu.py` : la ligne de l'Atelier, sa question, B et A ;
+- `tests/test_essai.py` : l'Atelier de V1.3.0 ; seulement B sur les
+  questions du lecteur et de la puce ;
+- `tests/test_smcserve.py` : le service en continu, arrêté par l'essai,
+  repart s'il tournait (avec le disque dur s'il était relié) ;
+- `tests/test_signal.py` : l'entrée des interruptions connaît le lecteur.
+- `tests/test_disc.py` : l'attente du lecteur, retirée pendant l'essai,
+  est rebranchée après.
+
+Le noyau garde 978 Ko de réserve (seuil des essais : 960 Ko).
+
+**Console : pas encore essayé** (ni V1.0.0, ni V1.1.0, ni V1.2.0). Ce que
+le PC ne dit pas : ce que fait le vrai lecteur. C'est ce que l'essai
+dira.
+
+## Jalon M127, version V1.2.0 (la puce pour l'interface, un essai) : tests PC
+
+**Console : réussi le 5 décembre 2026, par l'utilisateur** (avec V1.5.2,
+deux fois ; la première, la ligne du temps s'est perdue en route) :
+« DEPART 00 FORMES 3 », « RESULTAT 00 LIGNE 00000000, FOND : ECART AU PLUS
+1 », « MILIEU 18088980 ATTENDU 18098800 », « TRANSPARENCE OUI », **« 30
+IMAGES EN 32 MS »**. La puce dessine le fond de l'interface fidèlement (à 1
+près sur 255), la transparence marche, et une image lui prend environ
+**1 ms**, contre environ 20 ms au processeur.
+
+Demandé par l'utilisateur le 5 décembre 2026 : « Continue l'intégration
+des composants », puis, entre la puce graphique et les interruptions,
+« Choisi ce qui est le mieux » ([3D.md](3D.md), étape 8). Aucune écriture
+de registre nouvelle ; le chargeur et l'image de 256 Kio sont
+**identiques** à M124.
+
+1311 tests passent sur PC. Nouveaux ou changés :
+
+- `scripts/xe_draw_from_libxenon.py` reprend trois fonctions de plus de
+  `xe.c` (`Xe_SetSrcBlend`, `Xe_SetDestBlend`, `Xe_SetBlendOp` : 1 073
+  lignes reprises telles quelles, empreinte `d6d2a45a…`) et fait passer
+  une image de plus par le code d'origine de libxenon : le carré posé sur
+  le cube avec sa transparence, recopié dans une autre image
+  (`Xe_ResolveInto`) ;
+- `tests/test_xe_draw.py` : le noyau envoie, pour cette image, **les mêmes
+  mots** que libxenon et laisse la même mémoire ; la recopie refusée vers
+  une adresse nulle ou qui n'est pas une page entière, et avant toute
+  scène ; rien d'envoyé dans ces cas ;
+- `tests/test_menu.py` : la ligne de l'Atelier, sa question, B et A ;
+- `tests/test_interface.py`, par la forme : l'essai lancé par sa question
+  seulement, refusé depuis le PC ou avec un programme ouvert, rien
+  d'envoyé si la puce ne montre pas l'image du noyau, la manette en
+  attente pendant l'essai, la scène finie et la mémoire rendue ;
+- `tests/test_essai.py` : l'Atelier de V1.2.0 ; seulement B sur
+  « ESSAYER LA PUCE ».
+
+**Console : pas encore essayé** (ni V1.0.0, ni V1.1.0). Ce que le PC ne
+dit pas : ce que la vraie puce dessine. C'est justement ce que l'essai
+mesurera.
+
+## Jalon M126, version V1.1.0 (la mémoire) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 : « continue le développement
+pour intégrer à 100 % le matériel », puis « Ok la mémoire »
+([FEUILLE-DE-ROUTE-MATERIEL.md](FEUILLE-DE-ROUTE-MATERIEL.md), voie 1).
+Aucune écriture nouvelle dans le matériel. Le chargeur et l'image de
+256 Kio sont **identiques** à M124 (`322c6aa4…`, `59ca57f1…`).
+
+1308 tests passent sur PC. Nouveaux ou changés :
+
+- `tests/test_zones.py` : le distributeur de 418 Mo (`01E00000` à
+  `1C000000`) ; un emprunt au-dessus d'une adresse (`xo_heap_take_above` :
+  au-dessus de `10000000` pour les programmes, arrondi au bloc, jamais
+  sous le distributeur, refusé au-delà) ;
+- `tests/test_team_threads.py` : les tâches des programmes et leurs piles
+  empruntées au-dessus de `10000000`, sur de vrais fils ; la faute « la
+  mémoire du premier » toujours vue ;
+- `tests/test_files.py` : le message « PAS ASSEZ DE MEMOIRE LIBRE POUR
+  CETTE IMAGE » ;
+- `tests/test_interface.py`, par la forme : plus aucune adresse fixe des
+  images ; les trois zones empruntées pour une image et **rendues sur les
+  trois chemins de sortie** ; le décodage reçoit ses zones en argument ;
+  la carte sans zones d'images ; la mémoire utilisée telle que le
+  distributeur la compte ; le haut de la mémoire **lu seulement**, l'image
+  à l'écran mise à part ;
+- les essais lisent désormais le numéro de version dans
+  `include/version.h`.
+
+**Console : pas encore essayé** (ni V1.0.0). Ce que le PC ne dit pas :
+qu'une vraie image PNG ou JPEG s'ouvre toujours sur la console avec ses
+zones empruntées ; ce que le haut de la mémoire fait vraiment pendant une
+séance.
+
+## Jalon M125, version V1.0.0 (une interface finie) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026, après l'essai de M124
+(« un peu saccadée ») : Multimédia sur les dossiers du disque dur, la
+mémoire et la charge en haut, B qui ramène tout de suite, le lien GitHub,
+« pour tous les écrans secondaires […] comme un système propre et fini »,
+« réfléchis à toutes les améliorations possibles » ; puis « oui ok pour
+M125 », et « pour les build public on va passer à des ex. V1.2.5 »
+([INTERFACE.md](INTERFACE.md)). Le chargeur et l'image de 256 Kio sont
+**identiques** à M124 (`322c6aa4…`, `59ca57f1…`). Le noyau fait 1 452 548
+octets (1 467 008 en M124 : les deux tailles de lettres « à cases » ne
+servent plus, et les grands pictogrammes sont réservés aux cartes) ; la
+réserve est de **1 008 Ko** (`tests/test_elf.py` veut maintenant plus de
+960 Kio au lieu de 1 Mio).
+
+1306 tests passent sur PC. Nouveaux ou changés :
+
+- `tests/test_interface.py` : une image notée en ordres de dessin puis
+  dessinée en six bandes est la même, point par point, que l'image dessinée
+  d'un coup (les sections avec une bulle, une page décrite, une découpe) ;
+  une bande seule ne touche que ses lignes ; une liste pleine compte ses
+  ordres de trop (1 100 donnés : 1 024 gardés, 76 comptés) ; quinze
+  phrases remises en français écrit (accents, « A » bouton ou « à »,
+  « n'est gardé », « 54 °C », noms de fichiers, chemins et « SanDisk »
+  gardés tels quels) ; la table de 477 mots dans l'ordre, chaque forme
+  étant son mot avec des accents ; une description ne vaut que pour sa
+  page, et s'efface ; une question lue comme une question, une liste comme
+  une liste, une page de mesures et l'essai de la manette en colonnes ;
+  par la forme : un fil aidant n'appelle que `xo_backdrop_rows` et
+  `xo_paint_replay`, la liste est finie avant les bandes, ce qu'on tape
+  quitte les ordres, l'appui qui réveille ne fait rien d'autre, les
+  réglages en version 2 (version 1 encore lue). **Dix-sept fautes
+  volontaires**, toutes vues ;
+- `tests/test_menu.py` : Multimédia (cinq cartes), **chaque carte ouverte
+  puis un seul B** ramène à la section (22 cartes) ; depuis l'Atelier, B
+  revient encore page par page ; la couleur et la veille ; l'appui gardé
+  par `xo_menu_hold` n'agit pas ; l'essai du son dans l'Atelier ;
+- `tests/test_hdd_write.py` : Images, Musique et Vidéos sur un disque dur
+  simulé (un dossier écrit en minuscules, un sous-dossier, un dossier
+  absent), rien d'écrit ;
+- `tests/test_files.py` : B depuis « Lancer COMETE.XOA ? » ramène à
+  Programmes ; depuis la liste de la clé, à la liste ;
+- `tests/test_essai.py` : les sections et l'Atelier de V1.0.0 ; jamais A
+  sur « COULEUR DE L'INTERFACE » ni « VEILLE ».
+
+Images simulées (rendus PC, **pas des photos de la console**) :
+`build/apercu-interface-*.png` (les sections, les pages, la veille, une
+autre couleur, l'extinction) et `build/apercu-fond-*.png`.
+
+**Console : pas encore essayé.** Ce que le PC ne dit pas : le temps réel
+d'une image en six bandes, la régularité sur un vrai téléviseur, la charge
+et la mémoire mesurées en vrai, la veille au bout de cinq vraies minutes.
+
+## Jalon M124 (la nouvelle interface) : tests PC
+
+Demandé par l'utilisateur le 5 décembre 2026 (« on va faire une magnifique
+interface graphique pour xenonos ») ; ses choix : le fond « Les deux », les
+essais dans un Atelier, les réglages sur la clé, sept sections ; puis « Oui,
+écris M124 » ([INTERFACE.md](INTERFACE.md)). La réserve est de **1 096 Ko**
+(1 676 avant : l'interface prend environ 580 Ko, surtout ses lettres et ses
+pictogrammes). Le
+chargeur et l'image de 256 Kio sont **identiques** à M123 (`322c6aa4…`,
+`59ca57f1…`) ; les six programmes aussi.
+
+1291 tests passent sur PC. Nouveaux ou changés :
+
+- `tests/test_interface.py` : le dessin du noyau comparé point par point à
+  un modèle écrit à part (mélange, rectangles, coins arrondis, contours,
+  disques, lettres avec leurs largeurs, découpe) ; le fond animé (le même
+  en bandes qu'en une fois, chaque bande sur ses lignes seulement, le même
+  instant donne la même image, les vagues encore justes après trente
+  jours) ; les faces (fondu depuis le noir, une section qui glisse puis
+  s'arrête, rien ne bouge sans animations) ; les lettres et les
+  pictogrammes sont bien ceux du script ; **dix fautes volontaires**
+  (`FAULTS`), toutes vues ; par la forme : un fil aidant n'appelle que le
+  dessin de ses lignes, `REGLAGES.SAV` seulement lu et réécrit, les
+  programmes cherchés à la racine de la clé seulement ;
+- `tests/test_save.py` : `REGLAGES.SAV` tel que le noyau l'écrit, sur la
+  clé simulée : son seul secteur change, il se relit ; absent, rien n'est
+  écrit ;
+- `tests/test_user.py` : `REGLAGES.SAV` n'est jamais la sauvegarde d'un
+  programme (un `REGLAGES.XOA` aurait pu l'écrire sans ce verrou) ;
+- `tests/test_menu.py` et les essais des pages : les sections avec LB et
+  RB, la croix, l'Atelier, les réglages, les programmes de la clé, les
+  cartes de la clé grisées sans clé ; toutes les entrées de M34 encore
+  atteintes ;
+- `tests/test_essai.py` : les essais à distance passent par les sections
+  et l'Atelier ; jamais A sur « FOND ANIME », « ANIMATIONS DES PAGES » ni
+  « LANCER … ».
+
+Deux défauts **des essais** (pas du noyau) trouvés en chemin : l'essai des
+faces faisait écrire l'écran de texte du menu dans la mémoire d'un essai
+précédent, déjà rendue (plantage plus loin dans la série complète) ; un
+essai de forme du son de l'HDMI lisait encore l'ancien menu.
+
+Images simulées (rendus PC, **pas des photos de la console**) :
+`build/apercu-interface-*.png` (les sept sections, un glissement saisi à
+mi-course, l'Atelier, sans clé) et `build/apercu-fond-*.png` (les quatre
+autres fonds).
+
+**Console : essayé le 5 décembre 2026** (clé sans écran bleu) : démarrage
+sans l'écran bleu, aucune erreur ; le journal : environ 300 images en 10 s
+(la limite de 33 ms), dessin 23 ms (40 ms sur une page), fils aidants oui ;
+`REGLAGES.SAV` vide au départ, puis « GARDES SUR LA CLE » cinq fois ; le
+processeur de 48 à 68 °C en 36 minutes. L'utilisateur : « un peu
+saccadée », les accents « bien dessinés ». Suite : V1.0.0.
+
+## Jalon M123 (le logo dès le chargeur) : tests PC
+
+Choisi par l'utilisateur le 5 décembre 2026 (« Oui, écris M123 ») : le
+chargeur prépare l'écran quand il n'est pas prêt et montre le logo avec
+« CHARGEMENT » ; XenonOS garde un écran déjà prêt
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md), [LOGO.md](LOGO.md)). La
+réserve est de **1 676 Ko** ; les six programmes sont identiques. Le
+chargeur : 107 298 octets chargés, 42 609 compressés ; l'image de 256 Kio
+refaite (SHA-256 `59ca57f1…`), sa première partie toujours celle de XeLL.
+
+1279 tests passent sur PC. Images simulées : `build/apercu-chargement-simule.png`
+et `build/apercu-demarrage-simule.png` (rendus PC, pas des photos de la
+console).
+
+**Console : réussi le 5 décembre 2026** (seconde clé : `xell-2f.bin`,
+`xenon.elf` et `NOYAU.ELF` relus identiques, les neuf autres fichiers de
+`BadUpdatePayload` inchangés) : le logo avec « CHARGEMENT », puis avec « DEMARRAGE », sans nouveau passage au noir ; puis le lanceur, la manette et le son normaux ; l'image figée du début à peu près aussi longue (c'est maintenant la première partie de XeLL et la préparation de l'écran, avec la lecture de l'EDID, qui la font durer). Au journal : « DEPART : SANS L'ECRAN BLEU DE XELL », « ECRAN : DEJA PRET AU DEPART, PAS PREPARE UNE SECONDE FOIS ». Gardés sur le PC :
+`XenonOS-m123-xenon.elf`, `XenonOS-m123-loader.elf`, `XenonOS-m123-image-256k.bin`.
+
+## Jalon M122 (le logo et l'écran de démarrage) : tests PC
+
+Choisi par l'utilisateur le 5 décembre 2026 (le logo « A — tuile Xe 54 »,
+« Oui, écris M122 ») : le logo ([LOGO.md](LOGO.md)) et l'écran de démarrage,
+du moment où l'écran est prêt jusqu'au lanceur ; le son de l'HDMI et le
+disque se préparent sous le logo. La réserve est de **1 676 Ko** ; les six
+programmes et le chargeur sont identiques.
+
+1278 tests passent sur PC, dont 7 nouveaux : l'écran dessiné par le code de
+XenonOS comparé point par point à son modèle, la barre étape par étape, les
+écrans trop petits ; neuf défauts volontaires, chacun vu. Image simulée :
+`build/apercu-demarrage-simule.png` (rendu PC, pas une photo de la console).
+
+**Console : réussi le 5 décembre 2026**, par l'utilisateur (seconde clé, sans
+l'écran bleu ; `NOYAU.ELF` relu identique) : le logo et la barre vus à l'écran pendant le démarrage, puis le lanceur ; la manette et le son normaux ; le journal comme M121 (démarrage sans l'écran bleu, toutes les préparations réussies). Noyau gardé sur
+le PC (`XenonOS-m122-xenon.elf`).
+
+## Jalon M121 (le saut : démarrer sans l'écran bleu)
+
+Choisi par l'utilisateur le 4 décembre 2026, par son accord exprès : sur la
+seconde clé XENONOS, `BadUpdatePayload/xell-2f.bin` remplacé par l'image de
+M120 (relue identique), l'original sauvegardé depuis la clé sur le PC (relu
+identique), les neuf autres fichiers du dossier comparés identiques avant et
+après ([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). Aucun code nouveau :
+le noyau M120, le chargeur de M118 et l'image de M120, déjà vérifiés
+(1271 tests PC).
+
+**Console : réussi le 4 décembre 2026**, par l'utilisateur : l'image figée
+un moment, noir un instant, puis le menu de XenonOS, plus vite qu'avec
+l'écran bleu ; la manette et le son normaux. Au journal : l'écran laissé par
+le tableau de bord (`1FC59000`, 960 × 720) préparé par XenonOS (« FAIT, MODE
+HDMI 720p ») et pris tel que préparé ; le son de l'HDMI « FAIT » ; le disque
+et le lecteur préparés (leur mot de réglage laissé `E07231BE` au lieu de
+`C07231BE`) ; le processeur à pleine vitesse, les horloges des fils
+alignées ; puis la clé, les manettes, le Wi-Fi et les services comme
+d'habitude. Le retour au tableau de bord n'est pas encore vérifié.
+
+## Jalon M120 (l'image de 256 Kio sur le PC, un journal plus grand) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M120 ») : l'image
+de 256 Kio faite et vérifiée sur le PC (la première partie de XeLL octet
+pour octet, notre chargeur de M118 à la place de l'écran bleu), rien sur la
+clé ; le journal garde 128 lignes en attendant le réseau
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La réserve est de
+**1 684 Ko** (8 Ko pour le journal) ; les six programmes et le chargeur sont
+identiques.
+
+1271 tests passent sur PC, dont 8 nouveaux ; quinze images abîmées, chacune
+refusée pour sa propre raison.
+
+**Console : vu le 4 décembre 2026** (seulement `NOYAU.ELF`, relu identique ;
+l'image reste sur le PC) : le journal commence par « XENONOS M120 », « BONJOUR ! NOYAU DEMARRE » et la taille de l'écran, plus rien de perdu ; les préparations du démarrage comme M119 ; à l'écran, noir un instant puis le menu. Noyau gardé sur le PC
+(`XenonOS-m120-xenon.elf`), image aussi (`XenonOS-m120-image-256k.bin`).
+
+## Jalon M119 (XenonOS prépare tout lui-même à chaque démarrage) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M119 ») : à chaque
+démarrage, dans l'ordre de XeLL, le relevé d'abord, puis les trois réglages
+du contrôleur, l'écran, le son de l'HDMI, et avant la boucle le disque et le
+lecteur ; les boutons d'essai restent
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La réserve est de
+**1 692 Ko** ; les six programmes et le chargeur sont identiques.
+
+1263 tests passent sur PC, dont 4 nouveaux ; dix défauts volontaires (par
+la forme), chacun vu.
+
+**Console : réussi le 4 décembre 2026** (seconde clé XENONOS : `NOYAU.ELF` =
+M119, relu identique, le chargeur inchangé) : l'écran « FAIT, MODE HDMI 720p » (490 écritures, 3120 messages, aucun raté), pris tel que préparé ; le son de l'HDMI « FAIT » (11 réglages) ; le disque dur et le lecteur préparés ; puis la manette, les quatre notes, le disque dur et une image comme d'habitude. À l'écran : noir un instant, puis le menu. Appris au passage : le journal garde 48 lignes en attendant le réseau ; avec les lignes de M119, les trois premières (le titre, « BONJOUR », la taille de l'écran) se sont perdues avant que le Wi-Fi ne se connecte. Noyau gardé sur
+le PC (`XenonOS-m119-xenon.elf`).
+
+## Jalon M118 (le petit chargeur de XenonOS) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M118 ») : un petit
+chargeur, `xenon.elf` sur la clé, lancé par XeLL, qui lit `NOYAU.ELF`
+(XenonOS) à la racine de la clé et le lance comme XeLL le fait
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). Le noyau ne change pas,
+sauf son numéro. La réserve est de **1 692 Ko** ; les six programmes sont
+identiques. Le chargeur : 42 101 octets chargés, 23 484 compressés (place
+permise dans l'image de XeLL : 245 726).
+
+1259 tests passent sur PC, dont 7 nouveaux : le vrai noyau mis en place
+octet par octet, dix-sept fichiers abîmés refusés sans rien écrire, un
+fichier coupé vu ; dix défauts volontaires, chacun vu.
+
+**Console : réussi le 4 décembre 2026** (seconde clé XENONOS : `xenon.elf` =
+le chargeur, `NOYAU.ELF` = XenonOS, relus identiques) : « XENONOS M118 » au journal, puis tout comme d'habitude (mémoire, écran, USB, manette, Wi-Fi, relevé identique à M117, réserve vide, son, disque dur, une image) ; le menu à l'écran, l'écran bleu de XeLL pas plus long. Noyau et
+chargeur gardés sur le PC (`XenonOS-m118-xenon.elf`, `XenonOS-m118-loader.elf`).
+
+## Jalon M117 (les interruptions du contrôleur comme XeLL) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 : les trois réglages de XeLL au
+contrôleur d'alimentation, à chaque démarrage ; les horloges des fils
+laissées telles ([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La
+réserve est de **1 692 Ko** ; les six programmes sont identiques.
+
+1252 tests passent sur PC, dont 2 nouveaux ; cinq défauts volontaires
+(par la forme), chacun vu.
+
+**Console : réussi le 4 décembre 2026** (seconde clé XENONOS, relu
+identique) : « CONTROLEUR : INTERRUPTIONS PREPAREES COMME XELL (3 REGLAGES) » ; ensuite le service du contrôleur démarré comme d'habitude, les températures lues, le tiroir ouvert et fermé (messages 61, 63, 60, 64, 62). Noyau gardé sur le PC
+(`XenonOS-m117-xenon.elf`).
+
+## Jalon M116 (le son de l'HDMI préparé par XenonOS) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M116 ») : les onze
+réglages I2C de `xenon_sound_init` et le message `8D 01 01`, essayés par X
+sur « ESSAI DU SON » ; jamais les sorties générales
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La réserve est de
+**1 692 Ko** ; les six programmes sont identiques.
+
+1250 tests passent sur PC, dont 5 nouveaux ; six défauts volontaires,
+chacun vu.
+
+**Console : réussi le 4 décembre 2026**, par l'utilisateur (seconde clé
+XENONOS, relu identique) : « SON HDMI : FAIT, CODE 0 » ; câble 1F, puce ANA 0x11, écran reconnu HDMI, 11 réglages, aucun raté, 3104 messages (la lecture de l'EDID) ; puis les quatre notes, entendues comme d'habitude. Noyau gardé sur le PC
+(`XenonOS-m116-xenon.elf`).
+
+## Jalon M115 (le réseau câblé dans le relevé) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M115 ») : XenonOS
+préparait déjà lui-même le réseau câblé ; une ligne « LAISSE AU DEPART :
+RESEAU » dit à chaque démarrage ce que la mise en route a trouvé, sans
+nouvelle commande et sans jamais l'adresse
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La réserve est de
+**1 696 Ko** ; les six programmes sont identiques.
+
+1245 tests passent sur PC, dont 1 nouveau.
+
+**Console : vu le 4 décembre 2026** (seconde clé XENONOS, relu identique) :
+« LAISSE AU DEPART : RESEAU, ADRESSE TROUVEE, TRANSCEIVER EN 1, PAS DE CABLE, RELANCE » (démarré sans le câble, comme d'habitude). Noyau gardé sur le PC (`XenonOS-m115-xenon.elf`).
+
+## Jalon M114 (le disque dur et le lecteur préparés par XenonOS) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M114 ») :
+`xenon_ata_init` et `xenon_atapi_init` de libxenon suivis pas à pas, jamais
+recopiés, essayés par un bouton de la page « MATERIEL DE LA CONSOLE »
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La réserve est de
+**1 696 Ko** ; les six programmes sont identiques.
+
+1244 tests passent sur PC, dont 6 nouveaux : chaque accès dans l'ordre
+de libxenon ; sept défauts volontaires sur `kernel/atainit.c`, chacun vu.
+
+**Console : réussi le 4 décembre 2026**, par l'utilisateur (seconde clé
+XENONOS, relu identique) : « DISQUE DUR : PREPARE, IDENTITE DONNEE » (erreur d'identité 0) et « LECTEUR : PREPARE, A REPONDU A INQUIRY » (erreur d'identité 4 : il refuse IDENTIFY, comme prévu), aucune attente coupée ; ensuite le disque dur lu (FATX), une image affichée, un CD lu (d'abord « pas encore prêt » le temps qu'il tourne, 11 lectures redemandées, puis normalement) ; rien d'anormal à l'écran. Noyau gardé sur le PC
+(`XenonOS-m114-xenon.elf`).
+
+## Jalon M113 (le relevé de ce que XeLL laisse, en lecture seule) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M113 ») : à chaque
+démarrage, la vitesse du processeur, le disque dur et le lecteur, les
+sorties du son et les horloges des six fils, lus seulement, au journal
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La réserve est de
+**1 704 Ko** ; les six programmes sont identiques. (M112 était un
+document : il n'y a pas de noyau M112.)
+
+1238 tests passent sur PC, dont 4 nouveaux.
+
+**Console : vu le 4 décembre 2026** (seconde clé XENONOS, relu identique) :
+vitesse pleine ; disque dur et lecteur `00112400 C07231BE 00000300` (le
+deuxième mot avec un bit du haut en plus de libxenon) ; sorties du son
+`FFFF3330 00000000 00000000` (deux registres qui se relisent 0) ; les six
+horloges alignées. Détail dans [DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md).
+Noyau gardé sur le PC (`XenonOS-m113-xenon.elf`).
+
+## Jalon M111 (l'écran préparé par XenonOS, sans XeLL) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Chemin B », puis « Oui,
+écris M111 ») : `xenos_init` de libxenon, son texte inchangé, essayé par un
+bouton de la page de la puce graphique ; jamais la NAND
+([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). La réserve est de
+**1 708 Ko** (les tables des modes de libxenon) ; les six programmes sont
+identiques.
+
+1234 tests passent sur PC, dont 10 nouveaux : pour quatre cartes, chaque
+accès et chaque message dans l'ordre du texte original de libxenon ; neuf
+défauts volontaires (`kernel/smc.c`, `kernel/xenos_init.c`), chacun vu.
+
+**Console : réussi le 4 décembre 2026**, par l'utilisateur, sur une clé
+XENONOS (une autre que d'habitude ; relu identique) : l'image s'est éteinte un instant puis est revenue normale ; le journal : « FAIT, MODE HDMI 720p », puce ANA 0x11, pont 0x60, 490 écritures, 3121 messages, aucun refus, aucune attente coupée, aucune assertion fausse, NAND jamais lue ; la même image avant et après (1E000000, 1280 x 720), 59,9 images par seconde ensuite.
+Noyau gardé sur le PC (`XenonOS-m111-xenon.elf`).
+
+## Jalon M110 (effacer un dossier plein) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M110 ») : EFFACER
+sur un dossier qui n'est pas vide, dans `XENONOS`, compte et vérifie tout
+ce qu'il contient sans rien écrire, puis, après la confirmation, efface une
+fiche après l'autre, le dossier en dernier ; B arrête entre deux
+([DISQUE-DUR.md](DISQUE-DUR.md)). La réserve est de **1 764 Ko** ; les six
+programmes sont identiques.
+
+1224 tests passent sur PC, dont 10 nouveaux, et neuf défauts
+volontaires sur `kernel/fatx_write.c`, chacun vu.
+
+**Console : réussi le 4 décembre 2026**, par l'utilisateur, avec le noyau
+de M110 sur la clé XENONOS (relu identique ; M108 et M109 avec lui) : un
+dossier contenant un fichier effacé (2 entrées, 4 secteurs, moins d'une
+seconde), les écrans annoncés, le dossier recréé vide par X ; le tableau
+de bord Xbox intact. Dans le même essai : M108, l'ouverture à la manette
+vue (la fermeture pas essayée) ; M109 pas essayé. Noyau gardé sur le PC
+(`XenonOS-m110-xenon.elf`).
+
+## Jalon M109 (renommer dans XENONOS) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M109 ») : START
+dans `XENONOS` propose aussi RENOMMER ; le nouveau nom se tape sur le
+clavier de l'écran, le nom actuel déjà écrit ; il est jugé, puis confirmé ;
+seule la fiche change, en place, dans un seul secteur
+([DISQUE-DUR.md](DISQUE-DUR.md)). La réserve est de **1 774 Ko** ; les six
+programmes sont identiques.
+
+1214 tests passent sur PC, dont 9 nouveaux, et huit défauts
+volontaires sur `kernel/fatx_write.c`, chacun vu.
+
+**Console : non testé.** Noyau gardé sur le PC (`XenonOS-m109-xenon.elf`),
+pas copié sur la clé (qui a M107 ; M108 n'est pas copié non plus, son
+choix : « on copie pas tout de suite continue le developement »).
+
+## Jalon M108 (le verrou des commandes du PC) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M108 », le choix
+le plus sûr) : les commandes du PC sont fermées à chaque démarrage ;
+fermées, seule PING est acceptée ; la manette seule les ouvre (BACK sur la
+page « RESEAU ») ; le journal sort toujours ([RESEAU.md](RESEAU.md)). La
+réserve est de **1 778 Ko** ; les six programmes sont identiques.
+
+1205 tests passent sur PC, dont 4 nouveaux, et quatre défauts
+volontaires sur `kernel/netlog.c`, chacun vu ; la partie de `kernel/main.c`
+qui obéit au verrou est vérifiée par sa forme.
+
+**Console : non testé.** Noyau gardé sur le PC (`XenonOS-m108-xenon.elf`),
+pas copié sur la clé (qui a M107, dont l'essai est reporté).
+
+## Jalon M107 (le wifi rejoint tout seul après une coupure) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M107 ») : une
+liaison wifi perdue d'elle-même (coupée par la box, module sourd ou parti,
+plus d'adresse) est rejointe par le chemin du démarrage, de plus en plus
+espacé (10 s à 30 min, environ 69 minutes), depuis le menu ou la page
+« RESEAU » seulement ; Y sur cette page relance tout de suite
+([WIFI.md](WIFI.md)). La réserve est de **1 782 Ko** ; les six
+programmes sont identiques.
+
+1201 tests passent sur PC, dont 4 nouveaux, et sept défauts
+volontaires sur `kernel/wifiscan.c`, chacun vu. La partie de
+`kernel/main.c` qui fait les essais n'est vérifiée que par sa forme.
+
+**Console : non testé.** Sur la clé XENONOS depuis le 4 décembre 2026
+(relu identique) ; noyau gardé sur le PC (`XenonOS-m107-xenon.elf`).
+
+## Jalon M106 (le tiroir bougé pendant qu'aucun disque n'est lu) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M106 »), après le
+premier essai de M105 sur la console : la page du disque ouverte tiroir
+vide, puis le CD mis, la copie d'une piste était refusée sans rien écrire
+([DISQUE.md](DISQUE.md)). Une ligne : une lecture d'un disque depuis sa
+racine efface la note du tiroir ; un disque vraiment changé avant une copie
+est dit comme tel ; le journal ne dit plus combien de secteurs de son ont
+été lus quand rien ne l'a été. La réserve reste à **1 782 Ko** ; les six
+programmes sont identiques.
+
+1197 tests passent sur PC ; le cas de l'utilisateur est rejoué dans le
+scénario de la copie depuis le disque (`run_tray_rules`), et deux défauts
+volontaires de plus, chacun vu.
+
+**Console : réussi le 4 décembre 2026 vers 18 h 52, par l'utilisateur**
+(sur la clé XENONOS, relu identique), journal reçu :
+
+- **le cas de M105** : la page « FICHIERS DU DISQUE » ouverte tiroir vide
+  (« NON LU, CODE 102 »), le CD mis (tiroir 61, 63, 60, 64, 62), « CD AUDIO,
+  PISTES 14 » tout seul ; Y puis A sur une piste : **« COPIE FAITE, 98992
+  SECTEURS ECRITS EN 78 S »** (49 121 564 octets, 634 Ko/s), « SON LU PAR
+  16 SECTEURS A LA FOIS » ;
+- **B au milieu d'une seconde copie** (37 669 676 octets) : arrêtée au bout
+  d'environ 5 s, l'écran « COPIE ARRETEE : RIEN N'EST RESTE SUR LE DISQUE
+  DUR. » (vu par l'utilisateur ; la ligne du journal s'est perdue en route) ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Noyau gardé sur le PC (`XenonOS-m106-xenon.elf`).
+
+## Jalon M105 (copier depuis le disque : une piste en WAV, un fichier de CD de données) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« on attaque ça », points 1 et
+2 de [A-FAIRE.md](A-FAIRE.md), puis « Oui, écris M105 ») : Y sur une piste
+d'un CD audio la copie en WAV dans `XENONOS/MUSIQUE`, Y sur un fichier d'un
+CD de données le copie comme un fichier de la clé
+([DISQUE.md](DISQUE.md)). Le son est lu jusqu'à seize secteurs par commande
+READ CD, un à la fois si le lecteur refuse. La réserve passe de 1 790 à
+**1 782 Ko** ; les six programmes sont identiques.
+
+Pendant l'écriture : la page d'un CD audio s'appelle « CD AUDIO », que les
+essais à distance ne connaissaient pas : Y y est maintenant interdit comme
+sur les autres pages de fichiers. La copie de la clé et celle du disque
+partagent un seul écrivain ; les essais de la copie depuis la clé passent
+comme avant.
+
+1197 tests passent sur PC, dont 10 nouveaux, et douze défauts
+volontaires, chacun vu. Plusieurs secteurs de son par commande sont supposés
+d'après la norme : rien de M105 n'a encore été vu sur la console.
+
+**Console : réussi le 4 décembre 2026 vers 18 h 36, par l'utilisateur, au
+second essai** (sur la clé XENONOS, relu identique), câble branché, journal
+reçu :
+
+- **premier essai, refusé sans rien écrire** : la page « FICHIERS DU
+  DISQUE » ouverte tiroir vide (« NON LU, CODE 102 »), puis le CD mis, les
+  14 pistes lues toutes seules ; Y puis A sur une piste : « COPIE ARRETEE,
+  CODE 101, 0 SECTEURS ECRITS ». Cause : un défaut de M100, le tiroir bougé
+  pendant qu'aucun disque n'était lu laisse la note « le disque a changé »,
+  que la relecture n'efface pas ; la copie a cru le disque changé.
+  Correction proposée en M106 ;
+- **second essai**, la page rouverte avec le CD dedans : **« COPIE FAITE,
+  121139 SECTEURS ECRITS EN 81 S »** pour une piste de 60 119 516 octets
+  (environ 5 min 40 s de musique), **environ 740 Ko/s**, et **« SON LU PAR
+  16 SECTEURS A LA FOIS »** : le lecteur accepte seize secteurs de son par
+  READ CD ;
+- le WAV rejoué depuis `XENONOS/MUSIQUE` : « FICHIER WAV, 44100 », 748 blocs,
+  **0 retard**, le son propre, comme le CD (vu et entendu par l'utilisateur) ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Pas encore vu : B pendant une copie depuis le disque, un fichier de CD de
+données. Noyau gardé sur le PC (`XenonOS-m105-xenon.elf`).
+
+## Jalon M104 (la connexion et la page de gnudb) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M104 ») : Internet
+ouvert, A sur la page « RESEAU » cherche `gnudb.gnudb.org` puis ouvre une
+connexion TCP vers lui, port 80, et lit une seule page, `/~cddb/cddb.cgi`
+sans aucun paramètre ([RESEAU.md](RESEAU.md)). Rien sur l'utilisateur n'est
+envoyé ; la console n'accepte aucune connexion venue de l'extérieur. La
+réserve passe de 1 810 à **1 790 Ko** ; les six programmes sont
+identiques.
+
+Deux fichiers nouveaux, `kernel/tcp.c` (la connexion) et `kernel/http.c`
+(la page), deux fonctions de plus dans `kernel/net.c`. Vu pendant l'écriture
+depuis le PC : gnudb exige une adresse électronique pour toute vraie
+demande de titres ; c'est une décision de l'utilisateur pour M105.
+
+1187 tests passent sur PC, dont 10 nouveaux, et dix-neuf défauts
+volontaires, chacun vu. Le serveur est simulé d'après la norme et la
+réponse imite celle que gnudb a faite au PC ; rien de M104 n'a encore été
+vu sur la console.
+
+**Console : réussi le 4 décembre 2026 vers 17 h 26, par l'utilisateur**
+(sur la clé XENONOS, relu identique), câble branché, journal reçu :
+
+- « INTERNET : OUVERT A LA MANETTE » ;
+- A sur la page : **« INTERNET : GNUDB.GNUDB.ORG (78.47.118.0) : HTTP 200, 27
+  OCTETS EN 247 MS »**, puis « PREMIERE LIGNE : 500 COMMAND SYNTAX ERROR. » :
+  les 27 octets que gnudb avait envoyés au PC pour la même page ; la page
+  « RESEAU » a montré l'adresse, la page et la ligne ;
+- START : Internet refermé, vu à l'écran ; la ligne « INTERNET : FERME »
+  n'est pas arrivée au journal (deux lignes manquent juste avant
+  l'extinction, perdues en route) ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Pas encore vu : la page par le wifi, un serveur qui refuse, se tait ou
+coupe. Noyau gardé sur le PC (`XenonOS-m104-xenon.elf`).
+
+## Jalon M103 (l'interrupteur INTERNET, la recherche d'un nom) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M103 ») : un
+interrupteur INTERNET sur la page « RESEAU », fermé à chaque démarrage et
+ouvert seulement à la manette, et, ouvert, la recherche de l'adresse d'un
+seul nom, `gnudb.gnudb.org`, auprès du serveur de noms de la box
+([RESEAU.md](RESEAU.md)). Rien d'autre ne sort. La réserve passe de 1 818
+à **1 810 Ko** ; les six programmes sont identiques.
+
+Deux fichiers nouveaux, `kernel/dns.c` (la question et la lecture de la
+réponse) et `kernel/inet.c` (le chemin vers l'extérieur, seul à envoyer
+au-delà de la maison), et quatre fonctions dans `kernel/net.c`.
+
+1177 tests passent sur PC, dont 19 nouveaux, et dix-neuf défauts
+volontaires, chacun vu. Le serveur de noms et la box sont simulés d'après
+les normes ; rien de M103 n'a encore été vu sur la console.
+
+**Console : réussi le 4 décembre 2026 vers 17 h, par l'utilisateur**
+(sur la clé XENONOS, relu identique), câble branché, journal reçu :
+
+- « INTERNET : OUVERT A LA MANETTE » (START, puis A sur la question) ;
+- A sur la page : **« INTERNET : GNUDB.GNUDB.ORG A L'ADRESSE 78.47.118.0, EN
+  8 MS PAR LE CABLE »**, la même adresse que celle trouvée par le PC ; la
+  page a montré l'adresse et le temps ;
+- START : « INTERNET : FERME », la page aussi ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Pas encore vu : B sur la question (non essayé), la recherche par le wifi,
+une box ou un serveur qui ne répond pas. Noyau gardé sur le PC
+(`XenonOS-m103-xenon.elf`).
+
+## Jalon M102 (la clé de groupe du wifi renouvelée) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M102 ») : quand
+la box change la clé de ses diffusions, le noyau vérifie son message,
+installe la nouvelle clé dans le module (la même commande, effacée à
+l'extinction, qu'à la connexion) et lui répond ([WIFI.md](WIFI.md)). Les
+deux clés gardées pour cela sont effacées dès que la liaison tombe. La
+réserve passe de 1 823 à **1 818 Ko** ; les six programmes sont
+identiques.
+
+La lecture de la signature et de la clé chiffrée, communes avec le
+troisième message de la connexion, a été mise en commun dans
+`kernel/wpa.c` ; les essais de la connexion passent comme avant, et un
+défaut volontaire sur cette partie commune est vu.
+
+1158 tests passent sur PC, dont 10 nouveaux, et treize défauts
+volontaires sur `kernel/wpa.c`, chacun vu. La box simulée suit la norme
+802.11 ; rien de M102 n'a encore été vu sur la console.
+
+**Console : non testé.** Sur la clé XENONOS depuis le 4 décembre 2026
+(relu identique) ; noyau gardé sur le PC (`XenonOS-m102-xenon.elf`).
+
+## Jalon M101 (l'adresse de la box sur le câble, le bail tenu à jour) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui » à l'annonce de M101) :
+le câble demande son adresse à la box dès qu'il est branché, le câble et le
+wifi redemandent leur bail à la moitié, une page « RESEAU » (page du
+matériel, RB) montre les adresses et les baux, Y les redemande
+([RESEAU.md](RESEAU.md)). Rien ne sort de la maison. La réserve passe de
+1 831 à **1 823 Ko** ; les six programmes sont identiques.
+
+Pendant l'écriture, trois défauts ont été trouvés et corrigés avant tout
+essai : pendant qu'il redemandait une adresse, le wifi aurait envoyé son
+journal avec l'adresse et l'identité du câble (il attend maintenant) ; une
+box qui refuse sans cesse aurait été redemandée sans pause (deux secondes
+après chaque refus, et quatre refus de suite font renoncer) ; et un ancien
+essai décrivait la réponse de la box avec six nombres quand le noyau en
+écrit maintenant sept (corrigé avant qu'il n'écrive hors de sa place).
+
+1148 tests passent sur PC, dont 21 nouveaux, et quinze défauts
+volontaires sur `kernel/net.c`, chacun vu. La box simulée suit la norme
+DHCP ; rien de M101 n'a encore été vu sur la console.
+
+**Console : réussi le 4 décembre 2026 vers 16 h, par l'utilisateur**
+(sur la clé XENONOS, relu identique), journal reçu :
+
+- **le câble a reçu son adresse de la box** : « RESEAU : ADRESSE DONNEE
+  PAR LA BOX 192.168.0.x, BAIL 86400 S » (un jour) ; le wifi s'est
+  reconnecté tout seul au réseau retenu, avec sa propre adresse ;
+- la page « RESEAU » (matériel, RB) : le câble « DONNEE PAR LA BOX », avec
+  son bail, le temps avant la prochaine demande et la box ; le wifi
+  connecté, avec son adresse ;
+- **Y** trois fois (« RESEAU : ADRESSES REDEMANDEES ») : la même adresse
+  est restée, le temps avant la prochaine demande est reparti vers
+  43 200 s ; aucune adresse perdue ;
+- **câble débranché** : « RESEAU : CABLE DEBRANCHE », puis « RESEAU :
+  ADRESSE FIXE 169.254.36.60 », reçus **par le wifi** ; X sur la page :
+  « CABLE : NON BRANCHE » ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Pas encore vu : un renouvellement arrivé de lui-même à la moitié d'un bail
+(douze heures), une box qui refuse ou se tait. Noyau gardé sur le PC
+(`XenonOS-m101-xenon.elf`).
+
+## Jalon M100 (la console vivante, B, le disque changé) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M100 ») : le
+noyau vit pendant que le lecteur le fait attendre, B arrête une longue
+lecture, et un disque changé (tiroir, ou réponse du lecteur) est relu
+depuis sa racine ([DISQUE.md](DISQUE.md)). Aucune commande nouvelle, aucune
+écriture. Corrigé au passage : un A pendant une copie arrivait au menu et
+remplaçait l'écran « COPIE FAITE » par un refus (la copie n'était pas
+touchée). La réserve reste à **1 831 Ko** ; les six programmes sont
+identiques.
+
+Pendant l'écriture, deux défauts ont été trouvés et corrigés avant tout
+essai sur la console : B arrêtait une commande du lecteur au milieu (ses
+données seraient restées en attente : B attend maintenant la fin de la
+commande) ; et un disque changé n'était pas vu quand la lecture échouait
+sur le nouveau disque (le contrôle est fait après chaque lecture).
+
+1127 tests passent sur PC, dont 7 nouveaux, et cinq défauts volontaires
+de plus sur `kernel/dvd.c`, chacun vu. Le lecteur simulé suppose la norme
+pour un disque changé : rien de M100 n'a encore été vu sur la console.
+
+**Console : réussi le 4 décembre 2026 vers 14 h 20, par l'utilisateur**
+(sur la clé XENONOS, relu identique), câble branché, journal reçu :
+
+- la page du disque ouverte tiroir vide (« NON LU, CODE 102 ») ; le tiroir
+  ouvert puis fermé avec un CD (« TIROIR 64, 62, 63, 64, 62 » dans le
+  journal) : **« LE TIROIR A BOUGE. », puis la liste du disque toute
+  seule**, sans toucher la manette ;
+- une grande image du disque, B au milieu : **« LECTURE ARRETEE (B). »** ;
+  et une mesure arrêtée par B (« PASSE 1, 6304 KO EN 13703 MS, 198
+  COMMANDES, CODE 6 », 6 étant l'arrêt par B) ;
+- une copie de la clé vers le disque dur, **A appuyé pendant la copie** :
+  « COPIE FAITE, 5382 SECTEURS ECRITS EN 6 S » (448 Ko/s), et **l'écran
+  « COPIE FAITE » est resté** (deux copies avant elle refusées « nom déjà
+  pris », code 8, rien écrit) ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+Noyau gardé sur le PC (`XenonOS-m100-xenon.elf`).
+
+## Jalon M99 (la vitesse du lecteur) : tests PC
+
+Décidé par l'utilisateur le 4 décembre 2026 (« tu peux lever ce
+blocage », puis « Oui, écris M99 ») : la mesure (X sur un fichier du disque)
+fait sa passe 1 à la vitesse du lecteur, lui demande sa vitesse de lecture
+la plus haute (SET CD SPEED, BB, la seule commande nouvelle, non gardée par
+le lecteur), puis fait sa passe 2 ; les attentes du lecteur sont comptées
+pour chaque passe ([DISQUE.md](DISQUE.md)). Les essais à distance
+n'appuient jamais sur X dans la page du disque. La réserve reste à
+**1 831 Ko** ; les six programmes sont identiques.
+
+1120 tests passent sur PC, dont 5 nouveaux (la vitesse entre les deux
+passes, un lecteur qui la refuse, rien hors d'un disque de données, la
+règle des essais à distance, qui appelle quoi) et quatre défauts
+volontaires de plus sur `kernel/dvd.c`, chacun vu. Le lecteur simulé suppose
+la norme : rien de cela n'a encore été vu sur la console.
+
+**Console : essayé le 4 décembre 2026 à 13 h 34 par l'utilisateur**, le
+même CD de données, câble branché, journal reçu :
+
+- « LECTEUR : PASSE 1, 8192 KO EN 17661 MS, 256 COMMANDES » et « ATTENTES
+  9216, ETATS LUS 537509, PAUSES 13273 » ;
+- « LECTEUR : VITESSE MAXIMALE DEMANDEE, REFUSEE, CODE 3, RAISON 058100 » :
+  **le lecteur refuse la commande de vitesse** (« requête illégale », avec
+  une raison propre à son fabricant, 81) ;
+- « LECTEUR : PASSE 2, 8192 KO EN 17659 MS, 256 COMMANDES », « ATTENTES
+  9216, ETATS LUS 537525, PAUSES 13288 » : la même chose.
+
+Ce que disent les compteurs : sur 17,7 s, **13,3 s sont des pauses à
+attendre le lecteur**, presque toutes en une seule attente par commande
+(environ 51 ms avant que les seize secteurs arrivent) ; les seize secteurs
+passent ensuite en environ 18 ms, mot à mot. Le lecteur sort donc ce CD à
+environ 630 Ko/s ; la lecture mot à mot prend le quart du temps. La vitesse
+ne peut pas être changée par la commande de la norme. Ce qui reste à
+gagner : ce quart, par la copie directe en mémoire (DMA) de libxenon, si le
+lecteur continue de lire pendant ce temps (au mieux environ 600 Ko/s au
+lieu de 460 sur ce CD). Un DVD de données n'a pas encore été essayé.
+
+Noyau gardé sur le PC (`XenonOS-m99-xenon.elf`).
+
+## Jalon M98 (seize secteurs par commande, et la mesure) : tests PC
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M98 »), première
+étape du plan du lecteur de disque. La lecture des fichiers d'un disque de
+données prend jusqu'à seize secteurs par commande `READ`, comme libxenon
+(sa façon par le registre de données, pas son DMA) ; X sur un fichier du
+disque mesure la lecture des deux façons ([DISQUE.md](DISQUE.md)).
+Toujours cinq commandes de lecture, rien d'écrit. La réserve passe à
+**1831 Ko** ; les six programmes sont identiques.
+
+1115 tests passent sur PC, dont 14 nouveaux pour le lecteur (seize
+secteurs, refus, pause et erreur au milieu, disque qui tarde, fin du disque,
+lecture d'un fichier par paquets, la mesure) et huit défauts volontaires
+sur `kernel/dvd.c` compilé seul, chacun vu par l'essai prévu. Le lecteur
+simulé suppose ce que fait libxenon : rien de cela n'a encore été vu sur la
+console.
+
+**Console : essayé le 4 décembre 2026 par l'utilisateur, avec un CD de
+données** (sur la clé XENONOS, relu identique) :
+
+- le disque se parcourt et ses fichiers s'ouvrent (image, texte) : la
+  lecture par paquets de seize secteurs marche sur le vrai lecteur ;
+- **X : MESURER LA LECTURE donne la même vitesse dans les deux passes**
+  (un secteur, puis seize par commande). Les chiffres n'ont pas été notés et
+  le journal n'a rien reçu (l'écoute du PC s'était arrêtée avant l'essai) :
+  le nombre de commandes n'est donc pas ce qui limite, mais on ne sait pas
+  encore si c'est la vitesse du lecteur lui-même ou la façon d'attendre
+  chaque morceau ;
+- pas de DVD de données essayé ;
+- le tableau de bord Xbox : profil, sauvegardes et jeux intacts.
+
+**Mesure refaite le 4 décembre 2026 à 13 h 16, câble branché** (journal
+reçu), le même CD, un fichier de plus de 8 Mo :
+
+- « LECTEUR : MESURE A 1 SECTEUR, 8192 KO EN 17808 MS, 4096 COMMANDES » :
+  **460 Ko/s** ;
+- « LECTEUR : MESURE A 16 SECTEURS, 8192 KO EN 17670 MS, 256 COMMANDES » :
+  **464 Ko/s**, avec seize fois moins de commandes.
+
+Soit environ 4,3 ms par secteur dans les deux cas, à peu près trois fois la
+vitesse d'un CD audio. Ce n'est donc pas le nombre de commandes qui limite,
+mais le rythme auquel le lecteur sort les secteurs de ce disque (ou, pour
+une petite part, la façon dont le noyau attend chacun, par pauses d'une
+milliseconde, comme le disque dur avant M93). Régler la vitesse du lecteur
+serait changer un de ses réglages : c'est exclu par les règles du projet.
+Les paquets de seize restent : ils ne coûtent rien et allègent le lecteur.
+
+Noyau gardé sur le PC (`XenonOS-m98-xenon.elf`).
+
 ## Jalon M97 (le menu : effacer, déplacer, choisir le dossier d'une copie) : tests PC
 
 Choisi par l'utilisateur le 4 décembre 2026 (« ok pour tout », une touche

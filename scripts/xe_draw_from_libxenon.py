@@ -58,6 +58,7 @@ FUNCTIONS = [
     "Xe_DrawPrimitive", "Xe_SetStreamSource", "Xe_SetIndices", "Xe_CreateIndexBuffer", "Xe_VB_Lock",
     "Xe_VB_Unlock", "Xe_IB_Lock", "Xe_IB_Unlock", "Xe_SetVertexShaderConstantF",
     "Xe_SetPixelShaderConstantF",
+    "Xe_SetSrcBlend", "Xe_SetDestBlend", "Xe_SetBlendOp",          # M127: the interface's trial.
 ]
 
 # What the reference program and the tests agree on.
@@ -445,6 +446,24 @@ static void draw_close(struct XenosDevice *xe, u32 color) {
     Xe_Resolve(xe);
     Xe_Sync(xe);
 }
+
+/* M127 (V1.2.0): for the interface's trial. What follows is drawn over what
+ * is there with the picture's own transparency (libxenon's blend settings,
+ * colour only), or not; the control packet goes back to libxenon's default
+ * at the start of each image (Xe_InvalidateState). */
+static void draw_blend(struct XenosDevice *xe, int on) {
+    Xe_SetSrcBlend(xe, on ? XE_BLEND_SRCALPHA : XE_BLEND_ONE);
+    Xe_SetDestBlend(xe, on ? XE_BLEND_INVSRCALPHA : XE_BLEND_ZERO);
+    Xe_SetBlendOp(xe, XE_BLENDOP_ADD);
+}
+
+/* The end of an image that is not shown: libxenon's Xe_Resolve, into
+ * another image of the same size (Xe_ResolveInto, colour, both cleared). */
+static void draw_close_into(struct XenosDevice *xe, struct XenosSurface *into, u32 color) {
+    Xe_SetClearColor(xe, color);
+    Xe_ResolveInto(xe, into, XE_SOURCE_COLOR, XE_CLEAR_COLOR | XE_CLEAR_DS);
+    Xe_Sync(xe);
+}
 """
 
 LAYER_TAIL = r"""/* ---- end of what the script brings ---- */
@@ -743,6 +762,47 @@ void xo_xe_scene_end(void) {
     scene.on = scene.opened = scene.meshes = scene.draws = 0;
     cleared = prepared = drawn = turned = 0;
 }
+
+/* ---- M127 (V1.2.0): the interface's trial ----
+ * What is drawn next in the image being made is laid over what is there
+ * with its picture's transparency (1), or covers it (0). */
+u32 xo_xe_scene_blend(u32 on) {
+    struct XenosDevice *xe = &device;
+    if (!scene_ready() || on > 1u) return 0;
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    if (!scene.opened) {
+        draw_open(xe);
+        scene.opened = 1;
+    }
+    draw_blend(xe, (int)on);
+    return !gate.stopped;
+}
+
+/* The image is finished, but not shown: the chip copies it into the image
+ * at `target` (the address it uses, a multiple of 4096, laid out as the
+ * image shown), and its image memory takes `color` for the next one. */
+static struct XenosSurface scene_into;
+u32 xo_xe_scene_show_into(u32 color, u32 target, struct xo_draw_report *report) {
+    struct xo_draw_report unused;
+    struct XenosDevice *xe = &device;
+    if (!report) report = &unused;
+    blank(report);
+    if (!scene_ready() || !target || (target & 0xfffu)) return refuse(report, XO_DRAW_NOT_READY);
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    if (!scene.opened) draw_open(xe);
+    memcpy(&scene_into, Xe_GetFramebufferSurface(xe), sizeof(scene_into));
+    scene_into.ptr = target;
+    scene_into.base = (void *)(__UINTPTR_TYPE__)target;
+    draw_close_into(xe, &scene_into, color);
+    scene.opened = scene.draws = 0;
+    report->frames = gate.frames;
+    if (gate.stopped) {
+        scene.on = 0;
+        report->line = gate.line;
+        return refuse(report, gate.why);
+    }
+    return XO_DRAW_OK;
+}
 """
 
 HARNESS = r"""/* libxenon's whole, original xe.c, run on a PC for the tests. Written by
@@ -887,6 +947,13 @@ int main(void) {
     /* None. */
     draw_open(xe);
     draw_close(xe, @@COLOR2@@u);
+    /* M127: the square laid over the cube with its transparency, copied into the picture. */
+    draw_open(xe);
+    draw_object(xe, &draw_meshes[0], draw_cube_poses[10], (const u32 *)scene_light_0, &picture);
+    draw_blend(xe, 1);
+    draw_object(xe, &draw_meshes[1], draw_cube_poses[400], (const u32 *)scene_light_1, &picture);
+    draw_blend(xe, 0);
+    draw_close_into(xe, &picture, @@COLOR2@@u);
     dump("scene");
 #elif defined(POSE_ONLY)
     for (int f = 0; f <= @@POSES@@ * @@STEP@@; f += @@STEP@@) {
@@ -1027,7 +1094,7 @@ def drawing(xenos, work):
     scene_batches = [[int(word, 16) for word in line.split()[1:]] for line in lines if line.startswith("B")]
     scene_arenas = {line.split()[1]: line.split()[2] for line in lines if line.startswith("A")}
     scene_data = {line.split()[1]: line.split()[2] for line in lines if line.startswith("D")}
-    assert len(scene_batches) == 5 and sorted(scene_arenas) == ["scene", "scene-meshes"] and len(scene_data) == 9
+    assert len(scene_batches) == 6 and sorted(scene_arenas) == ["scene", "scene-meshes"] and len(scene_data) == 9
     arenas.update(scene_arenas)
 
     (ROOT / "kernel/xe_draw.c").write_text(

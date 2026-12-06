@@ -5,6 +5,11 @@
 /* Asks the system management controller to power the console off, like its
  * power button. Returns 0 when the request was sent, 1 on timeout. */
 u32 xo_smc_power_off(void);
+/* M129 (the user's request): the front's lights, libxenon's messages 0x99
+ * and 0x8C, from Réglages › Avancé only. 0: sent; 1: not ready. Nothing is
+ * kept: the console's own lights come back at the next power-on. */
+u32 xo_smc_set_led(u32 override, u32 lights);
+u32 xo_smc_set_power_led(u32 override, u32 on);
 
 /* Asks the controller for its four temperature sensors, in whole degrees
  * Celsius: processor, graphics chip, memory (EDRAM), motherboard. Read
@@ -45,6 +50,16 @@ struct xo_smc_event {
 };
 u32 xo_smc_poll(void);                  /* How many messages it took, four at most. */
 u32 xo_smc_event(struct xo_smc_event *out);
-u32 xo_smc_events_lost(void);           /* Messages dropped because sixteen were already waiting. */
+u32 xo_smc_events_lost(void);
+/* M111: the screen's trial (kernel/xenos_init.c) opens the gate around it;
+ * xo_smc_bridge then sends message 0x11 with one of libxenon's ANA, I2C
+ * and DDC sub-commands, or the video cable's question (0x0f) at any time,
+ * and gives the answer that starts with the same number. 0: answered; 1:
+ * the controller is not ready; 2: no answer; 4: refused, nothing sent. */
+void xo_smc_bridge_gate(u32 open);
+u32 xo_smc_bridge(const u8 query[16], u8 answer[16]);
+/* M116: 8D 01 01, the sound switch, while the gate is open. 0: sent; 1: not
+ * ready; 4: refused (gate closed). */
+u32 xo_smc_sound_on(void);           /* Messages dropped because sixteen were already waiting. */
 
 #endif

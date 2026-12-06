@@ -112,3 +112,99 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE
 ```
 
+## Démarrer sans XeLL (M111, M114, M118)
+
+- `kernel/xenos_init.c` (M111) contient, entre ses marques LIBXENON-BEGIN et
+  LIBXENON-END, du texte de libxenon (licence BSD, notice ci-dessus) :
+  `drivers/xenos/xenos.c`, les tables des modes, des fonctions de
+  `xenon_smc.c`, `xb360.c` et `xenon_gpio.c`, et `drivers/xenos/xenos_edid.c`,
+  lui-même issu de Linux (DRM) sous licence MIT/X11 : sa notice de
+  copyright et de permission est gardée telle quelle dans le fichier.
+- `kernel/atainit.c` (M114) **suit** l'ordre et les valeurs de
+  `drivers/diskio/ata.c` de libxenon, issu de GRUB sous GPL version 3 ou
+  suivante, **sans en recopier le texte** : XenonOS est sous GPL-2.0.
+- Le petit chargeur (M118, `loader/loader.c`, `arch/powerpc/loader_start.S`)
+  **suit** l'ordre des écritures de `usb_shutdown` (`drivers/usb/usbmain.c`)
+  et la façon dont `elf_run` (`drivers/elf/elf_run.S`) lâche les fils, de
+  libxenon (licence BSD, notice ci-dessus), avec son propre texte.
+- L'image de 256 Kio (M120, `scripts/xell_image.py`) porte, inchangés, les
+  16 premiers Kio du `xell-2f.bin` livré avec FreeMyXe 1.2.1 : la première
+  partie de XeLL Reloaded (projet Free60, construite depuis la version
+  b1bb00b, dont le source est dans `work/xell-reloaded`). La copie locale de
+  ce source ne contient pas de fichier de licence : l'image n'est faite que
+  pour la clé de l'utilisateur, jamais publiée ni mise dans les archives.
+
+## Les lettres de l'interface (M124)
+
+Les lettres de l'interface (`kernel/ui_assets.c`, faites par
+`scripts/make_ui_assets.py`) sont dessinées d'après **Aileron Regular**,
+de Sora Sagano (dotcolon.net), version 1.102, telle que Pillow
+l'embarque (`ImageFont.load_default`). La police dit elle-même
+« No Rights Reserved » : elle est versée au domaine public (CC0). Rien
+n'est demandé en retour ; la mention est gardée par politesse.
+
+La copie de Pillow n'a pas de lettres accentuées : XenonOS les compose
+lui-même (la lettre simple d'Aileron et un accent dessiné en formes par le
+script). Les pictogrammes, le fond animé et le logo sont propres à
+XenonOS.
+
+Avant M124, la police Cascadia Mono de Windows avait été essayée : sa
+licence, dans la version livrée avec Windows, est celle de Microsoft et
+non la SIL OFL ; elle n'est donc utilisée nulle part.
+
+## Les décodeurs de LECTEUR.XOA (V1.15.0)
+
+Le lecteur de sons (`apps/lecteur`, `docs/LECTEUR.md`) contient trois
+décodeurs écrits par d'autres, **copiés sans aucune modification** dans
+`apps/lecteur/third_party/` (téléchargés le 6 décembre 2026 avec l'accord
+de l'utilisateur ; empreintes SHA-256 vérifiées par `tests/test_v1150.py`).
+Chacun est compilé dans un fichier à lui (`mp3.c`, `flac.c`, `ogg.c`) ; seuls
+des réglages du préprocesseur choisissent leurs options. Aucun n'entre dans
+le noyau.
+
+- **minimp3** (lieff/minimp3, `minimp3.h`) : MPEG audio, couches I, II et
+  III. Licence **CC0 1.0** (domaine public), texte complet dans
+  `apps/lecteur/third_party/minimp3-LICENSE.txt`. Options :
+  `MINIMP3_NO_SIMD`.
+- **dr_flac** (mackron/dr_libs, `dr_flac.h`, version 0.13.5) : FLAC. Au
+  choix du lecteur, **domaine public (Unlicense)** ou MIT-0 ; XenonOS prend
+  le domaine public. Options : `DR_FLAC_NO_STDIO`, `DR_FLAC_NO_SIMD`,
+  `DR_FLAC_NO_WCHAR`, `DR_FLAC_NO_OGG`.
+- **stb_vorbis** (nothings/stb, `stb_vorbis.c`, version 1.25) : Ogg
+  Vorbis. Au choix, **MIT** ou **domaine public (Unlicense)** ; XenonOS
+  prend le domaine public. Options : `STB_VORBIS_NO_STDIO`,
+  `STB_VORBIS_NO_PULLDATA_API`.
+
+Ces trois licences sont compatibles avec la GPL-2.0 de XenonOS. La petite
+bibliothèque C dont ils ont besoin (`apps/lecteur/libc.c` et
+`apps/lecteur/libc/`), le reste du lecteur et les sons d'exemple
+(`apps/lecteur/sons/`, faits par `scripts/make_sounds.py` à partir de la
+gamme synthétique de `scripts/make_assets.py`) sont propres à XenonOS.
+L'AAC (faad2, GPL-2.0 ou suivante) et l'Opus (libopus, BSD) ne sont pas
+téléchargés : chacun demandera son propre accord.
+
+### L'AAC du lecteur (V1.16.0)
+
+Ajoutés le 6 décembre 2026, avec l'accord de l'utilisateur (« Oui, avec
+l'AAC »), **copiés sans aucune modification** dans
+`apps/lecteur/third_party/` (empreintes vérifiées par `tests/test_v1160.py`) :
+
+- **faad2** (knik0/faad2, version 2.11.4, `third_party/faad2/` : sa
+  bibliothèque `libfaad`, son en-tête `neaacdec.h`, `COPYING`, `AUTHORS`,
+  `README`) : le décodeur AAC (AAC-LC, HE-AAC, HE-AAC v2). Licence **GNU
+  GPL version 2 ou suivante** (texte complet dans
+  `third_party/faad2/COPYING`), compatible avec la GPL-2.0 de XenonOS.
+  Copyright (C) 2003-2005 M. Bakker, Nero AG. Comme ses fichiers le
+  demandent (section 2c de la GPL version 2), le lecteur affiche pendant la
+  lecture d'un AAC :
+  « Code from FAAD2 is copyright (c) Nero AG, www.nero.com ». Compilé tel quel (ses avertissements tus pour lui seul),
+  avec `HAVE_INTTYPES_H`, `HAVE_STRING_H`, `HAVE_MEMCPY` et
+  `PACKAGE_VERSION="2.11.4"` (`apps/lecteur/sources.txt`).
+- **minimp4** (lieff/minimp4, `minimp4.h`) : la lecture des boîtes MP4 (les
+  fichiers `.M4A`). Licence **CC0 1.0** (domaine public), texte dans
+  `third_party/minimp4-LICENSE.txt`.
+
+Le lecteur emprunte aussi au noyau ses décodeurs PNG et JPEG
+(`kernel/png.c`, `kernel/jpeg.c`, propres à XenonOS) pour les pochettes, et
+ses lettres sont celles de l'interface (Aileron, CC0, ci-dessus), à d'autres
+tailles (`scripts/make_lecteur_assets.py`).

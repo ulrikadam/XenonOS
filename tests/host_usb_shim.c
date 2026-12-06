@@ -32,6 +32,7 @@ static u32 swap(u32 v) { return (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0
 u32 xo_mmio_read8(u32 address) { return read8_hook ? read8_hook(address) & 0xffu : 0xffu; }
 void xo_mmio_write8(u32 address, u32 value) { if (write8_hook) write8_hook(address, value & 0xffu); }
 u32 xo_mmio_read32be(u32 address) { return swap(read_hook(address)); }
+u32 xo_mmio_read64be_low(u32 address) { return read_hook(address); }     /* M113: the hook gives the low half. */
 void xo_mmio_write32be(u32 address, u32 value) { write_hook(address, swap(value)); }
 /* Fake bus address of the pool; the simulator maps it back to PC memory. */
 u32 xo_bus_address(const void *memory) {
@@ -121,3 +122,18 @@ static void wide_run(volatile u32 *to, const u32 *from, u32 blocks, u32 value) {
 }
 void xo_wide_copy(volatile u32 *to, const u32 *from, u32 blocks) { wide_run(to, from, blocks, 0); }
 void xo_wide_fill(volatile u32 *to, u32 blocks, u32 value) { wide_run(to, 0, blocks, value); }
+/* V1.9.0: the vector unit's, counted apart; a wrong address (not a multiple of 16) counted too. */
+static u32 vmx_blocks, vmx_wrong;
+u32 xo_test_vmx_blocks(void) { return vmx_blocks; }
+u32 xo_test_vmx_wrong(void) { return vmx_wrong; }
+static void vmx_run(volatile u32 *to, const u32 *from, u32 blocks, u32 value) {
+    vmx_blocks += blocks;
+    if ((__UINTPTR_TYPE__)to & 15u || (from && (__UINTPTR_TYPE__)from & 15u)) ++vmx_wrong;
+    if (!blocks) return;
+    u32 done = wide_fault == 3u ? blocks - 1u : blocks;
+    for (u32 i = 0; i < done * 32u; ++i) to[i] = from ? from[i] : value;
+    if (wide_fault == 1u) to[5] ^= 1u;
+    if (wide_fault == 2u) to[blocks * 32u] ^= 1u;
+}
+void xo_vmx_copy(volatile u32 *to, const u32 *from, u32 blocks) { vmx_run(to, from, blocks, 0); }
+void xo_vmx_fill(volatile u32 *to, u32 blocks, u32 value) { vmx_run(to, 0, blocks, value); }

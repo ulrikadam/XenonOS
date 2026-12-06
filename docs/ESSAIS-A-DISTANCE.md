@@ -40,13 +40,39 @@ avant (un seul écouteur à la fois).
   « OUBLIER LES RESEAUX WIFI », « ESSAI DE LA MANETTE » (on n'en sort
   qu'avec deux touches ensemble) ni sur un programme de la clé (`.XOA`).
 - Sur les écrans de confirmation des trois premiers, **seul B**.
-- **Ni X, ni Y, ni START** sur les pages des fichiers du disque dur ni sur
-  celles de la clé USB (elles proposent d'écrire sur le disque dur, M88 à
-  M92 ; START d'effacer ou de déplacer, M97), et **seul B** sur les écrans
-  « ECRIRE SUR LE DISQUE DUR » : écrire est pour l'utilisateur.
+- **Ni X, ni Y, ni START** sur les pages des fichiers du disque dur, de la
+  clé USB et du disque (elles proposent d'écrire sur le disque dur, M88 à
+  M92 ; START d'effacer ou de déplacer, M97 ; X de mesurer le disque et,
+  depuis M99, d'en demander la vitesse la plus haute), ni Y sur « CD AUDIO »
+  (depuis M105 il copie une piste sur le disque dur), et **seul B** sur
+  les écrans « ECRIRE SUR LE DISQUE DUR » : écrire, et régler le lecteur,
+  sont pour l'utilisateur.
+- **Le verrou des commandes du PC doit être ouvert** (M108) : fermé à chaque
+  démarrage, l'utilisateur l'ouvre à la manette (page « RESEAU », BACK)
+  avant de dire « prends la main » ; fermé, la console ne répond qu'à PING
+  et l'essai s'arrête dès la première lecture de l'écran.
+- **Ni Y, ni A, ni START, ni BACK** sur la page « RESEAU » (BACK fermerait le
+  verrou sous l'essai, M108 ; Y redemande les
+  adresses, M101 ; A cherche un nom et, depuis M104, lit une page hors de
+  la maison ; START ouvre Internet, M103), et **seul B** sur « OUVRIR
+  INTERNET ? ». De toute façon
+  le noyau refuse d'ouvrir Internet sur un appui venu du PC.
+- **Jamais A** sur « FOND ANIME », « ANIMATIONS DES PAGES » (M124),
+  « COULEUR DE L'INTERFACE » ni « VEILLE » (V1.0.0) : chaque appui réécrit
+  `REGLAGES.SAV` sur la clé, c'est à l'utilisateur ; ni sur un programme de
+  la section Programmes (« LANCER … »). Depuis V1.0.0, l'Atelier est en
+  septième place des Réglages et Multimédia a cinq cartes : le chemin vers
+  « INFORMATIONS ET ESSAIS » passe par plus d'appuis sur BAS.
 - **Rien du tout quand un programme est devant** (TACHES : ses touches Y,
   X et START sont pour l'utilisateur seulement).
 - Il ne part **que du menu principal**, et seulement du noyau annoncé.
+  Depuis M124, le menu principal a sept sections (LB et RB pour passer de
+  l'une à l'autre) : l'outil reconnaît le menu à son aide « LB RB :
+  SECTIONS », et pour « choisir » une entrée il parcourt la section
+  (BAS), puis passe à la suivante (RB), sept au plus. Les essais des pages
+  d'information sont rangés dans l'**Atelier** (Réglages › Atelier) : un
+  essai y va avec `choisir ATELIER` puis `choisir INFORMATIONS ET ESSAIS`,
+  et en revient par B, B.
   Juste après le démarrage, les messages écrits sous le menu le font
   remonter et cachent son titre : quand l'aide propre au menu principal
   est à l'écran, il appuie sur BAS puis HAUT pour le redessiner (le

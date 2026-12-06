@@ -48,6 +48,10 @@ u32 xo_ehci_port(u32 port);
 void xo_ehci_release(u32 port);
 /* 1 while a device is on the plug and the plug is still this controller's. */
 u32 xo_ehci_connected(u32 port);
+/* V1.17.0, the kernel only: the plugs but `keep` powered, and those where a
+ * device arrived given to the ordinary controller, as at the switch; what
+ * each plug said first in states[]. Returns a bit for each plug given. */
+u32 xo_ehci_watch(u32 keep, u32 *states);
 
 /* One control request to the device at `address` on `port`. `data` is the
  * caller's (up to 256 bytes); `got` may be null. Returns XO_EHCI_*. */
@@ -59,5 +63,12 @@ u32 xo_ehci_control(u32 port, u32 address, u32 type, u32 request, u32 value, u32
 u32 xo_ehci_bulk(u32 port, u32 address, u32 endpoint, u32 in, u32 packet, u8 *buffer, u32 bus, u32 length,
                  u32 *actual, u32 limit_ms, u32 *toggle);
 void xo_ehci_last(struct xo_ehci_report *report);
+
+#ifndef XO_IN_LOADER
+/* V1.9.0: interrupts allowed whenever the controller runs (the EHCI
+ * standard's), or not; what it asked for, cleared. */
+void xo_ehci_irq(u32 on);
+u32 xo_ehci_irq_ack(void);
+#endif
 
 #endif

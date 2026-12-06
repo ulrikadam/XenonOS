@@ -11,7 +11,7 @@ OHCI = (0xea002000, 0xea004000)
 EHCI = (0xea003000, 0xea005000)
 PCI = (0xd0120000, 0xd0128000)           # Configuration space of the OHCI functions.
 CHANGES = 0x1f0000
-POOL_BUS, POOL_BYTES, BLOCK = 0x00180000, 20480, 4096
+POOL_BUS, POOL_BYTES, BLOCK = 0x00180000, 24576, 4096       # V1.6.0: and the Wi-Fi's frames' page.
 
 
 def device_descriptor(vendor, product, device_class=0, packet0=8):
@@ -50,6 +50,11 @@ class Device:
         self.high_speed = False      # Can it talk to the high-speed controller?
         self.fast = False            # Is it doing so now (set by that controller's reset)?
         self.config_fast = None      # What it reports then, when that differs.
+        # V1.14.0: the queue of an IN endpoint other than its first one
+        # (the receiver's other places); the first one's is `reports`.
+        self.queues = {}
+        self.main_in = next((config[i + 2] & 15 for i in range(0, len(config) - 2)
+                             if config[i] == 7 and config[i + 1] == 5 and config[i + 2] & 0x80), 1)
 
     def reset(self):
         self.address = self.configured = 0
@@ -82,8 +87,9 @@ class Device:
             if self.mute_data: return None
             chunk, self.response = self.response[:length], self.response[length:]
             return chunk
-        if not self.configured or not self.reports: return None   # NAK.
-        return self.reports.pop(0)[:length]
+        queue = self.queues.get(number, self.reports if number == self.main_in else None)
+        if not self.configured or not queue: return None   # NAK.
+        return queue.pop(0)[:length]
 
     def data_out(self, number, data):
         if number: self.sent.append((number, bytes(data)))
@@ -130,6 +136,101 @@ def wireless_receiver():
     return Device(0x045e, 0x0291, configuration(*parts), device_class=0xff)
 
 
+class Mouse(Device):
+    """A boot mouse (class 03, subclass 01, protocol 02): reports of four
+    bytes, its buttons, x, y and the wheel. It accepts the class request
+    the driver sends (the boot protocol)."""
+
+    def __init__(self, packet=4, wheel=True):
+        super().__init__(0x046d, 0xc077, configuration(
+            interface(0, 0x03, 0x01, 0x02, 1), bytes([9, 0x21, 0x11, 0x01, 0, 1, 0x22, 52, 0]),
+            endpoint(0x81, 3, packet, 10)))
+        self.class_requests, self.wheel = [], wheel
+
+    def setup(self, packet):
+        kind, request, value, index, length = struct.unpack("<BBHHH", packet)
+        if kind == 0x21:
+            self.class_requests.append((request, value, index))
+            return True
+        return super().setup(packet)
+
+    def move(self, dx=0, dy=0, buttons=0, wheel=0):
+        body = [buttons, dx & 255, dy & 255] + ([wheel & 255] if self.wheel else [])
+        self.reports.append(bytes(body))
+
+
+class Hub(Device):
+    """A hub of `ports` ports, as USB 2.0 chapter 11 describes it: its
+    descriptor, its ports' status and change bits, the features the driver
+    sets and clears, and its status change endpoint (one byte, a bit per
+    port). Devices behind it answer at their address once their port is
+    enabled (Ohci.target looks behind it)."""
+
+    def __init__(self, ports=4, power_good=10):
+        super().__init__(0x05e3, 0x0608, configuration(interface(0, 0x09, 0x00, 0x00, 1), endpoint(0x81, 3, 1, 12)),
+                         device_class=9, packet0=64)
+        self.count, self.power_good = ports, power_good
+        self.status = [0] * (ports + 1)          # 1-based: wPortStatus.
+        self.change = [0] * (ports + 1)          # wPortChange.
+        self.below = [None] * (ports + 1)
+        self.slow = [False] * (ports + 1)
+        self.hub_requests = []
+
+    def plug_below(self, port, device, low_speed=False):
+        self.below[port], self.slow[port] = device, low_speed
+        if self.status[port] & 0x100:
+            self.status[port] = (self.status[port] & 0x100) | 1 | (0x200 if low_speed else 0)
+            self.change[port] |= 1
+
+    def unplug_below(self, port):
+        self.below[port] = None
+        self.status[port] &= 0x100
+        self.change[port] |= 1
+
+    def behind(self, address):
+        for port in range(1, self.count + 1):
+            device = self.below[port]
+            if device and self.status[port] & 2 and device.address == address and not device.dead:
+                return device
+        return None
+
+    def setup(self, packet):
+        kind, request, value, index, length = struct.unpack("<BBHHH", packet)
+        if kind & 0x60 != 0x20:
+            return super().setup(packet)
+        self.hub_requests.append((kind, request, value, index))
+        if kind == 0xa0 and request == 6:
+            body = bytes([9, 0x29, self.count, 0, 0, self.power_good, 100, 0, 0xff])
+            self.response = body[:length]
+            return True
+        if kind == 0xa3 and request == 0 and 1 <= index <= self.count:
+            self.response = struct.pack("<HH", self.status[index], self.change[index])[:length]
+            return True
+        if kind == 0x23 and request == 3 and 1 <= index <= self.count:          # SET_PORT_FEATURE.
+            if value == 8:
+                self.status[index] |= 0x100
+                if self.below[index]:
+                    self.status[index] |= 1 | (0x200 if self.slow[index] else 0)
+                    self.change[index] |= 1
+            elif value == 4 and self.status[index] & 1:
+                self.below[index].reset()
+                self.status[index] |= 2
+                self.change[index] |= 0x10
+            return True
+        if kind == 0x23 and request == 1 and 1 <= index <= self.count:          # CLEAR_PORT_FEATURE.
+            bit = {16: 1, 17: 2, 20: 0x10}.get(value, 0)
+            self.change[index] &= ~bit
+            return True
+        return False
+
+    def data_in(self, number, length):
+        if number == 1 and number != 0:
+            if not self.configured: return None
+            bits = sum(1 << port for port in range(1, self.count + 1) if self.change[port])
+            return bytes([bits & 255]) if bits else None
+        return super().data_in(number, length)
+
+
 def plain_device():
     """A device the kernel identifies but has no driver for."""
     return Device(0x0781, 0x5567, configuration(
@@ -164,6 +265,7 @@ class WifiModule(Device):
         self.pending = []            # Messages waiting on endpoint 1 IN.
         self.stall_out = False       # Refuses the next message.
         self.deaf_data = False       # Takes no packet on the data pipe any more (M93).
+        self.packet_by_packet = True  # V1.6.0: its data answered one 64-byte packet at a time, as on the bus.
         self.stall_in = False
         self.start_ack = bytes.fromhex("B2ADA9B301010000")      # As observed (M17).
         self.starts = True           # False: acknowledges "MRVL" but never reports event 7.
@@ -209,6 +311,7 @@ class WifiModule(Device):
         self.dhcp = None             # Dict: address, server, mask, router, lease (bytes / int).
         self.dhcp_seen = []          # Kinds of the DHCP messages received, with their requested address.
         self.dhcp_answers = True
+        self.dhcp_frames = []        # The DHCP frames themselves (M101: the form of a renewal).
         self.pings = 0               # Echo requests sent after the lease.
         self.arp_replies, self.ping_replies = [], []
 
@@ -302,6 +405,7 @@ class WifiModule(Device):
                 if options[0] == 50: wanted = options[2:6]
                 options = options[2 + options[1]:]
             self.dhcp_seen.append((message, wanted, len(f), f[:6], bootp[10:12]))
+            self.dhcp_frames.append(bytes(f))
             if not self.dhcp or not self.dhcp_answers: return
             answer = {1: 2, 3: self.dhcp.get("verdict", 5)}.get(message)
             if not answer: return
@@ -334,6 +438,9 @@ class WifiModule(Device):
             return
         if not self.ap or f[12:14] != b"\x88\x8e" or len(f) < 14 + 99: return
         eapol = f[14:]
+        if not struct.unpack(">H", eapol[5:7])[0] & 0x0008:          # The group key's second message (M102).
+            self.ap.take_group_second(eapol)
+            return
         if struct.unpack(">H", eapol[5:7])[0] & 0x0200:              # Message 4.
             self.ap.take_fourth(eapol)
             return
@@ -427,7 +534,10 @@ class WifiModule(Device):
         super().data_out(number, data)
         if number == 2:
             self.data_incoming += bytes(data)
-            if len(data) < 64:
+            # A transfer ends the frame when its last packet is short: a length
+            # that is not a whole number of packets, or an empty transfer (one
+            # packet at a time until V1.5.4, a whole frame since V1.6.0).
+            if len(data) % 64 or not data:
                 whole, self.data_incoming = self.data_incoming, b""
                 self.frames.append(whole)
                 self.station_frame(whole)
@@ -451,6 +561,8 @@ class WifiModule(Device):
                 if not self.data_pending: return None
                 message = self.data_pending.pop(0)
                 self.data_outgoing = [message[i:i + 64] for i in range(0, len(message), 64)] or [b""]
+                if message and len(message) % 64 == 0:
+                    self.data_outgoing.append(b"")      # Whole packets: an empty one ends the transfer.
             packet = self.data_outgoing.pop(0)
             if not self.data_outgoing: self.data_outgoing = None
             return packet[:length]
@@ -505,14 +617,16 @@ class UsbKey(Device):
     def data_out(self, number, data):
         if number == 0: return True                  # Status stage of a control request.
         if self.incoming is not None:                # Data phase of a write.
-            block, tag = self.incoming
+            block, count, tag = self.incoming
             self.incoming = None
-            assert len(data) == 512, "a write must carry one whole block"
+            assert len(data) == 512 * count, "a write must carry its whole blocks"
             status = 1 if self.protected else 0
             if not status:
-                stored = bytes(b ^ 0x55 for b in data) if self.corrupting else bytes(data)
-                self.image.sectors[block] = stored
-                self.written.append((block, bytes(data)))
+                for k in range(count):                  # V1.5.3: up to 16 blocks by one WRITE (10).
+                    piece = bytes(data[k * 512:(k + 1) * 512])
+                    stored = bytes(b ^ 0x55 for b in piece) if self.corrupting else piece
+                    self.image.sectors[block + k] = stored
+                    self.written.append((block + k, piece))
             self.pending = [struct.pack("<IIIB", 0x53425355, tag, 0, status)]
             return True
         signature, tag, length, flags, lun, size = struct.unpack("<IIIBBB", data[:15])
@@ -539,11 +653,12 @@ class UsbKey(Device):
                 payload = b"".join(self.image.read(lba + i) for i in range(count))
         elif command[0] == 0x2a and not flags & 0x80:
             lba, count = struct.unpack(">IxH", command[2:9])
-            assert count == 1 and length == 512, "only single-block writes are expected"
-            if lba >= self.image.blocks:
+            assert 1 <= count <= 16 and length == 512 * count, "1 to 16 blocks a write (V1.5.3)"
+            self.write_commands = getattr(self, "write_commands", 0) + 1
+            if lba + count > self.image.blocks:
                 status = 1
             else:
-                self.incoming = (lba, tag)           # The data follows on the OUT endpoint.
+                self.incoming = (lba, count, tag)    # The data follows on the OUT endpoint.
                 self.pending = []
                 return True
         elif command[0] == 0x35:
@@ -578,6 +693,7 @@ class Ohci:
         self.port = [0] * ports
         self.device = [None] * ports
         self.away = [False] * ports  # Plug taken by the high-speed controller: nothing seen here.
+        self.dark = [False] * ports  # V1.17.0: given back by it without power: nothing seen here either.
         self.slow = [False] * ports
         self.companion = None        # The Ehci that shares these plugs.
         self.bad_dma = []            # Addresses outside the kernel's pool.
@@ -630,7 +746,7 @@ class Ohci:
         self.slow[index] = low_speed
         if self.away[index]:
             self.companion.changed(index)
-        else:
+        elif not self.dark[index]:
             self.appear(index)
 
     def appear(self, index):
@@ -645,6 +761,7 @@ class Ohci:
             self.companion.changed(index)
         else:
             self.vanish(index)
+            if self.companion and self.companion.routing: self.companion.reclaim(index)
 
     # ---- one frame of list processing
     def tick(self):
@@ -664,6 +781,10 @@ class Ohci:
             if (device and not self.away[index] and self.port[index] & 2 and device.address == address
                     and not device.dead):
                 return device
+        for index, device in enumerate(self.device):     # V1.14.0: behind a hub.
+            if device and not self.away[index] and self.port[index] & 2 and hasattr(device, "behind"):
+                found = device.behind(address)
+                if found: return found
         return None
 
     def walk(self, ed, limit):
@@ -706,6 +827,17 @@ class Ohci:
             if data is None: return None                     # NAK: try next frame.
             if isinstance(data, str):                        # "STALL"
                 data, code = b"", 4
+            # V1.6.0: as an OHCI controller does, a transfer goes on packet
+            # after packet until a short one or its end, for a device that
+            # answers one packet at a time (the Wi-Fi module's data).
+            packet = (ed_flags >> 16) & 0x7ff
+            while (getattr(device, "packet_by_packet", False) and number and not code and packet and data
+                   and len(data) % packet == 0 and len(data) < length):
+                more = device.data_in(number, min(packet, length - len(data)))
+                if more is None or isinstance(more, str):
+                    break
+                data += more
+                if len(more) < packet: break
             self.sim.put(current, data)
             if code:
                 pass
@@ -753,6 +885,10 @@ class Ehci:
         self.writes = []
         self.silent_ports = False        # Takes the plugs but sees no device on them.
         self.never_halts = False         # Told to stop, never says it has.
+        # V1.17.0: EHCI 1.0, 4.2.2: a device unplugged from a plug given back returns that plug to this
+        # controller, where the next one is seen (until it is given back again). Off unless a test says so:
+        # read in the specification, not observed on a console.
+        self.routing = False
 
     # ---- plugs
     def owned(self, index):
@@ -767,17 +903,26 @@ class Ehci:
         for index in range(self.ports):
             self.portsc[index] = 0x1000
             if self.companion:
-                self.companion.away[index] = True
+                self.companion.away[index], self.companion.dark[index] = True, False
                 if self.companion.device[index] is not None: self.companion.vanish(index)
                 self.changed(index)
 
-    def give(self, index):
-        self.portsc[index] = 0x3000
-        if self.companion and self.companion.away[index]:
+    def give(self, index, power=0x1000):
+        """V1.17.0: given back with the power the write carried; without it the companion sees nothing
+        there (Ohci.dark) until a write gives it."""
+        self.portsc[index] = 0x2000 | (power & 0x1000)
+        if self.companion and (self.companion.away[index] or self.companion.dark[index]):
             self.companion.away[index] = False
-            if self.companion.device[index] is not None:
+            self.companion.dark[index] = not power & 0x1000
+            if self.companion.device[index] is not None and power & 0x1000:
                 self.companion.device[index].fast = False
                 self.companion.appear(index)
+
+    def reclaim(self, index):
+        """V1.17.0 (routing): the companion's device went: the plug is ours again."""
+        if not self.portsc[index] & 0x2000 or not self.configured & 1: return
+        self.portsc[index] = (self.portsc[index] & 0x1000) | 2
+        self.companion.away[index] = True
 
     def give_all(self):
         for index in range(self.ports):
@@ -850,7 +995,7 @@ class Ehci:
                     # observed bit by bit.
                     self.portsc[index] = status | (value & 0x1000)
                     return
-                self.give(index)
+                self.give(index, value)
                 return
             if value & 0x100:
                 self.resetting[index] = True
@@ -996,6 +1141,7 @@ class Smc:
         self.cable = None                # Video cable code, or None: no answer.
         self.clock = None                # Milliseconds since 15 November 2001, or None: no answer.
         self.asked = []                  # First byte of every message received.
+        self.messages = []               # M129: every message received, whole.
         self.inbox, self.outgoing = [], []   # Messages waiting for the kernel; words being sent.
         self.reading = None
         self.queries = 0
@@ -1097,6 +1243,7 @@ class Smc:
         if off == 0x84 and value == 0:
             message, self.outgoing = struct.pack("<%dI" % len(self.outgoing), *self.outgoing), []
             self.asked.append(message[0])
+            self.messages.append(message)
             if message[:1] == b"\x04" and self.clock is not None:
                 self.inbox.append(b"\x04" + self.clock.to_bytes(5, "little") + bytes(10))
             if message[:1] == b"\x0f" and self.cable is not None:

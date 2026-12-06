@@ -4,6 +4,7 @@ The framebuffer is ordinary PC memory: no GPU, cache or PowerPC behaviour.
 import ctypes
 import os
 import unittest
+from native_video import VERSION  # The title's number.
 from native_video import (AMBER, BACKGROUND, CRASH_BACKGROUND, GREEN, PALETTE, RED,
                           WHITE, Config, CrashFrame, load_renderer, screen_text,
                           snapshot, untile)
@@ -264,7 +265,7 @@ class ConsoleTests(unittest.TestCase):
         c = self.start(1280, 720, 1280)
         self.lib.xo_screen_boot(0, ctypes.byref(c), 0x00001000, 0)
         lines = self.text()
-        self.assertEqual(lines[0], "XENONOS M97")
+        self.assertEqual(lines[0], "XENONOS " + VERSION)
         self.assertEqual(lines[2:6], ["BONJOUR ! NOYAU DEMARRE", "TEST MEMOIRE OK",
                                       "VIDEO 1280X720 PAS 1280  TEXTE 64X23",
                                       "MSR 00001000  PIR 0"])

@@ -181,7 +181,7 @@ FAULTS = [
     ("left armed", "    xo_irq_signal_arm(0, 0);\n    signal.received", "    signal.received"),
     ("read outside the trial", "    if (vector == XO_VECTOR_EXTERNAL\n"
      "        && (xo_irq_signal_armed(thread) || xo_irq_clock_armed(thread) || xo_irq_smc_armed(thread)\n"
-     "            || xo_irq_hdd_armed(thread))) {",
+     "            || xo_irq_hdd_armed(thread) || xo_irq_dvd_armed(thread) || xo_irq_devices_served(thread))) {",
      "    if (vector == XO_VECTOR_EXTERNAL) {"),
 ]
 

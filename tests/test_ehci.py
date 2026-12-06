@@ -187,10 +187,39 @@ class FastKeyTests(unittest.TestCase):
         self.assertTrue(self.sim.devices[EHCI[1]].portsc[2] & 0x2000)
         self.assertFalse(self.sim.devices[EHCI[1]].portsc[2] & 4)
         self.assertEqual(self.lib.xo_usb_wifi_open(*(ctypes.byref(v) for v in opened)), 0)   # And it opens again.
+        before = len(module.sent)                                   # V1.7.0: and a message reaches it.
+        self.assertEqual(self.lib.xo_usb_wifi_send(bytes(16), 16, 100), 0)
+        self.assertEqual(len(module.sent), before + 1)
         self.assertEqual(self.file(), self.big)
         self.assertTrue(key.fast)
         for _ in range(5):
             self.lib.xo_usb_poll()
+        self.assertEqual(self.file(b"NOTE.TXT"), b"bonjour")
+
+    def test_the_wifi_opened_after_the_key_went_fast_at_the_front(self):
+        """V1.6.0 on the console: the key taken fast at power-on beside the
+        module, the Wi-Fi opened only afterwards. Its pipes were appended to
+        the key's EDs, which had left that controller: the bulk list stayed
+        off and every message timed out ("MODULE WIFI : ECHEC ENVOI 00000001")."""
+        ordinary = self.sim.devices[OHCI[1]]
+        module, receiver = wifi_module(), wireless_receiver()
+        module.high_speed = True
+        ordinary.plug(2, module)
+        ordinary.plug(3, receiver)
+        key = self.key(controller=1, port=1)
+        self.boot()
+        self.assertEqual(self.fast(shared_allowed=1)[0], OK)
+        self.lib.xo_usb_poll()
+        opened = (ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32())
+        self.assertEqual(self.lib.xo_usb_wifi_open(*(ctypes.byref(v) for v in opened)), 0)
+        self.assertTrue(ordinary.control & 0x20)                    # The bulk list runs, for the Wi-Fi alone.
+        for size in (16, 64, 200):
+            message = bytes(i * 7 & 255 for i in range(size))
+            before = len(module.sent)
+            self.assertEqual(self.lib.xo_usb_wifi_send(message, size, 100), 0)
+            self.assertEqual(b"".join(data for _, data in module.sent[before:]), message)
+        self.assertEqual(self.file(), self.big)                     # The key goes on at high speed.
+        self.assertTrue(key.fast)
         self.assertEqual(self.file(b"NOTE.TXT"), b"bonjour")
 
     def test_a_failed_switch_on_the_shared_controller_gives_everything_back(self):

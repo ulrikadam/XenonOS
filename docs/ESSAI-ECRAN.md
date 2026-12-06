@@ -107,6 +107,782 @@ quand XenonOS est à l'écran. Seul `xenon.elf` change.
 une photo, puis remets sur la clé le `xenon.elf` de M65, gardé sur le PC
 (`XenonOS-m65-xenon.elf`).
 
+## La version V1.14.0 (M144)
+
+Le menu Résolution, plusieurs manettes, la souris et le hub. Sur la clé,
+**un seul fichier change** : `NOYAU.ELF` (XenonOS V1.14.0) ; le petit
+chargeur et l'image restent. L'agent écoute le journal.
+
+1. **Résolution** : Réglages › « Résolution » (la nouvelle carte), A ;
+   descendre sur 1080p, A ; puis A sur « Garder ce mode ? ». Éteindre et
+   rallumer : XenonOS doit revenir **en 1080p tout seul**, avec le son.
+2. **Le secours** : tenir **LB + RB + B** 3 secondes : le 720p revient ;
+   rallumer : il doit rester en 720p.
+3. **Plusieurs manettes** : allumer une deuxième (et une troisième)
+   manette : son voyant doit montrer le joueur 2 (3), et le menu doit lui
+   obéir aussi.
+4. **La souris** : la brancher (sur la console ou sur le hub) : une flèche
+   apparaît ; cliquer sur une carte, sur une ligne, sur « B Retour » ; la
+   molette fait défiler.
+5. **Le hub** : brancher un hub sur la console, puis une manette, le
+   clavier ou la souris dessus : le journal doit dire « HUB USB, n PORTS »
+   puis ce qui est derrière.
+
+## La version V1.13.0 (M143)
+
+Le 1080p de V1.12.0 avait une belle image mais pas de son. V1.13.0 refait
+le son HDMI tout seul après le passage en 1080p (et après le retour au
+720p), et lit les disques de Mac. Sur la clé, **un seul fichier change** :
+`NOYAU.ELF` (XenonOS V1.13.0) ; le petit chargeur et l'image restent.
+L'agent écoute le journal.
+
+1. **La première note, en 720p** : Réglages › Atelier › « Essai du son »,
+   A. Me dire si la première note est hachée **ici aussi**, en 720p.
+2. **Le 1080p** : Atelier › « Le 1080 », A, A sur la question, puis A pour
+   garder. Le son doit marcher **tout de suite**. « Essai du son » : la
+   première note est-elle hachée ?
+3. **Le retour au 720p** (facultatif, au démarrage suivant) : « Le 1080 »,
+   A, A, puis **B** : le 720p revient ; « Essai du son » : le son doit
+   marcher.
+4. **Le DVD de Mac** : le mettre dans le lecteur, puis la page des fichiers
+   du disque. Me dire ce qu'elle montre (les dossiers, les fichiers, ou un
+   message) ; si possible, ouvrir une image ou un texte.
+5. **Le lecteur par interruption (M128)**, écrit depuis V1.3.0 et jamais
+   essayé : un disque dans le lecteur (un CD ou un DVD de données), puis
+   Atelier › « Le lecteur par interruption (essai) », A, puis A sur la
+   question. L'écran peut s'arrêter une ou deux secondes, puis une bulle
+   « Lecteur : … interruptions pour 9 commandes ». Me dire ce qu'elle dit ;
+   si possible, refaire l'essai **sans disque**.
+
+## La version V1.12.0 (M142)
+
+Le relevé de V1.11.0 a réussi. V1.12.0 ajoute l'**essai du 1080p** :
+l'écran passe en 1080p comme le tableau de bord, et revient tout seul au
+720p si tu ne le gardes pas. Sur la clé, **un seul fichier change** :
+`NOYAU.ELF` (XenonOS V1.12.0) ; le petit chargeur et l'image de V1.11.0
+restent. L'agent écoute le journal.
+
+1. **Au démarrage** : comme avant, en 720p.
+2. **Réglages › Atelier › « Le 1080 »**, A : la page des essais ; la ligne
+   « TOTAL » du relevé doit dire 2200X1125.
+3. **A**, puis **A** sur « Essayer le 1080p ? » : l'écran s'éteint un
+   instant, puis « LE 1080P : GARDER CE MODE ? ».
+   - Si l'image est belle : me dire si elle est nette, si les bords sont
+     coupés, si le son marche encore ; puis **A** pour garder, ou **B** pour
+     revenir.
+   - Si l'écran reste noir ou affiche « signal non pris en charge » :
+     **ne touche à rien**, le 720p revient tout seul en 15 secondes.
+
+**Si rien ne revient au bout d'une minute** : éteindre par le bouton ; au
+démarrage suivant, XenonOS est en 720p comme toujours.
+
+## La version V1.11.0 (M141)
+
+V1.10.0 a réussi (450 Mo, le téléviseur préfère le 1080p). V1.11.0 fait
+**relever** par le petit chargeur ce que le tableau de bord laisse dans les
+puces de l'écran, sans rien y écrire. **Deux fichiers changent sur la clé** :
+`NOYAU.ELF` (XenonOS V1.11.0) et `BadUpdatePayload\xell-2f.bin` (l'image
+avec le nouveau petit chargeur ; l'ancienne reste sur le PC). L'agent écoute
+le journal.
+
+1. **Avant de démarrer** : dans le tableau de bord, Paramètres › Système ›
+   Paramètres de la console › Affichage › Paramètres TVHD : **1080p**
+   (l'écran du tableau de bord doit s'afficher net). Puis la faille comme
+   d'habitude (câble réseau débranché).
+2. **Au démarrage** : XenonOS doit démarrer comme avant, en 720 lignes ; le
+   journal reçoit le relevé (une quarantaine de lignes « RELEVE »).
+3. **Réglages › Atelier › « Le 1080 »** : la page dit « RELEVE DU
+   DEMARRAGE : ECRAN 1920X1080 » si le relevé a vu le 1080p.
+
+**Si XenonOS ne démarre plus** (écran noir, rien après la faille) : remettre
+sur la clé l'ancien `xell-2f.bin`, gardé sur le PC ; je le fais si tu me
+rapportes la clé.
+
+## La version V1.10.0 (M140)
+
+V1.9.1 : l'USB ordinaire interrompt. V1.10.0 donne 32 Mo de plus à la
+mémoire distribuée et ajoute dans l'Atelier une batterie d'essais pour le
+1080 qui **ne change jamais l'écran**. Sur la clé, **un seul fichier
+change** : `NOYAU.ELF` (XenonOS V1.10.0). L'agent écoute le journal.
+
+1. **Au démarrage** : comme d'habitude ; l'essai de la mémoire porte sur
+   32 Mo de plus.
+2. **Réglages › Atelier › Informations et essais**, X (Matériel), X
+   (Mémoire) : « À distribuer : 450 Mo ».
+3. **Réglages › Atelier › « Le 1080 (essais, l'écran ne change pas) »**, A :
+   une page dit ce que le téléviseur accepte, la place en mémoire, les
+   temps de dessin et ce qui manque. X refait, B revient. Me dire ce que dit
+   la page (le téléviseur : 1080p oui ou non ?).
+
+**Si l'écran se fige** : éteindre par le bouton ; revenir à
+`XenonOS-v1.9.1-xenon.elf`, gardé sur le PC.
+
+## La version V1.9.1 (M139)
+
+V1.9.0 a démarré sans erreur ; la clé rapide et le lecteur interrompent,
+l'USB ordinaire et l'écran non. V1.9.1 corrige l'USB ordinaire (ses
+transferts disaient « ne jamais interrompre ») et fait lire à la
+vérification de l'écran ce que montre la puce. Sur la clé, **un seul
+fichier change** : `NOYAU.ELF` (XenonOS V1.9.1). L'agent écoute le journal.
+
+1. **Au démarrage** : comme V1.9.0 ; attendre une dizaine de secondes sur le
+   menu (les appareils sont reliés, l'écran vérifié).
+2. **La manette et le Wi-Fi** : bouger dans le menu, ouvrir une page qui
+   passe par le réseau ; tout doit répondre comme avant.
+3. **Deux minutes** sur le menu : le journal comptera les interruptions de
+   chaque appareil.
+
+À me dire : si quelque chose est plus lent ou bloqué. Le journal donne le
+reste. **Si l'écran se fige** : éteindre par le bouton, mettre
+« Interruptions des appareils » sur non au démarrage suivant, et me le dire.
+
+## La version V1.9.0 (M138)
+
+V1.8.0 a réussi sur la console (la puce dessine l'interface, « c'est
+fluide »). V1.9.0 termine le processeur : le lecteur, l'USB, le réseau
+câblé et l'écran servis par interruption, le fil 0 au repos jusqu'à la
+suivante, le calcul vectoriel pour les copies ; le bouton START du tiroir
+est retiré. Sur la clé sans écran bleu, **un seul fichier change** :
+`NOYAU.ELF` (XenonOS V1.9.0). `REGLAGES.SAV` reste (il est relu, puis
+réécrit en version 4 au premier réglage changé). L'agent écoute le journal.
+
+1. **Au démarrage** : comme V1.8.0. Une dizaine de secondes après le menu,
+   le journal dit chaque appareil relié (« APPAREILS : ... RELIE ») et
+   l'écran vérifié (« ECRAN, VERIFIE, N RETOURS D'IMAGE EN 0,1 S ») ; les
+   copies disent si les vecteurs sont gardés.
+2. **La charge** : en haut à droite, au repos sur le menu, me dire le
+   pourcentage (3 à 6 % avec V1.8.0).
+3. **Tout ce qui sert un appareil** : bouger dans le menu à la manette ;
+   ouvrir les fichiers de la clé ; une image ; un CD ou un DVD ; le réseau
+   (si le câble est branché). Rien ne doit être plus lent ni bloqué.
+4. **Réglages › Avancé › « Interruptions des appareils »** : la ligne dit
+   « Oui (N reliés) ». A : « Non » (tout est rendu), puis A : « Oui ». Me
+   dire N.
+5. **Le disque** : la page du disque ne parle plus du tiroir ; le bouton de
+   la console l'ouvre toujours.
+
+À me dire : la charge au repos, si tout répond comme avant, et N. Le
+journal donne le reste (interruptions par appareil chaque minute).
+
+**Si l'écran se fige** : éteindre par le bouton ; au démarrage suivant,
+mettre « Interruptions des appareils » sur non dès que le menu est là, et
+me le dire. Pour revenir en arrière : remettre `NOYAU.ELF` de V1.8.0, gardé
+sur le PC (`XenonOS-v1.8.0-xenon.elf`).
+
+## La version V1.8.0 (M125 à M137)
+
+V1.5.0 à V1.5.2 ont été essayées le 5 décembre 2026 ; V1.5.3 garde le
+Wi-Fi pendant la sauvegarde et dit pourquoi l'interface dessine ; V1.5.4
+corrige cette cause (le tour de l'USB) et rejoint le Wi-Fi après son essai ;
+V1.6.0 prend l'USB en main (le Wi-Fi par trames entières, la clé rapide au
+démarrage) ; V1.7.0 rend le Wi-Fi avec la clé rapide à l'avant et lit les DVD
+au format UDF ; V1.8.0 fait dessiner l'interface par la puce graphique.
+Sur la clé sans écran bleu : `NOYAU.ELF` (XenonOS V1.8.0) ; `CLES.SAV` et `NAND.SAV` y sont
+déjà (`CLES.SAV` contient déjà la clé CPU : il sera réécrit). `REGLAGES.SAV` reste : il est relu tel quel (le fond
+choisi avec M124 doit être retrouvé). Le chargeur et l'image ne changent
+pas. L'agent écoute le journal.
+
+1. **Au démarrage** : le logo, puis l'interface en fondu. En haut :
+   « XenonOS V1.8.0 », à droite la mémoire (%, vers 18 % au repos), la
+   charge (%), la
+   température, le wifi, **la date** et l'heure. Le fond choisi avec M124
+   doit être là.
+2. **La fluidité** : LB et RB plusieurs fois, la croix sur les cartes.
+   Le glissement doit être régulier. Le journal dit le nombre d'images et
+   le temps du dessin.
+3. **Multimédia** : cinq cartes (Images, Musique, Vidéos, CD et DVD, Clé
+   USB). A sur Images : le disque dur, dans `XENONOS/IMAGES` (ou une page
+   qui dit que le dossier n'existe pas encore). **Un seul B** doit ramener
+   à Multimédia.
+4. **B tout de suite** : Programmes, A sur COMETE, puis B : retour direct à
+   Programmes. Réseau, A sur Réseau, puis B : retour direct à Réseau.
+5. **Les pages** : Système › Matériel (des jauges), Système › À propos (le
+   lien GitHub), Accueil › Éteindre puis **B** (une fenêtre de question ;
+   ne pas appuyer sur A), Réglages › Clavier (de vraies touches ; B pour
+   sortir), Réglages › Atelier › Informations et essais (une page technique
+   en colonnes).
+6. **Réglages › Couleur** : chaque A change la couleur (une bulle dit
+   « Réglages gardés sur la clé »). **Réglages › Veille** : la mettre sur
+   5 min, ne plus toucher la manette 5 minutes : l'écran s'assombrit,
+   l'heure au milieu ; un bouton le réveille **sans rien ouvrir**.
+7. **La mémoire (M126)** : ouvrir une image PNG ou JPEG de la clé (par
+   exemple `MIRE.PNG`), puis B : elle s'affiche comme avant. Réglages ›
+   Atelier › Informations et essais, X (Matériel), X (Mémoire) : la carte
+   en jauges, « À distribuer : 418 Mo » (450 Mo depuis V1.10.0), et « Haut, regardé seulement » :
+   au bout de quelques minutes, combien de Mo du haut ont changé (le
+   journal le dit aussi).
+8. **La puce pour l'interface (M127)** : Réglages › Atelier › « La puce
+   pour l'interface (essai) », A, puis A sur la question. L'écran devient
+   noir un instant, puis le fond de l'interface dessiné par la puce, avec
+   un carré rouge au milieu, pendant trois secondes ; puis l'interface
+   revient. Me dire ce qu'on a vu (le carré : rouge vif, rosé
+   transparent, ou absent ?) ; le journal donne les nombres.
+9. **Le lecteur par interruption (M128)** : mettre un disque dans le
+   lecteur (un CD ou un DVD de données, ou un CD audio), puis Réglages ›
+   Atelier › « Le lecteur par interruption (essai) », A, puis A sur la
+   question. L'écran peut s'arrêter une ou deux secondes (plus si le
+   disque doit reprendre sa vitesse), puis l'Atelier revient avec une
+   bulle « Lecteur : … interruptions pour 9 commandes ». Me dire ce que
+   dit la bulle ; le journal donne le détail. Si possible, refaire
+   l'essai **sans disque**.
+10. **Les voyants (V1.5.1)** : Réglages › Avancé › Voyants (essai). A sur
+    « allumées », puis « seulement la 1 » à « la 4 » : me dire où est
+    chacune autour du bouton. Finir par « comme la console » et « lumière
+    centrale : allumée ». Et une image du disque dur : elle doit s'ouvrir
+    bien plus vite qu'avec V1.5.0.
+11. **La sauvegarde (M130)** : Réglages › Avancé › Sauvegarde des clés et
+    de la NAND, lire l'avertissement, puis A. Environ une minute : la page
+    montre le pourcentage de la NAND, puis « écrites et relues » et
+    « écrite et relue ». Me dire seulement ce que dit la page (jamais le
+    contenu des fichiers). Ensuite, sur le PC : copier `CLES.SAV` et
+    `NAND.SAV` dans un dossier à toi, hors du projet, et les garder secrets.
+12. **Éteindre** depuis le menu (A sur Éteindre, puis A) : un fondu vers le
+   noir, « À bientôt », puis la console s'éteint. **La rallumer** : la
+   couleur et le fond choisis doivent être restés.
+
+À me dire : si c'est fluide, si les pages sont belles et lisibles, si un
+mot est mal écrit (accent oublié ou de trop), si un seul B suffit partout,
+ce que montrent la charge et la mémoire, si les images s'ouvrent, si la
+veille marche, et tout ce qui paraît laid ou mal placé.
+
+**Si l'écran reste noir ou figé plus d'une minute** : éteindre par le
+bouton. Pour revenir en arrière : remettre `NOYAU.ELF` de M124, gardé sur
+le PC (`XenonOS-m124-xenon.elf`) ; `REGLAGES.SAV` peut rester : M124 ne
+lit que la version 1, il repartirait de ses réglages de départ, et le
+réécrirait en version 1 au premier réglage changé.
+
+## La nouvelle interface (M124)
+
+> **Essayée le 5 décembre 2026** : démarrage sans écran bleu, aucune
+> erreur, accents bien dessinés, réglages gardés cinq fois sur la clé ;
+> environ 30 images par seconde, « un peu saccadée ».
+
+Sur la clé sans écran bleu, **un seul fichier change** : `NOYAU.ELF`
+(XenonOS M124). **Un fichier s'ajoute** : `REGLAGES.SAV`, vide, à la
+racine (il garde les réglages ; il ne remplace aucun fichier). Le
+chargeur et l'image ne changent pas. L'agent écoute le journal.
+
+1. **Au démarrage** : le logo et « DEMARRAGE » comme avant, puis
+   l'interface apparaît **en fondu** depuis le noir : en haut « XenonOS
+   M124 », l'heure, la température et le wifi ; les sept onglets ; la
+   section **Accueil** et ses cinq cartes ; le fond qui bouge (vagues et
+   lumières).
+2. **LB et RB** : on passe d'une section à l'autre (Accueil, Programmes,
+   Multimédia, Fichiers, Réseau, Réglages, Système, puis on revient au
+   début) ; la marque glisse sous les onglets et les cartes arrivent en
+   glissant. **La croix** : la carte choisie grandit un peu.
+3. **A** sur « Clé USB » : l'explorateur s'ouvre, dans son panneau ; **B**
+   revient aux cartes. Faire de même avec une ou deux autres cartes.
+4. **Programmes** : les programmes de la clé (COMETE, CUBE3D…). A ouvre
+   l'écran « LANCER CE PROGRAMME ? » ; lancer COMETE, jouer un peu,
+   revenir : l'interface doit reprendre.
+5. **Réglages › Fond animé** : chaque A change de fond (Vagues, Lumières,
+   Aurore, Arrêté, Les deux). **Animations** : Non, puis Oui. Éteindre
+   puis rallumer : **le fond choisi doit être resté** (il est gardé dans
+   `REGLAGES.SAV`).
+6. **Réglages › Atelier** : les anciens essais, dont « INFORMATIONS ET
+   ESSAIS » (les pages d'information et leurs touches, comme avant).
+7. **Système › Matériel** : le processeur, les températures, la mémoire.
+
+À me dire : si l'interface est fluide ou saccadée (le journal donne le
+nombre d'images par seconde), si les lettres accentuées (« Réglages »,
+« Éteindre ») sont bien dessinées, si le fond garde son réglage après
+extinction, et tout ce qui paraît laid ou mal placé.
+
+**Si l'écran reste noir ou figé plus d'une minute** : éteindre par le
+bouton. Pour revenir en arrière : remettre `NOYAU.ELF` de M123, gardé sur
+le PC (`XenonOS-m123-xenon.elf`) ; `REGLAGES.SAV` peut rester.
+
+## Le logo dès le chargeur (M123)
+
+> **Réussi le 5 décembre 2026** : « CHARGEMENT » puis « DEMARRAGE », sans second
+> noir ; l'image figée du début à peu près aussi longue.
+
+Sur la clé sans écran bleu, trois fichiers changent : `xell-2f.bin` (la
+nouvelle image, qui contient le chargeur), `xenon.elf` (le même chargeur) et
+`NOYAU.ELF` (XenonOS M123). Démarrer comme d'habitude. Attendu : l'image
+figée un moment (plus court), noir un instant, **le logo avec
+« CHARGEMENT »** et sa barre, puis le même logo avec **« DEMARRAGE »**, sans
+nouveau passage au noir ; puis le lanceur.
+
+**Si l'écran reste figé ou noir plus d'une minute** : éteindre par le bouton.
+Pour revenir en arrière : l'image et XenonOS de M122 sont gardés sur le PC
+(`XenonOS-m120-image-256k.bin`, `XenonOS-m122-xenon.elf`).
+
+## Le logo et l'écran de démarrage (M122)
+
+> **Réussi le 5 décembre 2026** : le logo et la barre, puis le lanceur ; la
+> manette et le son normaux. Noyau gardé sur le PC (`XenonOS-m122-xenon.elf`).
+
+**Rien à faire de spécial** : démarrer comme d'habitude (sur la clé sans
+écran bleu, ou avec XeLL). Attendu, après le noir d'un instant : **le logo**
+(la tuile « Xe 54 ») au milieu, une barre violette qui avance et
+« DEMARRAGE » dessous ([LOGO.md](LOGO.md)) ; puis le lanceur, comme
+d'habitude. Le journal reste le même (« XENONOS M122 » d'abord).
+
+**Si l'écran reste sur le logo plus d'une minute** : éteindre par le bouton
+et me le dire ; pour revenir en arrière, je remets M120 en `NOYAU.ELF`.
+
+## Démarrer sans l'écran bleu (M121)
+
+> **Réussi le 4 décembre 2026** : l'image figée un moment, noir un instant,
+> puis le menu, plus vite qu'avec l'écran bleu.
+
+Sur la seconde clé XENONOS, `BadUpdatePayload/xell-2f.bin` est l'image de
+XenonOS ([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). Démarrer comme
+d'habitude : le tableau de bord, l'exploit, FreeMyXe. Il n'y a plus d'écran
+bleu : l'image reste figée quelques secondes (le petit chargeur lit
+`NOYAU.ELF` sur la clé), puis noir un instant, puis le menu.
+
+**Si l'écran reste figé ou noir plus d'une minute** : éteindre par le
+bouton (le garder enfoncé quelques secondes si besoin). Rien n'est écrit
+dans la console. Pour retrouver XeLL : recopier sur la clé le `xell-2f.bin`
+d'origine, sauvegardé sur le PC (`outputs/sauvegarde-xell-2026-12-04/`) ;
+l'autre clé garde le XeLL normal.
+
+**Pour changer de version de XenonOS** sur cette clé : remplacer
+`NOYAU.ELF` (plus `xenon.elf`, qui est le petit chargeur).
+
+## Le journal plus grand (M120)
+
+> **Vu le 4 décembre 2026** : le journal entier dès « XENONOS M120 » ; le reste
+> comme M119. Noyau gardé sur le PC (`XenonOS-m120-xenon.elf`).
+
+**Rien à faire de spécial** : démarrer comme d'habitude, avec l'écoute du
+journal. Attendu : le journal commence par « XENONOS M120 », puis
+« BONJOUR ! NOYAU DEMARRE » et la taille de l'écran (avec M119, ces trois
+lignes se perdaient). Le reste comme M119. L'image de 256 Kio, elle, reste
+sur le PC.
+
+## XenonOS prépare tout lui-même à chaque démarrage (M119)
+
+> **Réussi le 4 décembre 2026** : noir un instant, puis le menu ; la manette
+> et le son comme d'habitude. Noyau gardé sur le PC (`XenonOS-m119-xenon.elf`).
+
+**Rien à faire de spécial** : démarrer comme d'habitude, avec l'écoute du
+journal ([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)).
+
+1. Après l'écran bleu de XeLL, **l'écran devient noir un instant** (XenonOS
+   le prépare lui-même), puis le menu « XENONOS M119 » arrive, quelques
+   secondes plus tard que d'habitude.
+2. Vérifier comme d'habitude : la manette, le son (« ESSAI DU SON »), le
+   disque dur (ses fichiers), le lecteur (un disque), la page
+   « INFORMATIONS ».
+3. Éteindre ; le tableau de bord Xbox.
+
+**Si l'écran reste noir plus de 30 secondes** : éteindre la console par son
+bouton. Pour revenir en arrière, il suffit de remettre M118 sur la clé
+(`NOYAU.ELF` gardé sur le PC : `XenonOS-m118-xenon.elf`) ; je le fais sur
+ton accord.
+
+## Le petit chargeur de XenonOS (M118)
+
+> **Réussi le 4 décembre 2026** : le menu « XENONOS M118 » comme d'habitude,
+> l'écran bleu de XeLL pas plus long ; le journal normal. Noyau et chargeur
+> gardés sur le PC (`XenonOS-m118-xenon.elf`, `XenonOS-m118-loader.elf`).
+
+**L'utilisateur fait l'essai**, à la manette. Sur la clé (je la prépare
+seulement sur ta décision) : `xenon.elf` est le **petit chargeur**, et
+**`NOYAU.ELF`** est XenonOS lui-même ([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)).
+
+1. Démarrer comme d'habitude, avec l'écoute du journal. XeLL affiche son
+   écran bleu, puis lance `xenon.elf` : c'est le chargeur.
+2. Le chargeur n'affiche rien : l'écran de XeLL reste quelques secondes, le
+   temps de trouver la clé et de lire XenonOS.
+3. **Attendu** : le menu de XenonOS, comme d'habitude, titre
+   « XENONOS M118 ». XeLL ne connaît pas le nom `NOYAU.ELF` : si ce menu
+   apparaît, c'est le chargeur qui l'a lancé.
+4. Vérifier comme d'habitude : la manette, les fichiers de la clé, le son.
+   Éteindre ; le tableau de bord Xbox.
+
+**Si l'écran de XeLL reste figé plus de 30 secondes** : éteindre la
+console par son bouton, et prendre une photo de l'écran si possible. Pour
+revenir en arrière, il suffit de remettre XenonOS comme `xenon.elf` sur la
+clé (gardé sur le PC : `XenonOS-m118-xenon.elf`) ; je le fais sur ton
+accord.
+
+## Les interruptions du contrôleur comme XeLL (M117)
+
+> **Réussi le 4 décembre 2026** : la ligne du journal, puis le service, les
+> températures et le tiroir comme d'habitude. Noyau gardé sur le PC
+> (`XenonOS-m117-xenon.elf`).
+
+**Rien à faire de spécial** : démarrer avec l'écoute du journal (la ligne
+« CONTROLEUR : INTERRUPTIONS PREPAREES COMME XELL »), puis vérifier comme
+d'habitude que la page « ALIMENTATION » (INFORMATIONS, X, BACK), les
+températures et le tiroir marchent. Éteindre ; le tableau de bord Xbox.
+
+## Le son de l'HDMI préparé par XenonOS (M116)
+
+> **Réussi le 4 décembre 2026**, par l'utilisateur : « FAIT », les quatre notes
+> entendues. Noyau gardé sur le PC (`XenonOS-m116-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, la télé en HDMI avec le son.
+
+1. Menu principal, curseur sur « ESSAI DU SON » : la ligne du bas dit
+   « X : SON SANS XELL (ESSAI) ».
+2. **X** : la question « PREPARER LE SON SANS XELL ? ». **A**.
+3. Quelques secondes (l'écran est lu), puis les quatre notes ; la ligne
+   « SON HDMI PREPARE PAR XENONOS : FAIT ».
+4. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+## Le réseau dans le relevé (M115)
+
+> **Vu le 4 décembre 2026** : « ADRESSE TROUVEE, TRANSCEIVER EN 1, PAS DE
+> CABLE, RELANCE ». Noyau gardé sur le PC (`XenonOS-m115-xenon.elf`).
+
+**Rien à faire de spécial** : démarrer avec l'écoute du journal ; la ligne
+« LAISSE AU DEPART : RESEAU » arrive avec les autres. (Démarré sans le
+câble, elle dira « PAS DE CABLE, RELANCE » : c'est normal.)
+
+## Le disque dur et le lecteur préparés par XenonOS (M114)
+
+> **Réussi le 4 décembre 2026**, par l'utilisateur : les deux lignes
+> attendues, puis le disque dur, une image et un CD lus. Noyau gardé sur le
+> PC (`XenonOS-m114-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, l'écoute du journal lancée.
+
+1. « INFORMATIONS », **X** : la page « MATERIEL DE LA CONSOLE ».
+2. **A** : la question « PREPARER LE DISQUE ET LE LECTEUR SANS XELL ? ».
+   **A**. Environ deux secondes.
+3. La page dit « DISQUE DUR : PREPARE, IDENTITE DONNEE » et « LECTEUR :
+   PREPARE, A REPONDU A INQUIRY ».
+4. Ensuite, « FICHIERS DU DISQUE DUR » : la liste comme d'habitude ; un CD
+   dans le lecteur : « FICHIERS DU DISQUE » le lit.
+5. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M113.
+
+## Le relevé de ce que XeLL laisse (M113)
+
+> **Vu le 4 décembre 2026** : les cinq lignes sont arrivées (voir
+> [DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)). Noyau gardé sur le PC
+> (`XenonOS-m113-xenon.elf`).
+
+**Rien à faire de spécial** : démarrer avec l'écoute du journal lancée sur le
+PC. Les lignes « LAISSE AU DEPART » arrivent au démarrage ; Claude les lit.
+Puis éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+## L'écran préparé par XenonOS (M111)
+
+> **Réussi le 4 décembre 2026**, par l'utilisateur : l'image s'est éteinte un
+> instant puis est revenue ; « FAIT, MODE HDMI 720p ». Noyau gardé sur le PC
+> (`XenonOS-m111-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, l'écoute du journal lancée sur
+le PC. Le câble doit être l'HDMI (ou composante HD, ou VGA).
+
+1. « INFORMATIONS », **X**, **LB** : la page « PUCE GRAPHIQUE ».
+2. **A** : la question « PREPARER L'ECRAN SANS XELL ? ». **A**.
+3. L'image s'éteint quelques secondes, puis revient. La page dit
+   « ECRAN PREPARE PAR XENONOS : FAIT, MODE ... ».
+4. **Si l'image ne revient pas** au bout de 30 secondes : éteindre la
+   console (rien n'est écrit dans la console) ; me dire ce qui est arrivé,
+   le journal dira où.
+5. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+## Effacer un dossier plein (M110)
+
+> **Réussi le 4 décembre 2026**, par l'utilisateur : « DEDANS : 1 FICHIER »,
+> « DOSSIER EFFACE AVEC TOUT CE QU'IL CONTENAIT », le dossier recréé par X,
+> le tableau de bord Xbox intact. Noyau gardé sur le PC
+> (`XenonOS-m110-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, sur un dossier **qu'il veut
+vraiment effacer** (par exemple un dossier d'essai rempli de copies).
+
+1. « FICHIERS DU DISQUE DUR », A sur `XENONOS`, le curseur sur le dossier.
+2. **START**, **EFFACER**, **A** : l'écran dit ce qu'il y a dedans
+   (fichiers, dossiers, taille). Vérifier que c'est bien le bon dossier.
+3. **A : TOUT EFFACER** : l'écran compte ; à la fin « DOSSIER EFFACE AVEC
+   TOUT CE QU'IL CONTENAIT. »
+4. Si tu veux : sur un autre dossier, **B** pendant l'effacement : il
+   s'arrête, ce qui reste est intact ; recommencer finit le travail.
+5. Attendre 30 secondes, éteindre ; le tableau de bord Xbox, comme
+   d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M107.
+
+## Renommer dans XENONOS (M109)
+
+> **Sur la clé depuis le 4 décembre 2026, avec M110** (qui contient M108 à
+> M110). Pas encore essayé. Noyau gardé sur le PC (`XenonOS-m109-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette (un clavier USB peut servir
+pour taper).
+
+1. « FICHIERS DU DISQUE DUR », A sur `XENONOS`. Le curseur sur un fichier
+   copié par XenonOS : la ligne « START : EFFACER, DEPLACER OU RENOMMER ».
+2. **START**, puis bas jusqu'à **RENOMMER**, **A** : le clavier s'ouvre, le
+   nom actuel déjà écrit. **X** efface une lettre, la croix choisit, **A**
+   ajoute, **Y** change de page (minuscules, majuscules, signes).
+3. **START** : l'écran « ECRIRE SUR LE DISQUE DUR ? » montre l'ancien et le
+   nouveau nom. **A : RENOMMER**. « RENOMME. », « SECTEURS ECRITS : 1 ».
+4. **B** : la liste montre le nouveau nom ; A sur le fichier l'ouvre comme
+   avant.
+5. Si tu veux : un nom avec un signe refusé (par exemple `*`) : l'écran dit
+   pourquoi, **A : CORRIGER**. Et un dossier renommé, puis remis à son nom.
+6. Attendre 30 secondes, éteindre ; le tableau de bord Xbox, comme
+   d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M107.
+
+## Le verrou des commandes du PC (M108)
+
+> **Sur la clé depuis le 4 décembre 2026, avec M110.** L'ouverture à la
+> manette vue le 4 décembre ; la fermeture et le refus pas encore essayés.
+> Noyau gardé sur le PC (`XenonOS-m108-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette ; Claude envoie des commandes
+depuis le PC quand l'utilisateur le dit.
+
+1. Démarrer. Claude envoie TEXTE : refusée, le journal dit « COMMANDE DU PC
+   REFUSEE : VERROU FERME » ; PING, lui, répond.
+2. « INFORMATIONS », X, RB : la page « RESEAU » dit « COMMANDES DU PC :
+   FERMEES » et « BACK : OUVRIR LES COMMANDES DU PC ». **BACK** : « OUVERTES ».
+3. Claude envoie TEXTE : l'écran est lu.
+4. **BACK** : « FERMEES » ; TEXTE est de nouveau refusée.
+5. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M107.
+
+## Le wifi rejoint tout seul (M107)
+
+> **Sur la clé depuis le 4 décembre 2026. Essai reporté** : couper le wifi
+> de la box gêne la domotique de l'utilisateur ; à faire à un moment
+> choisi. Le noyau est gardé sur le PC (`XenonOS-m107-xenon.elf`).
+
+**L'utilisateur fait l'essai**, l'écoute du journal lancée sur le PC avant ;
+le câble peut rester branché (le journal passe alors aussi par lui).
+
+1. Démarrer : le wifi se reconnecte au réseau retenu, comme d'habitude.
+2. Rester sur le menu principal. **Couper le wifi de la box** une minute
+   (ou la redémarrer) : le journal dit « WIFI : LIAISON PERDUE », puis
+   « NOUVEL ESSAI DE RECONNEXION DANS 10 S ».
+3. Remettre le wifi de la box. Au plus tard au bout de quelques minutes :
+   « RECONNECTE APRES LA COUPURE » ; la page « RESEAU » (INFORMATIONS, X,
+   RB) montre le wifi connecté. **Y** sur cette page, le wifi coupé, essaie
+   tout de suite.
+4. Si tu veux (points restés en suspens) : câble débranché, sur la page
+   « RESEAU », **START** puis **A** (Internet ouvert), puis **A** : la page
+   de gnudb **par le wifi** ; et la console laissée longtemps allumée avec
+   le wifi : peut-être « CLE DE GROUPE RENOUVELEE » (M102).
+5. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M106.
+
+## Le tiroir, puis la copie (M106)
+
+> **Réussi le 4 décembre 2026, par l'utilisateur** : page ouverte tiroir
+> vide, CD mis, piste copiée ; B au milieu d'une seconde copie, rien n'est
+> resté (résultats dans [VALIDATION.md](VALIDATION.md)). Le noyau est gardé
+> sur le PC (`XenonOS-m106-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, l'écoute du journal lancée
+sur le PC avant.
+
+1. **Tiroir vide**, ouvrir « FICHIERS DU DISQUE » : « PAS DE DISQUE ».
+2. Sans quitter la page, mettre un CD audio et fermer : « LE TIROIR A
+   BOUGE. », puis la liste des pistes toute seule.
+3. **Y** sur une piste courte, **A** : la copie avance, « COPIE FAITE. »
+   (le premier essai de M105 s'arrêtait là, refusé).
+4. Si tu veux : une autre piste, et **B** au milieu de la copie : « COPIE
+   ARRETEE : RIEN N'EST RESTE SUR LE DISQUE DUR. ».
+5. Éteindre (30 secondes après la dernière écriture) ; le tableau de bord
+   Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M105.
+
+## Copier une piste de CD en WAV (M105)
+
+> **Réussi le 4 décembre 2026, par l'utilisateur, au second essai** : une
+> piste copiée en WAV en 81 s et rejouée propre. Ouvrir la page avec le CD
+> déjà dedans : ouverte tiroir vide, la copie est refusée sans rien écrire
+> (défaut de M100, corrigé en M106). Résultats dans
+> [VALIDATION.md](VALIDATION.md). Le noyau est gardé sur le PC
+> (`XenonOS-m105-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, l'écoute du journal lancée
+sur le PC avant. Un CD audio dans le lecteur ; le dossier `XENONOS` et ses
+dossiers déjà sur le disque dur.
+
+1. « FICHIERS DU DISQUE » : la page « CD AUDIO » liste les pistes ; en bas,
+   « A : ECOUTER     Y : COPIER EN WAV     B : RETOUR ».
+2. Curseur sur une piste courte, **Y** : « COPIER CETTE PISTE DU CD EN
+   FICHIER WAV SUR LE DISQUE DUR », « NOM : Piste NN.wav », « DOSSIER :
+   XENONOS/MUSIQUE ». **A** : la copie, avec sa progression ; à la fin
+   « COPIE FAITE. ». Le journal dit combien de secteurs de son chaque
+   commande a portés (16, ou 1 si le lecteur refuse) et la vitesse.
+3. « FICHIERS DU DISQUE DUR », `XENONOS/MUSIQUE`, **A** sur « Piste
+   NN.wav » : la musique se rejoue depuis le disque dur.
+4. Si tu veux : une autre piste, et **B** au milieu de la copie : « COPIE
+   ARRETEE : RIEN N'EST RESTE SUR LE DISQUE DUR. ».
+5. Si tu as un CD de données : **Y** sur un fichier, **A** : copié comme
+   depuis la clé.
+6. Éteindre (30 secondes après la dernière écriture) ; le tableau de bord
+   Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M104.
+
+## La page de gnudb (M104)
+
+> **Réussi le 4 décembre 2026, par l'utilisateur** : la page de gnudb lue
+> par le câble en 247 ms, « 500 COMMAND SYNTAX ERROR. » (résultats dans
+> [VALIDATION.md](VALIDATION.md)). Le noyau est gardé sur le PC
+> (`XenonOS-m104-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, l'écoute du journal lancée
+sur le PC avant. Le câble ou le wifi doit avoir une adresse de la box.
+
+1. « INFORMATIONS », X, RB : la page « RESEAU ». **START** puis **A** :
+   Internet ouvert.
+2. **A** (une fois, sur la page « RESEAU ») : en une seconde environ,
+   « ADRESSE : … (PAR LE CABLE) », puis « PAGE : HTTP 200, … OCTETS EN …
+   MS » et la première ligne de la réponse, « "500 COMMAND SYNTAX
+   ERROR." ».
+3. **START** : Internet refermé.
+4. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M103.
+
+## L'interrupteur INTERNET (M103)
+
+> **Réussi le 4 décembre 2026, par l'utilisateur** : Internet ouvert à la
+> manette, le nom trouvé en 8 ms par le câble, refermé par START (résultats
+> dans [VALIDATION.md](VALIDATION.md)). Le noyau est gardé sur le PC
+> (`XenonOS-m103-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, l'écoute du journal lancée
+sur le PC avant. Le câble ou le wifi doit avoir une adresse de la box.
+
+1. « INFORMATIONS », X, RB : la page « RESEAU » dit « INTERNET : FERME » et
+   propose « START : OUVRIR INTERNET ».
+2. **START** : la question « OUVRIR INTERNET ? ». **B** : retour, toujours
+   fermé. **START** puis **A** : « INTERNET : OUVERT A LA MANETTE, POUR UN
+   SEUL NOM ».
+3. **A** : la recherche ; en une seconde environ, « ADRESSE : … (EN … MS,
+   PAR LE CABLE) » (ou PAR LE WIFI).
+4. **START** : « INTERNET : FERME ».
+5. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M102.
+
+## La clé de groupe du wifi (M102)
+
+> **Sur la clé depuis le 4 décembre 2026. Pas encore essayé.** Le noyau
+> est gardé sur le PC (`XenonOS-m102-xenon.elf`).
+
+**L'utilisateur fait l'essai**, l'écoute du journal lancée sur le PC avant.
+Il demande surtout du temps : on ne sait pas quand la box change sa clé.
+
+1. Démarrer XenonOS ; le wifi se reconnecte tout seul au réseau retenu (ou
+   le connecter par « RESEAUX WIFI »).
+2. Laisser la console allumée **une à deux heures**, sur le menu, sans
+   rien ouvrir (le câble peut rester branché ou non).
+3. Pendant ce temps, le journal dira peut-être « WIFI : CLE DE GROUPE
+   RENOUVELEE (1) ». Rien n'est à faire à la manette.
+4. À la fin : « INFORMATIONS », X, RB : la page « RESEAU » montre le wifi
+   toujours connecté et « CLE DE GROUPE RENOUVELEE : n FOIS ».
+5. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+Si la box ne change sa clé qu'une fois par jour, l'essai montre seulement
+que la liaison tient ; c'est déjà utile. **Si quelque chose ne va pas** :
+photo de l'écran ; le `xenon.elf` de M101.
+
+## L'adresse de la box sur le câble (M101)
+
+> **Réussi le 4 décembre 2026, par l'utilisateur** : l'adresse donnée par
+> la box sur le câble, la page « RESEAU », Y, le câble débranché (résultats
+> dans [VALIDATION.md](VALIDATION.md)). Le noyau est gardé sur le PC
+> (`XenonOS-m101-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette, l'écoute du journal lancée
+sur le PC avant.
+
+1. Démarrer XenonOS **sans le câble**. Une fois XenonOS à l'écran, brancher
+   le câble : dans les secondes qui suivent, le journal dit « RESEAU :
+   CABLE BRANCHE », puis « RESEAU : ADRESSE DONNEE PAR LA BOX …, BAIL … S ».
+2. « INFORMATIONS », X (la page du matériel), puis **RB** : la page
+   « RESEAU » montre le câble branché, son adresse « (DONNEE PAR LA BOX) »,
+   le bail, le temps avant la prochaine demande, l'adresse de la box, et
+   « INTERNET : FERME ».
+3. **Y** : le journal dit « RESEAU : ADRESSES REDEMANDEES » ; la page garde
+   la même adresse et le temps avant la prochaine demande repart de la
+   moitié du bail.
+4. Si tu veux : connecter le wifi (« RESEAUX WIFI »), revenir sur la page
+   « RESEAU » : le wifi y est aussi, avec son adresse et son bail.
+5. **Débrancher le câble** : « RESEAU : CABLE DEBRANCHE », puis « RESEAU :
+   ADRESSE FIXE 169.254.36.60 » (reçu par le wifi s'il est connecté, sinon
+   à la reprise) ; X sur la page : « CABLE : NON BRANCHE ».
+6. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M100.
+
+## La console vivante, B, le disque changé (M100)
+
+> **Réussi le 4 décembre 2026, par l'utilisateur** : le disque relu tout
+> seul après le tiroir, B arrête une lecture, A pendant une copie ne change
+> plus l'écran final (résultats dans [VALIDATION.md](VALIDATION.md)). Le
+> noyau est gardé sur le PC (`XenonOS-m100-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette. Le câble branché une fois
+XenonOS à l'écran, l'écoute du journal lancée sur le PC avant.
+
+1. « Fichiers du disque » **tiroir vide** : « PAS DE DISQUE LISIBLE ». Sans
+   quitter la page, ouvrir le tiroir, mettre un CD de données, fermer :
+   « LE TIROIR A BOUGE. », puis la liste du disque toute seule. L'heure (en
+   bas) continue d'avancer pendant que le disque démarre.
+2. **Changer de disque** sans quitter la page (tiroir, autre disque) : la
+   page relit le nouveau disque depuis sa racine.
+3. Ouvrir un **gros fichier** (une grande image) et appuyer sur **B** au
+   milieu : « LECTURE ARRETEE (B). ».
+4. Si tu veux : une copie de la clé vers le disque dur, et **A** pendant la
+   copie : plus rien ne se passe, l'écran « COPIE FAITE » reste à la fin.
+5. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M99.
+
+## La vitesse du lecteur (M99)
+
+> **Essayé le 4 décembre 2026 par l'utilisateur** : le lecteur refuse la
+> commande de vitesse ; les deux passes à 464 Ko/s ; les trois quarts du
+> temps à attendre le lecteur (résultats dans [VALIDATION.md](VALIDATION.md)).
+> Le noyau est gardé sur le PC (`XenonOS-m99-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette. Le câble branché une fois
+XenonOS à l'écran, l'écoute du journal lancée sur le PC avant.
+
+1. Le même **CD de données** qu'avec M98. « Fichiers du disque », le
+   curseur sur le même gros fichier : **X : MESURER LA LECTURE**.
+2. Passe 1 (« VITESSE DU LECTEUR »), puis passe 2 (« VITESSE MAXIMALE
+   DEMANDEE ») : le lecteur peut faire plus de bruit, c'est attendu.
+   L'écran donne les deux vitesses et les pauses ; les noter.
+3. Si tu as un **DVD de données** gravé : la même chose.
+4. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M98.
+
+## Seize secteurs par commande, et la mesure (M98)
+
+> **Essayé le 4 décembre 2026 par l'utilisateur, avec un CD** : fichiers
+> ouverts, **même vitesse dans les deux passes**, 460 et 464 Ko/s (journal
+> de 13 h 16) : c'est le lecteur qui limite. Pas encore de DVD. Le noyau est gardé sur le PC (`XenonOS-m98-xenon.elf`).
+
+**L'utilisateur fait l'essai**, à la manette. Le câble branché une fois
+XenonOS à l'écran, pour que le journal arrive.
+
+1. Un **CD de données** dans le lecteur. « Fichiers du disque » : la liste
+   s'affiche ; ouvrir une image ou un texte.
+2. Le curseur sur un gros fichier (quelques Mo) : **X : MESURER LA
+   LECTURE**. La passe 1 (un secteur par commande), puis la passe 2 (seize) ;
+   l'écran donne les deux vitesses. Les noter.
+3. Même chose avec un **DVD de données** gravé (pas un DVD vidéo, pas un
+   jeu) : la première fois sur la console.
+4. Éteindre ; le tableau de bord Xbox, comme d'habitude.
+
+**Si quelque chose ne va pas** : photo de l'écran ; le `xenon.elf` de M97.
+
 ## Effacer, déplacer, choisir le dossier d'une copie (M97)
 
 > **Réussi le 4 décembre 2026, par l'utilisateur** : copie vers un

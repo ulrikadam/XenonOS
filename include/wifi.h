@@ -45,6 +45,7 @@ struct xo_wifi_probe {
  * if (and only if) its boot program answered, the firmware is started and
  * initialised. Blocks for up to about 25 seconds. Returns out->outcome. */
 u32 xo_wifi_probe(struct xo_wifi_probe *out, u32 start);
+u32 xo_wifi_restart(void);              /* V1.6.0: xo_wifi_probe(start), nothing shown. */
 /* The same, with every message and the conclusion printed on the console. */
 u32 xo_wifi_report(u32 start);
 
@@ -174,6 +175,29 @@ void xo_wifi_watch(void);
  * the last failure code, log lines sent over the link. */
 void xo_wifi_counters(u32 out[5]);               /* About once a second: has the access point cut the link? */
 void xo_wifi_disconnect(void);          /* Tells the access point, and forgets the link. */
+/* M101: the lease of the link kept up, asked again half way through (and
+ * afresh when refused or run out). Called on every turn of the main loop
+ * with its clock; xo_wifi_renew asks again now. */
+struct xo_dhcp_client;
+void xo_wifi_lease(u32 now_ms);
+void xo_wifi_renew(void);
+const struct xo_dhcp_client *xo_wifi_dhcp(void);
+/* M102: how many times the box's new group key was installed on this link. */
+u32 xo_wifi_group_renewals(void);
+/* M103: each frame the link receives, once served, also goes to `hook`
+ * (the way out, kernel/inet.c, through kernel/main.c); xo_wifi_send sends
+ * one frame (0: sent); xo_wifi_mac is the module's address, for those
+ * frames only (never shown or logged). */
+void xo_wifi_on_frame(void (*hook)(const u8 *frame, u32 length));
+u32 xo_wifi_send(const u8 *frame, u32 bytes);
+const u8 *xo_wifi_mac(void);
+/* M107: how many times the link was lost by itself (the access point cut
+ * it, the module stopped taking frames or was gone, the router gave no
+ * address any more), never when it was left on purpose; and the wait
+ * before try `attempt` (from 0) to join a remembered network again, 0 when
+ * there is to be no more. */
+u32 xo_wifi_losses(void);
+u32 xo_wifi_retry_wait(u32 attempt);
 
 /* Which processor thread calculated the master key of the last connection
  * by passphrase (0: this one), and how long it took. */

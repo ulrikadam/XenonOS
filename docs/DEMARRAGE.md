@@ -24,6 +24,10 @@ fusible pour la transition 17349 → 17559.
 Console **déjà** en 17559 → BadUpdate, éventuellement déclenché par ABadAvatar
 → FreeMyXe → XeLL chargé en mémoire → ELF XenonOS.
 
+Depuis M121 (4 décembre 2026, sur la seconde clé de l'utilisateur), sans
+l'écran bleu : FreeMyXe → la première partie de XeLL, inchangée → le petit
+chargeur de XenonOS → `NOYAU.ELF` ([DEMARRAGE-SANS-XELL.md](DEMARRAGE-SANS-XELL.md)).
+
 Cette chaîne est documentée par [Free60](https://free60.org/Hacks/Bad_Update_Hack/).
 Elle n'a pas été exécutée ici. BadUpdate annonce une exécution non persistante
 et doit être relancé après extinction. [ABadAvatar](https://github.com/shutterbug2000/ABadAvatar)

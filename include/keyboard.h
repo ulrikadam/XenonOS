@@ -20,6 +20,8 @@
 #define XO_KB_DONE 0x080u
 #define XO_KB_CANCEL 0x100u
 #define XO_KB_LAYOUT 0x200u              /* The next USB keyboard layout. */
+#define XO_KB_CURSOR_LEFT 0x400u         /* V1.8.0: the cursor one character back, */
+#define XO_KB_CURSOR_RIGHT 0x800u        /* or forward; typing and erasing happen there. */
 
 enum { XO_KEYBOARD_TYPING, XO_KEYBOARD_DONE, XO_KEYBOARD_CANCELLED };
 
@@ -38,7 +40,19 @@ void xo_keyboard_accents(u32 allowed);
  * `out` is null or too small. */
 u32 xo_keyboard_text(u8 *out, u32 capacity);
 u32 xo_keyboard_length(void);
+/* M125: how the keyboard looks, for the drawing (kernel/shell.c): its
+ * title, the three rows of the page shown, the key chosen, the text's
+ * length (the text itself through xo_keyboard_text), what was refused. */
+struct xo_keyboard_look {
+    const char *title, *rows[3], *page_name, *layout_name;
+    u32 page, row, column, length, minimum, refused;
+    u32 cursor;                         /* V1.8.0: where the next character goes, 0..length. */
+};
+void xo_keyboard_look(struct xo_keyboard_look *out);
 /* Erases the text from kernel memory. The screen is the caller's to redraw. */
 void xo_keyboard_close(void);
+/* M109: after xo_keyboard_open, the text to start from (a name to correct):
+ * its printable ASCII only, as much as fits; drawn again. */
+void xo_keyboard_preset(const char *text);
 
 #endif

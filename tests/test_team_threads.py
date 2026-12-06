@@ -114,9 +114,11 @@ u32 xo_smp_wait(u32 t, u32 *r, u32 ms) {
 #define BLOCKS 48u
 static volatile u32 block_owner[BLOCKS], block_run[BLOCKS];
 static volatile LONG heap_lock;
-static u32 *block(u32 i) { return (u32 *)(XO_HEAP_BASE + i * XO_BLOCK_BYTES); }
+static u32 *block(u32 i) { return (u32 *)(XO_LEND_BASE + i * XO_BLOCK_BYTES); }
 u32 xo_app_base(u32 program) { return program < XO_PROGRAMS ? AREA(program) : 0; }
 u8 *xo_app_memory(u32 a, u32 n) { (void)n; return (u8 *)a; }
+void *xo_heap_take(u32 bytes, u32 owner);
+void *xo_heap_take_above(u32 bytes, u32 owner, u32 lowest) { (void)lowest; return xo_heap_take(bytes, owner); }
 void *xo_heap_take(u32 bytes, u32 owner) {           /* The first free place, full of what was left there. */
     u32 wanted = (bytes + XO_BLOCK_BYTES - 1u) / XO_BLOCK_BYTES, at = BLOCKS;
     MUST(wanted && (owner == XO_OWNER_OF(0) || owner == XO_OWNER_OF(1)));
@@ -132,7 +134,7 @@ void *xo_heap_take(u32 bytes, u32 owner) {           /* The first free place, fu
     return block(at);
 }
 static void heap_give(u32 place) {
-    u32 at = (place - XO_HEAP_BASE) / XO_BLOCK_BYTES;
+    u32 at = (place - XO_LEND_BASE) / XO_BLOCK_BYTES;
     MUST(at < BLOCKS && block_run[at] && place == (u32)block(at));
     memset(block(at), 0xee, block_run[at] * XO_BLOCK_BYTES);
     while (InterlockedExchange(&heap_lock, 1)) YieldProcessor();
@@ -147,8 +149,8 @@ void xo_spread_fill(volatile u32 *to, u32 words, u32 value) { for (u32 i = 0; i 
 /* Whose memory it is: the program plus one, or 0. */
 static u32 owner_of(u32 memory) {
     for (u32 p = 0; p < XO_PROGRAMS; ++p) if (memory - AREA(p) < AREA_BYTES) return p + 1u;
-    u32 at = (memory - XO_HEAP_BASE) / XO_BLOCK_BYTES;
-    if (memory < XO_HEAP_BASE || at >= BLOCKS || !block_owner[at]) return 0;
+    u32 at = (memory - XO_LEND_BASE) / XO_BLOCK_BYTES;
+    if (memory < XO_LEND_BASE || at >= BLOCKS || !block_owner[at]) return 0;
     return block_owner[at] == XO_OWNER_OF(0) ? 1u : 2u;
 }
 
@@ -213,16 +215,17 @@ static u32 relay(u32 call, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) {
     (void)b; (void)c; (void)d; (void)e; (void)f;
     if (xo_team_claimed(self) != program + 1u || translating[self]) FAIL("request %u for program %u from thread %u", call, program, self);
     InterlockedIncrement(&relayed[program]);
-    if (xo_team_running(program) && call != XO_REQUEST_PAD && call != XO_REQUEST_SLEEP && call != XO_REQUEST_UPTIME)
+    if (xo_team_running(program) && call != XO_REQUEST_PAD && call != XO_REQUEST_SLEEP && call != XO_REQUEST_UPTIME
+        && call != XO_REQUEST_PLAYER_PAD && call != XO_REQUEST_MOUSE)
         FAIL("request %u carried out while a task runs", call);
     if (call == XO_REQUEST_MEMORY_TAKE) {
         u32 *place = xo_heap_take(a, XO_OWNER_OF(program));
-        memset(place, 0, block_run[((u32)place - XO_HEAP_BASE) / XO_BLOCK_BYTES] * XO_BLOCK_BYTES);
+        memset(place, 0, block_run[((u32)place - XO_LEND_BASE) / XO_BLOCK_BYTES] * XO_BLOCK_BYTES);
         return (u32)place;
     }
     if (call == XO_REQUEST_MEMORY_GIVE) {
         if (owner_of(a) != program + 1u) FAIL("program %u gives back memory of %u", program, owner_of(a));
-        u32 bytes = block_run[(a - XO_HEAP_BASE) / XO_BLOCK_BYTES] * XO_BLOCK_BYTES;
+        u32 bytes = block_run[(a - XO_LEND_BASE) / XO_BLOCK_BYTES] * XO_BLOCK_BYTES;
         for (u32 i = 0; i < REMEMBERED; ++i)
             if (remembered[self / 2][i] && (remembered[self / 2][i] << 16) - a < bytes) FAIL("core %u still remembers memory given back", self / 2);
         heap_give(a);
@@ -378,7 +381,7 @@ static void round_of_work(u32 round, u32 want) {
 }
 static void round_of_memory(u32 round, u32 want) {
     u32 bytes = XO_BLOCK_BYTES * (1u + round % 3u), m = ask(XO_REQUEST_MEMORY_TAKE, bytes, 0, 0);
-    MUST(m >= XO_HEAP_BASE + XO_USER_HEAP_SHIFT);
+    MUST(m >= XO_LEND_BASE + XO_USER_HEAP_SHIFT);
     for (u32 page = 0; page < bytes; page += XO_BLOCK_BYTES)
         for (u32 i = 0; i < XO_BLOCK_BYTES / 4u; i += 509u) { MUST(!*at(m + page + 4u * i)); *at(m + page + 4u * i) = me(); }
     for (u32 i = 0; i < 64; ++i) at(m)[i] = me() * 1000u + i;
@@ -430,9 +433,12 @@ static u32 p_guarded(void *u) {
     LONG before = *mine;
     for (u32 n = 0; n < 128; ++n) {
         if (n == XO_REQUEST_EXIT || (n >= XO_REQUEST_TASKS && n <= XO_REQUEST_TASK_WORK)) continue;
-        if (ask(n, DATA(EMPTY), 4, 0)) { ++seen; MUST(n == XO_REQUEST_PAD || n == XO_REQUEST_SLEEP || n == XO_REQUEST_UPTIME); }
+        if (ask(n, DATA(EMPTY), 4, 0)) {
+            ++seen;
+            MUST(n == XO_REQUEST_PAD || n == XO_REQUEST_SLEEP || n == XO_REQUEST_UPTIME || n == XO_REQUEST_MOUSE);
+        }
     }
-    MUST(*mine - before == (LONG)seen && seen == 3);
+    MUST(*mine - before == (LONG)seen && seen == 4);           /* V1.14.0: the mouse too (a player's pad wants 1 to 4). */
     (void)t;
     return 55;
 }
@@ -700,10 +706,10 @@ int main(int argc, char **argv) {
     u32 rounds = argc > 1 ? atoi(argv[1]) : 10;
     srand(argc > 2 ? atoi(argv[2]) : 1);
     key = TlsAlloc();
-    MUST(VirtualAlloc((void *)XO_HEAP_BASE, BLOCKS * XO_BLOCK_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) == (void *)XO_HEAP_BASE);
+    MUST(VirtualAlloc((void *)XO_LEND_BASE, BLOCKS * XO_BLOCK_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) == (void *)XO_LEND_BASE);
     for (u32 p = 0; p < XO_PROGRAMS; ++p)
         MUST(VirtualAlloc((void *)AREA(p), AREA_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) == (void *)AREA(p));
-    memset((void *)XO_HEAP_BASE, 0xee, BLOCKS * XO_BLOCK_BYTES);
+    memset((void *)XO_LEND_BASE, 0xee, BLOCKS * XO_BLOCK_BYTES);
     for (u32 t = 1; t < 6; ++t) CreateThread(0, 0, worker, (void *)t, 0, 0);
     for (u32 n = 0; n < rounds; ++n) {
         for (u32 p = 0; p < XO_PROGRAMS; ++p) {
@@ -739,8 +745,9 @@ FAULTS = [
     ("vectors written again", MAIN, "    if (!programs_open()) {                     /* Another one already needs them. */", "    {"),
     ("one table for both", VM, "xo_vm_program[thread] = there ? program : 0;", "xo_vm_program[thread] = 0;"),
     ("its end frees the other's threads", TEAM, "if (claims[thread] == program + 1u) claims[thread] = 0;", "claims[thread] = 0;"),
-    ("memory taken for the first one", MAIN, "(u32)xo_heap_take(tasks * XO_TASK_STACK_BYTES, XO_OWNER_OF(program)) : 0;",
-     "(u32)xo_heap_take(tasks * XO_TASK_STACK_BYTES, XO_OWNER_OF(0)) : 0;"),
+    ("memory taken for the first one", MAIN,
+     "(u32)xo_heap_take_above(tasks * XO_TASK_STACK_BYTES, XO_OWNER_OF(program), XO_LEND_BASE) : 0;",
+     "(u32)xo_heap_take_above(tasks * XO_TASK_STACK_BYTES, XO_OWNER_OF(0), XO_LEND_BASE) : 0;"),
     ("every thread counts as the first one's", MAIN, "    return program < XO_PROGRAMS ? program : 0;\n}", "    return 0;\n}"),
     ("its end stops the first one", MAIN, "    u32 thread, unused = 0, start = timebase_low();\n    programs[program].stop = 1;",
      "    u32 thread, unused = 0, start = timebase_low();\n    programs[program].stop = programs[0].stop = 1;"),

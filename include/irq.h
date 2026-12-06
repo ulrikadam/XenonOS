@@ -125,6 +125,34 @@ u32 xo_irq_hdds(u32 thread);
 void xo_irq_hdd_serve(u32 thread, u32 on);
 u32 xo_irq_hdd_serving(u32 thread);
 
+/* The trial of the disc drive (M128, as the hard disk's of M82): its
+ * number (0x24) counted, up to the limit; the clock may be armed with it.
+ * Arming clears the count, "none" and the odd number. */
+#define XO_IRQ_DVD 0x24u
+#define XO_IRQ_DVD_LIMIT 1000u
+void xo_irq_dvd_arm(u32 thread, u32 on);
+u32 xo_irq_dvd_armed(u32 thread);
+u32 xo_irq_dvds(u32 thread);
+
+/* V1.9.0 (the user's decision of 5 December 2026: "on termine le CPU en 1
+ * fois"): devices served by the continuous service of thread 0, besides
+ * the system controller and the hard disk: the disc drive, the four USB
+ * controllers, the wired network and the graphics chip (its screen's blank).
+ * Their numbers are Linux's (arch/powerpc/platforms/xenon/interrupt.c).
+ * While a number is served, each of its interrupts is counted and goes on:
+ * the loop of thread 0 acknowledges the device and watches each of them by
+ * the second. Serving clears its count. */
+#define XO_IRQ_OHCI0 0x2cu
+#define XO_IRQ_EHCI0 0x30u
+#define XO_IRQ_OHCI1 0x34u
+#define XO_IRQ_EHCI1 0x38u
+#define XO_IRQ_ENET 0x4cu
+#define XO_IRQ_GRAPHICS 0x58u
+void xo_irq_device_serve(u32 thread, u32 number, u32 on);
+u32 xo_irq_device_serving(u32 thread, u32 number);
+u32 xo_irq_devices_served(u32 thread);      /* One bit a number, number / 4. */
+u32 xo_irq_device_count(u32 thread, u32 number);
+
 /* Measures only, none of them decides anything. On a thread that runs code
  * without rights: one interrupt taken there, the address it was taken at,
  * and whether the code is being left because of it. Since the last

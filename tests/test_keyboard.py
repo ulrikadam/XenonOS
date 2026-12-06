@@ -2,6 +2,7 @@
 import ctypes
 import os
 import unittest
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, MenuInfo, PadState,
                           load_renderer, screen_text, snapshot)
 from usb_sim import Simulator
@@ -79,7 +80,8 @@ class KeyboardTests(unittest.TestCase):
             "[a] b  c  d  e  f  g  h  i  j  k  l  m", " n  o  p  q  r  s  t  u  v  w  x  y  z",
             " 0  1  2  3  4  5  6  7  8  9  _  .  -",
             "MINUSCULES", "MINUSCULES EN BLANC, MAJUSCULES EN COULEUR, _ = ESPACE",
-            "CROIX : CHOISIR   A : AJOUTER   X : EFFACER   Y : AUTRES SIGNES", "START : VALIDER   B : ANNULER", "CLAVIER USB : AZERTY FRANCE   (F2 OU BACK : CHANGER)"])
+            "CROIX : CHOISIR   A : AJOUTER   X : EFFACER   Y : AUTRES SIGNES",
+            "LB / RB : DEPLACER LE CURSEUR   START : VALIDER   B : ANNULER", "CLAVIER USB : AZERTY FRANCE   (F2 OU BACK : CHANGER)"])
         self.assertEqual((self.text(), self.lib.xo_keyboard_length()), (b"", 0))
 
     def test_every_printable_character_can_be_typed(self):
@@ -191,11 +193,8 @@ class KeyboardTests(unittest.TestCase):
     def open_from_menu(self):
         info = MenuInfo(0, 0x1000, 0, self.config)
         self.lib.xo_menu_start(ctypes.byref(info))
-        self.press(PAD_UP)
-        self.press(PAD_UP)
-        self.press(PAD_UP)
-        self.press(PAD_UP)
-        self.assertEqual(self.lines()[10], "> ESSAI DU CLAVIER")
+        menu_goto(self.press, self.lines, "ESSAI DU CLAVIER", PAD_DOWN, 0x0200)
+        self.assertIn("> ESSAI DU CLAVIER", self.lines())
         self.assertEqual(self.lib.xo_menu_private(), 0)
         self.assertEqual(self.press(PAD_A), 0)
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_private()), (MENU_KEYBOARD, 1))
@@ -224,7 +223,7 @@ class KeyboardTests(unittest.TestCase):
         for _ in range(10):
             self.press(PAD_A)
         self.assertEqual(self.press(PAD_B), 0)
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MENU_MAIN, 9))
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MENU_MAIN, 6))     # M125: Clavier in Réglages (V1.14.0: Résolution comes before).
         self.assertEqual(self.lines()[-1], "CLAVIER : SAISIE ANNULEE, TEXTE EFFACE")
         self.assertEqual(self.text(), b"")
 

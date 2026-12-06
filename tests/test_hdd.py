@@ -9,6 +9,7 @@ import os
 import struct
 import unittest
 from hdd_sim import DATA_SECTOR, SECTOR, FatxImage, HardDisk
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, FatEntry, MenuInfo,
                           PadState, load_renderer, screen_text, snapshot)
 from usb_sim import Simulator
@@ -258,9 +259,8 @@ class HardDiskTests(unittest.TestCase):
     def open_hard(self):
         info = MenuInfo(0, 0x1000, 0, self.config)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(5):
-            self.press(DOWN)
-        self.assertEqual(self.lines()[6], "> FICHIERS DU DISQUE DUR")
+        menu_goto(self.press, self.lines, "FICHIERS DU DISQUE DUR")
+        self.assertIn("> FICHIERS DU DISQUE DUR", self.lines())
         self.press(A)
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
 

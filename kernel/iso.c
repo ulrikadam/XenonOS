@@ -15,6 +15,7 @@
 
 static struct {
     xo_iso_read read;
+    xo_iso_run run;                         /* Whole sectors of a file, by runs (M98); 0: one at a time. */
     u32 sectors;                            /* Size of the disc. */
     u32 root, root_bytes;
     u32 wide;                               /* 1: names are Joliet, two bytes a character. */
@@ -118,7 +119,13 @@ static u32 file(struct xo_fat *fs, u32 first, u32 size, u32 offset, u8 *out, u32
     if (!first || first >= iso.sectors || (size + SECTOR - 1u) / SECTOR > iso.sectors - first)
         return XO_FAT_BAD_CHAIN;
     while (*done < bytes) {
-        u32 position = offset + *done, at = position % SECTOR;
+        u32 position = offset + *done, at = position % SECTOR, whole = (bytes - *done) / SECTOR;
+        if (iso.run && !at && whole >= 2u) {        /* Whole sectors straight into `out` (M98). */
+            u32 count = whole < XO_ISO_RUN ? whole : XO_ISO_RUN;
+            if (iso.run(first + position / SECTOR, count, out + *done)) return XO_FAT_READ_ERROR;
+            *done += count * SECTOR;
+            continue;
+        }
         const u8 *data = sector(first + position / SECTOR);
         if (!data) return XO_FAT_READ_ERROR;
         u32 take = SECTOR - at;
@@ -135,6 +142,7 @@ static u32 is(const u8 *data, u32 type) {
 }
 
 u32 xo_iso_mount(struct xo_fat *volume, xo_iso_read read) {
+    iso.run = 0;                            /* Given again after a mount (M98). */
     if (!volume) return XO_FAT_READ_ERROR;
     for (u32 i = 0; i < sizeof(*volume); ++i) ((u8 *)volume)[i] = 0;
     if (!read) return XO_FAT_READ_ERROR;
@@ -173,6 +181,8 @@ u32 xo_iso_mount(struct xo_fat *volume, xo_iso_read read) {
     volume->mounted = 1;
     return XO_FAT_OK;
 }
+
+void xo_iso_fast(xo_iso_run run) { iso.run = run; }
 
 u32 xo_iso_sectors(void) { return iso.sectors; }
 u32 xo_iso_wide(void) { return iso.wide; }

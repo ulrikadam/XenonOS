@@ -64,7 +64,9 @@ static void step(void) {
     if (!panel && now_us >= stop_at_us) loop.app_stop = 1;          /* The four buttons. */
 }
 static u32 pad_buttons(void) { return panel && now_us >= stop_at_us ? XO_PAD_GUIDE : 0; }
-enum { PANEL_RESUME, PANEL_STOP, PANEL_KEEP, PANEL_SWITCH };
+enum { PANEL_RESUME, PANEL_STOP, PANEL_KEEP, PANEL_SWITCH, PANEL_PAUSE, PANEL_NEXT, PANEL_PREVIOUS };
+enum { XO_ORDER_NONE, XO_ORDER_PAUSE };         /* V1.17.0: the player's orders, never chosen here. */
+static struct { u32 orders; } opened[2];
 static u32 choice = PANEL_STOP;
 static u32 program_panel(u32 p, u32 helper) { if (p != PROGRAM || helper != 3u) exit(7); return choice; }
 static void serve_behind(void) {}                  /* No other program here (tests/test_kept.py). */

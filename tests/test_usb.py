@@ -107,9 +107,13 @@ class UsbTests(unittest.TestCase):
             # All 32 periodic slots lead to one skipped, empty endpoint.
             table = self.sim.get32s(device.hcca, 32)
             self.assertEqual(set(table), {device.hcca + 256})
-            # ...which leads to the keyboard's own skipped endpoint, the end of the list.
+            # ...which leads to the keyboard's own skipped endpoint, then (V1.14.0) the five
+            # skipped endpoints of the other pipes, the last the end of the list.
             self.assertEqual(self.sim.get32s(device.hcca + 256, 4), (0x4000, 0, 0, device.hcca + 2304))
-            self.assertEqual(self.sim.get32s(device.hcca + 2304, 4), (0x4000, 0, 0, 0))
+            self.assertEqual(self.sim.get32s(device.hcca + 2304, 4), (0x4000, 0, 0, device.hcca + 2816))
+            for i in range(5):
+                self.assertEqual(self.sim.get32s(device.hcca + 2816 + 256 * i, 4),
+                                 (0x4000, 0, 0, device.hcca + 2816 + 256 * (i + 1) if i < 4 else 0))
             self.assertEqual(device.fminterval & 0x3fff, 0x2edf)
             self.assertEqual(device.fminterval >> 31, 0)       # Toggled from 1.
             self.assertEqual((device.fminterval >> 16) & 0x7fff, (0x2edf - 210) * 6 // 7)
@@ -270,7 +274,7 @@ class UsbTests(unittest.TestCase):
         self.assertEqual(lines[2], "  CTL 00000084 CMD 00000000 INT 00000000")
         self.assertRegex(lines[3], r"^  TRAME ([0-9A-F]{4}) HCCA \1 FAIT %08X COUR 00000000$" % (block + 400))
         self.assertEqual(lines[4], "  ED %08X : 00080000 %08X %08X" % (block + 384, block + 448, block + 418))
-        self.assertEqual(lines[5], "  TD 02E00000 F3F40000 F3E80000")
+        self.assertEqual(lines[5], "  TD 02200000 F3340000 F3280000")   # V1.9.1: libxenon's delay 1.
         self.assertEqual(lines[6], "  CBP %08X TETE 00000000 FI 27782EDF" % (block + 768))
         self.assertEqual(lines[7], "  CONTROLE PCI DANS 15 SECONDES")
 
@@ -296,7 +300,7 @@ class UsbTests(unittest.TestCase):
         self.lib.xo_usb_poll()
         lines = self.lines()
         self.assertEqual(lines[1], "  ECHEC DESCRIPTEUR : 00000001")
-        self.assertEqual(lines[5], "  TD F2E00000 F3F40000 F3E80000")        # Nothing ran.
+        self.assertEqual(lines[5], "  TD F2200000 F3340000 F3280000")        # Nothing ran (V1.9.1: delay 1).
         self.assertEqual(self.sim.devices[PCI[1]].writes, [])
         for _ in range(299):
             self.lib.xo_usb_poll()
@@ -414,18 +418,19 @@ class UsbTests(unittest.TestCase):
         self.assertEqual(self.pad().buttons, B)
         self.assertEqual(device.reports, [])
 
-    def test_only_the_first_pad_is_followed(self):
+    def test_the_first_pad_is_player_1_the_next_player_2(self):
         first, second = wired_pad(), wired_pad()
         self.sim.devices[OHCI[1]].plug(1, first)
         self.sim.devices[OHCI[0]].plug(2, second)
         self.started()
         self.lib.xo_usb_poll()
-        self.assertEqual(self.lines()[-1], "  UNE MANETTE EST DEJA SUIVIE")
-        self.assertEqual((second.configured, first.configured), (1, 0))   # OHCI0 is polled first.
+        self.assertEqual(self.lines()[-1], "MANETTE 2 CONNECTEE")      # V1.14.0: followed too, as player 2.
+        self.assertEqual((second.configured, first.configured), (1, 1))   # OHCI0 is polled first.
         second.reports.append(wired_report(A))
         first.reports.append(wired_report(B))
         self.frames(2)
-        self.assertEqual(self.pad().buttons, A)
+        self.assertEqual(self.pad().buttons, A)                     # The first pad found stays player 1.
+        self.assertEqual(first.sent[-1], (1, bytes([0x01, 0x03, 0x03])))     # Its light: player 2.
 
     def test_pad_transfer_errors_are_limited_and_recovered(self):
         device = self.attach(wired_pad())

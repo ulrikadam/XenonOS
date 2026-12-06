@@ -8,7 +8,7 @@
  * request that does not pass does nothing at all: no part of it is carried
  * out. */
 
-_Static_assert(XO_HEAP_BASE + XO_USER_HEAP_SHIFT >= XO_APP_USER_SHIFT + XO_APP_END, "lent memory above the program");
+_Static_assert(XO_LEND_BASE + XO_USER_HEAP_SHIFT >= XO_APP_USER_SHIFT + XO_APP_END, "lent memory above the program");
 _Static_assert(XO_HEAP_END + XO_USER_HEAP_SHIFT <= XO_VM_USER_END, "lent memory within the user pages");
 _Static_assert(XO_BLOCK_BYTES == XO_VM_USER_PAGE, "a block handed out is one page");
 
@@ -65,6 +65,33 @@ u32 xo_user_check(u32 program, const u32 *request, u32 *values) {
     case XO_REQUEST_PAD:
         values[0] = xo_user_memory(program, a, sizeof(struct xo_pad_state), 4);
         return values[0] != 0;
+    case XO_REQUEST_PLAYER_PAD:             /* V1.14.0: player, pad */
+        values[1] = xo_user_memory(program, b, sizeof(struct xo_pad_state), 4);
+        return a >= 1u && a <= 4u && values[1] != 0;
+    case XO_REQUEST_MOUSE:                  /* V1.14.0 */
+        values[0] = xo_user_memory(program, a, sizeof(struct xo_app_mouse), 4);
+        return values[0] != 0;
+    case XO_REQUEST_DOC_NAME:               /* V1.15.0: name, capacity */
+        if (b > 4096u) return 0;
+        values[0] = xo_user_memory(program, a, b, 1);
+        return values[0] != 0;
+    case XO_REQUEST_DOC_READ:               /* where in it, out, bytes */
+        values[1] = xo_user_memory(program, b, c, 1);
+        return values[1] != 0;
+    case XO_REQUEST_SOUND_PCM:              /* samples, frames, rate, channels; no frames: the end */
+        if (b > XO_PCM_MOST) return 0;
+        if (!b) return 1;
+        if (c < XO_PCM_RATE_LEAST || c > XO_PCM_RATE_MOST || (d != 1u && d != 2u)) return 0;
+        values[0] = xo_user_memory(program, a, b * d * 2u, 2);
+        return values[0] != 0;
+    case XO_REQUEST_SOUND_WAITING:
+    case XO_REQUEST_ORDERS:                 /* V1.17.0 */
+        return 1;
+    case XO_REQUEST_DOC_NEXT:               /* step, name, capacity, where */
+        if ((a != 0u && a != 1u && a != 0xffffffffu) || !c || c > 4096u) return 0;
+        values[1] = xo_user_memory(program, b, c, 1);
+        values[3] = xo_user_memory(program, d, 8, 4);
+        return values[1] && values[3];
     case XO_REQUEST_FILE_READ:              /* name, offset, out, bytes */
         values[0] = xo_user_text(program, a);
         values[2] = xo_user_memory(program, c, d, 1);
@@ -115,14 +142,14 @@ static u32 free_loan(u32 program) {
 }
 
 u32 xo_user_can_lend(u32 program, u32 bytes) {
-    return program < XO_PROGRAMS && bytes && bytes <= XO_HEAP_END - XO_HEAP_BASE
+    return program < XO_PROGRAMS && bytes && bytes <= XO_HEAP_END - XO_LEND_BASE
         && free_loan(program) < XO_USER_LOANS;
 }
 
 u32 xo_user_lend(u32 program, u32 place, u32 bytes) {
     if (!xo_user_can_lend(program, bytes)) return 0;
     u32 i = free_loan(program);
-    if (place < XO_HEAP_BASE || place >= XO_HEAP_END || whole(bytes) > XO_HEAP_END - place) return 0;
+    if (place < XO_LEND_BASE || place >= XO_HEAP_END || whole(bytes) > XO_HEAP_END - place) return 0;   /* M126. */
     if (xo_vm_user_map(program, place + XO_USER_HEAP_SHIFT, place, whole(bytes), XO_VM_CACHED)) return 0;
     loans[program][i].address = place + XO_USER_HEAP_SHIFT;
     loans[program][i].bytes = whole(bytes);
@@ -161,4 +188,5 @@ u32 xo_user_is_save(const char *name) {
     return length >= 4u && same(name + length - 4u, ".SAV");
 }
 
-u32 xo_user_is_kernel_save(const char *name) { return name && same(name, "WIFI.SAV"); }
+/* The kernel's own saves: never a program's (REGLAGES.SAV since M124). */
+u32 xo_user_is_kernel_save(const char *name) { return name && (same(name, "WIFI.SAV") || same(name, "REGLAGES.SAV")); }

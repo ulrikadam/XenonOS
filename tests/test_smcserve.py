@@ -42,7 +42,7 @@ SOURCE = r"""
 enum { XO_WHITE, XO_TITLE, XO_GREEN, XO_RED, XO_AMBER, XO_GREY };
 @HELPERS@
 static u32 irq_active = 1, sleep_level, lines, mode;
-static struct { u32 uptime_ms; } loop;
+static struct { u32 uptime_ms, remote_until; } loop;
 static void step(void) {}
 void xo_delay_ms(u32 ms) { (void)ms; }
 void xo_netlog_line(const char *line) { (void)line; ++lines; }
@@ -70,6 +70,30 @@ static u32 joined(void) { return (line2 & 0x3f00u) == 0x0100u; }
 /* M86: the request XeLL leaves stays raised until the disk's state is read (M85, on the console). */
 static u32 hdd_raised = 1, status_reads, hdd_cmds;
 static u32 ack_then_read, level_after_ack;
+/* V1.9.0: the devices' table lives with the service; never joined here (devices_join is the main loop's):
+ * nothing of a device is ever touched. */
+static void smcserve_turn(void);
+static u32 display;
+static void settings_save(void) {}
+void xo_menu_set_devices(u32 wanted, u32 joined) { (void)wanted; (void)joined; }
+u32 xo_menu_devices_wanted(void) { return 1; }
+u32 xo_dvd_status(void) { ++wrong; return 0xffu; }
+u32 xo_dvd_packets(void) { return 0; }
+u32 xo_usb_irq_ack(u32 index) { (void)index; ++wrong; return 0; }
+void xo_usb_irq(u32 index, u32 on) { (void)index; (void)on; ++wrong; }
+u32 xo_usb_running(u32 index) { (void)index; return 0; }
+u32 xo_ehci_irq_ack(void) { ++wrong; return 0; }
+void xo_ehci_irq(u32 on) { (void)on; ++wrong; }
+u32 xo_enet_irq_ack(void) { ++wrong; return 0; }
+void xo_enet_irq(u32 on) { (void)on; ++wrong; }
+u32 xo_enet_started(void) { return 0; }
+void xo_gpu_blank_ack(void) { ++wrong; }
+void xo_gpu_blank_irq(u32 on) { (void)on; ++wrong; }
+u32 xo_gpu_blank_status(void) { ++wrong; return 0; }
+u32 xo_gpu_in_blank(void) { return 0; }
+u32 xo_smp_rest_main_until(u32 (*events)(void), u32 seen, u32 (*now)(void), u32 limit) {
+    (void)events; (void)seen; (void)now; (void)limit; return 0;
+}
 #define MESSAGE_BIT 0x10000000u
 #define OTHER_BITS 0x00000004u
 #define PERIOD (XO_TIMEBASE_HZ / 100u)
@@ -341,8 +365,8 @@ FAULTS = [
     ("the messages not read", "        smcserve.messages += xo_smc_poll();\n", ""),
     ("not let in again", "    smcserve.hdd_seen = hdds;\n    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_ALL_IN);"
      "       /* And let in again. */\n", "    smcserve.hdd_seen = hdds;\n"),
-    ("\"none\" not followed", " && none == smcserve.seen_none\n        && hdds == smcserve.hdd_seen) return;",
-     "\n        && hdds == smcserve.hdd_seen) return;"),
+    ("\"none\" not followed", " && none == smcserve.seen_none\n        && hdds == smcserve.hdd_seen && !asked) return;",
+     "\n        && hdds == smcserve.hdd_seen && !asked) return;"),
     ("the clock not stopped first", "        = smcserve.seen_none = smcserve.in_second = 0;\n    xo_mmio_write32be(SMC_CLOCK, 0); ",
      "        = smcserve.seen_none = smcserve.in_second = 0;\n    "),
     ("the level not put back", "    smcserve.on = 0;\n    /* Held again first, then what was on its way, and as XeLL left it. */\n"
@@ -363,7 +387,7 @@ FAULTS = [
      "    smcserve_hdd_stop();                        /* The disk's line given back too (M84). */\n", ""),
     ("the disk joined without the service", "    if (!smcserve.on) {\n        smcserve.hdd_refused = 1;",
      "    if (0) {\n        smcserve.hdd_refused = 1;"),
-    ("the disk's requests not let in again", "\n        && hdds == smcserve.hdd_seen) return;", ") return;"),
+    ("the disk's requests not let in again", "\n        && hdds == smcserve.hdd_seen && !asked) return;", " && !asked) return;"),
     ("the disk not joined at power-on", "    smcserve_hdd_start(1);                      /* The hard disk with it (M85). */\n", ""),
     ("the disk joined before the service at power-on", "    smcserve_start();\n    smcserve_hdd_start(1);",
      "    smcserve_hdd_start(1);\n    smcserve_start();"),
@@ -540,17 +564,27 @@ class FormTests(unittest.TestCase):
         block = self.block()
         for word in ("xo_smc_power_off", "0xea0010", "0xEA0010", "SMC_DATA", "SMC_STATUS", "SMC_IN_"):
             self.assertNotIn(word, block)
-        # The acknowledgement, and the disk's line of the bridge joined then given back (M84): nothing else.
-        self.assertEqual(block.count("xo_mmio_write32le("), 3)
+        # The acknowledgement, and the disk's line of the bridge joined then given back (M84); since V1.9.0 the
+        # devices' lines joined then given back (tests/test_v190.py): nothing else.
+        self.assertEqual(block.count("xo_mmio_write32le("), 5)
         self.assertEqual(block.count("xo_mmio_write32le(SMC_IRQ_ACK, state)"), 1)
-        self.assertEqual(block.count("xo_mmio_write32le(at, "), 2)
+        self.assertEqual(block.count("xo_mmio_write32le(at, "), 3)
+        self.assertEqual(block.count("xo_mmio_write32le(BRIDGE_LINES + 4u * kind->line, "), 1)
+        # V1.9.1: and, read only, the PCI command and state of the ordinary USB controllers and of the chip.
         self.assertEqual(block.count("xo_mmio_read32le("),
-                         block.count("xo_mmio_read32le(SMC_IRQ_STATE)") + block.count("xo_mmio_read32le(at)"))
+                         block.count("xo_mmio_read32le(SMC_IRQ_STATE)") + block.count("xo_mmio_read32le(at)")
+                         + block.count("xo_mmio_read32le(which == DEVICE_OHCI0 ? DEVICE_PCI_OHCI0 : DEVICE_PCI_OHCI1)")
+                         + block.count("xo_mmio_read32le(DEVICE_PCI_GPU)"))
         self.assertIn("xo_mmio_write32le(SMC_IRQ_ACK, state);       /* Acknowledged, as Linux does, */" + NL
                       + "        (void)xo_mmio_read32le(SMC_IRQ_STATE);", block)
 
     def test_by_its_switch_and_once_at_power_on(self):
-        self.assertEqual(MAIN.count("smcserve_start();"), 2)              # The switch, smcserve_boot.
+        # The switch, smcserve_boot and, since M128, the drive's trial giving back what ran before it.
+        self.assertEqual(MAIN.count("smcserve_start();"), 3)
+        run = function(MAIN, "static void disc_trial_run(void) {")
+        self.assertIn("    if (service) {                              /* As it ran before: as Y, then LB, would start"
+                      " it again. */" + NL + "        smcserve_start();" + NL + "        if (joined) smcserve_hdd_start(0);",
+                      run)
         self.assertEqual(MAIN.count("smcserve_boot();"), 1)
         self.assertIn("if (!smcserve_boot_done && vm_boot_done && !action && xo_menu_screen() == XO_MENU_MAIN" + NL
                       + "            && loop.uptime_ms >= 10000u) {", MAIN)
@@ -563,9 +597,9 @@ class FormTests(unittest.TestCase):
         self.assertIn("if (pressed & XO_PAD_Y) return XO_ACTION_SMC_SERVE;", menu)
 
     def test_the_disk_by_lb_and_once_at_power_on(self):
-        self.assertEqual(MAIN.count("smcserve_hdd_start(0);"), 1)          # LB.
+        self.assertEqual(MAIN.count("smcserve_hdd_start(0);"), 2)          # LB; the drive's trial, if it was joined.
         self.assertEqual(MAIN.count("smcserve_hdd_start(1);"), 1)          # smcserve_boot, right after the service.
-        self.assertEqual(MAIN.count("smcserve_hdd_start("), 3)
+        self.assertEqual(MAIN.count("smcserve_hdd_start("), 4)
         boot = function(MAIN, "static void smcserve_boot(void) {")
         self.assertLess(boot.index("programs_open()"), boot.index("smcserve_start();"))
         self.assertLess(boot.index("smcserve_start();"), boot.index("smcserve_hdd_start(1);"))

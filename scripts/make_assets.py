@@ -156,6 +156,7 @@ def main():
     # An empty save file: exactly one sector of zeros (see docs/SAUVEGARDE.md).
     (out / "COMETE.SAV").write_bytes(bytes(512))
     (out / "WIFI.SAV").write_bytes(bytes(512))      # Blank: the kernel keeps known Wi-Fi networks there.
+    (out / "REGLAGES.SAV").write_bytes(bytes(512))  # Blank: the interface's settings (M124, docs/INTERFACE.md).
 
 
 if __name__ == "__main__":

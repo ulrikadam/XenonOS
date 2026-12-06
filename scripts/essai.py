@@ -21,7 +21,13 @@ Rules that no trial file can change (RULES, judge):
 - on the confirmation screens of the first three, only B;
 - never X, Y nor START on the hard disk's files, nor on the USB key's (they
   offer to write on the hard disk, M88 to M92; START to delete or move,
-  M97), and only B on the screens that ask to write: writing is the user's;
+  M97), nor on the disc's (X measures it and, since M99, asks the drive for
+  its highest speed: the user's to send), and only B on the screens that
+  ask to write: writing is the user's;
+- never Y on the network's page (M101: it asks the addresses again, and the
+  console's own could change in the middle of the trial), nor A or START
+  there (M103: a lookup outside, the Internet switch); only B on
+  "OUVRIR INTERNET ?";
 - nothing at all while a program is in front (TACHES: its Y, X and START
   are pressed by the user only);
 - it starts only from the main menu, and only on the kernel it was told;
@@ -42,21 +48,39 @@ import netlog
 BUTTONS = {"HAUT": 0x0001, "BAS": 0x0002, "GAUCHE": 0x0004, "DROITE": 0x0008, "START": 0x0010, "BACK": 0x0020,
            "LB": 0x0100, "RB": 0x0200, "A": 0x1000, "B": 0x2000, "X": 0x4000, "Y": 0x8000}
 NEVER_A_ON = ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES RESEAUX WIFI", "ESSAI DE LA MANETTE",
-              ".XOA")
-ONLY_B_ON = ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES RESEAUX WIFI", "ECRIRE SUR LE DISQUE DUR")
-NEVER_X_Y_ON = ("DISQUE DUR INTERNE", "FICHIERS DE LA CLE USB")
+              ".XOA", "LANCER ",            # M124: a program of the section Programmes.
+              "FOND ANIME", "ANIMATIONS DES PAGES",    # M124: A writes REGLAGES.SAV on the key: the user's.
+              "COULEUR DE L'INTERFACE", "VEILLE",      # M125: the same.
+              "QUATRE LUMIERES", "LUMIERE CENTRALE",  # M129: the front's lights are the user's.
+              "SAUVEGARDE DES CLES",                  # M130: the backup of the keys is the user's.
+              "DESSIN PAR LA PUCE",                   # V1.8.0: A switches the chip and writes REGLAGES.SAV.
+              "INTERRUPTIONS DES APPAREILS",          # V1.9.0: A joins or lets go the devices and writes REGLAGES.SAV.
+              "720P : LE MODE", "1080P : LE MODE")    # V1.14.0: A changes the screen and writes REGLAGES.SAV.
+ONLY_B_ON = ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES RESEAUX WIFI", "ECRIRE SUR LE DISQUE DUR",
+             "OUVRIR INTERNET", "PREPARER L'ECRAN", "PREPARER LE DISQUE",
+             "PREPARER LE SON",    # M111, M114, M116: the user's.
+             "ESSAYER LA PUCE",    # M127: the chip for the interface, the user's.
+             "ESSAYER LE LECTEUR",     # M128: the drive by interrupt, the user's.
+             "SAUVEGARDER LES CLES")   # M130: the keys and the NAND, the user's.
+NEVER_A_ON_TITLE = ("PUCE GRAPHIQUE", "MATERIEL DE LA CONSOLE")     # M111, M114: A asks for those set-ups.
+NEVER_X_Y_ON = ("DISQUE DUR INTERNE", "FICHIERS DE LA CLE USB", "FICHIERS DU DISQUE",
+                "CD AUDIO")     # M105: Y copies a track to the hard disk.
+NEVER_Y_ON = ("RESEAU",)    # M101: the exact title; the console's address could change under the trial.
+NEVER_ON_NETWORK = ("Y", "A", "START", "BACK")     # M103: A looks a name up outside, START opens the Internet;
+                                                  # M108: BACK closes the PC's commands under the trial.
 PROGRAM_IN_FRONT = ("TACHES",)
 MAX_PRESSES = 80
 MAX_SECONDS = 15 * 60
 PRESS_MS = 150
-MAIN_MENU_HINT = "A : VALIDER"
-MAIN_MENU_ONLY = "CROIX OU STICK GAUCHE : CHOISIR     A : VALIDER"    # kernel/menu.c draws it on the main menu only.
+MAIN_MENU_HINT = "A : OUVRIR"          # M124: the main menu and the Workshop.
+MAIN_MENU_ONLY = "LB RB : SECTIONS"     # kernel/menu.c draws it on the main menu only (M124).
 COMMAND = re.compile(r"^(TEXTE|MANETTE [0-9A-F]{4} \d{1,4})$")
 
 # Each kind of step, with the words it may carry.
 STEPS = {
     "voir": {"voir", "ligne", "delai"},                 # This text on the screen (in that row), within delai s.
-    "choisir": {"choisir"},                             # Move the cursor (BAS) to the row with this text.
+    "choisir": {"choisir"},                             # Move the cursor (BAS, and RB between the main menu's
+                                                        # sections, M124) to the row with this text.
     "appui": {"appui", "sur", "puis_voir", "delai"},    # Press, on the screen that shows "sur".
     "journal": {"journal", "delai", "nom"},             # A journal line since the last press matches.
     "pas_dans_journal": {"pas_dans_journal", "depuis"},  # No such line since the last press (or "debut").
@@ -112,6 +136,12 @@ def judge(screen, button):
     if any(re.search(r"\b%s\b(?!\.XOA)" % word, everything) for word in PROGRAM_IN_FRONT):    # Not its file's name.
         return "un programme est devant (TACHES) : ses touches sont pour l'utilisateur"
     title = screen.title()
+    if button in NEVER_ON_NETWORK and title in NEVER_Y_ON:
+        return ("%s interdit sur « %s » : les adresses, ou Internet, sont pour l'utilisateur" % (button, title))
+    if button == "X" and "ESSAI DU SON" in (screen.cursor() or ""):
+        return "X interdit sur « ESSAI DU SON » : préparer le son est pour l'utilisateur"    # M116.
+    if button == "A" and title in NEVER_A_ON_TITLE:
+        return "A interdit sur « %s » : préparer l'écran est pour l'utilisateur" % title
     if button in ("X", "Y", "START") and any(word in title for word in NEVER_X_Y_ON):
         return "%s interdit sur « %s » : écrire sur le disque dur est pour l'utilisateur" % (button, title)
     for word in ONLY_B_ON:
@@ -282,7 +312,8 @@ class Runner:
             self.wait_screen(step["voir"], step.get("ligne"), step.get("delai", 8))
             self.say("ÉTAPE %d : vu « %s »" % (number, step["voir"]))
         elif "choisir" in step:
-            for _ in range(21):
+            first, sections = None, 0
+            for _ in range(80):
                 screen = self.screen()
                 row = screen.cursor()
                 if row is None:
@@ -290,6 +321,18 @@ class Runner:
                 if step["choisir"] in row:
                     self.say("ÉTAPE %d : curseur sur « %s »" % (number, step["choisir"]))
                     return
+                if row == first and screen.has(MAIN_MENU_ONLY):
+                    # The whole section seen (M124): the next one, at most seven.
+                    sections += 1
+                    if sections >= 7:
+                        break
+                    self.press("RB", MAIN_MENU_ONLY)
+                    first = None
+                    continue
+                if row == first:
+                    break
+                if first is None:
+                    first = row
                 self.press("BAS", MAIN_MENU_HINT if screen.has(MAIN_MENU_HINT) else row)
             raise Surprise("« %s » introuvable dans la liste" % step["choisir"])
         elif "appui" in step:

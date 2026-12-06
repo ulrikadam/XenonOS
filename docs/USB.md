@@ -284,6 +284,31 @@ PAS AU DEMARRAGE, VOISINS n`, et le passage reste à la demande
 (« Matériel », START). La reconnexion wifi attend que cette décision soit
 prise, parce qu'elle lit la clé.
 
+### Les autres prises du contrôleur rapide (V1.17.0)
+
+Vu sur la console avec V1.16.0 : **la souris ne marchait qu'après un
+redémarrage**. Branchée au démarrage, elle était là quand la clé passait à
+haute vitesse, et le passage la rendait au contrôleur ordinaire ; branchée
+après, sur une prise du même contrôleur, personne ne la regardait. Deux
+raisons possibles, lues dans la norme EHCI 1.0 (section 4.2.2) et dans
+libxenon : une prise rendue revient au contrôleur rapide quand on y
+débranche quelque chose, et une prise rendue vide peut rester sans
+alimentation (`ehci_adquire_port` de libxenon finit par 0x1001, la prise
+alimentée).
+
+Depuis V1.17.0, tant que la clé est rapide, le noyau regarde les autres
+prises de son contrôleur **quatre fois par seconde** (`fast_watch` dans
+`kernel/usb.c`, `xo_ehci_watch` dans `kernel/ehci.c`, hors du petit
+chargeur) : une prise sans alimentation la reçoit (son propriétaire
+inchangé), et un appareil qui arrive sur une prise du contrôleur rapide
+est rendu au contrôleur ordinaire de la même façon qu'au passage
+(`xo_ehci_release`). La prise de la clé n'est jamais touchée. Le journal
+dit une fois l'état de chaque prise (« USB RAPIDE : PRISES », quatre
+nombres), puis chaque prise rendue (« USB RAPIDE : PRISE 3 RENDUE AU
+CONTROLEUR ORDINAIRE »). Le simulateur de `tests/usb_sim.py` sait faire
+les deux comportements (`routing`, `Ohci.dark`) ; **aucun des deux n'a été
+vu sur la console** : le journal de l'essai dira lequel était en cause.
+
 ### Les transferts (`kernel/ehci.c`)
 
 Un seul transfert à la fois, comme dans libxenon : une file est accrochée
@@ -368,3 +393,32 @@ caractères du noyau ; les dispositions sont écrites d'après la gravure
 des claviers, et **seule la française a été essayée avec un vrai
 clavier** ; les voyants du clavier ne s'allument pas.
 
+## Plusieurs manettes, la souris, un hub (V1.14.0)
+
+Demandés par l'utilisateur le 6 décembre 2026. Tout est dans le noyau
+seulement (`kernel/usb.c`, hors du petit chargeur, qui ne change pas).
+
+- **Cinq liaisons de plus par contrôleur**, au bout de son bloc de mémoire
+  (`AT_PIPES`, deux lignes chacune) : chacune a son point « sauté » qui reste
+  dans la liste périodique, et n'est reliée ou déliée que par lui ; chaque
+  ligne n'est écrite par le noyau que lorsque sa file est vide.
+- **Les manettes** : la première trouvée reste la manette 1 (celle du code
+  partagé avec le chargeur). Les autres : les places 2 à 4 du récepteur sans
+  fil (ses interfaces 2, 4 et 6, interrogées comme libxenon le fait), une
+  autre manette filaire. Elles prennent les joueurs 2 à 4 quand elles se
+  lient et allument leur voyant (`01 03 n` filaire, `00 00 08 40+n` sans
+  fil, n = 2 + joueur − 1, comme `usbctrl.c`). Le journal dit « MANETTE 2
+  CONNECTEE ». Le menu obéit à toutes.
+- **La souris** : une souris « boot » (classe 03, 01, 02), mise dans le
+  protocole simple comme le fait `usbhid.c` ; ses rapports : boutons,
+  déplacement en x et en y, molette (quand elle l'envoie).
+- **Un hub** sur une prise de la console : son descripteur, ses ports
+  alimentés (après le délai qu'il donne), puis à chaque changement que son
+  point d'interruption signale : l'état du port, sa remise à zéro, et
+  l'appareil identifié comme sur une prise de la console. Derrière lui :
+  manettes, clavier, souris. Un hub derrière un hub n'est pas suivi ; une
+  clé USB derrière lui non plus (« BRANCHEZ-LA SUR LA CONSOLE ») : elle
+  reste sur les prises, celles du chargeur et du passage à haute vitesse.
+- **Limites** : un hub, une souris, un clavier ; cinq liaisons de plus par
+  contrôleur (une manette 5 ou plus : « PLUS DE PLACE ») ; les appareils
+  derrière le hub vont à la vitesse ordinaire.

@@ -2,8 +2,10 @@
   "titre": "Le disque dur servi par interruption (M82) : neuf commandes, chaque demande comptée",
   "etapes": [
     {"voir": "XENONOS", "ligne": 0},
-    {"choisir": "INFORMATIONS"},
-    {"appui": "A", "sur": "A : VALIDER", "puis_voir": "X : MATERIEL"},
+    {"choisir": "ATELIER"},
+    {"appui": "A", "sur": "A : OUVRIR", "puis_voir": "LES ESSAIS DES JALONS PASSES"},
+    {"choisir": "INFORMATIONS ET ESSAIS"},
+    {"appui": "A", "sur": "A : OUVRIR", "puis_voir": "X : MATERIEL"},
     {"appui": "X", "sur": "X : MATERIEL", "puis_voir": "MATERIEL DE LA CONSOLE"},
     {"appui": "Y", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
     {"appui": "RB", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL", "puis_voir": "LB/RB : DISQUE"},
@@ -19,6 +21,7 @@
     {"appui": "B", "sur": "LB/RB : DISQUE", "puis_voir": "PROCESSEUR : MINUTERIE ET SOMMEIL"},
     {"appui": "B", "sur": "PROCESSEUR : MINUTERIE ET SOMMEIL", "puis_voir": "MATERIEL DE LA CONSOLE"},
     {"appui": "B", "sur": "MATERIEL DE LA CONSOLE", "puis_voir": "X : MATERIEL"},
-    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "A : VALIDER"}
+    {"appui": "B", "sur": "X : MATERIEL", "puis_voir": "LES ESSAIS DES JALONS PASSES"},
+    {"appui": "B", "sur": "LES ESSAIS DES JALONS PASSES", "puis_voir": "LB RB : SECTIONS"}
   ]
 }

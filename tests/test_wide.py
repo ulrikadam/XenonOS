@@ -220,13 +220,13 @@ class WordsTests(unittest.TestCase):
         at = ctypes.addressof(work) + 4 * 2 * GUARD                 # Still a multiple of 128.
         self.assertEqual(at % 128, 0)
         work = (ctypes.c_uint32 * 512).from_address(at)
-        self.assertEqual(self.lib.xo_wide_check(work), 0)
+        self.assertEqual(self.lib.xo_wide_check(work, 1), 0)
         self.assertGreater(self.lib.xo_test_wide_blocks(), 1000)
         for fault in (1, 2, 3):                                     # A word wrong, one written too far, one block missing.
             self.lib.xo_test_wide_fault(fault)
-            self.assertGreater(self.lib.xo_wide_check(work), 0, fault)
+            self.assertGreater(self.lib.xo_wide_check(work, 1), 0, fault)
         self.lib.xo_test_wide_reset()
-        self.assertEqual(self.lib.xo_wide_check(work), 0)
+        self.assertEqual(self.lib.xo_wide_check(work, 1), 0)
 
     def test_the_new_way_is_kept_only_when_it_is_worth_it(self):
         def better(old, new):
@@ -284,7 +284,10 @@ class PageTests(unittest.TestCase):
         self.assertLess(trial.index("copies.wrong = 0;"), trial.index("copies.wrong = xo_wide_check("))
         self.assertEqual(trial.count("xo_heap_take("), trial.count("xo_heap_give("))
         for call in re.findall(r"xo_spread_wide\(([^)]*)\)", main):
-            self.assertIn(call, ("wide, wide", "copies.good & 1u, copies.good >> 1", "0, 0", "exact, exact"))
+            self.assertIn(call, ("wide, wide", "copies.good & 1u, copies.good >> 1", "0, 0", "exact, exact",
+                                 # V1.9.0: the vector unit's way, only once measured exact and faster (test_v190.py).
+                                 "copies.vector & 1u ? XO_WIDE_VECTOR : XO_WIDE_64, "
+                                 "copies.vector & 2u ? XO_WIDE_VECTOR : XO_WIDE_64"))
 
     def test_the_new_way_comes_on_at_power_on_only_once_checked(self):
         main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")

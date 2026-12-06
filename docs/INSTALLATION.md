@@ -1,0 +1,142 @@
+# Installer XenonOS
+
+*English version: [INSTALL.md](../INSTALL.md).*
+
+Ce guide installe les fichiers tout prêts d'une version publiée
+(`XenonOS-vX.Y.Z-USB.zip`, sur la
+[page des versions](https://github.com/ulrikadam/XenonOS/releases)). Rien
+n'est à compiler. Pour fabriquer les fichiers soi-même, voir
+[Compiler](../README.fr.md#compiler).
+
+> XenonOS est un projet de loisir. Il n'écrit rien dans la mémoire flash
+> de la console (NAND), ses fusibles ou son micrologiciel, et il ne fait pas
+> tourner les jeux Xbox 360. Vous l'utilisez à vos risques.
+
+## Ce qu'il faut
+
+- **Une Xbox 360 qui sait déjà lancer XeLL**, par exemple par une chaîne
+  logicielle comme ABadAvatar / BadUpdate → FreeMyXe → XeLL sur le tableau
+  de bord 17559, ou une console modifiée. **XenonOS ne contient aucune
+  faille** : faire démarrer XeLL n'est pas l'affaire de ce projet.
+- Essayé sur des Xbox 360 S (cartes « Trinity » et « Corona »). Les autres
+  modèles n'ont pas été essayés ; le pilote Wi-Fi est celui du module
+  interne de la Slim.
+- Une **clé USB en FAT32** (celle de la chaîne de démarrage convient).
+- Une **manette sans fil Xbox 360** (les manettes filaires, un clavier ou
+  une souris USB marchent aussi).
+
+## Ce que contient le zip
+
+| Fichier | Ce que c'est | Où le mettre |
+| --- | --- | --- |
+| `xenon.elf` | XenonOS lui-même (le noyau) | racine de la clé (façon 1), ou renommé `NOYAU.ELF` (façons 2 et 3) |
+| `xenon-loader.elf` | Le petit chargeur de XenonOS : il lit `NOYAU.ELF` sur la clé et le lance | renommé `xenon.elf` (façons 2 et 3) |
+| `LECTEUR.XOA` | Le lecteur de sons (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV) | racine de la clé |
+| `BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Programmes d'exemple (`COMETE` est un petit jeu, `CUBE3D` fait tourner un cube en 3D) | racine de la clé |
+| `GAMME.*`, `MIRE.*`, `ETOILE.BMP`, `TETE.BMP`, `LIVRE.TXT` | Sons, images et texte d'exemple | n'importe où sur la clé |
+| `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV` | Fichiers de sauvegarde vides (512 octets à zéro) : le record du jeu, les réglages de l'interface, les réseaux Wi-Fi retenus | racine de la clé, **seulement si elle n'en a pas déjà** |
+| `CLES.SAV`, `NAND.SAV` | Fichiers vides pour la sauvegarde facultative des clés et de la NAND de la console | racine de la clé, seulement si vous voulez cette sauvegarde |
+| `xenon-crashtest.elf` | Une version qui fait une faute exprès, pour essayer l'écran d'erreur | **pas** pour l'usage normal |
+| `INSTALL.txt`, `INSTALLATION.txt`, `GUIDE.txt`, `THIRD_PARTY.txt`, `LICENSE.txt`, `SHA256SUMS.txt` | Ce guide, les notes d'essai, les licences, les empreintes des fichiers | inutiles sur la clé |
+
+XenonOS ne crée jamais de fichier sur la clé : il ne peut que réécrire les
+512 octets d'un fichier `.SAV` qui existe déjà. C'est pour cela que les
+fichiers vides sont fournis. **N'écrasez jamais un `.SAV` que vous avez
+déjà** (votre record, vos réglages, vos réseaux retenus).
+
+## Trois façons de le lancer
+
+### Façon 1 : XeLL lance XenonOS (la plus simple)
+
+1. Copiez `xenon.elf` à la **racine** de la clé. Gardez une copie d'un
+   `xenon.elf` qui y serait déjà.
+2. Copiez `LECTEUR.XOA`, les programmes et les fichiers d'exemple voulus.
+3. Lancez votre chaîne jusqu'à XeLL. XeLL montre son écran bleu, trouve
+   `xenon.elf` et lance XenonOS.
+
+L'écran bleu de XeLL montre les clés et les numéros de série de la
+console : ne le photographiez jamais pour d'autres, ne le publiez jamais.
+
+### Façon 2 : le petit chargeur de XenonOS (même écran bleu)
+
+1. Renommez le `xenon.elf` du kit en **`NOYAU.ELF`** et copiez-le à la
+   racine.
+2. Renommez `xenon-loader.elf` en **`xenon.elf`** et copiez-le à la racine.
+3. Lancez votre chaîne. XeLL lance le chargeur, qui montre le logo de
+   XenonOS et « CHARGEMENT », lit `NOYAU.ELF` et le lance. XeLL ne connaît
+   pas le nom `NOYAU.ELF` : si le menu de XenonOS apparaît, le chargeur a
+   fait son travail.
+
+Cette façon ne sert qu'à préparer la façon 3.
+
+### Façon 3 : sans l'écran bleu de XeLL (FreeMyXe 1.2.1 seulement)
+
+FreeMyXe lance une image de 256 Kio, `BadUpdatePayload/xell-2f.bin` : la
+première partie de XeLL, puis son écran bleu. XenonOS sait en faire une
+copie où l'écran bleu est remplacé par son petit chargeur ; les 16 premiers
+Kio de votre original sont gardés octet pour octet.
+
+1. Prenez le code source de la même version (le zip « Source code » de la
+   page de la version) et Python 3.11 ou plus récent sur un PC Windows.
+2. Mettez le `xenon-loader.elf` du kit dans un dossier `build/` du code
+   source, ou fabriquez-le avec `python scripts/build.py`.
+3. Copiez **votre propre** `xell-2f.bin` de la clé vers le PC et **gardez
+   cet original en lieu sûr** : c'est votre chemin de retour.
+4. Lancez `python scripts/xell_image.py chemin\vers\xell-2f.bin`. Il
+   vérifie l'original (ce doit être celui de FreeMyXe 1.2.1) et écrit
+   `build/xell-xenonos.bin` ; rien n'est écrit si une vérification échoue.
+5. Mettez `build/xell-xenonos.bin` sur la clé à la place de
+   `BadUpdatePayload/xell-2f.bin`, avec `NOYAU.ELF` et `xenon.elf` comme
+   dans la façon 2. Ne changez rien d'autre dans `BadUpdatePayload`.
+6. Lancez votre chaîne : l'image du tableau de bord se fige un instant,
+   noir, puis le logo de XenonOS et son menu. Plus d'écran bleu.
+
+Pour revenir à XeLL : recopiez votre `xell-2f.bin` original.
+
+## Avant chaque démarrage
+
+- **Débranchez le câble réseau et coupez le Wi-Fi de la console avant de
+  lancer la faille**, comme ses auteurs le conseillent (elle tourne sur le
+  tableau de bord). Rebranchez le câble une fois XenonOS à l'écran :
+  XenonOS ne parle jamais au Xbox Live.
+- Aucune image de flash (`updflash.bin`, `updxell.bin`) ni dossier
+  `$SystemUpdate` ne doit se trouver sur un support que XeLL voit.
+
+## Premiers pas
+
+| Bouton | Dans le menu |
+| --- | --- |
+| LB / RB | section précédente / suivante (Accueil, Programmes, Multimédia, Fichiers, Réseau, Réglages, Système) |
+| Croix ou stick gauche | carte précédente / suivante |
+| A | ouvrir |
+| B | revenir (un appui ramène à la section) |
+| Guide | pendant un programme : son panneau (reprendre, le garder ouvert derrière le menu, l'arrêter) |
+
+Pour commencer :
+
+- **Programmes** : les programmes `.XOA` trouvés à la racine de la clé.
+- **Fichiers › Clé USB** : vos fichiers ; **A** sur une image la montre,
+  sur un son ouvre le lecteur, sur un texte le lit.
+- **Réseau › Réseaux Wi-Fi** : rejoindre votre réseau WPA2 avec le clavier
+  de l'écran (**Y** le retient pour le prochain démarrage, dans
+  `WIFI.SAV`).
+- **Réglages** : fond animé, couleur, veille, résolution (720p ou 1080p,
+  gardée pour le prochain démarrage ; secours : **LB + RB + B** tenus trois
+  secondes).
+- **Système › Éteindre** : éteindre la console.
+
+Plus de détails : [README.fr.md](../README.fr.md) et les autres documents
+de ce dossier.
+
+## Bon à savoir
+
+- `WIFI.SAV` garde les clés dérivées de vos réseaux **sans chiffrement** :
+  qui lit la clé USB peut les rejoindre. « Oublier » dans Réseau l'efface.
+- Après la sauvegarde facultative (Réglages › Avancé › Sauvegarde),
+  `CLES.SAV` et `NAND.SAV` contiennent les secrets de votre console : **ne
+  les partagez et ne les publiez jamais**.
+- Après une écriture sur le disque dur interne, attendez 30 secondes avant
+  d'éteindre la console.
+- Retirer XenonOS : effacez `xenon.elf`, `NOYAU.ELF` et les fichiers `.XOA`
+  (et remettez votre `xell-2f.bin` original si vous avez suivi la
+  façon 3).

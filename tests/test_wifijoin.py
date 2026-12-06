@@ -8,6 +8,7 @@ import os
 import struct
 import unittest
 import test_wifiscan as base
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import MenuInfo, PadState, WifiJoin, Config, snapshot
 from usb_sim import WifiModule
 
@@ -296,9 +297,8 @@ class JoinTests(unittest.TestCase):
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         info = MenuInfo(0, 0x1000, 0, c)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(5):
-            self.press(PAD_UP)
-        self.assertEqual(self.lines()[9], "> RESEAUX WIFI")
+        menu_goto(self.press, self.lines, "RESEAUX WIFI", PAD_DOWN, 0x0200)
+        self.assertIn("> RESEAUX WIFI", self.lines())
         self.press(PAD_A)
         self.assertEqual(self.press(PAD_A), ACTION_WIFI_SCAN)
         self.assertEqual(self.lib.xo_wifi_scan_page(), 0)           # What the kernel does for that action.
@@ -326,8 +326,7 @@ class JoinTests(unittest.TestCase):
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         info = MenuInfo(0, 0x1000, 0, c)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(5):
-            self.press(PAD_UP)
+        menu_goto(self.press, self.lines, "RESEAUX WIFI", PAD_DOWN, 0x0200)
         self.press(PAD_A)
         self.press(PAD_A)
         self.lib.xo_wifi_scan_page()

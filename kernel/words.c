@@ -3,9 +3,20 @@
 #define BLOCK_WORDS 32u                     /* 128 bytes. */
 
 static u32 odd(const volatile void *at) { return ((__UINTPTR_TYPE__)at & 7u) != 0; }
+static u32 sixteenth(const volatile void *at) { return (u32)((__UINTPTR_TYPE__)at & 15u); }
 
 void xo_words_copy(volatile u32 *to, const u32 *from, u32 words, u32 wide) {
-    if (wide && odd(to) == odd(from)) {
+    if (wide == XO_WIDE_VECTOR && sixteenth(to) == sixteenth(from)) {      /* V1.9.0. */
+        while (sixteenth(to) && words) {    /* Three words at most: then both are multiples of 16. */
+            *to++ = *from++;
+            --words;
+        }
+        u32 blocks = words / BLOCK_WORDS;
+        if (blocks) xo_vmx_copy(to, from, blocks);
+        to += blocks * BLOCK_WORDS;
+        from += blocks * BLOCK_WORDS;
+        words -= blocks * BLOCK_WORDS;
+    } else if (wide && odd(to) == odd(from)) {
         if (odd(to) && words) {             /* One word, and both are multiples of 8. */
             *to++ = *from++;
             --words;
@@ -20,7 +31,16 @@ void xo_words_copy(volatile u32 *to, const u32 *from, u32 words, u32 wide) {
 }
 
 void xo_words_fill(volatile u32 *to, u32 words, u32 value, u32 wide) {
-    if (wide) {
+    if (wide == XO_WIDE_VECTOR) {                                           /* V1.9.0. */
+        while (sixteenth(to) && words) {
+            *to++ = value;
+            --words;
+        }
+        u32 blocks = words / BLOCK_WORDS;
+        if (blocks) xo_vmx_fill(to, blocks, value);
+        to += blocks * BLOCK_WORDS;
+        words -= blocks * BLOCK_WORDS;
+    } else if (wide) {
         if (odd(to) && words) {
             *to++ = value;
             --words;
@@ -45,7 +65,7 @@ u32 xo_words_not(const volatile u32 *at, u32 words, u32 value) {
 
 static u32 pattern(u32 index) { return (index + 1u) * 0x9e3779b1u; }
 
-u32 xo_wide_check(volatile u32 *work) {
+u32 xo_wide_check(volatile u32 *work, u32 way) {
     volatile u32 *from = work, *to = work + HALF;
     u32 wrong = 0;
     for (u32 i = 0; i < HALF; ++i) from[i] = pattern(i);
@@ -53,14 +73,14 @@ u32 xo_wide_check(volatile u32 *work) {
         for (u32 start = 0; start < 4u; ++start) {
             for (u32 source = 0; source < 4u; ++source) {
                 xo_words_fill(to, HALF, GUARD_VALUE, 0);
-                xo_words_copy(to + start, (const u32 *)from + source, words, 1);
+                xo_words_copy(to + start, (const u32 *)from + source, words, way);
                 for (u32 i = 0; i < HALF; ++i) {
                     u32 inside = i >= start && i - start < words;
                     wrong += to[i] != (inside ? pattern(i - start + source) : GUARD_VALUE);
                 }
             }
             xo_words_fill(to, HALF, GUARD_VALUE, 0);
-            xo_words_fill(to + start, words, pattern(words), 1);
+            xo_words_fill(to + start, words, pattern(words), way);
             for (u32 i = 0; i < HALF; ++i) {
                 u32 inside = i >= start && i - start < words;
                 wrong += to[i] != (inside ? pattern(words) : GUARD_VALUE);

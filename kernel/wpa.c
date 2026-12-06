@@ -87,11 +87,49 @@ static u32 begin(u8 *reply, u32 info, const u8 *counter, u32 data_bytes) {
     return total;
 }
 
-static void sign(const struct xo_wpa *wpa, u8 *frame, u32 bytes) {
+static void sign(const u8 *kck, u8 *frame, u32 bytes) {
     u8 digest[20];
-    xo_hmac_sha1(wpa->ptk, 16, frame, bytes, 0, 0, 0, 0, digest);
+    xo_hmac_sha1(kck, 16, frame, bytes, 0, 0, 0, 0, digest);
     copy(frame + 81, digest, 16);
     clear(digest, sizeof(digest));
+}
+
+/* The proof is computed over the frame with its proof field zeroed. */
+static u32 proved(const u8 *kck, const u8 *eapol, u32 bytes) {
+    u8 digest[20], zero[16];
+    u32 wrong = 0;
+    for (u32 i = 0; i < 16u; ++i) zero[i] = 0;
+    xo_hmac_sha1(kck, 16, eapol, 81, zero, 16, eapol + 97, bytes - 97u, digest);
+    for (u32 i = 0; i < 16u; ++i) wrong |= (u32)(digest[i] ^ eapol[81 + i]);
+    clear(digest, sizeof(digest));
+    return !wrong;
+}
+
+/* Key data, wrapped with `kek`: elements "id, length, body". The group key
+ * is in a vendor element 00-0F-AC type 1: key index, a reserved byte, then
+ * the key. Returns its length (16 or 32), or 0. */
+static u32 group_key_in(const u8 *kek, const u8 *data, u32 data_bytes, u8 key[32], u32 *index) {
+    if (data_bytes < 24u || data_bytes > 256u + 8u || data_bytes % 8u) return 0;
+    u8 plain[256];
+    u32 plain_bytes = data_bytes - 8u, found = 0;
+    if (!xo_aes_unwrap(kek, data, plain_bytes, plain)) return 0;
+    for (u32 at = 0; at + 2u <= plain_bytes;) {
+        u32 id = plain[at], length = plain[at + 1];
+        if (id == 0xddu && !length) break;                  /* Padding. */
+        if (length > plain_bytes - at - 2u) break;
+        if (id == 0xddu && length >= 6u + 16u && plain[at + 2] == 0x00 && plain[at + 3] == 0x0f
+            && plain[at + 4] == 0xac && plain[at + 5] == 0x01) {
+            u32 key_bytes = length - 6u;
+            if (key_bytes == 16u || key_bytes == 32u) {
+                *index = plain[at + 6] & 3u;
+                copy(key, plain + at + 8, key_bytes);
+                found = key_bytes;
+            }
+        }
+        at += 2u + length;
+    }
+    clear(plain, sizeof(plain));
+    return found;
 }
 
 u32 xo_wpa_input(struct xo_wpa *wpa, const u8 *eapol, u32 bytes, u8 *reply, u32 *reply_bytes) {
@@ -130,7 +168,7 @@ u32 xo_wpa_input(struct xo_wpa *wpa, const u8 *eapol, u32 bytes, u8 *reply, u32 
         u32 total = begin(reply, 2u | INFO_PAIRWISE | INFO_MIC, wpa->replay, 22);
         copy(reply + 17, wpa->snonce, 32);
         copy(reply + FIXED, wpa->offer, 22);
-        sign(wpa, reply, total);
+        sign(wpa->ptk, reply, total);
         *reply_bytes = total;
         return XO_WPA_SECOND;
     }
@@ -140,46 +178,61 @@ u32 xo_wpa_input(struct xo_wpa *wpa, const u8 *eapol, u32 bytes, u8 *reply, u32 
     if (!wpa->have_ptk || !(info & INFO_INSTALL) || !(info & INFO_SECURE) || !(info & INFO_ENCRYPTED))
         return XO_WPA_IGNORED;
     if (compare(eapol + 9, wpa->replay, 8) <= 0) return XO_WPA_IGNORED;
-    {
-        /* The proof is computed over the frame with its proof field zeroed. */
-        u8 digest[20], zero[16];
-        u32 wrong = 0;
-        for (u32 i = 0; i < 16u; ++i) zero[i] = 0;
-        xo_hmac_sha1(wpa->ptk, 16, eapol, 81, zero, 16, eapol + 97, bytes - 97u, digest);
-        for (u32 i = 0; i < 16u; ++i) wrong |= (u32)(digest[i] ^ eapol[81 + i]);
-        clear(digest, sizeof(digest));
-        if (wrong) return XO_WPA_BAD_PROOF;
-    }
+    if (!proved(wpa->ptk, eapol, bytes)) return XO_WPA_BAD_PROOF;
     if (compare(eapol + 17, wpa->anonce, 32) != 0) return XO_WPA_MALFORMED;
-    if (data_bytes < 24u || data_bytes > 256u + 8u || data_bytes % 8u) return XO_WPA_MALFORMED;
-    u8 plain[256];
-    u32 plain_bytes = data_bytes - 8u, found = 0;
-    if (!xo_aes_unwrap(wpa->ptk + 16, eapol + FIXED, plain_bytes, plain)) return XO_WPA_MALFORMED;
-    /* Key data: elements "id, length, body". The group key is in a vendor
-     * element 00-0F-AC type 1: key index, a reserved byte, then the key. */
-    for (u32 at = 0; at + 2u <= plain_bytes;) {
-        u32 id = plain[at], length = plain[at + 1];
-        if (id == 0xddu && !length) break;                  /* Padding. */
-        if (length > plain_bytes - at - 2u) break;
-        if (id == 0xddu && length >= 6u + 16u && plain[at + 2] == 0x00 && plain[at + 3] == 0x0f
-            && plain[at + 4] == 0xac && plain[at + 5] == 0x01) {
-            u32 key_bytes = length - 6u;
-            if (key_bytes == 16u || key_bytes == 32u) {
-                wpa->group_key_bytes = key_bytes;
-                wpa->group_key_index = plain[at + 6] & 3u;
-                copy(wpa->group_key, plain + at + 8, key_bytes);
-                found = 1;
-            }
-        }
-        at += 2u + length;
-    }
-    clear(plain, sizeof(plain));
-    if (!found) return XO_WPA_MALFORMED;
+    u32 key_bytes = group_key_in(wpa->ptk + 16, eapol + FIXED, data_bytes, wpa->group_key, &wpa->group_key_index);
+    if (!key_bytes) return XO_WPA_MALFORMED;
+    wpa->group_key_bytes = key_bytes;
     copy(wpa->replay, eapol + 9, 8);
     /* Message 4: acknowledged. */
     u32 total = begin(reply, 2u | INFO_PAIRWISE | INFO_MIC | INFO_SECURE, wpa->replay, 0);
-    sign(wpa, reply, total);
+    sign(wpa->ptk, reply, total);
     *reply_bytes = total;
     wpa->done = 1;
     return XO_WPA_FOURTH;
+}
+
+/* ---- The group key renewed (M102) ---- */
+
+void xo_wpa_group_forget(struct xo_wpa_group *group) {
+    if (group) clear((u8 *)group, sizeof(*group));
+}
+
+void xo_wpa_group_keep(struct xo_wpa_group *group, const struct xo_wpa *wpa) {
+    xo_wpa_group_forget(group);
+    if (!group || !wpa || !wpa->done) return;
+    copy(group->kck, wpa->ptk, 16);
+    copy(group->kek, wpa->ptk + 16, 16);
+    copy(group->replay, wpa->replay, 8);
+    group->armed = 1;
+}
+
+u32 xo_wpa_group_input(struct xo_wpa_group *group, const u8 *eapol, u32 bytes, u8 *reply, u32 *reply_bytes) {
+    if (reply_bytes) *reply_bytes = 0;
+    if (!group || !eapol || !reply || !reply_bytes || !group->armed || bytes < FIXED) return XO_WPA_GROUP_IGNORED;
+    if (eapol[1] != 3u || eapol[4] != 2u) return XO_WPA_GROUP_IGNORED;
+    u32 body = be16(eapol + 2), info = be16(eapol + 5), data_bytes = be16(eapol + 97);
+    if (body + 4u > bytes || body < FIXED - 4u || data_bytes > body + 4u - FIXED) return XO_WPA_GROUP_IGNORED;
+    bytes = body + 4u;                      /* What follows is padding. */
+    if ((info & INFO_VERSION) != 2u || !(info & INFO_ACK) || (info & (INFO_ERROR | INFO_REQUEST)))
+        return XO_WPA_GROUP_IGNORED;
+    if (info & INFO_PAIRWISE)               /* The four messages again: only their first is told. */
+        return (info & INFO_MIC) ? XO_WPA_GROUP_IGNORED : XO_WPA_GROUP_PAIRWISE;
+    /* Message 1 of the group's two: proved, secure, the key wrapped. */
+    if (!(info & INFO_MIC) || !(info & INFO_SECURE) || !(info & INFO_ENCRYPTED) || (info & INFO_INSTALL))
+        return XO_WPA_GROUP_IGNORED;
+    if (compare(eapol + 9, group->replay, 8) <= 0) return XO_WPA_GROUP_IGNORED;
+    if (!proved(group->kck, eapol, bytes)) return XO_WPA_GROUP_BAD_PROOF;
+    u8 key[32];
+    u32 index = 0, key_bytes = group_key_in(group->kek, eapol + FIXED, data_bytes, key, &index);
+    if (key_bytes == 16u) copy(group->key, key, 16);
+    clear(key, sizeof(key));
+    if (key_bytes != 16u) return XO_WPA_GROUP_MALFORMED;  /* Only CCMP's, as when connecting. */
+    group->key_index = index;
+    copy(group->replay, eapol + 9, 8);
+    /* Message 2: acknowledged, with the counter of message 1. */
+    u32 total = begin(reply, 2u | INFO_MIC | INFO_SECURE, group->replay, 0);
+    sign(group->kck, reply, total);
+    *reply_bytes = total;
+    return XO_WPA_GROUP_NEW;
 }

@@ -67,14 +67,22 @@ fichier qui décide du décodeur, pas son nom.
 
 Un BMP se lit ligne par ligne. Un PNG ou un JPEG, non : il faut le
 fichier entier, puis de la place pour l'image décompressée. Trois zones
-de mémoire fixes leur sont réservées, loin au-dessus du noyau, de ses
-programmes et de ses images :
+de mémoire leur servent ; depuis M126 (V1.1.0) elles sont **empruntées au
+distributeur** ([MEMOIRE.md](MEMOIRE.md)) le temps d'une image, puis
+rendues, quelle que soit la façon dont l'image se termine (montrée,
+arrêtée par B, illisible). Jusqu'à M125 c'étaient des zones fixes, à
+`0x02000000`, `0x04000000` et `0x08000000`, qui ne servaient à rien
+entre deux images.
 
-| Zone | Adresse | Taille | Contenu |
-| --- | --- | --- | --- |
-| Fichier | `0x02000000` | 32 Mo | le fichier tel qu'il est sur le support |
-| Travail | `0x04000000` | 64 Mo | données du PNG avant le dernier calcul |
-| Image | `0x08000000` | 128 Mo | l'image, quatre octets par point |
+| Zone | Taille | Contenu |
+| --- | --- | --- |
+| Fichier | 32 Mo | le fichier tel qu'il est sur le support |
+| Travail | 64 Mo | données du PNG avant le dernier calcul |
+| Image | 128 Mo | l'image, quatre octets par point |
+
+Si le distributeur ne les a plus (des programmes en tiennent beaucoup),
+l'image n'est pas lue et la page le dit : « PAS ASSEZ DE MEMOIRE LIBRE
+POUR CETTE IMAGE ».
 
 Déroulement (`view_picture` dans `kernel/main.c`) :
 

@@ -170,6 +170,14 @@ static void bytes(const u8 *data, u32 count) {
     if (count) xo_console_putc('\n');
 }
 
+/* V1.6.0 (step 3): the module started again the way of its trial
+ * (xo_wifi_probe with start), quietly: nothing on the screen. */
+u32 xo_wifi_restart(void) {
+    static struct xo_wifi_probe probe;
+    xo_wifi_disconnect();
+    return xo_wifi_probe(&probe, 1);
+}
+
 u32 xo_wifi_report(u32 start) {
     static struct xo_wifi_probe probe;
     xo_wifi_disconnect();

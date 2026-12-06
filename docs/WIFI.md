@@ -282,9 +282,9 @@ testé sur PC ; pas encore essayé sur la console.
 - Sans adresse, la liaison n'est pas gardée : le noyau se déconnecte.
 
 Limites connues : le mot de passe n'étant pas gardé, il faut le retaper à
-chaque démarrage ; le renouvellement de la clé de groupe par la box et celui
-du bail d'adresse ne sont pas gérés (la liaison peut donc se dégrader après
-quelques heures) ; aucun trafic vers Internet n'est émis.
+chaque démarrage ; aucun trafic vers Internet n'est émis. Le bail d'adresse
+est tenu à jour depuis M101 (voir [RESEAU.md](RESEAU.md)) et la clé de
+groupe depuis M102 (plus bas).
 
 ## Un module qui ne prend plus les paquets (M93)
 
@@ -340,6 +340,83 @@ testé sur PC ; pas encore essayé sur la console.
 
 Le contenu du fichier n'est jamais affiché, journalisé ni envoyé ; seul le
 nombre de réseaux retenus l'est.
+
+## La clé de groupe renouvelée (M102)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M102 »).
+
+La box chiffre ce qu'elle envoie à tout le monde (les diffusions : les
+commandes du PC, les demandes ARP, les réponses de la box aux demandes
+d'adresse) avec une clé commune, la **clé de groupe**. De temps en temps
+(souvent toutes les heures ou tous les jours, selon la box) elle la change
+et la donne à chaque appareil en deux messages, signés et chiffrés avec les
+clés de la connexion. Jusqu'à M101 le noyau ne les lisait pas : après un
+changement, il ne comprenait plus les diffusions, et la box finit en
+général par couper un appareil qui ne répond pas.
+
+- **Ce qui est gardé**, tant que la liaison tient : les deux clés de la
+  connexion qui servent à lire et à signer ces messages, et le numéro du
+  dernier message accepté. Ni le mot de passe, ni la clé maîtresse, ni la
+  clé propre à la console. Tout est effacé dès que la liaison tombe, quelle
+  qu'en soit la raison, et à la déconnexion. Jamais affiché ni noté.
+- **Un nouveau message de la box** n'est pris que s'il porte un numéro plus
+  grand que le dernier, et une signature juste ; la nouvelle clé (16
+  octets, chiffrement AES comme à la connexion) est installée dans le
+  module par la **même commande qu'à la connexion**, qui s'efface à
+  l'extinction, puis effacée de la mémoire ; enfin le noyau répond à la box
+  par l'accusé de réception prévu par la norme, comme `wpa_supplicant`.
+- **Le journal** dit « WIFI : CLE DE GROUPE RENOUVELEE (n) » ; la page
+  « RESEAU » montre « CLE DE GROUPE RENOUVELEE : n FOIS ». Un message mal
+  signé, inutilisable, ou une box qui recommence les quatre messages de la
+  connexion (la clé propre à la console : **non géré**) sont dits une fois
+  par liaison, et ignorés. Si le module refuse la nouvelle clé, le noyau ne
+  répond pas : la box recommence avec un nouveau numéro.
+
+`tests/wpa_ap.py` (la box écrite en Python d'après la norme) sait
+maintenant changer sa clé de groupe. `tests/test_wpa.py` : la nouvelle clé
+prise et l'accusé accepté par la box ; un message répété ou plus ancien,
+sans signature juste, changé en route, sans clé, avec une clé de 32
+octets, avec un drapeau de trop ou de moins ; les quatre messages
+recommencés ; l'oubli ; des trames abîmées. **Treize défauts volontaires**
+sur `kernel/wpa.c`, chacun vu. `tests/test_wificonnect.py` : deux
+changements de clé de suite pendant que la liaison répond, les messages
+refusés (dits une fois), le module qui refuse la clé, rien après la
+déconnexion. **Pas encore vu sur la console** : on ne sait pas quand la
+box de l'utilisateur change sa clé (aucune séance wifi n'avait dépassé six
+minutes avant M102).
+
+## La reconnexion après une coupure (M107)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M107 »), point 3
+de [A-FAIRE.md](A-FAIRE.md). Jusqu'à M106 le noyau ne rejoignait un réseau
+retenu qu'une fois, au démarrage.
+
+- **Une coupure venue d'ailleurs est comptée** (`xo_wifi_losses`) : la box
+  coupe la liaison, le module ne prend plus les paquets (cinq envois ratés)
+  ou n'est plus là, la box ne donne plus d'adresse. **Jamais** une
+  déconnexion voulue (« RESEAUX WIFI », « OUBLIER LES RESEAUX WIFI », une
+  nouvelle connexion à la main).
+- **Le noyau réessaie tout seul**, de la même façon qu'au démarrage
+  (`wifi_reconnect` : les réseaux retenus de `WIFI.SAV`, l'écoute, jusqu'à
+  trois bornes connues), **de plus en plus espacé** : 10 s, 30 s, 1 min,
+  2 min, 5 min, 10 min, 20 min, 30 min (environ 69 minutes en tout), puis il
+  abandonne et le dit (« WIFI : RECONNEXION ABANDONNEE »).
+- **Seulement quand cela ne gêne pas** : sur le menu principal ou la page
+  « RESEAU », jamais pendant un programme, une copie, une lecture longue,
+  ni sur les pages du wifi ; un essai fige l'écran quelques secondes
+  (l'écoute). S'il est l'heure ailleurs, l'essai attend le retour sur le
+  menu. Il s'arrête si le wifi a été rejoint à la main entre-temps, ou s'il
+  n'y a plus de réseau retenu (ou plus de clé).
+- **Y sur la page « RESEAU »**, le wifi coupé, relance la reconnexion tout
+  de suite (et le calendrier depuis le début).
+- Aucune commande nouvelle n'est envoyée au module : celles de la
+  connexion. Le journal dit chaque étape (« NOUVEL ESSAI DE RECONNEXION
+  DANS 10 S », « ESSAI DE RECONNEXION 1 », « RECONNECTE APRES LA COUPURE »).
+
+`tests/test_wifiretry.py` : les quatre coupures comptées, la déconnexion
+voulue jamais, le calendrier et sa fin ; **sept défauts volontaires** sur
+`kernel/wifiscan.c`, chacun vu ; la forme de `kernel/main.c` (où et quand
+les essais sont faits). **Pas encore vu sur la console.**
 
 ## Limites que le noyau s'impose
 

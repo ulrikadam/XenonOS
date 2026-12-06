@@ -67,14 +67,19 @@ chaîne audio (écran sans haut-parleur, audio HDMI non activé). Si elle est
 - L'écriture qui lance la lecture reprend telle quelle une ligne de libxenon
   dont la logique n'est pas évidente (elle relit le registre de la table) :
   elle est conservée parce que c'est le code de référence qui fonctionne.
-- Une seule voix, onde carrée uniquement ; pas de lecture de fichiers audio.
+- Une seule voix, onde carrée uniquement, pour les notes (`sound_note`).
+  Depuis V1.15.0, un programme donne aussi son propre son (`sound_pcm`) :
+  [LECTEUR.XOA](LECTEUR.md) lit ainsi les MP3, FLAC, Ogg Vorbis et AIFF, et
+  depuis V1.16.0 l'AAC (`.M4A`, `.AAC`).
 
 ## Fichiers son WAV (M38)
 
 Depuis M38 l'explorateur joue les fichiers `.WAV` de la clé, d'un disque
 ou du disque dur. La page est celle du lecteur de CD : A met en pause,
 haut et bas règlent le volume, LB et RB sautent de dix secondes, B
-arrête.
+arrête. **Depuis V1.17.0**, un WAV s'ouvre avec [LECTEUR.XOA](LECTEUR.md)
+quand il est à la racine de la clé (les morceaux du dossier, le second
+plan) ; ce lecteur-ci ne sert plus que sans lui.
 
 - **Ce qui est lu** (`kernel/wav.c`) : le son non compressé (« PCM ») en
   8, 16, 24 ou 32 bits, de 4 000 à 192 000 images par seconde, à un ou
@@ -86,8 +91,10 @@ arrête.
 - **Lecture au fil de l'eau** : le fichier n'est jamais chargé en entier,
   seulement 8 Ko à la fois. Sa taille ne compte donc pas.
 - **Ce qui n'est pas lu** : les WAV compressés (ADPCM, MP3 dans un WAV) et
-  ceux en nombres à virgule ; les MP3, OGG, FLAC, AAC et WMA. Le message
-  le dit.
+  ceux en nombres à virgule. Le message le dit. Depuis V1.15.0, les MP3,
+  MP2, MP1, FLAC, Ogg Vorbis et AIFF sont lus par le programme
+  [LECTEUR.XOA](LECTEUR.md), et depuis V1.16.0 l'AAC et le M4A ; l'Opus et
+  le WMA ne le sont pas encore.
 
 Limite à connaître : un son de la qualité d'un CD demande 172 Ko par
 seconde. La clé USB est lue à vitesse réduite (docs/USB.md) ; si elle ne

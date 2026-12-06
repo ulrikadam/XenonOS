@@ -144,6 +144,90 @@ deux images, 1,6 million de lectures par seconde).
 La suite est dans [3D.md](3D.md) : l'utilisateur a décidé le 1er décembre
 2026 de faire la 3D, par étapes.
 
+## Le 1080 : des essais qui ne changent jamais l'écran (V1.10.0)
+
+Demandé par l'utilisateur le 6 décembre 2026 (« écris déjà dans l'os une
+batterie de test pour la 1080 »). Aucune source ne donne les réglages d'un
+mode de 1080 lignes : les modes de libxenon s'arrêtent à 720 lignes (HDMI
+et composantes) et à 1440×900 (VGA), XeLL est libxenon, et Linux 7.3 garde
+le mode qu'il trouve (son pilote de la puce vidéo ne fait que lire et
+écrire des registres, sans tableau). Écrire ces réglages voudrait dire les
+deviner : un écran noir jusqu'au redémarrage dans le meilleur cas. La
+batterie ne le fait donc jamais ; elle dit ce qui est prêt et ce qui manque.
+
+**Réglages › Atelier › « Le 1080 (essais, l'écran ne change pas) »**, puis
+X pour refaire, B pour revenir (`hd_trial` dans `kernel/main.c`) :
+
+1. **le téléviseur** : la description (EDID) que libxenon lit à chaque
+   démarrage pour le son HDMI (`xo_xenos_edid`), lue par `kernel/edid.c`
+   (normes VESA E-EDID et CEA-861) : le mode préféré, 1080p à 60, 50 ou
+   24 Hz, 1080i, 720p, l'horloge la plus haute. Rien qui nomme le
+   téléviseur n'est gardé ni dit ;
+2. **la mémoire** : une image 1080 à l'adresse de l'écran (celle de
+   libxenon) prend 8 Mo, dont 5 au-dessus de l'image d'aujourd'hui ; la
+   page dit s'ils n'ont jamais changé depuis l'allumage ;
+3. **le processeur** : le fond animé dessiné par un seul fil en 1280×720,
+   en 1920×1080 et en 960×540 (ce que la puce agrandirait), chronométré,
+   dans un morceau du distributeur rendu aussitôt ;
+4. **la puce** : une image 1080 (8,3 Mo) tient dans ses 10 Mo de mémoire
+   interne, en une fois ;
+5. **ce qui manque** : les réglages de l'écran en 1080, sans source.
+
+Rien n'est écrit dans un appareil ; le journal dit tout (lignes « 1080 : »).
+
+## Le relevé du 1080 (V1.11.0)
+
+Aucune source publique ne donne un réglage complet du 1080 (recherché le
+6 décembre 2026 : la page « Modesetting » de Free60 n'a que des valeurs
+incohérentes de la puce graphique et rien de la puce vidéo). Free60 avait
+un outil, Dumpana, pour **relever** la puce vidéo d'une console dont le
+système de Microsoft avait réglé un mode. V1.11.0 fait de même, en
+lecture seule, au seul moment où ces réglages sont encore là : quand le
+petit chargeur trouve l'écran du tableau de bord, juste avant de régler le
+sien (`xo_xenos_survey` dans `kernel/xenos_init.c`, appelé par
+`loader/loader.c`) :
+
+- les 98 registres de la puce vidéo que libxenon écrit ou lit
+  (`xenos_init_ana_new`), chacun par la lecture de libxenon ;
+- les 85 registres de la puce graphique que le réglage d'un mode de
+  libxenon écrit ;
+- l'écran tel qu'il était à l'entrée (dix registres).
+
+Le relevé est laissé à `010F0000` (au-dessus du petit chargeur), scellé par
+une somme ; le noyau le prend au démarrage avant toute chose, efface sa
+marque et l'écrit dans le journal. Pour qu'il porte sur le 1080, le tableau
+de bord doit être réglé en 1080p (Paramètres › Système › Paramètres de la
+console › Affichage › Paramètres TVHD). S'en servir pour passer XenonOS en
+1080 sera une étape à part, sur décision : écrire ces valeurs reste un
+risque d'écran noir jusqu'au redémarrage.
+
+## L'essai du 1080p (V1.12.0)
+
+Le relevé de V1.11.0 a montré ce que fait le tableau de bord en 1080p : un
+balayage 1080p à 60 Hz (2200×1125 en tout, 1920×1080 montrés) et une image
+de 1280×720 agrandie par le redimensionneur de la puce. V1.12.0 le refait à
+la façon de libxenon (`xo_xenos_hd`) : les étapes de `xenos_init`, son mode
+fait de ces nombres, la table HDMI 720p de la puce vidéo avec six valeurs du
+tableau de bord, puis seize registres de la puce graphique avec les valeurs
+du tableau de bord (le redimensionneur et la synchronisation). L'image reste
+celle que XenonOS dessine déjà (1280×720), avec ses couleurs.
+
+**Réglages › Atelier › « Le 1080 »**, A, puis A sur la question. L'écran
+s'éteint un instant ; une page demande « Garder ce mode ? » : A sur la
+manette dans les 15 secondes le garde jusqu'à l'extinction ; B, ou rien, et
+le 720p revient tout seul. Seulement sur la carte et le câble du relevé
+(une Trinity en HDMI) ; jamais au démarrage.
+
+**Essayé sur la console le 6 décembre 2026** : le 1080p passe, l'image est
+bonne, gardée par A ; mais pas de son. La cause : la préparation de l'écran
+efface les réglages du son de la puce HDMI, et XenonOS ne les refaisait pas
+(libxenon, lui, prépare toujours le son après l'écran). **V1.13.0** les
+refait tout seul après le passage en 1080p et après le retour au 720p.
+
+**V1.14.0** : Réglages › Résolution garde le 1080p pour les démarrages
+suivants (le téléviseur doit dire qu'il le prend) ; secours : LB + RB + B
+tenus 3 secondes.
+
 ## La suite, par ordre de risque
 
 1. **Attendre le retour d'image avant de montrer un dessin** : fait,

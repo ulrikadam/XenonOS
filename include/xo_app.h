@@ -14,8 +14,11 @@
 #define XO_APP_END 0x00800000u          /* End of the 4 MiB program area. */
 #define XO_APP_STACK_BYTES 0x00010000u  /* Top of the area: program stack. */
 #define XO_APP_MAGIC 0x584f4150u        /* "XOAP" */
-#define XO_API_VERSION 9u               /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
-                                         * 8 all of them for programs without rights, 9 tasks. */
+#define XO_API_VERSION 12u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
+                                         * 8 all of them for programs without rights, 9 tasks,
+                                         * 10 the other players' pads and the mouse, 11 the
+                                         * document opened and sound made by the program, 12 the
+                                         * guide button's orders and the folder's other sounds. */
 
 /* A program without rights (docs/PROTECTION.md): what scripts/build.py
  * makes of every program that does not ask for all rights. It is linked
@@ -50,8 +53,28 @@ enum {
     /* Version 9: how many tasks; start one (where it begins, the function,
      * its argument); whether it ended; wait for its result; and, from a
      * task, the two words of what it has to do. */
-    XO_REQUEST_TASKS, XO_REQUEST_TASK_START, XO_REQUEST_TASK_DONE, XO_REQUEST_TASK_WAIT, XO_REQUEST_TASK_WORK
+    XO_REQUEST_TASKS, XO_REQUEST_TASK_START, XO_REQUEST_TASK_DONE, XO_REQUEST_TASK_WAIT, XO_REQUEST_TASK_WORK,
+    /* Version 10: another player's pad (the player, where to copy it); the
+     * mouse (where to copy it). */
+    XO_REQUEST_PLAYER_PAD, XO_REQUEST_MOUSE,
+    /* Version 11: the document's name (where to copy it, how many bytes at
+     * most), a piece of it (where in it, where to copy it, how many bytes);
+     * sound made by the program (the samples, how many frames, frames a
+     * second, channels), how much of it is still to be heard. */
+    XO_REQUEST_DOC_NAME, XO_REQUEST_DOC_READ, XO_REQUEST_SOUND_PCM, XO_REQUEST_SOUND_WAITING,
+    /* Version 12: the orders of the guide button; the folder's next or
+     * previous sound (the step, where to copy its name, how many bytes at
+     * most, where to write its place and how many there are). */
+    XO_REQUEST_ORDERS, XO_REQUEST_DOC_NEXT
 };
+/* Version 12: what `orders` returns: this bit while the program waits
+ * behind the menu, and the last order the guide button gave it. */
+#define XO_ORDER_BEHIND 0x80000000u
+enum { XO_ORDER_NONE, XO_ORDER_PAUSE, XO_ORDER_NEXT, XO_ORDER_PREVIOUS, XO_ORDER_NEW };
+/* Version 11: frames given to sound_pcm at once, at most; frames a second. */
+#define XO_PCM_MOST 4096u
+#define XO_PCM_RATE_LEAST 4000u
+#define XO_PCM_RATE_MOST 192000u
 /* A program without rights may ask for up to this many tasks: it says so
  * before including this header (#define XO_APP_TASKS 3). */
 #define XO_TASKS_MOST 3u
@@ -61,6 +84,14 @@ enum {
 
 /* Colours accepted by xo_api.color. */
 enum { XO_COLOR_WHITE, XO_COLOR_TITLE, XO_COLOR_GREEN, XO_COLOR_RED, XO_COLOR_AMBER, XO_COLOR_GREY };
+
+/* Version 10: the mouse as a program sees it. Its buttons (1 left, 2
+ * right, 4 middle), where its pointer is on the image (it starts in the
+ * middle), and the wheel's notches since the last call (up: more). */
+struct xo_app_mouse {
+    u32 buttons, x, y;
+    int wheel;
+};
 
 /* Services offered by the kernel. Functions may only be called from the
  * program's own code, never after it returned. */
@@ -190,6 +221,52 @@ struct xo_api {
      * result of 0xfffffff0 or more becomes 0xffffffef), or 0 when there is
      * no such task. */
     u32 (*task_wait)(u32 task);
+    /* Version 10 (V1.14.0): the pad of player 2, 3 or 4 (1: the first pad
+     * alone; `pad` above gives them all together), as `pad` copies it; and
+     * the mouse. Each refreshes the screen and USB as `pad` does, and returns
+     * 1 when that pad, or a mouse, is there. Programs without rights and
+     * their tasks have both (only written, never read). */
+    u32 (*player_pad)(u32 player, struct xo_pad_state *state);
+    u32 (*mouse)(struct xo_app_mouse *state);
+
+    /* ---- Version 11 (V1.15.0): the document, and sound made by the program. ---- */
+    /* The document: the file the user opened in the file browser that the
+     * kernel gave to this program (a sound, for LECTEUR.XOA), on whatever
+     * volume it is (the key, a disc, the hard disk); read only. doc_name
+     * copies its name, cut to `capacity` bytes with the final zero, and
+     * returns its size in bytes: 0 when the program was given none (the
+     * name is then ""). doc_read reads from it as file_read does: the bytes
+     * read, 0 when there is none, past its end, or once its volume changed. */
+    u32 (*doc_name)(char *name, u32 capacity);
+    u32 (*doc_read)(u32 offset, void *out, u32 bytes);
+    /* Sound made by the program: `frames` frames of 16-bit samples in the
+     * processor's own order, one or two channels (left then right),
+     * XO_PCM_RATE_LEAST to XO_PCM_RATE_MOST frames a second, at most
+     * XO_PCM_MOST frames at once. The kernel turns them into what the
+     * console plays (48 000 frames a second) and queues them: about a third
+     * of a second can wait. Returns the frames taken, from 0 (the queue is
+     * full: call pad or sleep_ms, then give the rest again) to `frames`.
+     * With frames = 0 (the end of a sound, or a pause): what is left of the
+     * last piece is queued too, completed with silence; it returns 1 once
+     * that is done, 0 while the queue is full. Not to be mixed with
+     * sound_note. sound_waiting: the milliseconds of it still to be heard. */
+    u32 (*sound_pcm)(const short *samples, u32 frames, u32 rate, u32 channels);
+    u32 (*sound_waiting)(void);
+
+    /* ---- Version 12 (V1.17.0): for a program holding a document (LECTEUR.XOA). ---- */
+    /* What the kernel tells it: XO_ORDER_BEHIND while it waits behind the
+     * menu (it is then served for its sound, its document and these, and
+     * its pad says nothing and its drawing is not shown: it had better not
+     * draw), with the last order the guide button gave it (XO_ORDER_PAUSE,
+     * _NEXT, _PREVIOUS; _NEW: another sound was opened, its document is now
+     * that one), each given once. */
+    u32 (*orders)(void);
+    /* The document becomes the next (step 1) or previous (-1) sound of its
+     * folder, in the browser's order (0: it stays); its name is copied as
+     * doc_name does, where[0] gets its place (from 1) and where[1] how many
+     * sounds the folder holds. Returns its size, 0 when there is no such
+     * sound (the document is then unchanged). */
+    u32 (*doc_next)(int step, char *name, u32 capacity, u32 *where);
 };
 
 typedef u32 (*xo_app_main)(const struct xo_api *api);
@@ -273,6 +350,24 @@ XO_USER_UNUSED u32 xo_user_task_start(u32 (*work)(void *argument), void *argumen
 }
 XO_USER_UNUSED u32 xo_user_task_done(u32 task) { return xo_request(XO_REQUEST_TASK_DONE, task, 0, 0, 0, 0, 0); }
 XO_USER_UNUSED u32 xo_user_task_wait(u32 task) { return xo_request(XO_REQUEST_TASK_WAIT, task, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_player_pad(u32 player, struct xo_pad_state *state) {
+    return xo_request(XO_REQUEST_PLAYER_PAD, player, (u32)state, 0, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_mouse(struct xo_app_mouse *state) { return xo_request(XO_REQUEST_MOUSE, (u32)state, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_doc_name(char *name, u32 capacity) {
+    return xo_request(XO_REQUEST_DOC_NAME, (u32)name, capacity, 0, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_doc_read(u32 offset, void *out, u32 bytes) {
+    return xo_request(XO_REQUEST_DOC_READ, offset, (u32)out, bytes, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_pcm(const short *samples, u32 frames, u32 rate, u32 channels) {
+    return xo_request(XO_REQUEST_SOUND_PCM, (u32)samples, frames, rate, channels, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_waiting(void) { return xo_request(XO_REQUEST_SOUND_WAITING, 0, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_orders(void) { return xo_request(XO_REQUEST_ORDERS, 0, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_doc_next(int step, char *name, u32 capacity, u32 *where) {
+    return xo_request(XO_REQUEST_DOC_NEXT, (u32)step, (u32)name, capacity, (u32)where, 0, 0);
+}
 #define XO_APP(function) \
     static struct xo_api xo_user_api = { \
         0, 0, 0, xo_user_clear, xo_user_locate, xo_user_color, xo_user_puts, xo_user_dec, xo_user_hex, \
@@ -281,7 +376,8 @@ XO_USER_UNUSED u32 xo_user_task_wait(u32 task) { return xo_request(XO_REQUEST_TA
         xo_user_note, xo_user_quiet, xo_user_image, xo_user_save_read, xo_user_save_write, \
         xo_user_take, xo_user_give, \
         xo_user_g3d_start, xo_user_mesh, xo_user_draw, xo_user_show, xo_user_g3d_end, \
-        0, xo_user_task_start, xo_user_task_done, xo_user_task_wait}; \
+        0, xo_user_task_start, xo_user_task_done, xo_user_task_wait, xo_user_player_pad, xo_user_mouse, \
+        xo_user_doc_name, xo_user_doc_read, xo_user_pcm, xo_user_waiting, xo_user_orders, xo_user_doc_next}; \
     /* Where the kernel starts the program: the table is completed, the \
      * program runs, and its result goes back with the last request. */ \
     static u32 xo_user_start(const struct xo_api *unused) { \

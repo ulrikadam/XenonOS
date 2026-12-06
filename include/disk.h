@@ -11,6 +11,8 @@
 #define XO_DISK_DRIVE_ERROR 103u
 #define XO_DISK_NO_HARD 104u
 #define XO_DISK_HARD_ERROR 105u
+#define XO_DISK_DISC_STOPPED 106u   /* M100: B stopped the reading of the disc. */
+#define XO_DISK_DISC_CHANGED 107u   /* M100: the disc changed, or the tray moved: read it again. */
 
 /* The FAT32 volume of the attached USB key, mounted on first use and again
  * whenever the key changes. Returns 0 when there is none; *problem then
@@ -30,15 +32,46 @@ u32 xo_disk_on_disc(void);
 u32 xo_disk_audio(void);
 const struct xo_dvd_toc *xo_disk_toc(void);
 struct xo_fat *xo_disk_current(u32 *problem);
+/* V1.15.0: how many times a disc or the hard disk was mounted since power-on:
+ * a document opened from one is read only while it is the same mount. */
+u32 xo_disk_mounts(void);
+/* V1.17.1: the hard disk for a program's document (the player), whatever
+ * the browser shows: mounted apart, once; again after xo_disk_hard_forget. */
+struct xo_fat *xo_disk_hard_document(u32 *problem);
+void xo_disk_hard_forget(void);
 /* 1 once after each attempt to read a disc, for the log. */
 u32 xo_disk_disc_tried(void);
 /* 0 when the last attempt mounted the disc, else its problem code. */
 u32 xo_disk_disc_problem(void);
+/* V1.8.0: what a disc neither ISO 9660 nor UDF is, and its sector 16's first eight bytes. */
+enum { XO_DISK_KIND_NONE, XO_DISK_KIND_XBOX, XO_DISK_KIND_MAC, XO_DISK_KIND_OTHER };
+u32 xo_disk_disc_kind(void);
+const u8 *xo_disk_disc_sample(void);
+/* V1.8.0: the tray as the system controller says it moved (its message's
+ * code: 0x60 open, 0x61 opening, 0x62 closed, 0x63 and 0x64 on the way);
+ * then open it if closed, close it if open (*opened: what was asked). */
+/* V1.7.0: 0 the disc was not tried as UDF, 1 it is read as UDF, 2 tried and not read. */
+u32 xo_disk_udf(void);
+/* V1.13.0: the same for a Mac's disc (HFS, HFS Plus). */
+u32 xo_disk_hfs(void);
+/* M100: the disc changed under a mounted volume (the drive said so, or the
+ * tray moved). Until xo_disk_renew, xo_disk_current gives no volume
+ * (XO_DISK_DISC_CHANGED): nothing of the old disc is mixed with the new. */
+u32 xo_disk_changed(void);
+void xo_disk_renew(void);
+/* M100: a tray message of the system controller (read only, kernel/smc.c);
+ * then 1 while the tray moved less than XO_DISK_TRAY_QUIET ms ago, 2 once
+ * it has been still that long, 0 when it has not moved (or done). */
+#define XO_DISK_TRAY_QUIET 3000u
+void xo_disk_tray(u32 now_ms);
+u32 xo_disk_tray_state(u32 now_ms);
+void xo_disk_tray_done(void);
 
 /* Writes one sector of the USB key's volume, for kernel/save.c only. Refused
  * (non-zero) unless the sector lies in the volume's data area: the boot
  * sector, the partition table and the FAT can never be reached. */
 u32 xo_disk_write(u32 lba, const u8 *data);
+u32 xo_disk_write_many(u32 lba, u32 count, const u8 *data);    /* V1.5.3: the backup's runs. */
 
 /* Creates the empty folder XENONOS at the root of the hard disk's data
  * partition (M88), the date `stamp` in its entry: an XO_FATXW_* code, and
@@ -59,16 +92,31 @@ u32 xo_disk_make_folders(u32 stamp, u32 *written, u32 *made, u32 *already);
 #define XO_DISK_COPY_NAME 43u
 #define XO_DISK_COPY_KEY_ERROR 100u     /* The key could not be read: everything given back. */
 #define XO_DISK_COPY_REFUSED 101u       /* Not a file of the key that may be copied. */
+#define XO_DISK_COPY_DISC_ERROR 102u    /* M105: the disc could not be read: everything given back. */
+#define XO_DISK_WAV_HEADER 44u          /* M105: a track copied as WAV: this header, then its sound. */
 const char *xo_disk_copy_folder(const char *name);
 u32 xo_disk_copy_allowed(const char *name);
 void xo_disk_copy_name(const char *name, char *out);
+/* M105: the name and the size a copy takes. A track of an audio CD (its
+ * entry's `cluster` is its number) becomes "Piste NN.wav", its sound behind
+ * a WAV header; anything else keeps its name (xo_disk_copy_name). */
+void xo_disk_copy_target(const struct xo_fat_entry *file, char *out);
+u32 xo_disk_copy_size(const struct xo_fat_entry *file);
+/* Sectors of sound read by one command in the last track copied: XO_DVD_RUN,
+ * or 1 when the drive refused more. */
+u32 xo_disk_copy_run(void);
 /* After each piece: non-zero to stop (everything taken is given back). */
 typedef u32 (*xo_disk_tick)(u32 done, u32 size);
 /* Copies `file` of the key to `path` (XENONOS/...), the date `stamp` in its
  * entry: an XO_FATXW_* or XO_DISK_COPY_* code, the sectors written, and
  * whether it was stopped. Called only after the confirmation on screen. */
+/* Since M105 from the files of a data disc too. */
 u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, xo_disk_tick tick,
                  u32 *written, u32 *stopped);
+/* M105: the track `track` (from 1) of the audio CD shown, copied as a WAV
+ * file to `path`: 44.1 kHz, 16 bits, stereo, the sound as the disc holds
+ * it. The same writer, gate and stop as xo_disk_copy. */
+u32 xo_disk_copy_track(u32 track, const char *path, u32 stamp, xo_disk_tick tick, u32 *written, u32 *stopped);
 
 /* Deleting a file or an empty folder, and moving a file to another folder,
  * inside XENONOS (M97, the writer's own of M96): an XO_FATXW_* code and the
@@ -76,10 +124,41 @@ u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, x
 #define XO_DISK_PROGRAM_OPEN 102u       /* A program is open: nothing done. */
 u32 xo_disk_delete(const char *path, u32 *written);
 u32 xo_disk_move(const char *path, const char *folder, u32 *written);
+/* M109: renaming a file or a folder inside XENONOS, `name` its new name
+ * alone. The same gate, after the confirmation on screen. */
+u32 xo_disk_rename(const char *path, const char *name, u32 *written);
+/* M110: a folder inside XENONOS and everything in it: counted and checked
+ * first (read only, the gate closed), then deleted entry by entry behind
+ * the gate, `tick` after each (B stops it between two: XO_FATXW_STOPPED).
+ * `deleted`: the entries deleted, the folder included. */
+u32 xo_disk_survey(const char *path, u32 *files, u32 *folders, u32 *kilobytes);
+u32 xo_disk_delete_tree(const char *path, xo_disk_tick tick, u32 *deleted, u32 *written);
 /* The folders of XENONOS on the hard disk, read only (M97): XENONOS itself
  * first, then the folders directly inside it, `most` in all at most. While
  * the key is shown, the hard disk is read aside. 0: XENONOS not read. */
 #define XO_DISK_FOLDERS_MOST 12u
+
+/* V1.8.0 (the user's request): an empty folder inside XENONOS ("XENONOS/..."). */
+u32 xo_disk_new_folder(const char *path, u32 stamp, u32 *written);
+/* V1.8.0: several files (or every track of the CD into a new folder "CD
+ * NN"), a name already taken becoming "name (2)"; see kernel/disk.c. */
+#define XO_DISK_MANY_PATH 160u
+struct xo_disk_many {
+    u32 total, index, done, renamed, written, stopped, code;
+    char made[8];                       /* The CD's new folder, "CD 01". */
+};
+u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *folder, u32 rip, u32 stamp,
+                      xo_disk_tick tick, struct xo_disk_many *r);
 u32 xo_disk_home_folders(struct xo_fat_entry *out, u32 most);
+
+/* The reading speed of the disc in the drive (M98): `file` read from its
+ * start, `most` bytes at most, `per_command` sectors a READ (1, or up to
+ * XO_DVD_RUN); nothing kept, nothing written. An XO_DVD_* code, the bytes
+ * read, and whether `tick` stopped it. */
+u32 xo_disk_measure(const struct xo_fat_entry *file, u32 per_command, u32 most, xo_disk_tick tick,
+                    u32 *read, u32 *stopped);
+/* M99: the drive asked for its highest read speed, on a data disc only; an
+ * XO_DVD_* code (refused off a data disc). */
+u32 xo_disk_disc_speed(void);
 
 #endif

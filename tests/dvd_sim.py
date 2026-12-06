@@ -155,6 +155,24 @@ class Drive:
         self.mute = False                   # Never names itself, whatever the question.
         self.silent_count = False           # Does not say how many bytes it offers.
         self.no_toc = False                 # Refuses the list of tracks.
+        # V1.8.0: START STOP UNIT (1B), assumed from the public standard (MMC); never seen on the console yet.
+        self.no_tray = False                # Refuses to move its tray.
+        self.trays = []                     # The orders taken: 2 open, 3 close.
+        # M98, several sectors by one READ (assumed from libxenon's register path):
+        self.fail_after = None              # A read error once that many sectors are handed over.
+        self.pause_every = None             # Busy 2 ms after every that many sectors, then 2 ms more to offer.
+        self.reading, self.given, self.drq_at = False, 0, 0
+        # M99: SET CD SPEED (BB), assumed from the public standard (MMC); never seen on the console yet.
+        self.no_speed = False               # Refuses it, as a drive without the command would.
+        self.speeds = []                    # Every speed packet taken.
+        self.fast = False                   # Asked for its highest speed.
+        self.sector_ms, self.fast_sector_ms = 0, 0      # Time to fetch each sector, before and after.
+        # M105, several sectors of sound by one READ CD (assumed from the public standard, MMC; never seen on
+        # the console yet): the bytes are offered in blocks the drive chooses.
+        self.audio_most = 99                # Sectors one READ CD may carry; more is refused (1: one at a time).
+        self.audio_block = None             # Bytes offered at a time (None: everything at once).
+        self.audio_bad = set()              # Sectors of sound that cannot be read.
+        self.blocks = None
         self.status, self.error, self.sense = 0x40, 0, (0, 0, 0)
         self.incoming, self.outgoing = None, b""
         self.free_at = 0
@@ -166,6 +184,7 @@ class Drive:
     def read8(self, off):
         if off == 7:
             if self.busy(): return 0x80
+            if self.sim.time < self.drq_at: return self.status & ~0x08     # Ready, the data not offered yet.
             return self.status
         if off == 1: return self.error
         return self.registers.get(off, 0)
@@ -195,7 +214,14 @@ class Drive:
 
     def give(self, data):
         self.outgoing, self.status, self.error = bytes(data), 0x48, 0
+        self.reading, self.given, self.blocks = False, 0, None
         self.registers[4], self.registers[5] = len(data) & 0xff, len(data) >> 8     # Bytes offered.
+        if self.silent_count: self.registers[4] = self.registers[5] = 0
+
+    def offer(self):
+        """M105: the next block of a READ CD of several sectors."""
+        size = min(self.blocks, len(self.outgoing))
+        self.registers[4], self.registers[5] = size & 0xff, size >> 8
         if self.silent_count: self.registers[4] = self.registers[5] = 0
 
     def run(self, packet):
@@ -222,8 +248,10 @@ class Drive:
                 self.not_ready -= 1
                 return self.refuse(2, 0x04, 1)
             data = b"".join(self.disc.read(sector + i) or b"" for i in range(count))
-            if len(data) != count * SECTOR: return self.refuse(5, 0x21)
+            if not count or len(data) != count * SECTOR: return self.refuse(5, 0x21)
             self.give(data)
+            self.reading = True
+            if self.sector_ms: self.free_at = max(self.free_at, self.sim.time + self.pace())
         elif code == 0x43:
             if self.disc is None: return self.refuse(2, 0x3a)
             if self.no_toc: return self.refuse(5, 0x20)
@@ -236,18 +264,51 @@ class Drive:
             self.give(data[:room].ljust(-(-len(data[:room]) // 4) * 4, b"\0"))
             self.registers[4], self.registers[5] = len(data[:room]) & 0xff, len(data[:room]) >> 8
             if self.silent_count: self.registers[4] = self.registers[5] = 0
+        elif code == 0x1b:
+            if self.no_tray: return self.refuse(5, 0x24)
+            self.trays.append(packet[4] & 3)
+            self.status, self.error, self.outgoing = 0x40, 0, b""
+        elif code == 0xbb:
+            if self.no_speed: return self.refuse(5, 0x20)                  # Invalid command.
+            self.speeds.append(bytes(packet))
+            self.fast = True
+            self.status, self.error, self.outgoing = 0x40, 0, b""
         elif code == 0xbe:
             if self.disc is None: return self.refuse(2, 0x3a)
             if not isinstance(self.disc, AudioDisc): return self.refuse(5, 0x64)
-            sector = struct.unpack(">I", packet[2:6])[0]
-            data = self.disc.audio(sector)
-            if data is None or packet[6:9] != b"\0\0\x01" or packet[9] != 0x10: return self.refuse(5, 0x21)
-            self.give(data)
+            sector, count = struct.unpack(">I", packet[2:6])[0], int.from_bytes(packet[6:9], "big")
+            if not count or packet[9] != 0x10: return self.refuse(5, 0x21)
+            if count > 1 and self.attention:                            # M105: a run meets a changed disc.
+                self.attention = False
+                return self.refuse(6, 0x28)
+            if count > self.audio_most: return self.refuse(5, 0x24)
+            if self.audio_bad & set(range(sector, sector + count)): return self.refuse(3, 0x11)
+            sounds = [self.disc.audio(sector + i) for i in range(count)]
+            if any(sound is None for sound in sounds): return self.refuse(5, 0x21)
+            self.give(b"".join(sounds))
+            if count > 1 and self.audio_block:
+                self.blocks = self.audio_block
+                self.offer()
         else:
             self.refuse(5, 0x20)
 
+    def pace(self):
+        return self.fast_sector_ms if self.fast else self.sector_ms
+
     def read32(self):
-        if self.busy() or not self.outgoing: return 0xffffffff
+        if self.busy() or not self.outgoing or self.sim.time < self.drq_at: return 0xffffffff
         word, self.outgoing = self.outgoing[:4].ljust(4, b"\0"), self.outgoing[4:]
+        self.given += 4
+        if self.blocks and self.outgoing and self.given % self.blocks == 0: self.offer()
+        if self.reading and self.outgoing:
+            if self.fail_after is not None and self.given >= self.fail_after * SECTOR:
+                self.outgoing, self.sense = b"", (3, 0x11, 0)       # Unrecovered read error.
+                self.status, self.error = 0x41, 0x34
+                if self.pause_every: self.free_at = self.sim.time + 2  # Busy a moment, then failed.
+                return struct.unpack("<I", word)[0]
+            if self.pause_every and self.given % (self.pause_every * SECTOR) == 0:
+                self.free_at, self.drq_at = self.sim.time + 2, self.sim.time + 4
+            if self.sector_ms and self.given % SECTOR == 0:
+                self.free_at = max(self.free_at, self.sim.time + self.pace())
         if not self.outgoing: self.status = 0x40
         return struct.unpack("<I", word)[0]

@@ -10,7 +10,10 @@ le PC peut lui envoyer quelques commandes. Ce n'est pas un accès à Internet.
 ## Ce que le noyau fait sur le réseau, et rien d'autre
 
 - Il prend l'adresse fixe **169.254.36.60** (plage « lien local », celle que
-  Windows utilise seul sur un câble sans box). Pas de DHCP.
+  Windows utilise seul sur un câble sans box). **Depuis M101**, dès que le
+  câble est branché, il demande aussi une adresse à la box (DHCP) et la
+  prend si elle est privée ; l'adresse fixe reste celle du câble tant
+  qu'aucune box ne répond (voir plus bas).
 - Il répond aux demandes ARP et aux `ping` pour cette adresse.
 - Il diffuse son journal en UDP, port **3600**, à tout le câble.
 - Il accepte des commandes en UDP sur le port **3601**.
@@ -25,14 +28,17 @@ le PC peut lui envoyer quelques commandes. Ce n'est pas un accès à Internet.
   datagramme le détruirait au lieu de le transmettre.
 
 Il n'émet rien d'autre : aucune recherche de nom, aucune connexion, aucune
-route. Il ne peut joindre que ce qui est sur le même câble.
+route. Il ne peut joindre que ce qui est sur le même câble. **Une seule
+exception depuis M103** : quand l'utilisateur ouvre Internet à la manette,
+la recherche de l'adresse d'un seul nom, et depuis M104 la lecture d'une
+seule page de ce nom (plus bas).
 
 **Exception décidée par l'utilisateur le 29 novembre 2026, pour le wifi
 seulement** (« Oui, l'adresse ») : pendant un essai de connexion wifi lancé
 à la manette, le noyau demande une adresse à la box par DHCP et répond aux
 demandes ARP et aux `ping` pendant vingt secondes (voir
-[WIFI.md](WIFI.md)). Le côté filaire décrit ici ne change pas : adresse
-fixe, pas de DHCP.
+[WIFI.md](WIFI.md)). Le côté filaire gardait alors son adresse fixe ;
+depuis M101 il demande aussi la sienne.
 
 **Depuis M24** (« Oui, sans câble », même jour), la liaison wifi reste
 établie après la connexion, et le journal comme les commandes passent aussi
@@ -50,6 +56,177 @@ PC) : cela fonctionne, avec deux conséquences à connaître. Toute machine du
 réseau domestique peut envoyer les commandes ci-dessous ; et un datagramme
 peut se perdre en route, il faut donc relire l'écran (`TEXTE`) avant de
 valider une action envoyée à distance.
+
+## L'adresse donnée par la box, et le bail tenu à jour (M101)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui » à l'annonce de M101),
+première marche vers les titres des CD audio. **Rien ne sort encore de la
+maison** : ni passerelle, ni recherche de nom, ni connexion.
+
+- **Le câble demande son adresse à la box.** Dès que le câble est vu
+  branché (au plus une seconde après), le noyau envoie une demande DHCP,
+  comme le wifi depuis novembre. Il ne prend l'adresse offerte que si elle
+  est privée (`10.x`, `172.16`–`31.x`, `192.168.x`). Le journal le dit :
+  « RESEAU : ADRESSE DONNEE PAR LA BOX 192.168.0.x, BAIL n S ». En
+  attendant, et si aucune box ne répond (quatre demandes à deux secondes
+  d'écart, puis « RESEAU : PAS DE BOX SUR LE CABLE »), il garde l'adresse
+  fixe 169.254.36.60 : un câble branché directement sur le PC marche comme
+  avant. Débranché, le câble revient à l'adresse fixe.
+- **Le bail est tenu à jour**, sur le câble comme sur le wifi. Une box
+  prête une adresse pour un temps (souvent un jour). À la moitié de ce
+  temps, le noyau la redemande : la même adresse, sans nommer la box, comme
+  après un redémarrage ; puis toutes les dix secondes tant que la box ne
+  répond pas. Au bout du bail sans réponse, ou si la box refuse, l'adresse
+  est rendue et redemandée depuis le début, deux secondes après un refus.
+  Quatre refus de suite, ou quatre demandes sans réponse, et le noyau
+  renonce : le câble revient à l'adresse fixe, le wifi se déconnecte
+  (« WIFI : LA BOX NE DONNE PLUS D'ADRESSE »). Avant M101, une liaison wifi
+  gardée plus longtemps que son bail pouvait perdre son adresse sans le
+  savoir.
+- **Pendant qu'il redemande depuis le début**, le wifi n'a pas d'adresse :
+  il ne répond à personne et son journal attend (sans cela, il serait parti
+  avec l'adresse du câble).
+- **La page « RESEAU »** (« INFORMATIONS », X pour la page du matériel,
+  puis **RB**) montre pour le câble et pour le wifi : l'adresse et d'où
+  elle vient (la box, ou fixe), le bail, le temps avant la prochaine
+  demande, l'adresse de la box ; depuis M102, pour le wifi, combien de fois
+  la clé de groupe a été renouvelée ([WIFI.md](WIFI.md)). Elle rappelle « INTERNET : FERME. RIEN NE
+  SORT DE LA MAISON. ». **X** relit la page ; **Y** redemande les adresses
+  tout de suite. Les essais à distance n'appuient jamais Y sur cette page :
+  l'adresse de la console pourrait changer au milieu de l'essai.
+- Le noyau demande aussi à la box l'adresse de son **serveur de noms** et
+  la garde, sans s'en servir : elle ne servira que si l'utilisateur ouvre
+  un jour l'accès à Internet (étape M103 du plan).
+- Ce que la box reçoit : l'adresse matérielle de la console (celle que le
+  tableau de bord Xbox lui présente déjà) et rien d'autre, ni nom de
+  machine ni identifiant.
+- Les outils du PC n'ont rien à changer : `scripts/netlog.py` écoute sur
+  toutes les adresses et envoie ses commandes en diffusion.
+
+Le client est une suite de petits pas sans attente (`xo_dhcp_step`, dans
+`kernel/net.c`), appelée à chaque tour de la boucle et pour chaque trame
+reçue. `tests/test_net.py` : le client pas à pas face à une box écrite en
+Python indépendamment ; les réponses ignorées (autre transaction, autre
+appareil, adresse publique, autre adresse que celle offerte) ; les quatre
+essais ; le bail redemandé à la moitié, puis toutes les dix secondes, rendu
+au bout ; les refus ; l'horloge qui fait le tour (après 49,7 jours) ; les
+baux trop longs (comptés au plus 23 jours) ; des réponses abîmées ;
+l'adresse du câble (ARP, ping, commandes, journal). **Quinze défauts
+volontaires** sur `kernel/net.c`, chacun vu. `tests/test_wificonnect.py` :
+le bail du wifi redemandé à la moitié, perdu puis retrouvé, une box muette,
+une box qui refuse. **Essayé le 4 décembre 2026 par l'utilisateur,
+réussi** : la box a donné au câble une adresse pour un jour ; la page
+« RESEAU » montre le câble et le wifi ; Y redemande et garde la même
+adresse ; câble débranché, le noyau revient à l'adresse fixe et le dit
+par le wifi. **Pas encore vu** : un renouvellement arrivé de lui-même à la
+moitié d'un bail (douze heures), une box qui refuse ou se tait.
+
+## L'interrupteur INTERNET et la recherche d'un nom (M103)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M103 »), deuxième
+marche vers les titres des CD audio.
+
+- **L'interrupteur.** Sur la page « RESEAU », START demande « OUVRIR
+  INTERNET ? » ; A ouvre, B annule. Internet est **fermé à chaque
+  démarrage** ; START le referme tout de suite, l'extinction aussi.
+  **Seule la manette l'ouvre** : si l'appui sur A vient du PC (commande
+  `MANETTE`), le noyau refuse et le dit à l'écran et au journal (« INTERNET :
+  OUVERTURE REFUSEE (APPUI VENU DU PC) »). Les essais à distance n'appuient
+  jamais sur A, START ni Y sur cette page, et seulement sur B à la question.
+- **Un seul nom : `gnudb.gnudb.org`**, le service des titres des CD (étape
+  M105). La liste est écrite dans `kernel/dns.c` ; tout autre nom est
+  refusé par le noyau lui-même, d'où que vienne la demande.
+- **Par où.** Par le câble s'il a une adresse de la box, sinon par le wifi.
+  La question va au serveur de noms que la box a donné avec l'adresse
+  (M101), en passant par la box s'il n'est pas sur le réseau de la maison.
+  Pour joindre la box, le noyau lui demande son adresse matérielle (une
+  question ARP) : jusqu'ici il ne faisait qu'y répondre.
+- **La réponse** n'est prise que si elle vient du serveur interrogé, de son
+  port 53, vers notre port, avec le bon numéro (tiré au hasard à chaque
+  recherche) et notre question recopiée ; les alias sont suivis (huit au
+  plus) ; seule une **adresse publique** est gardée. Une question ARP par
+  seconde, trois fois ; la question du nom toutes les deux secondes, trois
+  fois ; puis le noyau dit pourquoi il n'a rien trouvé.
+- **A** sur la page, Internet ouvert, cherche le nom et affiche son
+  adresse et le temps pris ; le journal dit « INTERNET : GNUDB.GNUDB.ORG A
+  L'ADRESSE …, EN … MS PAR LE CABLE » (ou la raison).
+- **Ce qui sort de la maison** : la question « quelle est l'adresse de
+  gnudb.gnudb.org ? », vers le serveur de noms de la box. Rien d'autre : ni
+  connexion (étape M104), ni rien qui concerne l'utilisateur.
+
+Le seul code qui envoie au-delà de la maison est `kernel/inet.c` (avec les
+trames de `kernel/net.c` qu'il est seul à utiliser), piloté par
+`kernel/main.c` ; le wifi lui passe chaque trame reçue
+(`xo_wifi_on_frame`). `tests/test_dns.py` : le nom de la liste et ceux qui
+n'y sont pas ; la question octet par octet ; des réponses écrites à part
+d'après la norme (lettres de toute casse, pointeurs, alias jusqu'à huit, des
+adresses privées, d'autres sortes d'enregistrements, les refus du serveur,
+une réponse coupée, des réponses illisibles ou en boucle, abîmées au
+hasard) ; la recherche entière face à une box simulée (la question ARP, des
+réponses ARP d'autres machines, des réponses d'autres serveurs, d'autres
+ports, abîmées, d'un autre numéro, les trois essais, un serveur au-delà de
+la box, la fermeture) ; **dix-neuf défauts volontaires** sur
+`kernel/net.c`, `kernel/dns.c` et `kernel/inet.c`, chacun vu.
+`tests/test_menu.py` : la question et ses boutons ; `tests/test_essai.py` :
+les règles des essais à distance ; `tests/test_wificonnect.py` : le passage
+des trames par le wifi. **Essayé le 4 décembre 2026 par l'utilisateur,
+réussi** : Internet ouvert à la manette, `gnudb.gnudb.org` trouvé en 8 ms
+par le câble, à la même adresse que celle que le PC trouve, puis refermé
+par START. **Pas encore vu** : la recherche par le wifi, une box ou un
+serveur de noms qui ne répond pas.
+
+## La connexion et la page (M104)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M104 »),
+troisième marche vers les titres des CD audio.
+
+- **Une connexion (TCP) ouverte par la console seulement**, Internet
+  ouvert : vers l'adresse trouvée pour `gnudb.gnudb.org`, port 80, par la
+  box. Une à la fois. La console **n'attend jamais de connexion venue de
+  l'extérieur** : une demande d'ouverture vers elle est ignorée, sans
+  réponse.
+- **Une page de la liste**, écrite dans `kernel/http.c` : `/~cddb/cddb.cgi`
+  **sans aucun paramètre**, en HTTP/1.0, le programme nommé « XenonOS ».
+  Rien sur l'utilisateur. gnudb répond « 500 Command syntax error. » : ce
+  refus prouve tout le chemin (le nom, la connexion, la demande, la
+  réponse).
+- **La réponse** n'est prise que de cette adresse et de ce port vers le
+  nôtre, morceau après morceau dans l'ordre (un morceau en avance est
+  laissé, le serveur le renvoie), avec le bon total de contrôle ; une
+  réinitialisation n'est crue qu'à notre place exacte ; 8 Ko gardés au
+  plus (au-delà la console coupe) ; dix secondes au plus ; l'ouverture et
+  la demande envoyées trois fois au plus, à une seconde d'écart. La page en
+  garde le statut (« HTTP 200 »), la taille de ce qui suit les en-têtes et
+  la première ligne, en capitales et en caractères affichables seulement.
+- **A** sur la page « RESEAU », Internet ouvert, cherche le nom puis lit la
+  page ; la page et le journal disent par exemple « HTTP 200, 26 OCTETS EN
+  95 MS » puis la première ligne. Si le serveur de noms n'est pas la box,
+  le noyau demande aussi l'adresse matérielle de la box avant d'ouvrir.
+
+**Pour les titres des CD (étape M105), une décision de l'utilisateur.**
+Vu le 4 décembre 2026 depuis le PC : gnudb refuse toute demande qui ne
+porte pas une **adresse électronique valide** dans son champ « hello »
+(« 500 Unknown application / developer email »), et peut bloquer les
+programmes qui s'identifient mal ; il demande aussi aux développeurs de se
+présenter à son adresse. Rien de tel n'est envoyé tant que l'utilisateur
+n'a pas choisi. **Décision du 4 décembre 2026** : « Pas de titres pour
+l'instant » ; gnudb est mis de côté, aucune adresse n'est envoyée.
+
+`tests/test_http.py` : la connexion entière face à un serveur écrit à part
+d'après la norme (l'ouverture et sa plus grande taille de morceau ; des
+réponses d'ailleurs, d'un autre port, abîmées, à une autre ouverture ; une
+ouverture vers nous ; un morceau en avance ; une réinitialisation ailleurs
+qu'à notre place ; la place restante dite ; notre fin ; le refus ; le
+silence ; la demande renvoyée ; une réponse trop longue, trop lente, coupée,
+qui n'est pas une page ; la box cherchée quand le serveur de noms est
+ailleurs ; la fermeture) ; la demande octet par octet ; la lecture prudente
+des réponses ; des morceaux et des réponses abîmés au hasard ; **dix-neuf
+défauts volontaires** sur `kernel/tcp.c`, `kernel/http.c`, `kernel/inet.c`
+et `kernel/net.c`, chacun vu. **Essayé le 4 décembre 2026 par
+l'utilisateur, réussi** : par le câble, « HTTP 200, 27 OCTETS EN 247 MS »
+et « 500 COMMAND SYNTAX ERROR. », les mêmes 27 octets que gnudb envoie au
+PC pour cette page. **Pas encore vu** : la page par le wifi, un serveur qui
+refuse, se tait ou coupe.
 
 ## Le journal
 
@@ -105,6 +282,35 @@ lancer un programme de la clé, éteindre.
 Elles ne donnent accès ni à la mémoire ni aux fichiers. N'importe quelle
 machine reliée au même câble peut les envoyer, sans mot de passe : c'est une
 raison de plus pour un câble direct plutôt qu'un réseau partagé.
+
+## Le verrou des commandes du PC (M108)
+
+Choisi par l'utilisateur le 4 décembre 2026 (« Oui, écris M108 »), point 4
+de [A-FAIRE.md](A-FAIRE.md). Jusqu'à M107, toute machine du réseau de la
+maison pouvait envoyer les commandes ci-dessus, et donc appuyer sur les
+boutons à la place de l'utilisateur.
+
+- **Le verrou est fermé à chaque démarrage.** Fermé, la console ne répond
+  qu'à **PING** (« es-tu allumée ? ») : ni lecture de l'écran (TEXTE), ni
+  boutons (MANETTE), ni son (SON), ni état (INFO), ni USB. Elle le dit au
+  journal, une fois par seconde au plus (« COMMANDE DU PC REFUSEE : VERROU
+  FERME »). **Le journal, lui, sort toujours**, comme avant.
+- **Seule la manette l'ouvre** : sur la page « RESEAU », **BACK** ; un
+  appui venu du PC n'ouvre jamais. **BACK** de nouveau le referme tout de
+  suite (et lâche un appui du PC en cours) ; l'extinction aussi. La page
+  dit « COMMANDES DU PC : FERMEES » ou « OUVERTES ».
+- Pour que Claude pilote les essais à distance (« prends la main »),
+  l'utilisateur ouvre d'abord le verrou à la manette. Les essais à distance
+  n'appuient jamais sur BACK sur la page « RESEAU ».
+
+La décision est prise par `xo_command_allowed` (`kernel/netlog.c`), avant
+que la commande ne fasse quoi que ce soit (pas même d'adresser le journal à
+celui qui l'envoie). `tests/test_remotelock.py` : ce qui passe, verrou fermé
+et ouvert ; **quatre défauts volontaires**, chacun vu ; la forme de
+`kernel/main.c` (le verrou d'abord, ouvert seulement à la manette, fermé au
+démarrage). Sur la console (4 décembre 2026, M110) : l'ouverture à la
+manette vue (« COMMANDES DU PC : OUVERTES A LA MANETTE ») ; la fermeture
+et le refus d'une commande **pas encore essayés**.
 
 ## Côté PC : `scripts/netlog.py`
 
@@ -175,7 +381,9 @@ Deux écarts assumés :
   d'une ligne ne suivent pas le même chemin et n'arrivent pas toujours dans
   le même ordre : le script écarte le doublon et remet les lignes en ordre,
   au prix de quelques dixièmes de seconde d'attente.
-- Pas de DHCP, pas de TCP, pas d'Internet, et c'est voulu à ce stade.
+- Pas d'Internet au-delà d'un seul nom (M103) et d'une seule page de ce nom
+  (M104), quand l'utilisateur l'a ouvert à la manette ; c'est voulu à ce
+  stade.
 - Le journal est en UDP : une ligne peut se perdre ; les numéros de ligne
   permettent au script de le signaler. Les commandes numérotées protègent
   les commandes, pas les réponses : une ligne de réponse perdue reste perdue,

@@ -95,7 +95,13 @@ void xo_console_hold(u32 on) {
     con.dirty = 1;
 }
 
+/* M125: how many pages were started; a page's drawn description holds while
+ * this stays (include/view.h). */
+static u32 generation;
+u32 xo_console_generation(void) { return generation; }
+
 void xo_console_home(void) {
+    generation++;
     con.col = con.row = 0;
     con.color = XO_WHITE;
     con.page = 1;

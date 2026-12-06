@@ -24,6 +24,8 @@ _Static_assert(sizeof(struct xo_crash_frame) == 68, "vectors.S ABI");
 
 /* Text only: all three write through the console and never touch hardware. */
 void xo_screen_boot(u32 selftest_error, const struct xo_video_config *, u32 msr, u32 pir);
+/* V1.5.1: while set, the red screen hides R0, R3, R4 and CTR (the backup). */
+extern volatile u32 xo_screen_hide_registers;
 /* pad may be 0: no pad attached. */
 void xo_screen_status(u32 count, u32 fallback, const struct xo_pad_state *pad);
 /* One console line naming the buttons held, for example "MANETTE : A HAUT". */

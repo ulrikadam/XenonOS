@@ -46,4 +46,11 @@ void xo_gpu_count_sample(struct xo_gpu_count *count, u32 blank, u32 now);
 u32 xo_gpu_count_rate(const struct xo_gpu_count *count, u32 ticks_per_second);
 u32 xo_gpu_count_blank_share(const struct xo_gpu_count *count);
 
+/* V1.9.0: the screen's blank interrupting (R500's 0x6540, bit 0) or not
+ * (0, Linux's value), and acknowledged (0x10 in 0x6534). */
+void xo_gpu_blank_irq(u32 on);
+/* V1.9.1: 0x6534 whole, read only (bit 0 occurred, 12 in the blank, 16 the interrupt raised). */
+u32 xo_gpu_blank_status(void);
+void xo_gpu_blank_ack(void);
+
 #endif

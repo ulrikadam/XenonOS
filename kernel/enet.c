@@ -10,6 +10,7 @@
 #define ENET 0xea001400u
 enum {
     TX_CONTROL = 0x00, TX_QUEUE = 0x04, RX_CONTROL = 0x10, RX_QUEUE = 0x14,
+    INTERRUPT_STATUS = 0x20,                /* V1.9.0, Linux's xenon_net.c. */
     INTERRUPTS = 0x24, CONFIG = 0x28, PHY_CONFIG = 0x40, PHY_ACCESS = 0x44,
     CONFIG2 = 0x50, ADDRESS_HIGH = 0x60, ADDRESS_LOW = 0x64,
     HASH_LOW = 0x68, HASH_HIGH = 0x6c, FILTER_HIGH = 0x78, FILTER_LOW = 0x7c
@@ -25,7 +26,7 @@ enum {
 u8 xo_enet_memory[XO_ENET_MEMORY_BYTES] __attribute__((aligned(0x1000)));
 
 static struct {
-    u32 started, tx_next, rx_next, phy_bits, mac_is_real;
+    u32 started, tx_next, rx_next, phy_bits, mac_is_real, found;
     u8 mac[6];
 } nic;
 
@@ -70,10 +71,11 @@ static void phy_write(u32 address, u32 data) {
 const u8 *xo_enet_mac(void) { return nic.mac; }
 u32 xo_enet_mac_is_real(void) { return nic.mac_is_real; }
 u32 xo_enet_started(void) { return nic.started; }
+u32 xo_enet_found(void) { return nic.found; }
 
 u32 xo_enet_start(void) {
     static const u8 fallback[6] = {0x02, 'X', 'E', 'N', 'O', 'S'};   /* Locally administered. */
-    nic.started = 0;
+    nic.started = nic.found = 0;
     /* XeLL programmed the console's own address; it survives until the reset
      * below, so it is read first. A value that cannot be an address (all
      * zeros, all ones, multicast) is replaced by a made-up local one. */
@@ -89,6 +91,8 @@ u32 xo_enet_start(void) {
     nic.mac_is_real = any && all != 0xffu && !(nic.mac[0] & 1u);
     if (!nic.mac_is_real)
         for (u32 i = 0; i < 6u; ++i) nic.mac[i] = fallback[i];
+    else
+        nic.found |= XO_ENET_ADDRESS;   /* M115: said, never written to the journal. */
     u32 mac_high = ((u32)nic.mac[0] << 8) | nic.mac[1];
     u32 mac_low = ((u32)nic.mac[2] << 24) | ((u32)nic.mac[3] << 16) | ((u32)nic.mac[4] << 8) | nic.mac[5];
 
@@ -143,8 +147,15 @@ u32 xo_enet_start(void) {
         nic.phy_bits = 0;
         identifier = phy_read(2);
     }
-    if (identifier != 0 && identifier != 0xffffu && !(phy_read(1) & 4u) && !(phy_read(1) & 4u))
-        phy_write(0, 0x9000u);          /* Reset and negotiate again. */
+    if (identifier != 0 && identifier != 0xffffu) {
+        nic.found |= XO_ENET_TRANSCEIVER | (nic.phy_bits ? XO_ENET_AT_ONE : 0u);
+        if (!(phy_read(1) & 4u) && !(phy_read(1) & 4u)) {
+            phy_write(0, 0x9000u);      /* Reset and negotiate again. */
+            nic.found |= XO_ENET_RESTARTED;
+        } else {
+            nic.found |= XO_ENET_LINKED;
+        }
+    }
 
     wr(CONFIG, raw(0x01005508u));
     wr(RX_CONTROL, 0x00101c11u);        /* Receive on. */
@@ -204,3 +215,21 @@ u32 xo_enet_receive(u8 *out, u32 capacity) {
     nic.rx_next = (nic.rx_next + 1u) % DESCRIPTORS;
     return usable;
 }
+
+/* V1.9.0 (the user's decision of 5 December 2026, "on termine le CPU en 1
+ * fois"): its interrupts, as Linux's xenon_net.c (2.6.24) asks for them
+ * (0x00010054 in the mask, then in the status) and reads them (the status,
+ * read); off: 0 in the mask, what XenonOS (and libxenon) write at start.
+ * Nothing else changes: the kernel still looks at its rings every turn. */
+#define ENET_IRQS 0x00010054u
+void xo_enet_irq(u32 on) {
+    if (!nic.started) return;
+    if (on) {
+        wr(INTERRUPTS, ENET_IRQS);
+        wr(INTERRUPT_STATUS, ENET_IRQS);
+    } else {
+        wr(INTERRUPTS, 0);
+    }
+}
+
+u32 xo_enet_irq_ack(void) { return nic.started ? rd(INTERRUPT_STATUS) : 0; }

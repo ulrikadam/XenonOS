@@ -12,6 +12,9 @@
 #define XO_KEY_MAKE 64u         /* Y: the folder XENONOS on the hard disk (M88). */
 #define XO_KEY_FOLDERS 128u     /* X: the four folders inside it (M90); another folder for a copy (M97). */
 #define XO_KEY_MENU 256u        /* START: delete or move, inside XENONOS on the hard disk (M97). */
+#define XO_KEY_MARK 512u        /* V1.8.0, RB: a file marked to be copied with others, or not any more. */
+#define XO_KEY_MARK_ALL 1024u   /* V1.8.0, LB: every file of the folder marked, or none. */
+#define XO_KEY_NEW 2048u        /* V1.8.0, BACK: a new folder, inside XENONOS on the hard disk. */
 
 /* Read-only browser for the USB key: folders, file sizes, and the text of
  * a file, page by page. */
@@ -21,6 +24,13 @@ void xo_files_open(void);
 void xo_files_open_disc(void);
 /* The same browser on the internal hard disk, read only (docs/DISQUE-DUR.md). */
 void xo_files_open_hard(void);
+/* M124: the browser on the key at its root's program `name`, its launch
+ * already asked; 1 when found, else 0 (the root's list is shown). */
+u32 xo_files_open_program(const char *name);
+/* M125: the browser on the hard disk's XENONOS/`name` (Multimédia), B there
+ * leaving it; 1 when shown, else the disk's problem or a page saying the
+ * folder is not there yet (B leaves it too). */
+u32 xo_files_open_hard_folder(const char *name);
 /* Returns 1 when the user left the browser (BACK at the top level), 2 when
  * the user confirmed the launch of the selected program, 3 when the user
  * opened a picture (BMP, PNG, JPEG) that the caller should display, 4 when
@@ -50,6 +60,32 @@ const char *xo_files_target(void);
 const char *xo_files_destination(void);
 void xo_files_after_delete(u32 code, u32 written);
 void xo_files_after_move(u32 code, u32 written);
+/* 13 (M109): RENOMMER chosen; the keyboard is open on the entry's name and
+ * the menu types in it, then calls xo_files_named (1: typed, 0: cancelled),
+ * which takes the text, erases the keyboard and draws the confirmation.
+ * 14: the user confirmed renaming the entry xo_files_target names to
+ * xo_files_new_name (a name alone). */
+void xo_files_named(u32 done);
+const char *xo_files_new_name(void);
+void xo_files_after_rename(u32 code, u32 written);
+/* 15 (M110): the user confirmed deleting the folder xo_files_target names
+ * and everything in it, counted and checked when the confirmation was
+ * drawn; xo_files_erase_total: the entries, the folder included. */
+u32 xo_files_erase_total(void);
+void xo_files_after_delete_all(u32 code, u32 written, u32 deleted);
+/* 12 (M98): X on a file of a data disc; the caller measures the reading
+ * (xo_files_selected): since M99 a pass at the drive's own speed, then one
+ * after asking for its highest. */
+struct xo_files_measure {
+    u32 code, stopped;              /* XO_DVD_* of the reads; stopped with B. */
+    u32 speed;                      /* XO_DVD_* of the speed asked; 0xffffffff: not asked. */
+    u32 bytes[2], ms[2], pauses[2]; /* Per pass. */
+};
+void xo_files_after_measure(const struct xo_files_measure *m);
+/* M100: called by the main loop, never from inside a read: when the tray
+ * moved while the disc's page is shown, says so, then reads the disc again
+ * from its root once the tray has been still. 1 when it drew. */
+u32 xo_files_watch(u32 now_ms);
 /* After xo_files_input returned 2: the program file and its folder. */
 const struct xo_fat_entry *xo_files_selected(void);
 u32 xo_files_directory(void);
@@ -61,7 +97,21 @@ void xo_files_resume(const char *name, u32 failed, u32 code);
 /* After a picture or a sound: back to the list, or a message when
  * `problem` is an XO_IMAGE_* error code or one of these. */
 enum { XO_FILES_PICTURE_UNSUPPORTED = 7, XO_FILES_PICTURE_MEMORY, XO_FILES_SOUND_BAD,
-       XO_FILES_SOUND_UNSUPPORTED, XO_FILES_TOO_BIG };
+       XO_FILES_SOUND_UNSUPPORTED, XO_FILES_TOO_BIG, XO_FILES_NO_MEMORY, XO_FILES_NO_PLAYER };
 void xo_files_after_picture(u32 problem);
+/* V1.17.0: 1 for a sound LECTEUR.XOA plays (MP3, AAC, FLAC, OGG, AIFF, WAV...). */
+u32 xo_files_playable(const char *name);
+
+/* V1.8.0: what a copy takes: the marked files (and whether it is the whole
+ * CD), else the file under the cursor; their number, 0 when none. The
+ * folder chosen with X: 0 when none (each file by its kind), "" for
+ * XENONOS itself. */
+struct xo_disk_many;
+u32 xo_files_copy_list(const struct xo_fat_entry **list, u32 *rip);
+const char *xo_files_copy_destination(void);
+void xo_files_after_copy_many(const struct xo_disk_many *r);
+/* V1.8.0: a new folder made. */
+const char *xo_files_new_folder(void);
+void xo_files_after_new_folder(u32 code, u32 written);
 
 #endif

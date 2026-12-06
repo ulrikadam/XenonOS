@@ -121,6 +121,8 @@ void xo_sound_pump(void) {
     }
 }
 
+u32 xo_sound_unplayed(void) { return snd.started ? unplayed() : 0; }
+
 u32 xo_sound_room(void) {
     if (!snd.started) return 0;
     u32 queued = unplayed();

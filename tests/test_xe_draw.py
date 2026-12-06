@@ -31,7 +31,7 @@ from test_xe_edram import BUS, BYTES, CHIP, EBUS, KERNEL_BLOCK, RING
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = json.loads((ROOT / "tests/xe_draw_golden.json").read_text(encoding="utf-8"))
-LIBXENON_SHA256 = "f8b1086358d765da95731b9c4ac329ab9c6fe3f6d17e716ccafab13423a7ff7c"
+LIBXENON_SHA256 = "d6d2a45a4051d8150c3b35918444f1a47fdd40a4b46bc715b6b9486b1ed3226d"
 DBUS, DBYTES, SMALL = GOLDEN["bus"], 0x40000, 0x8000
 FB, PITCH, WIDTH, HEIGHT = GOLDEN["screen"]
 COLOR = GOLDEN["color"]
@@ -439,15 +439,36 @@ class DrawingTests(unittest.TestCase):
         self.assertEqual(self.draw(2, "pose_c", "light_1"), 1)
         self.assertEqual(self.show(), OK)
         self.assertEqual(self.show(), OK)                               # None.
-        self.assertEqual(len(self.chip.buffers), 5)
+        # M127: the square laid over the cube with its transparency, the image copied into the picture.
+        self.assertEqual(self.draw(1, "pose_a", "light_0"), 1)
+        self.assertEqual(self.lib.xo_xe_scene_blend(1), 1)
+        self.assertEqual(self.draw(2, "pose_c", "light_1"), 1)
+        self.assertEqual(self.lib.xo_xe_scene_blend(0), 1)
+        report = Report()
+        self.assertEqual(self.lib.xo_xe_scene_show_into(BETWEEN, PICTURE, ctypes.byref(report)), OK)
+        self.assertEqual(len(self.chip.buffers), 6)
         for ours, theirs in zip(self.chip.buffers, SCENE["batches"]):
             self.assertEqual(without_number(ours), without_number(theirs))
         self.memory_matches("scene")
         self.assertEqual(self.chip.outside, [])
         self.assertEqual({reg for reg, _ in self.chip.writes}, {0x0714})
-        self.assertEqual([how >> 16 for zero, how, indices, size in self.chip.draws], [36, 36, 6])
-        self.assertEqual([r[4] for r in self.chip.resolves], [0x0badc0de, COLOR, COLOR, BETWEEN, BETWEEN])
-        self.assertEqual([r[5] for r in self.chip.resolves], [False, False, True, True, False])
+        self.assertEqual([how >> 16 for zero, how, indices, size in self.chip.draws], [36, 36, 6, 36, 6])
+        self.assertEqual([r[4] for r in self.chip.resolves], [0x0badc0de, COLOR, COLOR, BETWEEN, BETWEEN, BETWEEN])
+        self.assertEqual([r[5] for r in self.chip.resolves], [False, False, True, True, False, True])
+
+    def test_the_interfaces_trial_is_checked(self):
+        # M127: nothing before a scene; the target must be a whole page, not 0.
+        self.ready()
+        self.assertEqual(self.lib.xo_xe_scene_blend(1), 0)
+        report = Report()
+        self.assertEqual(self.lib.xo_xe_scene_show_into(BETWEEN, PICTURE, ctypes.byref(report)), NOT_READY)
+        self.assertEqual(self.scene_start(), OK)
+        self.assertEqual(self.lib.xo_xe_scene_blend(2), 0)
+        sent = len(self.chip.buffers)
+        for target in (0, PICTURE + 4, PICTURE + 0x800):
+            self.assertEqual(self.lib.xo_xe_scene_show_into(BETWEEN, target, ctypes.byref(report)), NOT_READY, hex(target))
+        self.assertEqual(len(self.chip.buffers), sent)                  # Nothing handed over for those.
+        self.assertEqual(self.lib.xo_xe_scene_show_into(BETWEEN, PICTURE, ctypes.byref(report)), OK)
 
     def test_no_scene_before_step_three(self):
         self.assertEqual(self.lib.xo_xe_start(RING, BUS, None), 0)

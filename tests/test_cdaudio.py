@@ -11,6 +11,7 @@ import os
 import struct
 import unittest
 from dvd_sim import AudioDisc, Drive, IsoImage
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, MenuInfo, PadState,
                           load_renderer, screen_text, snapshot)
 from usb_sim import SMC, Simulator
@@ -106,8 +107,7 @@ class AudioTests(unittest.TestCase):
     def open_disc(self):
         info = MenuInfo(0, 0x1000, 0, self.config)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(4):
-            self.press(DOWN)
+        menu_goto(self.press, lambda: [x for x in screen_text(self.lib)[:-1] if x], "FICHIERS DU DISQUE")
         self.press(A)
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
 
@@ -262,7 +262,7 @@ class AudioTests(unittest.TestCase):
         tracks = [line for line in self.lines() if "Piste" in line]
         self.assertEqual([(t[0], t[2:14], t.split()[-1]) for t in tracks],
                          [(">", "Piste 01.cda", "0:02"), (" ", "Piste 03.cda", "1:01")])    # The data track is left out.
-        self.assertIn("A : ECOUTER     B : RETOUR", self.lines())
+        self.assertIn("A : ECOUTER     Y : COPIER EN WAV     B : RETOUR", self.lines())    # M105: Y copies.
         self.assertEqual((self.lib.xo_disk_audio(), self.lib.xo_disk_source()), (1, 1))
         self.press(DOWN)
         self.assertEqual(self.press(A), TRACK)                      # The caller plays it.
@@ -277,7 +277,7 @@ class AudioTests(unittest.TestCase):
     def test_a_disc_with_only_data_tracks_and_no_files(self):
         self.drive(AudioDisc([None]))
         self.open_disc()
-        self.assertIn("CE N'EST PAS UN DISQUE DE DONNEES (ISO 9660)", self.lines())
+        self.assertIn("CE N'EST PAS UN DISQUE DE DONNEES (ISO 9660, UDF, HFS)", self.lines())
         self.assertEqual(self.lib.xo_disk_audio(), 0)
 
 

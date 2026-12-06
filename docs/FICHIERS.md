@@ -83,7 +83,11 @@ octets non imprimables étant remplacés par des points.
 
 Avant M38 l'explorateur ne montrait que les 600 premiers octets d'un
 fichier. Depuis, tout fichier qui n'est ni un programme, ni une image, ni
-un son s'ouvre dans un lecteur :
+un son s'ouvre dans un lecteur (depuis V1.15.0, un MP3, MP2, MP1, FLAC,
+OGG, OGA, AIF ou AIFF s'ouvre avec le programme `LECTEUR.XOA` de la racine
+de la clé, depuis V1.16.0 un AAC ou un M4A, et depuis V1.17.0 un WAV, que le
+lecteur du noyau joue encore quand `LECTEUR.XOA` n'est pas sur la clé :
+[LECTEUR.md](LECTEUR.md)) :
 
 - **bas**, droite, RB ou A : page suivante ; **haut**, gauche ou LB : page
   précédente ; B : retour à la liste ;

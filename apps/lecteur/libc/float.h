@@ -1,0 +1,8 @@
+/* LECTEUR.XOA's own small C library: see stdint.h. */
+#ifndef LECTEUR_FLOAT_H
+#define LECTEUR_FLOAT_H
+#define FLT_MAX 3.40282347e+38F
+#define FLT_EPSILON 1.19209290e-07F
+#define DBL_MAX 1.7976931348623157e+308
+#define DBL_EPSILON 2.2204460492503131e-16
+#endif

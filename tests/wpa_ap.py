@@ -41,6 +41,7 @@ class AccessPoint:
         self.ptk = None
         self.rsn = OFFER
         self.accepted_second = self.accepted_fourth = False
+        self.group_seconds = []      # M102: each answer to a new group key, accepted or not.
 
     def first(self):
         self.replay += 1
@@ -71,6 +72,25 @@ class AccessPoint:
             key_data += b"\xdd" + bytes(7 - len(key_data) % 8)
         frame = key_frame(info, 16, self.replay, self.anonce, self.wrap(self.ptk[16:32], key_data))
         return signed(self.ptk[:16], frame)
+
+    def group_first(self, group_key, index, info=0x1382, key_data=None, replay=None):
+        """Message 1 of the group key's two (M102): a new group key, wrapped and signed with the keys of
+        the four messages. Secure, proof, acknowledgement asked, key data encrypted; key type group."""
+        self.replay = self.replay + 1 if replay is None else replay
+        if key_data is None:
+            key_data = bytes([0xdd, 6 + len(group_key), 0x00, 0x0f, 0xac, 0x01, index, 0]) + group_key
+        if len(key_data) % 8:
+            key_data += b"\xdd" + bytes(7 - len(key_data) % 8)
+        frame = key_frame(info, 0, self.replay, bytes(32), self.wrap(self.ptk[16:32], key_data))
+        return signed(self.ptk[:16], frame)
+
+    def take_group_second(self, frame):
+        """Message 2 of the group key's two: proved, secure, group, the counter of message 1, nothing else."""
+        info, key_length, replay = struct.unpack(">HHQ", frame[5:17])
+        ok = (proof(self.ptk[:16], frame) == frame[81:97] and info == 0x0302 and key_length == 0
+              and replay == self.replay and frame[17:81] == bytes(64) and frame[97:99] == b"\0\0" and len(frame) == 99)
+        self.group_seconds.append(ok)
+        return ok
 
     def take_fourth(self, frame):
         info, key_length, replay = struct.unpack(">HHQ", frame[5:17])

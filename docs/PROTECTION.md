@@ -579,6 +579,19 @@ puis « Oui, écris-les »).
 Le programme d'exemple `apps/chrono` le montre : soixante secondes de
 travail sans écran ni manette, qui continuent pendant qu'il attend.
 
+**L'exception du lecteur (V1.17.0**, l'utilisateur : « laisser le lecteur
+au second plan tout en gardant la lecture active ») : le programme qui
+tient le document ([LECTEUR.md](LECTEUR.md)) reçoit en plus, derrière le
+menu, une réponse pour son son (`sound_pcm`, `sound_waiting`), son
+document (`doc_name`, `doc_read`, `doc_next`) et ses ordres (`orders`),
+jusqu'à huit demandes par tour au lieu d'une (`media_behind_may`,
+`serve_aside` dans `kernel/main.c`). Sa manette lui répond, mais vide ; son
+dessin est pris et laissé de côté, sans toucher à l'image. Son son est
+refusé (rien n'est pris) tant qu'un autre programme est devant. Le même
+service lui est rendu pendant que le panneau du bouton GUIDE est ouvert et
+pendant qu'une image est montrée (`serve_media`). Aucun autre programme
+n'y a droit : la liste de `behind_may` ne change pas.
+
 ### Ce qui reste
 
 - Un programme à tous les droits n'est pas protégé, même confirmé.

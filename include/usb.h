@@ -10,7 +10,11 @@
 #define XO_OHCI1 0xea004000u
 #define XO_EHCI1 0xea005000u
 #define XO_USB_MAX_PORTS 8u
-#define XO_USB_POOL_BYTES 20480u
+#ifdef XO_IN_LOADER
+#define XO_USB_POOL_BYTES 20480u                /* The small loader's, unchanged. */
+#else
+#define XO_USB_POOL_BYTES 24576u                /* V1.6.0: and a page for the Wi-Fi's frames. */
+#endif
 #define XO_USB_RUN_SECTORS 16u         /* Sectors one read command can bring: 8 KiB. */
 
 /* Platform hooks: assembly on the console, a simulator in the PC tests.
@@ -131,6 +135,9 @@ u32 xo_usb_wifi_data_receive(u8 *out, u32 capacity, u32 *bytes, u32 limit_ms);
  * come. Returns 0 with one packet, 1 when none has come yet. `capacity`
  * must be at least 64. A waiting read cancels the pending one first. */
 u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes);
+/* V1.6.0: called after each command of the key (kernel only), so that the
+ * kernel's loop can drain the Wi-Fi meanwhile. 0: none. */
+void xo_usb_storage_on_turn(void (*hook)(void));
 
 u32 xo_usb_storage_generation(void);
 u32 xo_usb_storage_blocks(void);
@@ -142,7 +149,34 @@ u32 xo_usb_storage_read_many(u32 number, u32 count, u8 *out);
  * success. Callers must have checked that the block belongs to a save file:
  * see kernel/save.c and xo_disk_write. */
 u32 xo_usb_storage_write(u32 block, const u8 *data);
+/* V1.5.3: 1 to XO_USB_RUN_SECTORS sectors by one WRITE (10), for the
+ * backup's files only (xo_disk_write_many). Not in the loader. */
+u32 xo_usb_storage_write_many(u32 block, u32 count, const u8 *data);
 /* Current pad state, or 0 when no pad is attached. */
 const struct xo_pad_state *xo_usb_pad(void);
+
+#ifndef XO_IN_LOADER
+/* V1.14.0 (M144): more pads (players 2 to 4: another wired pad, the
+ * receiver's other places), a boot mouse and one hub on a console's plug,
+ * read about every millisecond like the first pad. Returns the XO_PAD_*
+ * flags of the other pads that changed. */
+u32 xo_usb_poll_more(void);
+/* The pad that has player `player`'s light (1: the first pad, as
+ * xo_usb_pad gives it), or 0 when none is linked. */
+const struct xo_pad_state *xo_usb_player(u32 player);
+/* The mouse: its buttons (1 left, 2 right, 4 middle) and its moves since the
+ * last call (x right, y down, the wheel up). 0 when no mouse is followed. */
+struct xo_usb_mouse {
+    u32 buttons, changed;
+    int dx, dy, wheel;
+};
+u32 xo_usb_mouse_take(struct xo_usb_mouse *out);
+u32 xo_usb_hub_ports(void);             /* The hub's ports, 0 without a hub. */
+/* V1.9.0: an ordinary controller's interrupts allowed (the OHCI standard's)
+ * or not; what it asked for, cleared; whether it runs. */
+void xo_usb_irq(u32 index, u32 on);
+u32 xo_usb_irq_ack(u32 index);
+u32 xo_usb_running(u32 index);
+#endif
 
 #endif

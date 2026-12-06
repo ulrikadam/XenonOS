@@ -806,6 +806,145 @@ autre numéro, la sécurité n'a pas eu à servir, la ligne rendue telle
 quelle, le service resté en marche. **Le disque dur est servi en continu
 dès le démarrage.**
 
+### Étape 7 : le lecteur de disque, servi le temps de neuf commandes (M128)
+
+Choisie par l'utilisateur le 5 décembre 2026 (« Oui continue et on fera
+une batterie de test après »), après l'annonce de l'écriture dans la
+ligne 1 du pont. C'est, pour le lecteur, les étapes 2 et 3 du disque dur
+(M81 et M82) en un seul essai, avec ce que M85 et M86 ont appris. Ce que
+disent les références : Linux place le lecteur sur la ligne 1 du pont, au
+numéro `0x24` ; M74 l'y a lu (`01C00489`), et XeLL le relie au même fil
+que le disque dur. Comme celle du disque, son interruption s'acquitte en
+relisant son état, ce que le pilote fait à chaque attente.
+
+L'essai : **Réglages › Atelier › « Le lecteur par interruption
+(essai) »**, puis A sur la question. Jamais au démarrage, jamais par un
+appui venu du PC, jamais avec un programme ouvert (`disc_trial` dans
+`kernel/main.c`) :
+
+1. le service en continu s'arrête, comme avant chaque essai (la ligne du
+   disque dur reprend sa valeur) ;
+2. la ligne 1 est lue : elle doit valoir ce que XeLL y laisse,
+   `00800489` une fois les bits « une demande attend » mis à part ; sinon
+   rien n'est fait (« RIEN ESSAYE (LIGNE ...) ») ;
+3. l'état du lecteur est lu une fois (`0xEA001207`, le registre que le
+   pilote lit à chaque attente) : une demande que XeLL aurait laissée
+   levée est acquittée (la leçon de M85 et M86). `FF` : pas de lecteur,
+   rien n'est fait ;
+4. l'horloge s'arrête (M75), **la ligne 1 reçoit la valeur de Linux,
+   `00800189`, reliée au fil 0** (écriture nouvelle, accord de
+   l'utilisateur), elle est relue, et le niveau du fil 0 passe à `0x14`
+   (comme en M82) : le lecteur (`0x24`) entre, le gestionnaire
+   d'alimentation (`0x14`) reste retenu ;
+5. neuf commandes, celles que le pilote a déjà : une identification
+   (INQUIRY), puis huit lectures du secteur 16. Sans disque, chacune est
+   refusée et suivie de la question « pourquoi » (REQUEST SENSE). À chaque
+   demande du lecteur, l'interruption ne prend que le numéro et le
+   retient (fin à `0x74`). Après chaque commande, le niveau est rouvert,
+   une milliseconde à la fois, tant qu'il arrive encore quelque chose (au
+   plus quatre fois) ;
+6. à la fin : niveau `0x7C`, la ligne reprend exactement sa valeur,
+   l'horloge celle de XeLL. Puis le service en continu repart s'il
+   tournait, avec le disque dur s'il était relié, comme Y puis LB.
+
+Un autre numéro, plus de 1 000 demandes, ou l'horloge qui revient :
+comme avant. Rien n'est écrit sur le disque ni dans le lecteur, et
+aucune commande nouvelle n'est envoyée. Le journal (lignes « LECTEUR,
+INTERRUPTIONS : ») dit les commandes, les paquets envoyés, les
+interruptions en tout et par commande, l'état lu, et la ligne avant,
+reliée, à la fin et remise. Une bulle à l'écran dit « Lecteur : N
+interruptions pour 9 commandes ».
+
+Ce que la console dira : si le lecteur lève son interruption tel que XeLL
+le laisse (comme le disque dur), combien par commande (d'après la norme,
+un lecteur peut en lever plusieurs : quand les données sont prêtes, puis
+à la fin), et si la ligne se remet exactement. Viendraient ensuite le
+service en continu, puis le démarrage, chacun annoncé.
+
+**Essayé sur la console le 6 décembre 2026 (avec V1.13.0) : réussi.** Un
+disque dans le lecteur : 9 commandes, 9 réussies, 9 paquets, 17
+interruptions (une pour INQUIRY, deux pour chaque lecture : « PAR COMMANDE
+1 2 2 2 2 2 2 2 2 »), état `50` ; la ligne 1 valait `01C00489` avant
+(XeLL, les bits « une demande attend » levés), reliée `00800189`.
+
+### Étape 8 : tous les appareils qui le peuvent, en continu (M138, V1.9.0)
+
+Décidée par l'utilisateur le 5 décembre 2026 (« on termine le CPU en
+1 fois », puis « Oui, fais tout » sur le plan et les sources). Ce que
+disent les références, lues ce jour-là (rien n'est recopié, [SOURCES.md](SOURCES.md)) :
+
+- Linux pour Xbox 360 (`interrupt.c`, version 7.3 de Free60) : les
+  numéros `0x24` (lecteur), `0x2C`, `0x30`, `0x34`, `0x38` (USB 0 lent et
+  rapide, USB 1 lent et rapide), `0x4C` (réseau), `0x58` (la puce
+  graphique, sans ligne du pont) ; pour faire taire la puce, Linux écrit 0
+  dans `0x6540` (`R500_DxMODE_INT_MASK`) et dans `0xED0` ;
+- le pilote radeon de Linux (`rs600d.h`), les registres publics R5xx :
+  dans `0x6540`, le bit 0 autorise le retour de balayage du premier écran ;
+  `0x10` écrit dans `0x6534` l'acquitte (son bit `0x1000`, déjà lu par
+  XenonOS, dit qu'on est dans le retour) ;
+- le réseau (`xenon_net`, Linux 2.6.24) : `00010054` dans le masque
+  (`0x24`) puis dans l'état (`0x20`) ; l'interruption **lit** l'état ;
+  0 dans le masque pour l'arrêter (ce que XenonOS et libxenon y écrivent au
+  départ) ;
+- l'USB : les normes OHCI (`HcInterruptStatus` `0x0C`, effacé en
+  écrivant ses bits ; `HcInterruptEnable` `0x10` ; `HcInterruptDisable`
+  `0x14`) et EHCI (`USBSTS`, `USBINTR`) ; Linux autorise aussi le
+  changement des prises, mais note que certains contrôleurs gardent alors
+  la demande levée : XenonOS ne le demande pas, il regarde les prises
+  lui-même ;
+- **le son** : le pilote de Linux ne reçoit jamais d'interruption (il
+  l'écrit lui-même) : aucune source, il reste interrogé.
+
+Ce qui est fait (`device_*` et `devices_*` dans `kernel/main.c`) :
+
+1. tant que le service en continu tourne (étape 5) et que le réglage
+   « Interruptions des appareils » est sur oui, chaque appareil est relié
+   **depuis la boucle principale** (jamais pendant l'attente d'un pilote,
+   jamais avec un programme ouvert), une fois par marche du service ;
+2. une ligne n'est reliée (`00800180` plus le numéro sur 4, la valeur de
+   Linux) que si elle porte, bits « une demande attend » à part, la valeur
+   que XeLL y laisse (M74 : `00800489`, `0080048B` à `0080048E`,
+   `00800493`) ; le lecteur seulement si son état ne vaut pas `FF`, le
+   réseau seulement s'il est en marche ;
+3. avant : ce que l'appareil a laissé levé est effacé (l'état du lecteur
+   lu, celui de l'USB et du réseau effacé ou lu), le numéro est compté ;
+   puis la ligne, puis l'appareil autorisé ;
+4. l'écran : acquitté, compté, autorisé, puis vérifié **un dixième de
+   seconde** : il faut entre 3 et 12 retours (6 à 60 images par seconde),
+   sinon il est rendu aussitôt (« RIEN NE VIENT » ou « TROP DE
+   DEMANDES ») ;
+5. l'interruption ne fait que compter le numéro et finit à `0x74` ; à
+   chaque tour (`smcserve_turn`), les appareils qui ont demandé sont
+   effacés **avant** que le niveau ne soit rouvert ;
+6. garde-fous : plus de 200 demandes par seconde pour l'écran, 2 000 pour
+   le lecteur, 4 000 pour les autres ; pour le lecteur, plus de 16 demandes
+   par paquet envoyé (et 20 de marge) : l'appareil seul est rendu ;
+7. rendu (réglage sur non, garde-fou, arrêt du service, essai de l'écran) :
+   l'appareil interdit d'abord, sa ligne remise à **sa valeur exacte**,
+   puis ce qui était en route, puis le numéro n'est plus servi ;
+8. le fil 0 se repose jusqu'à la prochaine interruption comptée (un
+   appareil, le gestionnaire d'alimentation, le disque, la minuterie), une
+   milliseconde au plus ; une image attend le retour de balayage compté
+   par l'interruption (sinon comme avant, en lisant `0x6534`).
+
+Rien n'est jamais envoyé aux appareils : les pilotes regardent tout comme
+avant, les interruptions ne font qu'abréger le repos.
+
+**Ce que la console a montré (V1.9.0, 5 décembre 2026)** : la clé rapide et
+le lecteur interrompent ; l'USB ordinaire jamais : ses transferts disaient
+« ne jamais interrompre » (délai 7), corrigé en V1.9.1 avec la valeur de
+libxenon (1) ; l'écran rien en un dixième de seconde : V1.9.1 lit pendant
+ce temps ce que montre la puce (`0x6534` entier, son mot PCI) pour savoir
+si elle lève son interruption et où elle s'arrête. Le son n'a toujours
+aucune source. **V1.9.1 sur la console (6 décembre 2026)** : l'USB ordinaire
+interrompt (691 fois en une minute sur l'USB 1) ; la puce lève son drapeau
+(bit 16 de `0x6534`) à chaque image, son mot PCI dit l'interruption
+permise, mais rien n'arrive au processeur : la route de la puce vers lui
+n'est décrite nulle part. L'écran reste lu. Le journal dit
+chaque liaison (« APPAREILS : USB 0 LENT, RELIE »), chaque retour (avec sa
+raison et le compte), et chaque minute le nombre d'interruptions de chacun,
+les repos et les retours d'image.
+
 
 
 Ce qui reste incertain :
@@ -822,8 +961,11 @@ Ce qui reste incertain :
 
 Depuis M40 `start.S` met, sur les six fils, les deux bits de l'état du
 processeur qui autorisent le calcul à virgule et le calcul vectoriel,
-comme le fait libxenon. Le noyau lui-même n'en fait toujours pas (il est
-compilé sans) : c'est pour les programmes et pour la suite. La page
+comme le fait libxenon. Le C du noyau reste compilé sans ; depuis
+V1.9.0 (M138), seul `arch/powerpc/vmx.S` emploie l'unité vectorielle, pour
+les copies et les remplissages ([COEURS.md](COEURS.md)), avec les registres
+`v0` à `v7` qu'une fonction peut changer ; une interruption n'en touche
+aucun. La page
 « Matériel » fait faire à chaque fil une multiplication et une addition
 à virgule, et une addition de quatre nombres à la fois, et compte les
 fils qui trouvent le bon résultat.

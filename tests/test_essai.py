@@ -15,15 +15,32 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import essai  # noqa: E402
 
-MAIN_ITEMS = ["ESSAI DE LA MANETTE", "INFORMATIONS", "ESSAI DE L'ECRAN D'ERREUR", "FICHIERS DE LA CLE USB",
-              "FICHIERS DU DISQUE", "FICHIERS DU DISQUE DUR", "ESSAI DU SON", "ESSAI DU MODULE WIFI", "RESEAUX WIFI",
-              "ESSAI DU CLAVIER", "OUBLIER LES RESEAUX WIFI", "ESSAI DES COEURS", "ETEINDRE LA CONSOLE"]
+# M124: the main menu in sections (kernel/menu.c), and the Workshop where the information pages are.
+SECTIONS = [("ACCUEIL", ["FICHIERS DE LA CLE USB", "PROGRAMMES", "RESEAUX WIFI", "MATERIEL ET TEMPERATURES",
+                         "ETEINDRE LA CONSOLE"]),
+            ("PROGRAMMES", ["TOUS LES FICHIERS DE LA CLE"]),
+            ("MULTIMEDIA", ["IMAGES DU DISQUE DUR", "MUSIQUE DU DISQUE DUR", "VIDEOS DU DISQUE DUR", "CD ET DVD",
+                            "FICHIERS DE LA CLE USB"]),
+            ("FICHIERS", ["FICHIERS DE LA CLE USB", "FICHIERS DU DISQUE DUR", "FICHIERS DU DISQUE"]),
+            ("RESEAU", ["ETAT DU RESEAU", "RESEAUX WIFI", "ESSAI DU MODULE WIFI", "OUBLIER LES RESEAUX WIFI"]),
+            ("REGLAGES", ["FOND ANIME : LES DEUX", "ANIMATIONS DES PAGES : OUI", "COULEUR DE L'INTERFACE : VIOLET",
+                          "VEILLE : 5 MIN", "ESSAI DE LA MANETTE", "ESSAI DU CLAVIER", "ATELIER",
+                          "AVANCE"]),
+            ("SYSTEME", ["MATERIEL ET TEMPERATURES", "A PROPOS", "ETEINDRE LA CONSOLE"])]
+WORKSHOP = ["INFORMATIONS ET ESSAIS", "ESSAI DES COEURS", "ESSAI DE L'ECRAN D'ERREUR", "ESSAI DU SON",
+            "SON SANS XELL (ESSAI)", "ESSAI DU MODULE WIFI", "LA PUCE POUR L'INTERFACE (ESSAI)",
+            "LE LECTEUR PAR INTERRUPTION (ESSAI)"]
+MAIN_HINT = "LB RB : SECTIONS   CROIX : CHOISIR   A : OUVRIR"
+# From Accueil to Réglages, Atelier, then its first row, as essai.py's "choisir" walks it.
+TO_INFO = ["BAS"] * 5 + ["RB"] + ["BAS"] + ["RB"] + ["BAS"] * 5 + ["RB"] + ["BAS"] * 3 + ["RB"] + ["BAS"] * 4 + ["RB"] \
+    + ["BAS"] * 6 + ["A", "A"]
 
 
 class FakeConsole:
     def __init__(self, start="MAIN", kernel="M77", timer=100, move_at_read=None, private=False, scrolled=False):
         self.page, self.kernel, self.timer, self.scrolled = start, kernel, timer, scrolled
         self.selection, self.reads, self.move_at_read, self.private = 0, 0, move_at_read, private
+        self.section, self.row = 0, 0
         self.now, self.lines, self.sequence, self.pending = 0.0, [], 0, []
         self.presses, self.off, self.power_tried = [], False, False
 
@@ -44,7 +61,7 @@ class FakeConsole:
         if self.private:
             return essai.Screen({}, private=True)
         if self.move_at_read == self.reads:           # The user at the pad meanwhile.
-            self.selection = MAIN_ITEMS.index("ETEINDRE LA CONSOLE")
+            self.section, self.selection = 0, SECTIONS[0][1].index("ETEINDRE LA CONSOLE")
         return essai.Screen(dict(enumerate(self.rows())))
 
     def press(self, button):
@@ -66,16 +83,22 @@ class FakeConsole:
     def rows(self):
         title = "XENONOS " + self.kernel
         if self.page == "MAIN":
-            menu = [title, ""] + [("> " if i == self.selection else "  ") + item for i, item in enumerate(MAIN_ITEMS)] \
-                + ["", "CROIX OU STICK GAUCHE : CHOISIR     A : VALIDER"]
+            name, items = SECTIONS[self.section]
+            line = "%s   LB : %s   RB : %s" % (name, SECTIONS[self.section - 1][0], SECTIONS[(self.section + 1) % 7][0])
+            menu = [title, "", line, ""] + [("> " if i == self.selection else "  ") + item for i, item in enumerate(items)] \
+                + [""] * (9 - len(items)) + ["", MAIN_HINT]
             if self.scrolled:                           # As seen on the console at power-on (M77, 2026-12-02).
                 return menu[7:] + ["ALLUME LA MANETTE (BOUTON GUIDE)", "USB1 PORT 4 : APPAREIL PLEINE VITESSE",
                                    "MANETTE CONNECTEE"]
             return menu
+        if self.page == "WORKSHOP":
+            return ["ATELIER", "", "LES ESSAIS DES JALONS PASSES, POUR LES REFAIRE.", ""] \
+                + [("> " if i == self.row else "  ") + item for i, item in enumerate(WORKSHOP)] \
+                + ["", "CROIX : CHOISIR   A : OUVRIR   B : RETOUR"]
         if self.page == "OFF?":
             return ["ETEINDRE LA CONSOLE", "", "LA CONSOLE VA S'ETEINDRE.", "", "A : ETEINDRE     B : ANNULER"]
         if self.page == "INFO":
-            return [title, "", "TEST MEMOIRE OK", "", "X : MATERIEL   Y : REPOS DES FILS   B : RETOUR AU MENU"]
+            return [title, "", "TEST MEMOIRE OK", "", "X : MATERIEL   Y : REPOS DES FILS   B : ATELIER"]
         if self.page == "HARDWARE":
             return ["MATERIEL DE LA CONSOLE", "", "PROCESSEUR 00710800",
                     "", "X : MEMOIRE   Y : PROCESSEUR   BACK : ALIMENTATION   B : RETOUR"]
@@ -119,21 +142,34 @@ class FakeConsole:
         if page == "MAIN":
             if button in ("BAS", "HAUT"):
                 self.scrolled = False                   # Drawn again: the messages go.
+            items = SECTIONS[self.section][1]
             if button == "BAS":
-                self.selection = (self.selection + 1) % len(MAIN_ITEMS)
+                self.selection = (self.selection + 1) % len(items)
             elif button == "HAUT":
-                self.selection = (self.selection - 1) % len(MAIN_ITEMS)
-            elif button == "A" and MAIN_ITEMS[self.selection] == "INFORMATIONS":
-                self.page = "INFO"
-            elif button == "A" and MAIN_ITEMS[self.selection] == "ETEINDRE LA CONSOLE":
+                self.selection = (self.selection - 1) % len(items)
+            elif button in ("RB", "LB"):
+                self.section = (self.section + (1 if button == "RB" else -1)) % 7
+                self.selection = 0
+            elif button == "A" and items[self.selection] == "ATELIER":
+                self.page, self.row = "WORKSHOP", 0
+            elif button == "A" and items[self.selection] == "ETEINDRE LA CONSOLE":
                 self.page = "OFF?"
+        elif page == "WORKSHOP":
+            if button == "BAS":
+                self.row = (self.row + 1) % len(WORKSHOP)
+            elif button == "HAUT":
+                self.row = (self.row - 1) % len(WORKSHOP)
+            elif button == "A" and WORKSHOP[self.row] == "INFORMATIONS ET ESSAIS":
+                self.page = "INFO"
+            elif button == "B":
+                self.page = "MAIN"
         elif page == "OFF?":
             if button == "A":
                 self.off = True
             elif button == "B":
                 self.page = "MAIN"
         elif page == "INFO":
-            self.page = {"X": "HARDWARE", "B": "MAIN"}.get(button, page)
+            self.page = {"X": "HARDWARE", "B": "WORKSHOP"}.get(button, page)
         elif page == "HARDWARE":
             self.page = {"X": "MEMORY", "Y": "PROCESSOR", "BACK": "POWER", "B": "INFO"}.get(button, page)
             if self.page == "PROCESSOR":
@@ -214,10 +250,10 @@ class TrialTests(unittest.TestCase):
         console = FakeConsole()
         code, said, _ = play(console, trial_file("sante.json"))
         self.assertEqual(code, 0, said)
-        self.assertEqual(console.presses, ["BAS", "A", "X", "Y", "LB", "B", "X", "B", "B", "B"])
+        self.assertEqual(console.presses, TO_INFO + ["X", "Y", "LB", "B", "X", "B", "B", "B", "B"])
         self.assertEqual(console.page, "MAIN")
-        self.assertIn("ÉTAPE 12 : à l'écran « NOYAU : 2018 KO DE LIBRES, INTACTS »", said)
-        self.assertEqual(said[-1], "RÉSULTAT : RÉUSSI, 10 APPUI(S)")
+        self.assertIn("ÉTAPE 14 : à l'écran « NOYAU : 2018 KO DE LIBRES, INTACTS »", said)
+        self.assertEqual(said[-1], "RÉSULTAT : RÉUSSI, %d APPUI(S)" % (len(TO_INFO) + 9))
 
     def test_the_power_controller_trial(self):
         console = FakeConsole()
@@ -264,7 +300,7 @@ class TrialTests(unittest.TestCase):
         console = FakeConsole(kernel="M82")
         code, said, _ = play(console, trial_file("disque-irq.json"), kernel="M82")
         self.assertEqual(code, 0, said)
-        self.assertEqual(console.presses.count("RB"), 2)      # To the bridge's page, then its trial.
+        self.assertEqual(console.presses[len(TO_INFO):].count("RB"), 2)      # To the bridge's page, then its trial.
         self.assertEqual(console.page, "MAIN")
 
     def test_the_disk_joined_in_m84(self):
@@ -297,7 +333,7 @@ class TrialTests(unittest.TestCase):
         console = FakeConsole(timer=99)
         code, said, _ = play(console, trial_file("sante.json"))
         self.assertEqual(code, 1)
-        self.assertEqual(console.presses, ["BAS", "A", "X", "Y"])       # Nothing after the step that failed.
+        self.assertEqual(console.presses, TO_INFO + ["X", "Y"])         # Nothing after the step that failed.
         self.assertTrue(said[-2].startswith("SURPRISE : pas de ligne"), said)
 
     def test_a_main_menu_pushed_up_at_power_on(self):
@@ -306,7 +342,7 @@ class TrialTests(unittest.TestCase):
         console = FakeConsole(scrolled=True)
         code, said, _ = play(console, trial_file("sante.json"))
         self.assertEqual(code, 0, said)
-        self.assertEqual(console.presses[:4], ["BAS", "HAUT", "BAS", "A"])
+        self.assertEqual(console.presses[:3], ["BAS", "HAUT", "BAS"])
         self.assertIn("MENU PRINCIPAL RECOUVERT PAR DES MESSAGES : BAS PUIS HAUT POUR LE REDESSINER", said)
 
     def test_only_from_the_main_menu(self):
@@ -336,7 +372,7 @@ class TrialTests(unittest.TestCase):
 class RuleTests(unittest.TestCase):
     def test_never_a_on_the_power_off(self):
         console = FakeConsole()
-        code, said, _ = play(console, inline({"choisir": "ETEINDRE LA CONSOLE"}, {"appui": "A", "sur": "A : VALIDER"}))
+        code, said, _ = play(console, inline({"choisir": "ETEINDRE LA CONSOLE"}, {"appui": "A", "sur": "A : OUVRIR"}))
         self.assertEqual(code, 2)
         self.assertNotIn("A", console.presses)
         self.assertFalse(console.off)
@@ -344,15 +380,16 @@ class RuleTests(unittest.TestCase):
 
     def test_the_user_at_the_pad_meanwhile(self):
         """The screen is read again just before each press: a cursor moved since is seen."""
-        console = FakeConsole(move_at_read=5)                # After the cursor was found on INFORMATIONS.
-        code, _, _ = play(console, inline({"choisir": "INFORMATIONS"}, {"appui": "A", "sur": "A : VALIDER"}))
+        console = FakeConsole(move_at_read=5)                # After the cursor was found on PROGRAMMES.
+        code, _, _ = play(console, inline({"choisir": "PROGRAMMES"}, {"appui": "A", "sur": "A : OUVRIR"}))
         self.assertEqual(code, 2)
         self.assertEqual(console.presses, ["BAS"])
         self.assertFalse(console.off)
 
     def test_the_confirmation_screens_take_only_b(self):
         for title in ("ETEINDRE LA CONSOLE", "ESSAI DE L'ECRAN D'ERREUR", "OUBLIER LES RESEAUX WIFI",
-                      "ECRIRE SUR LE DISQUE DUR ?"):
+                      "ECRIRE SUR LE DISQUE DUR ?", "ESSAYER LA PUCE POUR L'INTERFACE ?",
+                      "ESSAYER LE LECTEUR PAR INTERRUPTION ?"):
             screen = essai.Screen({0: title, 2: "TEXTE", 4: "A : OUI     B : ANNULER"})
             for button in essai.BUTTONS:
                 self.assertEqual(essai.judge(screen, button) is None, button == "B", (title, button))
@@ -380,9 +417,46 @@ class RuleTests(unittest.TestCase):
         for button in essai.BUTTONS:
             self.assertEqual(essai.judge(screen, button) is None, button == "B", button)
 
+    def test_never_y_on_the_network_page(self):
+        # M101: Y asks the addresses again; the console's own could change in the middle of the trial.
+        screen = essai.Screen({0: "RESEAU", 2: "CABLE : BRANCHE",
+                               9: "X : RELIRE   Y : REDEMANDER LES ADRESSES   B : RETOUR"})
+        self.assertIsNotNone(essai.judge(screen, "Y"))
+        for button in ("X", "B"):
+            self.assertIsNone(essai.judge(screen, button), button)
+        screen = essai.Screen({0: "RESEAUX WIFI", 2: "TEXTE", 9: "Y : CHERCHER  B : RETOUR"})
+        self.assertIsNone(essai.judge(screen, "Y"))                 # That page only.
+
+    def test_the_internet_is_never_opened_nor_used_remotely(self):
+        # M103: A looks a name up outside, START opens the switch; only B on the question.
+        screen = essai.Screen({0: "RESEAU", 2: "CABLE : BRANCHE", 8: "START : OUVRIR INTERNET",
+                               9: "X : RELIRE   Y : REDEMANDER LES ADRESSES   B : RETOUR"})
+        for button in ("A", "START", "Y", "BACK"):                  # M108: BACK closes the PC's commands.
+            self.assertIsNotNone(essai.judge(screen, button), button)
+        screen = essai.Screen({0: "OUVRIR INTERNET ?", 2: "TEXTE", 9: "A : OUVRIR     B : ANNULER"})
+        for button in essai.BUTTONS:
+            self.assertEqual(essai.judge(screen, button) is None, button == "B", button)
+
+    def test_never_y_on_an_audio_cd(self):
+        # M105: Y copies a track to the hard disk, as WAV: writing is the user's.
+        screen = essai.Screen({0: "CD AUDIO", 2: "DOSSIER : RACINE DU DISQUE",
+                               9: "A : ECOUTER     Y : COPIER EN WAV     B : RETOUR"})
+        self.assertIsNotNone(essai.judge(screen, "Y"))
+        self.assertIsNone(essai.judge(screen, "A"))
+
+    def test_never_x_on_the_disc(self):
+        # M99: X measures the disc and asks the drive for its highest speed: the user's to send.
+        screen = essai.Screen({0: "FICHIERS DU DISQUE", 2: "DOSSIER : RACINE DU DISQUE",
+                               9: "A : OUVRIR     X : MESURER LA LECTURE     B : RETOUR"})
+        self.assertIsNotNone(essai.judge(screen, "X"))
+        self.assertIsNone(essai.judge(screen, "A"))
+
     def test_the_entries_that_a_never_opens(self):
         for item in ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES RESEAUX WIFI",
-                     "ESSAI DE LA MANETTE", "COMETE.XOA", "TACHES.XOA"):
+                     "ESSAI DE LA MANETTE", "COMETE.XOA", "TACHES.XOA",
+                     # M124: a program of the section Programmes; the settings, which A rewrites on the key.
+                     "LANCER COMETE", "FOND ANIME : LES DEUX", "ANIMATIONS DES PAGES : OUI",
+                     "COULEUR DE L'INTERFACE : VIOLET", "VEILLE : 5 MIN"):          # M125: the same.
             screen = essai.Screen({0: "XENONOS M77", 3: "> " + item, 9: "A : VALIDER"})
             self.assertIsNotNone(essai.judge(screen, "A"), item)
             self.assertIsNone(essai.judge(screen, "BAS"), item)
@@ -405,14 +479,14 @@ class RuleTests(unittest.TestCase):
 
     def test_at_most_so_many_presses(self):
         console = FakeConsole()
-        steps = [{"appui": "HAUT", "sur": "A : VALIDER"}] * (essai.MAX_PRESSES + 1)
+        steps = [{"appui": "HAUT", "sur": "A : OUVRIR"}] * (essai.MAX_PRESSES + 1)
         code, said, _ = play(console, inline(*steps))
         self.assertEqual((code, len(console.presses)), (2, essai.MAX_PRESSES))
 
     def test_addresses_are_masked(self):
         console = FakeConsole()
         console.log("RESEAU : ADRESSE 192.168.1.23 MATERIEL 00:11:22:AA:BB:CC", later=1.0)
-        code, said, _ = play(console, inline({"appui": "HAUT", "sur": "A : VALIDER"}, {"journal": "RESEAU"}))
+        code, said, _ = play(console, inline({"appui": "HAUT", "sur": "A : OUVRIR"}, {"journal": "RESEAU"}))
         self.assertEqual(code, 0, said)
         self.assertIn("ÉTAPE 2 : journal « RESEAU : ADRESSE 192.168.0.x MATERIEL MAC-MASQUEE »", said)
         self.assertFalse(any("192.168.1.23" in line or "AA:BB" in line for line in said))

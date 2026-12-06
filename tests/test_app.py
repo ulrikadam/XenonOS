@@ -12,6 +12,7 @@ import sys
 import unittest
 from pathlib import Path
 from fat_image import FatImage
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, FatEntry, MenuInfo,
                           PadState, SECTOR_HOOK, load_renderer, screen_text, snapshot)
 from usb_sim import OHCI, Simulator, UsbKey
@@ -147,7 +148,7 @@ class LoaderTests(unittest.TestCase):
             with self.subTest(address=hex(address)):
                 self.refused(make_elf([(address, good, None, None)]), BAD_ADDRESS)
         self.refused(make_elf([(SHIFT + BASE, good, IMAGE_END - BASE + 1, None)]), BAD_ADDRESS)
-        self.refused(make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16, magic=USER_MAGIC, version=10) + tail, None, None)]),
+        self.refused(make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16, magic=USER_MAGIC, version=13) + tail, None, None)]),
                      BAD_VERSION)
 
     def test_how_many_tasks_a_program_asks_for(self):
@@ -300,7 +301,7 @@ class LoaderTests(unittest.TestCase):
         tail = bytes(64)
         self.refused(make_elf([(BASE, header(magic=0x584f4151) + tail, None, None)]), BAD_HEADER)
         # Built for a newer kernel, or no version at all: refused. Older: accepted.
-        self.refused(make_elf([(BASE, header(version=10) + tail, None, None)]), BAD_VERSION)
+        self.refused(make_elf([(BASE, header(version=13) + tail, None, None)]), BAD_VERSION)
         self.refused(make_elf([(BASE, header(version=0xffffffff) + tail, None, None)]), BAD_VERSION)
         self.refused(make_elf([(BASE, header(version=0) + tail, None, None)]), BAD_VERSION)
         for version in (1, 2, 3, 4, 5, 6, 7, 8, 9):
@@ -374,10 +375,19 @@ class LaunchFlowTests(unittest.TestCase):
         self.lib.xo_usb_start()
         self.lib.xo_usb_poll()
         self.lib.xo_menu_start(ctypes.byref(MenuInfo(0, 0x1000, 0, c)))
-        for _ in range(3):
-            self.press(DOWN)
+        menu_goto(self.press, lambda: [x for x in screen_text(self.lib)[:-1] if x], "FICHIERS DE LA CLE USB")
         self.press(A)
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
+
+    def test_a_program_opened_from_its_card(self):
+        # M124: a card of the section Programmes opens the browser on its program, the launch asked.
+        self.assertEqual(self.lib.xo_files_open_program(b"bonjour.xoa"), 1)
+        lines = [x for x in screen_text(self.lib)[:-1] if x]
+        self.assertEqual(lines[0], "BONJOUR.XOA")
+        self.assertIn("A : LANCER     B : ANNULER", lines)
+        self.assertEqual(self.lib.xo_files_open_program(b"AUTRE.XOA"), 0)         # In a folder: not the root's.
+        self.assertEqual(self.lib.xo_files_open_program(b"LISEZMOI.TXT"), 0)      # Not a program.
+        self.assertEqual([x for x in screen_text(self.lib)[:-1] if x][0], "FICHIERS DE LA CLE USB")
 
     def tearDown(self):
         self.assertLessEqual(set(self.key.opcodes), {0x00, 0x03, 0x12, 0x25, 0x28})

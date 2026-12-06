@@ -108,6 +108,11 @@ static u32 starts(const u8 *text, u32 length, const char *word, u32 *after) {
     return 1;
 }
 
+u32 xo_command_allowed(u32 kind, u32 open) {
+    if (kind == XO_COMMAND_NONE) return 0;
+    return kind == XO_COMMAND_PING || open;     /* Closed: is it alive, nothing more. */
+}
+
 u32 xo_command_parse(const u8 *text, u32 length, struct xo_command *out) {
     u32 at = 0;
     if (!out) return XO_COMMAND_NONE;

@@ -68,6 +68,9 @@ u32 xo_fat_read(struct xo_fat *, u32 first_cluster, u32 size, u32 offset,
 /* Sector number of the first sector of a file, checked to lie inside the
  * data area of the volume. Returns 0 on success. */
 u32 xo_fat_file_sector(struct xo_fat *, u32 first_cluster, u32 *lba);
+/* M130: the cluster after `cluster` in its file's chain (*next 0 at the
+ * end), checked; for rewriting a file in place (kernel/backup.c). */
+u32 xo_fat_next_cluster(struct xo_fat *, u32 cluster, u32 *next);
 /* Drops the cached data sector, after something else changed the key. */
 void xo_fat_forget(struct xo_fat *);
 

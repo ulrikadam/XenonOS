@@ -45,6 +45,20 @@ void xo_smp_rest_main(void) {
     rests++;
 }
 
+/* V1.9.0: thread 0 at the lowest priority until a count moves (an
+ * interrupt counted by kernel/irq.c) or the time is up; whether it moved. */
+u32 xo_smp_rest_main_until(u32 (*events)(void), u32 seen, u32 (*now)(void), u32 limit) {
+    u32 start = now(), moved = events() != seen;
+    low();
+    while (!moved && now() - start < limit) {
+        pause();
+        moved = events() != seen;
+    }
+    normal();
+    rests++;
+    return moved;
+}
+
 void xo_smp_pause(void) {
     if (!resting) return;
     low();
@@ -59,6 +73,7 @@ void xo_smp_pause(void) {
  * thread 0 only, the rest by the slot's own thread only. */
 struct slot {
     volatile u32 alive, beats, wanted, done, result, jobs, ticks;
+    volatile u32 worked;                        /* M125: time on jobs, in all (the load). */
     xo_smp_job volatile job;
     void *volatile argument;
     /* Sleep: all four written by the slot's own thread. */
@@ -189,6 +204,7 @@ void xo_smp_step(u32 thread) {
     u32 start = clock();
     slot->result = job ? job(slot->argument) : 0;
     slot->ticks = clock() - start;
+    slot->worked += slot->ticks;
     slot->jobs++;
     slot->idle_from = now();
     barrier();
@@ -229,6 +245,8 @@ u32 xo_smp_beats(u32 thread) {
 u32 xo_smp_jobs(u32 thread) {
     return thread < XO_SMP_THREADS ? slots[thread].jobs : 0;
 }
+
+u32 xo_smp_worked(u32 thread) { return thread < XO_SMP_THREADS ? slots[thread].worked : 0; }
 
 u32 xo_smp_last_ms(u32 thread) {
     return thread < XO_SMP_THREADS ? slots[thread].ticks / (XO_TIMEBASE_HZ / 1000u) : 0;

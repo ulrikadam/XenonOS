@@ -263,11 +263,12 @@ void xo_spread_limit(u32 h) { (void)h; }
 u32 xo_spread_last(void) { return 5; }
 void xo_spread_wide(u32 c, u32 f) { wide_now = c | f << 1; }
 u32 xo_spread_wide_now(void) { return wide_now; }
+u32 xo_spread_vector_now(void) { return 0; }
 void xo_spread_fill(volatile u32 *t, u32 w, u32 v) { (void)t; (void)w; (void)v; }
 void xo_spread_copy(volatile u32 *t, const u32 *f, u32 w) { (void)t; (void)f; (void)w; }
 void xo_words_fill(volatile u32 *t, u32 w, u32 v, u32 x) { (void)t; (void)w; (void)v; (void)x; }
 u32 xo_words_not(const volatile u32 *a, u32 w, u32 v) { (void)a; (void)w; (void)v; return 0; }
-u32 xo_wide_check(volatile u32 *w) { (void)w; return 0; }
+u32 xo_wide_check(volatile u32 *w, u32 way) { (void)w; (void)way; return 0; }
 u32 xo_wide_better(const u32 *a, const u32 *b, u32 c) { (void)a; (void)b; (void)c; return 1; }
 void xo_watch_mark(volatile u32 *a, u32 w) { (void)a; (void)w; }
 u32 xo_watch_changed(const volatile u32 *a, u32 w) { (void)a; (void)w; return 0; }

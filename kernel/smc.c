@@ -8,6 +8,22 @@
  * video cable (0x0f) and the clock (0x04). No message that sets a fan
  * speed, a light, a voltage or the clock is ever sent. What the controller
  * says by itself (buttons, remote control, tray) is read and kept.
+ *
+ * Since M111 (the user's decision), and only while the screen's trial runs
+ * (kernel/xenos_init.c, xo_smc_bridge_gate): message 0x11, the controller's
+ * I2C bridge to the ANA chip and the HDMI DDC, with the sub-commands
+ * libxenon's xenon_smc.c sends (0x10/0x11 read, 0x20/0x21 and 0x60 write,
+ * 0x03/0x05 the DDC's lock), as XeLL does at every power-on. Since M116,
+ * during the same kind of trial: 8D 01 01, the sound switch.
+ *
+ * Since M129 (the user's request, 5 December 2026: "un réglage des led
+ * avant"): the front's lights, with libxenon's two messages and their
+ * layout, from Réglages › Avancé only: 0x99 (xenon_smc_set_led: whether
+ * the kernel overrides the controller, then which of the four lights; XeLL
+ * sends 99 00 00 at every power-on, Linux 99 01 63 for its logo) and 0x8C
+ * (xenon_smc_set_power_led: override, plus 2 when the light is off, then
+ * the start animation, 0 here; XeLL sends 8C 01 00). Still no fan, voltage,
+ * speed or clock message.
  */
 #define SMC_DATA 0xea001080u
 #define SMC_STATUS 0xea001084u
@@ -37,6 +53,28 @@ u32 xo_smc_power_off(void) {
     static const u8 message[16] = {0x82, 0x01};
     return send(message);
 }
+
+#ifndef XO_IN_LOADER                   /* M129: the kernel's only; the loader stays as it is (M118). */
+/* M129: the four lights (libxenon's xenon_smc_set_led). 0: sent; 1: not ready. */
+u32 xo_smc_set_led(u32 override, u32 lights) {
+    u8 message[16];
+    for (u32 i = 0; i < 16u; ++i) message[i] = 0;
+    message[0] = 0x99;
+    message[1] = override ? 1u : 0u;
+    message[2] = (u8)lights;
+    return send(message);
+}
+
+/* M129: the light in the middle (libxenon's xenon_smc_set_power_led, the
+ * start animation 0). 0: sent; 1: not ready. */
+u32 xo_smc_set_power_led(u32 override, u32 on) {
+    u8 message[16];
+    for (u32 i = 0; i < 16u; ++i) message[i] = 0;
+    message[0] = 0x8c;
+    message[1] = (u8)((override ? 1u : 0u) | (on ? 0u : 2u));
+    return send(message);
+}
+#endif
 
 /* One message from the controller, if one is waiting. */
 static u32 receive(u8 message[16]) {
@@ -97,12 +135,9 @@ u32 xo_smc_event(struct xo_smc_event *out) {
 
 u32 xo_smc_events_lost(void) { return event_lost; }
 
-/* Sends a question and waits for the answer that starts with the same
+/* Sends a message and waits for the answer that starts with the same
  * number. 0: answered; 1: the controller is not ready; 2: no answer. */
-static u32 ask(u8 number, u8 message[16]) {
-    u8 query[16];
-    for (u32 i = 0; i < 16u; ++i) query[i] = 0;
-    query[0] = number;
+static u32 ask_message(const u8 query[16], u8 message[16]) {
     /* Older messages (a button, the remote control) are not the answer:
      * they are kept for whoever listens. */
     for (u32 i = 0; i < 8u && receive(message); ++i) keep(message);
@@ -113,11 +148,51 @@ static u32 ask(u8 number, u8 message[16]) {
             ms++;
             continue;
         }
-        if (message[0] == number) return 0;
+        if (message[0] == query[0]) return 0;
         keep(message);
         others++;
     }
     return 2;
+}
+
+/* A question: its number alone. */
+static u32 ask(u8 number, u8 message[16]) {
+    u8 query[16];
+    for (u32 i = 0; i < 16u; ++i) query[i] = 0;
+    query[0] = number;
+    return ask_message(query, message);
+}
+
+/* ---- M111: the I2C bridge, while the screen or the HDMI sound is prepared only */
+static u32 bridge_open;
+
+void xo_smc_bridge_gate(u32 open) { bridge_open = open != 0u; }
+
+static u32 bridge_allowed(const u8 query[16]) {
+    if (query[0] == 0x0fu) return 1;            /* The video cable: a question asked anyway. */
+    if (query[0] != 0x11u || !bridge_open) return 0;
+    switch (query[1]) {
+    case 0x10u: case 0x11u:                     /* Read: the ANA chip, an I2C register. */
+    case 0x20u: case 0x21u: case 0x60u:         /* Write: an I2C register, the ANA chip. */
+    case 0x03u: case 0x05u:                     /* The DDC: locked, let go. */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+u32 xo_smc_bridge(const u8 query[16], u8 answer[16]) {
+    if (!query || !answer || !bridge_allowed(query)) return 4;
+    return ask_message(query, answer);
+}
+
+/* M116 (the user's decision): the controller's sound switch, as libxenon's
+ * xenon_sound_init sends it (no answer awaited), only while a trial holds
+ * the gate open. 0: sent; 1: not ready; 4: refused. */
+u32 xo_smc_sound_on(void) {
+    static const u8 message[16] = {0x8d, 0x01, 0x01};
+    if (!bridge_open) return 4;
+    return send(message);
 }
 
 u32 xo_smc_sensors(u32 degrees[4]) {

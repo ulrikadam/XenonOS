@@ -10,8 +10,8 @@
  * command that writes.
  *
  * It creates the folder XENONOS at the root, folders inside it and files
- * inside them, nothing else: it never deletes, renames or changes an entry
- * it did not just create, takes only clusters the table says are free
+ * inside them (and, since M96 and M109, deletes, moves and renames what is
+ * inside XENONOS), nothing else: it never changes an entry outside XENONOS, takes only clusters the table says are free
  * (read again just before they are taken), and every sector it writes goes
  * through a fence that refuses the whole write if a single byte outside
  * its own clusters, their entries of the table and the one new entry of a
@@ -46,6 +46,8 @@ enum {
     XO_FATXW_BAD_CHUNK,         /* A piece after a short one, or after a failure. */
     XO_FATXW_NOT_EMPTY,         /* A folder with something in it is not deleted (M96). */
     XO_FATXW_IS_FOLDER,         /* Only files are moved (M96). */
+    XO_FATXW_TOO_MANY,          /* A tree too large or too deep to be deleted whole (M110). */
+    XO_FATXW_STOPPED,           /* Stopped between two entries by the caller's tick (M110). */
 };
 
 /* The partition: `sectors` sectors from sector `first` of the disk. */
@@ -82,5 +84,21 @@ u32 xo_fatxw_delete(const char *path);
  * MUSIQUE", ...), with its name: the new entry first, then the old one
  * marked deleted. The data do not move. */
 u32 xo_fatxw_move(const char *path, const char *folder_path);
+/* M109: renaming a file or a folder inside XENONOS ("XENONOS/A.TXT" ->
+ * "B.TXT"): the entry's length and name, in place, in one sector; refused
+ * when another entry of the folder has that name (the case aside). The
+ * data, the chain, the dates do not change. */
+u32 xo_fatxw_rename(const char *path, const char *new_name);
+/* M110: a folder inside XENONOS and everything in it. xo_fatxw_survey only
+ * reads and checks everything below it (each name, each place, each file's
+ * chain, no loop, 8 levels, 256 folders, 16384 entries at most) and counts
+ * the files, the folders and the kilobytes. xo_fatxw_delete_tree does the
+ * same check first, nothing written if anything is wrong, then deletes one
+ * entry at a time as xo_fatxw_delete does, the folder itself last; `tick`
+ * (may be 0) is called after each with the entries deleted and the total
+ * (the folder included), and stops it between two by returning nonzero. */
+typedef u32 (*xo_fatxw_tick)(u32 done, u32 total);
+u32 xo_fatxw_survey(const char *path, u32 *files, u32 *folders, u32 *kilobytes);
+u32 xo_fatxw_delete_tree(const char *path, xo_fatxw_tick tick, u32 *deleted);
 
 #endif

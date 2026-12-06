@@ -4,8 +4,9 @@ import ctypes
 import os
 import random
 import struct
+import subprocess
 import unittest
-from native_video import Wpa, load_renderer
+from native_video import EXPORTS, ROOT, Wpa, find_zig, load_renderer
 from wpa_ap import OFFER, AccessPoint, key_frame, signed
 
 IGNORED, SECOND, FOURTH, BAD_PROOF, MALFORMED = range(5)
@@ -218,6 +219,236 @@ class WpaTests(unittest.TestCase):
         again = self.station()                                      # Starting again also starts clean.
         self.assertEqual((again.have_ptk, again.done, again.group_key_bytes), (0, 0, 0))
 
+
+
+# ---- The group key renewed while the link stays up (M102) ----
+GROUP_IGNORED, GROUP_NEW, GROUP_BAD_PROOF, GROUP_MALFORMED, GROUP_PAIRWISE = range(5)
+NEW_KEY, OTHER_KEY = bytes(range(0x70, 0x80)), bytes(range(0x90, 0xa0))
+
+
+class Group(ctypes.Structure):
+    _fields_ = [("kck", ctypes.c_uint8 * 16), ("kek", ctypes.c_uint8 * 16), ("replay", ctypes.c_uint8 * 8),
+                ("key", ctypes.c_uint8 * 16), ("key_index", ctypes.c_uint32), ("armed", ctypes.c_uint32)]
+
+
+def run_group_rules(lib):
+    """Every rule of the group key's two messages, in one go (AssertionError: the rule broken)."""
+    def wrap(key, data):
+        out = ctypes.create_string_buffer(len(data) + 8)
+        assert lib.xo_aes_wrap(key, data, len(data), out) == 1
+        return out.raw
+
+    point, wpa = AccessPoint(PHRASE, NAME, AP, STA, wrap), Wpa()
+    lib.xo_wpa_start(ctypes.byref(wpa), PHRASE, len(PHRASE), NAME, len(NAME), AP, STA, OFFER, bytes(range(16)))
+    reply, size = ctypes.create_string_buffer(160), ctypes.c_uint32()
+
+    def handshake(frame):
+        code = lib.xo_wpa_input(ctypes.byref(wpa), frame, len(frame), reply, ctypes.byref(size))
+        return code, reply.raw[:size.value]
+    code, second = handshake(point.first())
+    third = point.take_second(second)
+    assert code == SECOND and third, "the first two messages"
+    forged = third[:81] + bytes([third[81] ^ 1]) + third[82:]
+    assert handshake(forged)[0] == BAD_PROOF, "message 3 without its proof taken"
+    code, fourth = handshake(third)
+    assert code == FOURTH and point.take_fourth(fourth), "the four messages"
+    group = Group()
+    lib.xo_wpa_group_keep(ctypes.byref(group), ctypes.byref(wpa))
+    lib.xo_wpa_forget(ctypes.byref(wpa))
+    assert group.armed == 1 and bytes(group.kck) == point.ptk[:16] and bytes(group.kek) == point.ptk[16:32], \
+        "the kept keys"
+
+    def feed(frame):
+        out, n = ctypes.create_string_buffer(b"\xa5" * 160, 160), ctypes.c_uint32(77)
+        code = lib.xo_wpa_group_input(ctypes.byref(group), frame, len(frame), out, ctypes.byref(n))
+        assert out.raw[128:] == b"\xa5" * 32, "written past the room promised"
+        assert code == GROUP_NEW or n.value == 0, "an answer to a message not taken"
+        return code, out.raw[:n.value]
+    # A new key: proved, taken, acknowledged as the access point expects.
+    message = point.group_first(NEW_KEY, 2)
+    code, answer = feed(message)
+    assert code == GROUP_NEW and (bytes(group.key), group.key_index) == (NEW_KEY, 2), "a new group key not taken"
+    assert point.take_group_second(answer), "the answer refused by the access point"
+    assert feed(message)[0] == GROUP_IGNORED, "the same message taken twice"
+    top = point.replay
+    assert feed(point.group_first(OTHER_KEY, 1, replay=top - 1))[0] == GROUP_IGNORED, "an older counter taken"
+    # Without its proof, or changed on the way: refused, and the counter does not move.
+    message = point.group_first(OTHER_KEY, 1, replay=top + 1)
+    assert feed(message[:81] + bytes([message[81] ^ 0x40]) + message[82:])[0] == GROUP_BAD_PROOF, \
+        "a message without its proof taken"
+    assert feed(message[:-3] + bytes([message[-3] ^ 1]) + message[-2:])[0] == GROUP_BAD_PROOF, \
+        "a key changed on the way taken"
+    code, answer = feed(message)
+    assert code == GROUP_NEW and bytes(group.key) == OTHER_KEY and point.take_group_second(answer), \
+        "a refused message moved the counter"
+    # Proved but unusable: no key, a key of 32 bytes.
+    assert feed(point.group_first(NEW_KEY, 2, key_data=point.rsn))[0] == GROUP_MALFORMED, "no key taken"
+    assert feed(point.group_first(bytes(32), 2))[0] == GROUP_MALFORMED, "a key of 32 bytes taken"
+    assert bytes(group.key) == OTHER_KEY, "an unusable key kept"
+    # Its flags: secure, proved, wrapped, acknowledged; never "install", never another version.
+    for info, why in ((0x1182, "a message without Secure taken"), (0x13c2, "the install flag accepted"),
+                      (0x0382, "a key sent in clear taken"), (0x1381, "another version taken"),
+                      (0x1302, "a message without its acknowledgement flag taken"),
+                      (0x1b82, "a request taken")):
+        assert feed(point.group_first(NEW_KEY, 2, info=info))[0] == GROUP_IGNORED, why
+    # The four messages again, from the access point: told, not answered.
+    assert feed(point.first())[0] == GROUP_PAIRWISE, "the four messages again not told"
+    # Forgotten: nothing left, nothing taken.
+    message = point.group_first(NEW_KEY, 2)
+    lib.xo_wpa_group_forget(ctypes.byref(group))
+    assert bytes(group) == bytes(ctypes.sizeof(Group)), "forgetting leaves the keys"
+    assert feed(message)[0] == GROUP_IGNORED, "a message taken after forgetting"
+    # Never kept from an unfinished handshake.
+    lib.xo_wpa_start(ctypes.byref(wpa), PHRASE, len(PHRASE), NAME, len(NAME), AP, STA, OFFER, bytes(range(16)))
+    handshake(AccessPoint(PHRASE, NAME, AP, STA, wrap).first())
+    lib.xo_wpa_group_keep(ctypes.byref(group), ctypes.byref(wpa))
+    lib.xo_wpa_forget(ctypes.byref(wpa))
+    assert group.armed == 0 and bytes(group) == bytes(ctypes.sizeof(Group)), "kept from an unfinished handshake"
+
+
+# Rules taken out of kernel/wpa.c one at a time: each must be noticed.
+WPA_FAULTS = [
+    ("an older counter taken", "    if (compare(eapol + 9, group->replay, 8) <= 0) return XO_WPA_GROUP_IGNORED;\n", ""),
+    ("no proof asked", "    if (!proved(group->kck, eapol, bytes)) return XO_WPA_GROUP_BAD_PROOF;\n", ""),
+    ("message 3's proof not asked", "    if (!proved(wpa->ptk, eapol, bytes)) return XO_WPA_BAD_PROOF;\n", ""),
+    ("the answer signed with the wrong key", "    sign(group->kck, reply, total);", "    sign(group->kek, reply, total);"),
+    ("the answer without Secure", "    u32 total = begin(reply, 2u | INFO_MIC | INFO_SECURE, group->replay, 0);",
+     "    u32 total = begin(reply, 2u | INFO_MIC, group->replay, 0);"),
+    ("the counter not kept", "    copy(group->replay, eapol + 9, 8);\n", ""),
+    ("a key of 32 bytes taken", "    if (key_bytes != 16u) return XO_WPA_GROUP_MALFORMED;",
+     "    if (!key_bytes) return XO_WPA_GROUP_MALFORMED;"),
+    ("the install flag accepted", " || !(info & INFO_ENCRYPTED) || (info & INFO_INSTALL))", " || !(info & INFO_ENCRYPTED))"),
+    ("a message without Secure taken", "    if (!(info & INFO_MIC) || !(info & INFO_SECURE) || !(info & INFO_ENCRYPTED)",
+     "    if (!(info & INFO_MIC) || !(info & INFO_ENCRYPTED)"),
+    ("kept from an unfinished handshake", "    if (!group || !wpa || !wpa->done) return;", "    if (!group || !wpa) return;"),
+    ("the four messages again not told",
+     "        return (info & INFO_MIC) ? XO_WPA_GROUP_IGNORED : XO_WPA_GROUP_PAIRWISE;",
+     "        return XO_WPA_GROUP_IGNORED;"),
+    ("forgetting leaves the keys", "    if (group) clear((u8 *)group, sizeof(*group));", "    if (group) group->armed = 0;"),
+    ("the kept keys swapped", "    copy(group->kck, wpa->ptk, 16);\n    copy(group->kek, wpa->ptk + 16, 16);",
+     "    copy(group->kck, wpa->ptk + 16, 16);\n    copy(group->kek, wpa->ptk, 16);"),
+]
+WPA_EXPORTS = ("xo_wpa_start", "xo_wpa_input", "xo_wpa_forget", "xo_wpa_group_keep", "xo_wpa_group_input",
+               "xo_wpa_group_forget", "xo_aes_wrap")
+_built = 0
+
+
+def build_wpa(change=None):
+    """kernel/wpa.c with kernel/crypto.c, perhaps with one rule taken out, as a library of their own."""
+    global _built
+    text = (ROOT / "kernel/wpa.c").read_text(encoding="utf-8")
+    if change:
+        assert text.count(change[0]) == 1, change[0]
+        text = text.replace(*change)
+    _built += 1
+    out = ROOT / "build/host-tests"
+    out.mkdir(parents=True, exist_ok=True)
+    name = "wpa%d" % _built
+    source, dll = out / (name + ".c"), out / (name + ".dll")
+    source.write_text(text, encoding="utf-8", newline="\n")
+    objects = []
+    for c in (source, ROOT / "kernel/crypto.c"):
+        obj = out / (name + "-" + c.stem + ".obj")
+        result = subprocess.run([find_zig(), "clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding",
+                                 "-fno-builtin", "-fno-stack-protector", "-nostdinc", "-std=c11", "-O2", "-Wall",
+                                 "-Wextra", "-Wshadow", "-Werror", "-I", str(ROOT / "include"), "-c", str(c),
+                                 "-o", str(obj)], capture_output=True, text=True)
+        assert not result.returncode, result.stderr[-3000:]
+        objects.append(str(obj))
+    result = subprocess.run([find_zig(), "lld-link", "/dll", "/noentry", "/nodefaultlib", "/machine:x64",
+                             "/out:" + str(dll), *("/export:" + e for e in WPA_EXPORTS), *objects],
+                            capture_output=True, text=True)
+    assert not result.returncode, result.stdout[-3000:] + result.stderr[-3000:]
+    lib = ctypes.CDLL(str(dll))
+    for e in WPA_EXPORTS:
+        function = getattr(lib, e)
+        function.restype, function.argtypes = EXPORTS[e]
+    return lib
+
+
+def group_scenario(lib):
+    try:
+        run_group_rules(lib)
+    except AssertionError as broken:
+        return str(broken) or "a rule broken"
+    return None
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class GroupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lib = load_renderer()
+
+    def test_every_rule_holds(self):
+        self.assertIsNone(group_scenario(self.lib))
+
+    def test_nothing_given(self):
+        group, out, n = Group(), ctypes.create_string_buffer(160), ctypes.c_uint32(5)
+        frame = key_frame(0x1382, 0, 9, bytes(32), bytes(24))
+        self.assertEqual(self.lib.xo_wpa_group_input(None, frame, len(frame), out, ctypes.byref(n)), GROUP_IGNORED)
+        self.assertEqual(n.value, 0)
+        self.assertEqual(self.lib.xo_wpa_group_input(ctypes.byref(group), frame, len(frame), out, ctypes.byref(n)),
+                         GROUP_IGNORED)                                     # Never armed.
+        self.lib.xo_wpa_group_keep(ctypes.byref(group), None)
+        self.lib.xo_wpa_group_keep(None, None)
+        self.lib.xo_wpa_group_forget(None)
+        self.assertEqual(group.armed, 0)
+
+    def test_random_frames_are_harmless(self):
+        point, wpa = WpaTests.handshake(self)
+        group = Group()
+        self.lib.xo_wpa_group_keep(ctypes.byref(group), ctypes.byref(wpa))
+        samples = [point.group_first(NEW_KEY, 2), point.group_first(OTHER_KEY, 1), point.first()]
+        rng = random.Random(102)
+        for _ in range(3000):
+            data = bytearray(rng.choice(samples) + bytes(rng.randrange(20)))
+            for _ in range(rng.randrange(1, 5)):
+                data[rng.randrange(len(data))] = rng.randrange(256)
+            data = bytes(data[:rng.randrange(len(data) + 1)])
+            out, n = ctypes.create_string_buffer(b"\xa5" * 160, 160), ctypes.c_uint32(77)
+            code = self.lib.xo_wpa_group_input(ctypes.byref(group), data, len(data), out, ctypes.byref(n))
+            self.assertIn(code, range(5))                                   # Padding changed: still the real one.
+            self.assertEqual((n.value if code != GROUP_NEW else 0, out.raw[128:]), (0, b"\xa5" * 32))
+
+    wrap = WpaTests.wrap
+    station = WpaTests.station
+    feed = WpaTests.feed
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class GroupFaultTests(unittest.TestCase):
+    def test_the_file_as_it_is_holds_every_rule(self):
+        self.assertIsNone(group_scenario(build_wpa()))
+
+    def test_each_rule_taken_out_is_noticed(self):
+        for name, *change in WPA_FAULTS:
+            with self.subTest(fault=name):
+                self.assertIsNotNone(group_scenario(build_wpa(change)), name)
+
+
+class GroupFormTests(unittest.TestCase):
+    def test_the_kept_keys_never_outlive_the_link(self):
+        wifi = (ROOT / "kernel/wifiscan.c").read_text(encoding="utf-8")
+        self.assertEqual(wifi.count("link.online = 0;"), 1)                # Only where the keys are forgotten too.
+        down = wifi[wifi.index("static void link_down(void) {"):]
+        self.assertIn("xo_wpa_group_forget(&group_keys);", down[:down.index("\n}\n")])
+        self.assertEqual(wifi.count("link_down();"), 4)
+        self.assertEqual(wifi.count("xo_wpa_group_forget(&group_keys);"), 2)  # The link gone; or never kept.
+        self.assertEqual(wifi.count("xo_wpa_group_keep(&group_keys, &wpa);"), 1)
+        message = wifi[wifi.index("static void group_message(const u8 *eapol, u32 bytes) {"):]
+        message = message[:message.index("\n}\n")]
+        installed = message.index("u32 result = install_key(5, group_keys.key);")
+        self.assertLess(installed, message.index("group_keys.key[i] = 0;"))     # Out of memory once installed.
+        self.assertLess(message.index("group_keys.key[i] = 0;"), message.index("send_eapol(link.bssid"))
+        # Never logged nor shown: only the count leaves wifiscan.c.
+        for line in wifi.splitlines():
+            if "group_keys" in line or "group_reply" in line:
+                for word in ("netlog", "add_hex", "add_dec", "console"):
+                    self.assertNotIn(word, line, line)
+        for path in (ROOT / "kernel").glob("*.c"):
+            if path.name not in ("wifiscan.c", "wpa.c"):
+                self.assertNotIn("xo_wpa_group", path.read_text(encoding="utf-8"), path.name)
 
 if __name__ == "__main__":
     unittest.main()

@@ -203,7 +203,8 @@ class SaveOnKeyTests(unittest.TestCase):
         self.sim = Simulator(self.lib.xo_test_pool())
         self.hooks = (READ_HOOK(self.sim.read), WRITE_HOOK(self.sim.write), DELAY_HOOK(self.sim.delay))
         self.lib.xo_test_set_hooks(*(ctypes.cast(h, ctypes.c_void_p) for h in self.hooks))
-        self.key = UsbKey(FatImage(TREE, partition_start=63, sectors_per_cluster=4))
+        # The key also carries the interface's settings (M124), blank.
+        self.key = UsbKey(FatImage(dict(TREE, **{"REGLAGES.SAV": BLANK}), partition_start=63, sectors_per_cluster=4))
         self.sim.devices[OHCI[1]].plug(1, self.key)
         self.assertGreaterEqual(self.lib.xo_usb_start(), 1)
         self.lib.xo_usb_poll()
@@ -231,6 +232,26 @@ class SaveOnKeyTests(unittest.TestCase):
         length = ctypes.c_uint32()
         self.assertEqual(self.lib.xo_save_read(self.fs, 0, b"COMETE.SAV", out, 8, ctypes.byref(length)), OK)
         self.assertEqual(out.raw[:length.value], b"\x2a\x00\x00\x00")
+
+    def test_the_interfaces_settings(self):
+        # M124: REGLAGES.SAV, as kernel/main.c's settings_save writes it ("XOUI", version 1, the
+        # background, the movements): its one sector rewritten, nothing else, then read back.
+        settings = b"XOUI\x01\x03\x00"
+        entry = FatEntry()
+        self.assertEqual(self.lib.xo_app_find(self.fs, 0, b"REGLAGES.SAV", ctypes.byref(entry)), 0)
+        target = self.key.image.cluster_lba(entry.cluster)
+        self.assertEqual(self.lib.xo_save_write(self.fs, 0, b"REGLAGES.SAV", settings, 7,
+                                                ctypes.cast(self.lib.xo_disk_write, ctypes.c_void_p)), OK)
+        self.assertEqual(self.key.written, [(target, save_sector(settings))])
+        changed = [lba for lba in self.key.image.sectors if self.key.image.sectors[lba] != self.before.get(lba, BLANK)]
+        self.assertEqual(changed, [target])
+        out, length = ctypes.create_string_buffer(8), ctypes.c_uint32()
+        self.assertEqual(self.lib.xo_save_read(self.fs, 0, b"REGLAGES.SAV", out, 8, ctypes.byref(length)), OK)
+        self.assertEqual(out.raw[:length.value], settings)
+        # Not on the key: nothing written (main.c then keeps them for the session).
+        self.assertEqual(self.lib.xo_save_write(self.fs, 0, b"REGLAGE2.SAV", settings, 7,
+                                                ctypes.cast(self.lib.xo_disk_write, ctypes.c_void_p)), ABSENT)
+        self.assertEqual(len(self.key.written), 1)
 
     def test_blocks_outside_the_data_area_are_refused(self):
         image = self.key.image
@@ -261,6 +282,20 @@ class SaveOnKeyTests(unittest.TestCase):
         self.key.no_sync = True
         self.assertEqual(self.write(b"record"), OK)
         self.assertEqual(self.key.image.sectors[self.target], save_sector(b"record"))
+
+    def test_sixteen_sectors_by_one_write(self):
+        # V1.5.3: the backup's runs: 1 to 16 sectors by one WRITE (10), then SYNCHRONIZE CACHE; refused beyond.
+        data = (ctypes.c_ubyte * (16 * 512))(*[(i * 7 + 3) & 0xff for i in range(16 * 512)])
+        self.key.written.clear()
+        self.key.write_commands = 0
+        self.assertEqual(self.lib.xo_usb_storage_write_many(self.target, 16, data), 0)
+        self.assertEqual(self.key.write_commands, 1)
+        self.assertEqual([b for b, _ in self.key.written], list(range(self.target, self.target + 16)))
+        for k in range(16):
+            self.assertEqual(self.key.image.sectors[self.target + k], bytes(data)[k * 512:(k + 1) * 512])
+        self.assertNotEqual(self.lib.xo_usb_storage_write_many(self.target, 17, data), 0)
+        self.assertNotEqual(self.lib.xo_usb_storage_write_many(self.target, 0, data), 0)
+        self.assertEqual(self.key.write_commands, 1)
 
     def test_no_key_no_write(self):
         self.sim.devices[OHCI[1]].unplug(1)

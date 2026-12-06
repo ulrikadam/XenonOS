@@ -30,6 +30,8 @@ void xo_sound_pump(void);
  * call that queues one. About a third of a second can wait in the ring. */
 u32 xo_sound_room(void);
 u32 xo_sound_pcm(const u8 *block);
+/* V1.15.0: the bytes queued that the controller has not played yet. */
+u32 xo_sound_unplayed(void);
 
 /* Raw position register, for diagnostics: read descriptor in bits 0-4, last
  * valid descriptor in bits 8-12, bytes left in the current one above. */

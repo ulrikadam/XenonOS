@@ -9,8 +9,10 @@ import ctypes
 import os
 import random
 import struct
+import subprocess
 import unittest
-from native_video import (Command, DELAY_HOOK, NetCommand, READ_HOOK, WRITE_HOOK, load_renderer)
+from native_video import (EXPORTS, ROOT, Command, DELAY_HOOK, NetCommand, READ_HOOK, WRITE_HOOK, find_zig,
+                          load_renderer)
 from usb_sim import SMC, Simulator, swap32
 
 MAC = bytes([0x00, 0x22, 0x48, 0xaa, 0xbb, 0xcc])          # Console (as left by "XeLL" in the simulator).
@@ -271,10 +273,14 @@ class StackTests(unittest.TestCase):
         bootp = body[8:]
         self.assertEqual(struct.unpack(">BBBBIHH", bootp[:12]), (1, 1, 6, 0, 0x12345678, 0, 0x8000))
         self.assertEqual((bootp[12:28], bootp[28:34], bootp[34:236]), (bytes(16), mac, bytes(202)))
-        self.assertEqual(bootp[236:], bytes.fromhex("63825363" "350101" "3703010333" "ff") + bytes(51))
+        self.assertEqual(bootp[236:], bytes.fromhex("63825363" "350101" "370401030633" "ff") + bytes(50))
         length = self.lib.xo_dhcp_build(out, 400, mac, 7, 3, 0xc0a80125, 0xc0a80101)
         self.assertEqual(out.raw[34 + 8 + 236:length],
-                         bytes.fromhex("63825363" "350103" "3204c0a80125" "3604c0a80101" "3703010333" "ff") + bytes(39))
+                         bytes.fromhex("63825363" "350103" "3204c0a80125" "3604c0a80101" "370401030633" "ff") + bytes(38))
+        # M101: asking again for an address held names no server.
+        length = self.lib.xo_dhcp_build(out, 400, mac, 7, 3, 0xc0a80125, 0)
+        self.assertEqual(out.raw[34 + 8 + 236:length],
+                         bytes.fromhex("63825363" "350103" "3204c0a80125" "370401030633" "ff") + bytes(44))
         for capacity, kind in ((341, 1), (400, 2), (400, 5), (400, 0)):     # Too small; not ours to send.
             self.assertEqual(self.lib.xo_dhcp_build(out, capacity, mac, 7, kind, 0, 0), 0)
         self.assertEqual(self.lib.xo_dhcp_build(None, 400, mac, 7, 1, 0, 0), 0)
@@ -282,7 +288,8 @@ class StackTests(unittest.TestCase):
 
     def test_dhcp_answers(self):
         class Lease(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_uint32) for name in ("kind", "address", "server", "mask", "router", "seconds")]
+            _fields_ = [(name, ctypes.c_uint32) for name in ("kind", "address", "server", "mask", "router", "seconds",
+                                                               "dns")]
         mac, xid = bytes.fromhex("0a0b0c0d0e0f"), 0x12345678
 
         def parse(data, for_mac=mac, for_xid=xid):
@@ -292,8 +299,13 @@ class StackTests(unittest.TestCase):
         for kind in (2, 5, 6):
             got, lease = parse(self.dhcp_reply(mac, xid, kind))
             self.assertEqual((got, lease.kind), (kind, kind))
-            self.assertEqual((lease.address, lease.server, lease.mask, lease.router, lease.seconds),
-                             (0xc0a80125, 0xc0a80101, 0xffffff00, 0xc0a80101, 3600))
+            self.assertEqual((lease.address, lease.server, lease.mask, lease.router, lease.seconds, lease.dns),
+                             (0xc0a80125, 0xc0a80101, 0xffffff00, 0xc0a80101, 3600, 0))
+        # M101: the name server, the first of those given (kept for later).
+        names = bytes([53, 1, 5, 54, 4, 192, 168, 1, 1, 6, 8, 192, 168, 1, 254, 9, 9, 9, 9, 255])
+        self.assertEqual(parse(self.dhcp_reply(mac, xid, 5, options=names))[1].dns, 0xc0a801fe)
+        short = bytes([53, 1, 5, 6, 3, 192, 168, 1, 255])
+        self.assertEqual(parse(self.dhcp_reply(mac, xid, 5, options=short))[1].dns, 0)     # Too short: none.
         good = self.dhcp_reply(mac, xid, 2)
         self.assertEqual(parse(self.dhcp_reply(mac, xid, 2, with_checksum=False))[0], 2)    # Checksum is optional.
         self.assertEqual(parse(good + bytes(30))[0], 2)                                     # Padding after it.
@@ -343,7 +355,7 @@ class StackTests(unittest.TestCase):
         self.assertEqual(lines, ["XO 00000 PREMIERE LIGNE", "XO 00001 DEUXIEME", "XO 00002 TROISI?ME",
                                  "XO 00003 DIRECTE"])
         # More lines than the queue holds: the oldest are lost and counted, the order is kept.
-        for i in range(60):
+        for i in range(140):                                          # M120: the queue holds 128 lines.
             self.lib.xo_netlog_line(b"LIGNE %d" % i)
         self.assertEqual(self.lib.xo_netlog_dropped(), 12)
         kept = []
@@ -351,7 +363,7 @@ class StackTests(unittest.TestCase):
             length = self.lib.xo_netlog_take(out, 1600)
             if not length: break
             kept.append(out.raw[51:length].decode())
-        self.assertEqual(kept, ["LIGNE %d" % i for i in range(12, 60)])
+        self.assertEqual(kept, ["LIGNE %d" % i for i in range(12, 140)])
         self.lib.xo_netlog_line(b"x" * 300)                           # Clipped to the line width.
         self.assertEqual(self.lib.xo_netlog_take(out, 1600), 42 + 9 + 99)
         self.lib.xo_netlog_line(b"TROP GRAND POUR CE TAMPON")
@@ -473,6 +485,20 @@ class DriverTests(unittest.TestCase):
             self.assertEqual((self.mac(), self.lib.xo_enet_mac_is_real()), (b"\x02XENOS", 0))
             self.assertEqual(self.mac()[0] & 3, 2)                    # Local, not multicast.
 
+    def test_what_was_found(self):
+        # M115: said in the journal at power-on, never the address itself.
+        ADDRESS, TRANSCEIVER, AT_ONE, LINKED, RESTARTED = 1, 2, 4, 8, 16
+        self.start()
+        self.assertEqual(self.lib.xo_enet_found(), ADDRESS | TRANSCEIVER | AT_ONE | LINKED)
+        self.nic.phy_select = 0
+        self.nic.phy[1] = 0x7809                                      # No cable.
+        self.start()
+        self.assertEqual(self.lib.xo_enet_found(), ADDRESS | TRANSCEIVER | RESTARTED)
+        self.nic.net[0x460], self.nic.net[0x464] = 0, 0                  # No address left.
+        self.nic.phy_select = 0x7c0                                   # No transceiver answers.
+        self.start()
+        self.assertEqual(self.lib.xo_enet_found(), 0)
+
     def test_transceiver_address_and_restart(self):
         self.nic.phy_select = 0                                       # The other console revisions.
         self.start()
@@ -568,6 +594,469 @@ class DriverTests(unittest.TestCase):
         self.assertEqual((ping_reply[23], ping_reply[34], ping_reply[42:54]), (1, 0, b"ping de test"))
         self.assertEqual(log[:6] + log[42:], BROADCAST + b"XO 00000 PONG 12 S".ljust(18, b"\0"))
 
+
+
+# ---- The DHCP client (M101): the cable's lease, and the Wi-Fi's renewals ----
+IDLE, SELECTING, REQUESTING, BOUND, RENEWING, GAVE_UP = range(6)
+DISCOVER, OFFER, REQUEST, ACK, NAK = 1, 2, 3, 5, 6
+BOX_MAC = bytes.fromhex("0a0b0c0d0e0f")                     # The console's, in these tests.
+LAN, ROUTER, NAMES = bytes([192, 168, 1, 37]), bytes([192, 168, 1, 1]), bytes([192, 168, 1, 254])
+LAN_N = int.from_bytes(LAN, "big")
+
+
+class Client(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint32) for name in (
+        "state", "xid", "tries", "sent_at", "refused", "offered", "server", "address", "mask", "router", "dns",
+        "seconds", "bound_at", "noted", "changed")]
+
+
+class Lease(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint32) for name in ("kind", "address", "server", "mask", "router", "seconds", "dns")]
+
+
+def box_answer(xid, kind, address=LAN, seconds=3600, names=NAMES, mac=BOX_MAC, server=ROUTER):
+    """An answer of the home router, built here independently of the kernel."""
+    options = bytes([53, 1, kind, 54, 4]) + server
+    if seconds is not None:
+        options += bytes([51, 4]) + struct.pack(">I", seconds)
+    options += bytes([1, 4, 255, 255, 255, 0, 3, 4]) + server
+    if names:
+        options += bytes([6, len(names)]) + names
+    bootp = struct.pack(">BBBBIHH4s4s4s4s", 2, 1, 6, 0, xid, 0, 0x8000, bytes(4), address, server, bytes(4)) \
+        + mac + bytes(10) + bytes(192) + bytes.fromhex("63825363") + options + b"\xff"
+    body = udp(bootp, port=68, source_port=67, source=server, destination=b"\xff" * 4)
+    return frame(ip(17, body, source=server, destination=b"\xff" * 4), destination=BROADCAST)
+
+
+def asked(data):
+    """What the console sent, read here: (kind, xid, ciaddr, flags, options)."""
+    assert len(data) == 342 and data[:6] == BROADCAST and data[12:14] == b"\x08\x00", "not a broadcast of 342 bytes"
+    assert checksum(data[14:34]) == 0 and data[26:34] == bytes(4) + b"\xff" * 4, "its IP header"
+    assert struct.unpack(">HHH", data[34:40]) == (68, 67, 308), "its ports"
+    assert checksum(bytes(4) + b"\xff" * 4 + struct.pack(">BBH", 0, 17, 308) + data[34:]) == 0, "its UDP checksum"
+    bootp = data[42:]
+    assert bootp[:4] == bytes([1, 1, 6, 0]) and bootp[28:34] == data[6:12], "its BOOTP header"
+    options, at = {}, 240
+    while bootp[at] != 255:
+        if bootp[at] == 0:
+            at += 1
+            continue
+        options[bootp[at]] = bootp[at + 2:at + 2 + bootp[at + 1]]
+        at += 2 + bootp[at + 1]
+    return options[53][0], struct.unpack(">I", bootp[4:8])[0], bootp[12:16], bootp[10:12], options
+
+
+class Driven:
+    """The client, stepped as the main loop does."""
+    def __init__(self, lib, mac=BOX_MAC):
+        self.lib, self.mac, self.c = lib, mac, Client()
+
+    def start(self, xid):
+        self.lib.xo_dhcp_start(ctypes.byref(self.c), xid)
+
+    def step(self, now, data=None, capacity=400):
+        out = ctypes.create_string_buffer(b"\xa5" * (capacity + 2), capacity + 2)
+        length = self.lib.xo_dhcp_step(ctypes.byref(self.c), self.mac, now & 0xffffffff, data,
+                                       len(data) if data else 0, out, capacity)
+        assert out.raw[capacity:] == b"\xa5\xa5" and length <= capacity, "written past the room given"
+        return out.raw[:length]
+
+    def renews_in(self, now):
+        return self.lib.xo_dhcp_renews_in(ctypes.byref(self.c), now & 0xffffffff)
+
+    def take(self, now, xid=0x51ab0001, seconds=3600):
+        """From nothing to a lease: DISCOVER, OFFER, REQUEST, ACK. Returns when it was granted."""
+        self.start(xid)
+        assert asked(self.step(now))[:2] == (DISCOVER, xid), "the first DISCOVER"
+        kind, number, _, _, options = asked(self.step(now + 5, box_answer(xid, OFFER, seconds=seconds)))
+        assert (kind, number, options[50], options[54]) == (REQUEST, xid, LAN, ROUTER), "the REQUEST of the offer"
+        assert self.step(now + 9, box_answer(xid, ACK, seconds=seconds)) == b"", "nothing sent on the ACK"
+        assert (self.c.state, self.c.address, self.c.changed) == (BOUND, LAN_N, 1), "the lease held"
+        self.c.changed = 0
+        return (now + 9) & 0xffffffff
+
+
+def run_dhcp_rules(lib):
+    """Every rule of the client and of the cable's address, in one go (AssertionError: the rule broken)."""
+    d = Driven(lib)
+    d.start(7)
+    asked(d.step(0))
+    d.step(1, box_answer(7, OFFER, address=bytes([8, 8, 8, 8])))
+    assert d.c.state == SELECTING, "an offer of a public address taken"
+    asked(d.step(2, box_answer(7, OFFER)))
+    d.step(3, box_answer(7, ACK, address=bytes([192, 168, 1, 99])))
+    assert (d.c.state, d.c.address) == (REQUESTING, 0), "an answer for another address than the offer taken"
+    d.step(4, box_answer(7, ACK))
+    assert (d.c.state, d.c.dns) == (BOUND, int.from_bytes(NAMES, "big")), "the name server not read"
+    d.c.changed = 0
+    # Half way through: asked again, no server named, every ten seconds.
+    assert d.step(4 + 1799999) == b"", "asked again before half way"
+    kind, xid, ciaddr, flags, options = asked(d.step(4 + 1800000))
+    assert (kind, xid, ciaddr, flags, options[50]) == (REQUEST, 7, bytes(4), b"\x80\x00", LAN), "the renewal's form"
+    assert 54 not in options, "the server named in a renewal"
+    assert d.step(4 + 1809999) == b"", "a renewal asked again too soon"
+    assert d.step(4 + 1810000)[:1], "the renewal not repeated"
+    d.step(4 + 1810001, box_answer(7, ACK, address=bytes([192, 168, 1, 99])))
+    assert (d.c.state, d.c.address) == (RENEWING, LAN_N), "another address taken on a renewal"
+    # Run out: given up, then asked afresh in a new transaction.
+    assert d.step(4 + 3600000) == b"", "something sent as the lease ran out"
+    assert (d.c.state, d.c.address) == (SELECTING, 0), "the lease never runs out"
+    assert d.c.changed == 1, "the lease run out unseen"
+    d.c.changed = 0
+    assert asked(d.step(4 + 3600001))[:2] == (DISCOVER, 8), "the new transaction"
+    # Refusals: a pause each time, four in a row and it gives up.
+    now, xid = 4 + 3600002, 8
+    asked(d.step(now, box_answer(xid, OFFER)))
+    for refusal in range(1, 5):
+        assert d.step(now + 1, box_answer(xid, NAK)) == b"" and d.c.refused == refusal, "a refusal not counted"
+        xid += 1
+        if refusal == 4: break
+        assert d.step(now + 1) == b"" and d.step(now + 2000) == b"", "a refusal answered in a tight loop"
+        assert asked(d.step(now + 2001))[:2] == (DISCOVER, xid), "asked afresh after a refusal"
+        now += 2001
+        asked(d.step(now, box_answer(xid, OFFER)))
+    assert d.c.state == GAVE_UP and d.step(now + 60000) == b"", "refusals never end"
+    # Four tries, two seconds apart, then it gives up.
+    d.start(20)
+    sends = [t for t in range(0, 12001, 500) if d.step(t)]
+    assert sends == [0, 2000, 4000, 6000] and d.c.state == GAVE_UP, "the tries: %r" % sends
+    # Long leases are counted up to 23 days; none given: a day.
+    assert d.renews_in(d.take(0, xid=30, seconds=10 ** 9)) == 1000000000, "the lease counted without a cap"
+    assert d.renews_in(d.take(0, xid=31, seconds=0)) == 43200000, "a lease of no length"
+    # Stopped: the address held is given up, and that is seen.
+    lib.xo_dhcp_stop(ctypes.byref(d.c))
+    assert (d.c.state, d.c.address, d.c.changed) == (IDLE, 0, 1), "the address given up unseen"
+    # The cable's address given by the router: its subnet's broadcast taken, kept after the Wi-Fi's turn.
+    lib.xo_net_configure(MAC)
+    out = ctypes.create_string_buffer(1600)
+    try:
+        lib.xo_net_set_wired(LAN_N, 0xffffff00)
+        subnet = bytes([192, 168, 1, 255])
+        data = frame(ip(17, udp(b"PING", destination=subnet), destination=subnet), destination=BROADCAST)
+        command = NetCommand()
+        lib.xo_net_input(data, len(data), out, 1600, ctypes.byref(command))
+        assert command.length == 4, "the subnet's broadcast not taken"
+        lib.xo_net_answer(bytes([2, 0, 0, 0, 0, 9]), 0xc0a80150, data, len(data), out, 1600)
+        data = arp_request(target=LAN)
+        length = lib.xo_net_input(data, len(data), out, 1600, ctypes.byref(NetCommand()))
+        assert length == 42 and out.raw[28:32] == LAN, "the given address forgotten after the Wi-Fi's turn"
+    finally:
+        lib.xo_net_set_wired(0, 0)
+
+
+# Rules taken out of kernel/net.c one at a time: each must be noticed.
+NET_FAULTS = [
+    ("a public address taken",
+     "        if (c->state == XO_DHCP_SELECTING && kind == XO_DHCP_OFFER && got.server && xo_net_is_local(got.address)) {",
+     "        if (c->state == XO_DHCP_SELECTING && kind == XO_DHCP_OFFER && got.server) {"),
+    ("another address than the offer taken",
+     "            && ((c->state == XO_DHCP_REQUESTING && got.address == c->offered)",
+     "            && ((c->state == XO_DHCP_REQUESTING)"),
+    ("another address taken on a renewal",
+     "                || (c->state == XO_DHCP_RENEWING && got.address == c->address))) {",
+     "                || (c->state == XO_DHCP_RENEWING))) {"),
+    ("the name server not read", "        else if (option == 6u && size >= 4u) out->dns = be32(value);\n", ""),
+    ("renewed at the end, not half way", "        if (now_ms - c->bound_at < whole / 2u) return 0;",
+     "        if (now_ms - c->bound_at < whole) return 0;"),
+    ("the server named in a renewal",
+     "        return xo_dhcp_build(out, capacity, mac, c->xid, XO_DHCP_REQUEST, c->address, 0);",
+     "        return xo_dhcp_build(out, capacity, mac, c->xid, XO_DHCP_REQUEST, c->address, c->server);"),
+    ("the renewal not repeated", "        if (c->tries && now_ms - c->sent_at < XO_DHCP_RENEW_EVERY_MS) return 0;",
+     "        if (c->tries) return 0;"),
+    ("the lease never runs out", "        if (now_ms - c->bound_at >= whole) {        /* Run out without an answer. */",
+     "        if (0) {"),
+    ("a refusal answered in a tight loop", "            c->tries = 1;                           /* Asked afresh after a pause: a router refusing */",
+     "            c->tries = 0;"),
+    ("refusals never end", "            if (++c->refused >= XO_DHCP_TRIES) {", "            if (++c->refused >= 0xffffffffu) {"),
+    ("no end to the tries", "    if (c->tries >= XO_DHCP_TRIES) {", "    if (c->tries >= 0xffffffffu) {"),
+    ("the lease counted without a cap", "    if (seconds > XO_DHCP_LONGEST) seconds = XO_DHCP_LONGEST;\n", ""),
+    ("the address given up unseen", "    if (c->address) c->changed = 1;\n    c->address = c->mask", "    c->address = c->mask"),
+    ("the subnet's broadcast not taken", " || destination == wired_broadcast;", ";"),
+    ("the given address forgotten after the Wi-Fi's turn",
+     "    me_address = mac && address ? address : wired_address;", "    me_address = mac && address ? address : XO_NET_ADDRESS;"),
+]
+NET_EXPORTS = ("xo_net_configure", "xo_net_input", "xo_net_answer", "xo_net_set_wired", "xo_net_wired", "xo_dhcp_start",
+               "xo_dhcp_stop", "xo_dhcp_renew", "xo_dhcp_bound", "xo_dhcp_step", "xo_dhcp_renews_in", "xo_dhcp_build",
+               "xo_dhcp_parse")
+_built = 0
+
+
+def build_net(change=None):
+    """kernel/net.c alone, perhaps with one rule taken out, as a library of its own."""
+    global _built
+    text = (ROOT / "kernel/net.c").read_text(encoding="utf-8")
+    if change:
+        assert text.count(change[0]) == 1, change[0]
+        text = text.replace(*change)
+    _built += 1
+    out = ROOT / "build/host-tests"
+    out.mkdir(parents=True, exist_ok=True)
+    name = "net%d" % _built
+    source, obj, dll = out / (name + ".c"), out / (name + ".obj"), out / (name + ".dll")
+    source.write_text(text, encoding="utf-8", newline="\n")
+    result = subprocess.run([find_zig(), "clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-builtin",
+                             "-fno-stack-protector", "-nostdinc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Wshadow",
+                             "-Werror", "-I", str(ROOT / "include"), "-c", str(source), "-o", str(obj)],
+                            capture_output=True, text=True)
+    assert not result.returncode, result.stderr[-3000:]
+    result = subprocess.run([find_zig(), "lld-link", "/dll", "/noentry", "/nodefaultlib", "/machine:x64",
+                             "/out:" + str(dll), *("/export:" + e for e in NET_EXPORTS), str(obj)],
+                            capture_output=True, text=True)
+    assert not result.returncode, result.stdout[-3000:] + result.stderr[-3000:]
+    lib = ctypes.CDLL(str(dll))
+    for e in NET_EXPORTS:
+        function = getattr(lib, e)
+        function.restype, function.argtypes = EXPORTS[e]
+    return lib
+
+
+def net_scenario(lib):
+    try:
+        run_dhcp_rules(lib)
+    except AssertionError as broken:
+        return str(broken) or "a rule broken"
+    return None
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class DhcpClientTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lib = load_renderer()
+
+    def setUp(self):
+        self.d = Driven(self.lib)
+        self.lib.xo_net_configure(MAC)
+
+    def tearDown(self):
+        self.lib.xo_net_set_wired(0, 0)
+
+    def test_every_rule_holds(self):
+        self.assertIsNone(net_scenario(self.lib))
+
+    def test_a_lease_from_nothing(self):
+        d, c = self.d, self.d.c
+        self.assertEqual((d.step(0), c.state), (b"", IDLE))                 # Never started: nothing.
+        d.start(0x1234)
+        self.assertEqual((c.state, c.xid, c.address), (SELECTING, 0x1234, 0))
+        sent = d.step(100)
+        kind, xid, ciaddr, flags, options = asked(sent)
+        self.assertEqual(sent[6:12], BOX_MAC)
+        self.assertEqual((kind, xid, ciaddr, flags), (DISCOVER, 0x1234, bytes(4), b"\x80\x00"))
+        self.assertEqual(options, {53: bytes([1]), 55: bytes([1, 3, 6, 51])})  # Mask, router, names, lease.
+        for t in (101, 1000, 2099):                                         # Waiting for an offer.
+            self.assertEqual(d.step(t), b"")
+        for wrong in (box_answer(0x1235, OFFER),                            # Another transaction,
+                      box_answer(0x1234, OFFER, mac=bytes(6)),              # another device,
+                      box_answer(0x1234, OFFER, address=bytes([8, 8, 8, 8])),       # a public address,
+                      box_answer(0x1234, ACK), box_answer(0x1234, NAK)):    # not an offer.
+            self.assertEqual(d.step(150, wrong), b"")
+            self.assertEqual((c.state, c.address, c.refused), (SELECTING, 0, 0))
+        kind, xid, ciaddr, flags, options = asked(d.step(200, box_answer(0x1234, OFFER)))
+        self.assertEqual((kind, xid, ciaddr, flags), (REQUEST, 0x1234, bytes(4), b"\x80\x00"))
+        self.assertEqual(options, {53: bytes([3]), 50: LAN, 54: ROUTER, 55: bytes([1, 3, 6, 51])})
+        self.assertEqual((c.state, c.offered, c.server), (REQUESTING, LAN_N, 0xc0a80101))
+        self.assertEqual(d.step(210, box_answer(0x1234, OFFER)), b"")       # A second offer: not taken.
+        self.assertEqual(d.step(220, box_answer(0x1234, ACK, address=bytes([192, 168, 1, 99]))), b"")
+        self.assertEqual(d.step(230, box_answer(0x1234, ACK, address=bytes([10, 0, 0, 1]))), b"")
+        self.assertEqual(c.state, REQUESTING)
+        self.assertEqual(d.step(240, box_answer(0x1234, ACK)), b"")
+        self.assertEqual((c.state, c.address, c.mask, c.router, c.dns, c.seconds),
+                         (BOUND, LAN_N, 0xffffff00, 0xc0a80101, 0xc0a801fe, 3600))
+        self.assertEqual((c.bound_at, c.noted, c.changed, c.tries), (240, 1, 1, 0))
+        self.assertEqual((d.renews_in(240), d.renews_in(1000240), d.renews_in(1800240)), (1800000, 800000, 0))
+        self.assertEqual(d.step(241, box_answer(0x1234, ACK)), b"")         # The same ACK again: nothing new.
+        self.assertEqual(c.bound_at, 240)
+
+    def test_requests_are_tried_four_times(self):
+        d, c = self.d, self.d.c
+        d.start(9)
+        asked(d.step(0))
+        self.assertEqual(asked(d.step(10, box_answer(9, OFFER)))[0], REQUEST)
+        sends = [t for t in range(10, 12011, 1000) if d.step(t)]
+        self.assertEqual(sends, [2010, 4010, 6010])                         # Three more: four in all.
+        self.assertEqual(c.state, GAVE_UP)
+        self.assertEqual(d.step(9000, box_answer(9, ACK)), b"")             # Too late: given up.
+        self.assertEqual((c.state, c.address), (GAVE_UP, 0))
+        self.lib.xo_dhcp_renew(ctypes.byref(c))                             # Y: asked afresh, at once.
+        self.assertEqual((c.state, c.tries), (SELECTING, 0))
+        self.assertEqual(asked(d.step(9001))[:2], (DISCOVER, 9))
+
+    def test_y_asks_again_now(self):
+        d, c = self.d, self.d.c
+        granted = d.take(1000)
+        self.lib.xo_dhcp_renew(ctypes.byref(c))
+        self.assertEqual(c.state, RENEWING)
+        self.assertEqual(d.renews_in(granted + 1), 0)
+        kind, _, ciaddr, _, options = asked(d.step(granted + 1))
+        self.assertEqual((kind, ciaddr, options[50]), (REQUEST, bytes(4), LAN))
+        self.assertNotIn(54, options)
+        self.assertEqual(d.step(granted + 2, box_answer(c.xid, ACK)), b"")
+        self.assertEqual((c.state, c.bound_at, c.changed), (BOUND, granted + 2, 0))     # Same address: no change.
+        self.lib.xo_dhcp_stop(ctypes.byref(c))
+        self.lib.xo_dhcp_renew(ctypes.byref(c))                             # Stopped: Y does nothing.
+        self.assertEqual((c.state, d.step(granted + 3)), (IDLE, b""))
+        self.assertEqual(d.step(granted + 4, box_answer(c.xid, ACK)), b"")  # Nor does an answer.
+        self.assertEqual((c.state, c.address), (IDLE, 0))
+
+    def test_another_address_on_a_renewal_is_a_change(self):
+        d, c = self.d, self.d.c
+        granted = d.take(0)
+        self.lib.xo_dhcp_renew(ctypes.byref(c))
+        asked(d.step(granted + 1))
+        d.step(granted + 2, box_answer(c.xid, NAK))                         # Refused: given up, seen.
+        self.assertEqual((c.state, c.address, c.changed, c.refused), (SELECTING, 0, 1, 1))
+        c.changed = 0
+        asked(d.step(granted + 2002))
+        asked(d.step(granted + 2003, box_answer(c.xid, OFFER, address=bytes([192, 168, 1, 50]))))
+        d.step(granted + 2004, box_answer(c.xid, ACK, address=bytes([192, 168, 1, 50])))
+        self.assertEqual((c.state, c.address, c.changed, c.refused), (BOUND, 0xc0a80132, 1, 0))
+
+    def test_a_lease_given_elsewhere(self):
+        # The Wi-Fi's first lease is obtained while connecting: its time starts at the next step.
+        d, c = self.d, self.d.c
+        lease = Lease(5, LAN_N, 0xc0a80101, 0xffffff00, 0xc0a80101, 100, 0)
+        self.lib.xo_dhcp_bound(ctypes.byref(c), 77, ctypes.byref(lease))
+        self.assertEqual((c.state, c.xid, c.address, c.seconds, c.noted, c.changed), (BOUND, 77, LAN_N, 100, 0, 0))
+        self.assertEqual(d.renews_in(5000), 0)                              # Not counted yet.
+        self.lib.xo_dhcp_renew(ctypes.byref(c))                             # Nor asked again before then.
+        self.assertEqual(c.state, BOUND)
+        self.assertEqual(d.step(5000), b"")
+        self.assertEqual((c.noted, c.bound_at, d.renews_in(5000)), (1, 5000, 50000))
+        self.assertEqual(d.step(54999), b"")
+        self.assertEqual(asked(d.step(55000))[:2], (REQUEST, 77))
+        self.lib.xo_dhcp_bound(None, 1, ctypes.byref(lease))
+        self.lib.xo_dhcp_bound(ctypes.byref(c), 1, None)
+        self.assertEqual(c.xid, 77)
+
+    def test_the_clock_turning_over(self):
+        d, c = self.d, self.d.c
+        granted = d.take(0xffffffff - 1000)                                 # 49.7 days after power-on.
+        self.assertEqual(granted, 0xffffffff - 991)
+        self.assertEqual(d.renews_in(granted + 5000), 1795000)              # Past the turn of the clock.
+        self.assertEqual(d.step(granted + 1799999), b"")
+        self.assertEqual(asked(d.step(granted + 1800000))[0], REQUEST)
+        d.step(granted + 3599999)                                           # Asked again: not run out yet.
+        self.assertEqual((c.state, c.address), (RENEWING, LAN_N))
+        self.assertEqual(d.step(granted + 3600000), b"")
+        self.assertEqual((c.state, c.address), (SELECTING, 0))
+
+    def test_lease_lengths(self):
+        for seconds, half in ((1, 500), (3600, 1800000), (2000000, 1000000000), (2000001, 1000000000),
+                              (0xffffffff, 1000000000), (0, 43200000), (None, 43200000)):
+            with self.subTest(seconds=seconds):
+                granted = self.d.take(70, seconds=seconds)
+                self.assertEqual(self.d.renews_in(granted), half)
+
+    def test_damaged_answers_are_harmless(self):
+        rng = random.Random(101)
+        d, c = self.d, self.d.c
+        for round_ in range(300):
+            xid = 0x7000 + round_
+            d.start(xid)
+            asked(d.step(0))
+            samples = [box_answer(xid, kind) for kind in (OFFER, ACK, NAK)]
+            for t in range(1, 40):
+                data = bytearray(rng.choice(samples))
+                for _ in range(rng.randrange(0, 4)):
+                    data[rng.randrange(len(data))] = rng.randrange(256)
+                d.step(t * 7, bytes(data[:rng.randrange(len(data) + 1)]), capacity=rng.choice((0, 100, 341, 342, 400)))
+                self.assertIn(c.state, (SELECTING, REQUESTING, BOUND, RENEWING, GAVE_UP))
+                self.assertTrue(c.address == 0 or self.lib.xo_net_is_local(c.address), hex(c.address))
+
+    def test_no_room_and_nothing_given(self):
+        d, c = self.d, self.d.c
+        d.start(5)
+        self.assertEqual(d.step(0, capacity=341), b"")                      # No room: nothing written.
+        self.assertEqual(asked(d.step(2000))[0], DISCOVER)
+        out = ctypes.create_string_buffer(400)
+        self.assertEqual(self.lib.xo_dhcp_step(None, BOX_MAC, 0, None, 0, out, 400), 0)
+        self.assertEqual(self.lib.xo_dhcp_step(ctypes.byref(c), None, 4000, None, 0, out, 400), 0)
+        self.assertEqual(self.lib.xo_dhcp_renews_in(None, 0), 0)
+        for name in ("xo_dhcp_stop", "xo_dhcp_renew"):
+            getattr(self.lib, name)(None)
+        self.lib.xo_dhcp_start(None, 1)
+
+    def test_the_cable_address_from_the_router(self):
+        self.lib.xo_net_set_wired(LAN_N, 0xffffff00)
+        self.assertEqual(self.lib.xo_net_wired(), LAN_N)
+        out = ctypes.create_string_buffer(1600)
+
+        def feed(data):
+            command = NetCommand()
+            length = self.lib.xo_net_input(data, len(data), out, 1600, ctypes.byref(command))
+            return out.raw[:length], bytes(command.text[:command.length])
+        reply, _ = feed(arp_request(target=LAN))
+        self.assertEqual(struct.unpack(">HHBBH6s4s6s4s", reply[14:42]), (1, 0x0800, 6, 4, 2, MAC, LAN, PC_MAC, PC))
+        self.assertEqual(feed(arp_request())[0], b"")                       # The fixed address is no longer ours.
+        echo = struct.pack(">BBHHH", 8, 0, 0, 1, 2) + b"bonjour"
+        echo = echo[:2] + struct.pack(">H", checksum(echo)) + echo[4:]
+        reply, _ = feed(frame(ip(1, echo, destination=LAN)))
+        self.assertEqual((reply[26:30], reply[30:34], reply[42:]), (LAN, PC, b"bonjour"))
+        for destination, taken in ((LAN, True), (bytes([192, 168, 1, 255]), True), (b"\xff" * 4, True),
+                                   (bytes([169, 254, 255, 255]), True), (bytes([192, 168, 2, 255]), False), (OWN, False)):
+            data = frame(ip(17, udp(b"PING", destination=destination), destination=destination), destination=BROADCAST)
+            self.assertEqual(feed(data)[1], b"PING" if taken else b"", destination)
+        # The log goes out from it.
+        length = self.lib.xo_net_broadcast(out, 1600, 3600, b"BONJOUR", 7)
+        self.assertEqual((out.raw[26:30], out.raw[30:34]), (LAN, b"\xff" * 4))
+        self.assertEqual(checksum(out.raw[14:34]), 0)
+        self.assertGreater(length, 42)
+        # The Wi-Fi's turn, then the cable's address again.
+        self.lib.xo_net_answer(bytes([2, 0, 0, 0, 0, 9]), 0xc0a80150, arp_request(), 42, out, 1600)
+        self.assertEqual(feed(arp_request(target=LAN))[0][28:32], LAN)
+        # Back to the fixed address: the router's subnet no longer counts.
+        self.lib.xo_net_set_wired(0, 0)
+        self.assertEqual(self.lib.xo_net_wired(), 0xa9fe243c)
+        self.assertEqual(feed(arp_request())[0][28:32], OWN)
+        self.assertEqual(feed(arp_request(target=LAN))[0], b"")
+        data = frame(ip(17, udp(b"PING", destination=bytes([192, 168, 1, 255])), destination=bytes([192, 168, 1, 255])),
+                     destination=BROADCAST)
+        self.assertEqual(feed(data)[1], b"")
+        self.lib.xo_net_set_wired(LAN_N, 0)                                 # No mask: no subnet broadcast.
+        self.assertEqual(feed(data)[1], b"")
+        self.assertEqual(feed(arp_request(target=LAN))[0][28:32], LAN)
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class DhcpFaultTests(unittest.TestCase):
+    def test_the_file_as_it_is_holds_every_rule(self):
+        self.assertIsNone(net_scenario(build_net()))
+
+    def test_each_rule_taken_out_is_noticed(self):
+        for name, *change in NET_FAULTS:
+            with self.subTest(fault=name):
+                self.assertIsNotNone(net_scenario(build_net(change)), name)
+
+
+class NetFormTests(unittest.TestCase):
+    def test_the_cable_asks_the_router_and_keeps_its_fixed_address_meanwhile(self):
+        main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
+        body = main[main.index("static void network(void) {"):]
+        body = body[:body.index("\n}\n")]
+        for line in ("if (link) wired_lease_start();", "else xo_dhcp_stop(&wired_dhcp);", "wired_lease_said();",
+                     "xo_wifi_lease(loop.uptime_ms);",
+                     "if (!wired && !(xo_wifi_online() && xo_wifi_dhcp()->address)) return;"):
+            self.assertEqual(body.count(line), 1, line)
+        self.assertEqual(body.count("xo_dhcp_step(&wired_dhcp, xo_enet_mac(), loop.uptime_ms,"), 2)
+        said = main[main.index("static void wired_lease_said(void) {"):]
+        said = said[:said.index("\n}\n")]
+        self.assertIn("xo_net_set_wired(wired_dhcp.address, wired_dhcp.mask);", said)
+        # Only Y on the network's page asks again; only the cable's link starts and stops its lease.
+        self.assertEqual((main.count("xo_dhcp_renew("), main.count("xo_wifi_renew()")), (1, 1))
+        self.assertEqual((main.count("xo_dhcp_start("), main.count("wired_lease_start();")), (1, 1))
+        page = main[main.index("static void net_page(void) {"):]
+        page = page[:page.index("\n}\n")]
+        self.assertIn("INTERNET : FERME. RIEN NE SORT DE LA MAISON.", page)
+        self.assertIn("X : RELIRE   Y : REDEMANDER LES ADRESSES   B : RETOUR", page)
+
+    def test_the_wifi_log_waits_without_an_address(self):
+        wifi = (ROOT / "kernel/wifiscan.c").read_text(encoding="utf-8")
+        log = wifi[wifi.index("void xo_wifi_log(void) {"):]
+        self.assertIn("if (!link.online || !link.address) return;", log[:log.index("\n}\n")])
+        service = wifi[wifi.index("void xo_wifi_service("):]
+        service = service[:service.index("\n}\n")]
+        self.assertLess(service.index("xo_dhcp_step(&wifi_dhcp"), service.index("if (!link.address) return;"))
 
 if __name__ == "__main__":
     unittest.main()

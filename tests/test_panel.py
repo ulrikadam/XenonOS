@@ -33,7 +33,13 @@ typedef unsigned int u32;
 static struct { u32 uptime_ms, app_stop; } loop;
 static struct { u32 on, app; } ui = {1, 0};
 static struct { u32 stale; } g3d;
-static struct { u32 width, height, bytes; } video = {64, 32, 64 * 32 * 4};
+static struct { u32 width, height, bytes, base; } video = {64, 32, 64 * 32 * 4, 0};
+/* V1.18.0: the panel drawn by the interface (kernel/shell.c), here only counted. */
+#define XO_SHELL_PANEL_CHOICES 6u
+struct xo_shell_panel { u32 icon; char label[48]; char name[64]; const char *choices[6]; u32 icons[6]; u32 count, chosen, danger; };
+struct xo_shell_status { u32 unused; };
+struct xo_canvas { u32 unused; };
+static struct { u32 on, lost; } chip_ui;
 static u32 display = 1, back[64 * 32], aside[64 * 32], drawn, last_choice, presented, script[8][2], script_count, done_at;
 #define XO_BACK_BASE ((u32)back)
 #define XO_ASIDE_BASE ((u32)aside)
@@ -49,14 +55,18 @@ static void publish(void) {}
 static u32 xo_wifi_online(void) { return 0; }
 static u32 xo_smc_sensors(u32 *degrees) { degrees[0] = 50; return 0; }
 static void xo_spread_copy(volatile u32 *to, const u32 *from, u32 words) { for (u32 i = 0; i < words; ++i) to[i] = from[i]; }
-static void xo_launcher_panel(u32 w, u32 h, const char *l1, const char *l2, const char *const *choices, u32 count, u32 choice) {
-    (void)w; (void)h; (void)l1; (void)l2; (void)choices; (void)count;
+static u32 xo_canvas_begin(struct xo_canvas *c, void *v, u32 target) { (void)c; (void)v; (void)target; return 0; }
+static void panel_status(struct xo_shell_status *s) { s->unused = 0; }
+static void xo_dma_sync(const void *at, u32 bytes) { (void)at; (void)bytes; }
+static void xo_shell_panel(struct xo_canvas *c, const struct xo_shell_status *s, const struct xo_shell_panel *p) {
+    (void)c; (void)s;
     ++drawn;
-    last_choice = choice;
+    last_choice = p->chosen;
     back[0] = 0xBADu;                               /* The panel over the picture. */
 }
 static void api_gfx_present(void) { ++presented; }
 static void step(void) { ++loop.uptime_ms; }
+static void serve_media(void) {}                /* V1.17.0: the player's music, not this model's. */
 /* The buttons held at each moment: script[i] = {from this millisecond, these buttons}. */
 static u32 pad_buttons(void) {
     u32 held = 0;
@@ -80,9 +90,13 @@ int main(int argc, char **argv) {
         script[script_count][0] = (u32)strtoul(argv[i], 0, 0);
         script[script_count][1] = (u32)strtoul(argv[i + 1], 0, 0);
     }
-    static const char *const choices[2] = {"Revenir au programme", "Arreter le programme"};
+    struct xo_shell_panel p = {0};
+    p.count = 2;
+    p.choices[0] = "Revenir au programme";
+    p.choices[1] = "Arreter le programme";
+    p.danger = 1;
     back[0] = 0x1234u;                              /* The menu's picture. */
-    u32 chosen = panel("En attente : P.XOA", choices, 2, helper);
+    u32 chosen = panel(&p, helper);
     printf("%u %u %u %u %u", chosen, loop.uptime_ms, drawn, back[0] == 0x1234u, ui.app);
     return 0;
 }
@@ -103,7 +117,7 @@ def build():
                    "static void log_number_in(char *out, u32 room, const char *label, u32 value, const char *tail) {"):
         helpers += function(MAIN, helper) + NL
     source_text = SOURCE.replace("@HELPERS@", helpers).replace(
-        "@FUNCTION@", function(MAIN, "static u32 panel(const char *line1, const char *const *choices, u32 count, u32 helper) {"))
+        "@FUNCTION@", function(MAIN, "static u32 panel(struct xo_shell_panel *p, u32 helper) {"))
     out = ROOT / "build/host-tests"
     out.mkdir(parents=True, exist_ok=True)
     source, program = out / "panel.c", out / "panel.exe"

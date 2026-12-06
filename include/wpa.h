@@ -49,4 +49,30 @@ u32 xo_wpa_input(struct xo_wpa *wpa, const u8 *eapol, u32 bytes, u8 *reply, u32 
 const u8 *xo_wpa_pairwise_key(const struct xo_wpa *wpa);
 void xo_wpa_forget(struct xo_wpa *wpa);
 
+/* ---- M102: the group key renewed while the link stays up ----
+ * The access point changes the key of the frames it sends to everyone
+ * (broadcasts) now and then, and gives it to each station in two messages
+ * signed and wrapped with keys of the four messages. Only those two keys
+ * and the counter are kept for it (secret, like struct xo_wpa: never
+ * printed, logged or copied); the master key and our own temporal key are
+ * not. `key` holds a new group key between NEW and its installation. */
+struct xo_wpa_group {
+    u8 kck[16], kek[16];        /* Confirmation key, encryption key. */
+    u8 replay[8];               /* Counter of the last message accepted. */
+    u8 key[16];
+    u32 key_index, armed;
+};
+enum {
+    XO_WPA_GROUP_IGNORED,       /* Not a group key message for us, or a stale one. */
+    XO_WPA_GROUP_NEW,           /* Proved: the new key is in `key`, `reply` holds the answer. */
+    XO_WPA_GROUP_BAD_PROOF,     /* Without a valid proof: not from the access point we know. */
+    XO_WPA_GROUP_MALFORMED,     /* Proved, but without a key of 16 bytes. */
+    XO_WPA_GROUP_PAIRWISE,      /* The access point starts the four messages again: not handled. */
+};
+/* What a later group key needs, from a handshake that reached FOURTH. */
+void xo_wpa_group_keep(struct xo_wpa_group *group, const struct xo_wpa *wpa);
+/* One EAPOL frame received on the link (from its version byte on). */
+u32 xo_wpa_group_input(struct xo_wpa_group *group, const u8 *eapol, u32 bytes, u8 *reply, u32 *reply_bytes);
+void xo_wpa_group_forget(struct xo_wpa_group *group);
+
 #endif

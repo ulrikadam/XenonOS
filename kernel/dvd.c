@@ -8,7 +8,12 @@
  * without the reset XeLL does.
  *
  * Read only, by construction: the only packets ever sent are INQUIRY (12),
- * REQUEST SENSE (03), READ (28), READ TOC (43) and READ CD (BE). There is no command here that writes a
+ * REQUEST SENSE (03), READ (28), READ TOC (43) and READ CD (BE; since M105
+ * up to XO_DVD_RUN sectors of sound by one, for a track's copy). Since M98
+ * a READ may ask for up to XO_DVD_RUN sectors, as libxenon's does. Since
+ * M99 (the user's decision) one setting, the read speed: SET CD SPEED (BB),
+ * from the measure of the disc only. Since M100 the kernel lives while the
+ * drive makes it wait (`idle`), and B may stop the wait. There is no command here that writes a
  * disc, changes a drive setting or sends the drive a key, and no access to
  * the neighbouring controller of the internal hard disk (0xea001300).
  * Every wait is bounded.
@@ -29,46 +34,88 @@
 #define REQUEST 0x08u
 #define FAILED 0x01u
 
-static struct xo_dvd_report last;
+static struct xo_dvd_report last = {.speed = 0xffffffffu};
+static u32 waits, states, pauses;          /* M99: where reading spends its time. */
+static xo_dvd_idle idle;                    /* M100: the kernel's turn while it waits; 0: none. */
+static u32 halted;                          /* M100: B asked to stop the call under way. */
+static u32 changes;                         /* M100: "the disc changed", seen. */
+static u32 packets;                         /* M128: packets the drive took, since power-on. */
+
+/* What a wait that came to nothing means: the time ran out, or B (M100). */
+static u32 failed(void) { return halted ? XO_DVD_STOPPED : XO_DVD_TIMEOUT; }
+
+/* A pause while a disc spins up, between two commands (M100): the kernel
+ * lives meanwhile; 1 when B asked to stop (or had, during the command). */
+static u32 rest(u32 ms) {
+    if (halted) return 1;
+    for (u32 t = 0; t < ms; t += 20u) {
+        xo_delay_ms(20);
+        if (idle && idle()) {
+            halted = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
 
 /* Waits until (status & mask) == value. Polls quickly first, then once a
  * millisecond. Returns 0 on success, 1 when the time is up. */
 static u32 wait(u32 mask, u32 value, u32 limit_ms) {
-    for (u32 spins = 0; spins < 2000u; ++spins)
+    ++waits;
+    for (u32 spins = 0; spins < 2000u; ++spins) {
+        ++states;
         if ((xo_mmio_read8(STATUS) & mask) == value) return 0;
+    }
     for (u32 ms = 0; ms < limit_ms; ++ms) {
         xo_delay_ms(1);
+        ++pauses;
+        ++states;
         if ((xo_mmio_read8(STATUS) & mask) == value) return 0;
+        /* The kernel lives meanwhile (M100). B is obeyed once the command
+         * under way is over: one left half done would keep its data waiting,
+         * and the drive would not take the next. */
+        if (idle && ms % 20u == 19u && idle()) halted = 1;
     }
     last.status = xo_mmio_read8(STATUS);
     return 1;
 }
 
+void xo_dvd_on_idle(xo_dvd_idle hook) { idle = hook; }
+
+u32 xo_dvd_changes(void) { return changes; }
+
 /* Sends one 12-byte packet. Returns 0 when the drive took it. */
 static u32 packet(const u8 command[12]) {
-    if (wait(BUSY, 0, 1000)) return XO_DVD_TIMEOUT;
+    if (wait(BUSY, 0, 1000)) return failed();
     xo_mmio_write8(DEVICE, 0);
     xo_mmio_write8(FEATURES, 0);            /* Data by the register, not by DMA. */
     xo_mmio_write8(COUNT, 0);
     xo_mmio_write8(HIGH, 0xff);
     xo_mmio_write8(MIDDLE, 0xff);
     xo_mmio_write8(COMMAND, 0xa0);          /* PACKET */
-    if (wait(BUSY | READY, READY, 1000)) return XO_DVD_TIMEOUT;
-    if (wait(BUSY | REQUEST, REQUEST, 1000)) return XO_DVD_TIMEOUT;
+    if (wait(BUSY | READY, READY, 1000)) return failed();
+    if (wait(BUSY | REQUEST, REQUEST, 1000)) return failed();
     for (u32 i = 0; i < 12u; i += 4u)
         xo_mmio_write32be(DATA, ((u32)command[i] << 24) | ((u32)command[i + 1u] << 16)
                                 | ((u32)command[i + 2u] << 8) | command[i + 3u]);
+    ++packets;
     return XO_DVD_OK;
 }
 
+u32 xo_dvd_packets(void) { return packets; }
+
+/* M128: the state register read once, as every wait reads it (reading it
+ * is what acknowledges an ATA device's request). */
+u32 xo_dvd_status(void) { return xo_mmio_read8(STATUS); }
+
 /* Takes the answer to a packet: `bytes` is a multiple of 4. */
 static u32 answer(u8 *out, u32 bytes, u32 limit_ms) {
-    if (wait(BUSY | READY, READY, limit_ms)) return XO_DVD_TIMEOUT;
+    if (wait(BUSY | READY, READY, limit_ms)) return failed();
     if (xo_mmio_read8(STATUS) & FAILED) {
         last.error = xo_mmio_read8(ERROR);
         return XO_DVD_REFUSED;
     }
-    if (wait(BUSY | REQUEST, REQUEST, limit_ms)) return XO_DVD_TIMEOUT;
+    if (wait(BUSY | REQUEST, REQUEST, limit_ms)) return failed();
     for (u32 i = 0; i < bytes; i += 4u) {
         u32 word = xo_mmio_read32be(DATA);
         out[i] = (u8)(word >> 24);
@@ -116,6 +163,12 @@ static u32 sense(void) {
     return ((u32)(data[2] & 15u) << 16) | ((u32)data[12] << 8) | data[13];
 }
 
+void xo_dvd_waits(u32 out[3]) {
+    out[0] = waits;
+    out[1] = states;
+    out[2] = pauses;
+}
+
 u32 xo_dvd_probe(void) {
     /* The last byte is the one libxenon sends. Observed on a Trinity: with
      * a zero there, the console's drive refuses the question (status 0x51,
@@ -123,12 +176,15 @@ u32 xo_dvd_probe(void) {
     static const u8 command[12] = {0x12, 0, 0, 0, 36, 0xc0};
     u8 data[36];
     for (u32 i = 0; i < sizeof(last); ++i) ((u8 *)&last)[i] = 0;
+    last.speed = 0xffffffffu;               /* Not asked since this probe (M99). */
+    halted = 0;
     last.status = xo_mmio_read8(STATUS);
     /* Nothing on the bus reads as all ones. */
     if (last.status == 0xffu) return last.outcome = XO_DVD_ABSENT;
     last.present = 1;
     u32 code = packet(command);
     if (!code) code = answer(data, sizeof(data), 1000);
+    if (code == XO_DVD_STOPPED) return last.outcome = code;    /* B (M100): nothing learnt. */
     if (code == XO_DVD_TIMEOUT) {
         last.present = 0;
         return last.outcome = code;
@@ -154,25 +210,105 @@ u32 xo_dvd_read(u32 sector, u8 *out) {
     u8 command[12] = {0x28, 0, (u8)(sector >> 24), (u8)(sector >> 16), (u8)(sector >> 8), (u8)sector,
                       0, 0, 1, 0, 0, 0};
     if (!out) return XO_DVD_REFUSED;
+    halted = 0;
     if (!last.present && xo_dvd_probe()) return last.outcome;
     /* A disc just closed in needs a few seconds: the drive says "becoming
      * ready" or "the disc changed", and the read is asked again. */
     for (u32 attempt = 0; attempt < 20u; ++attempt) {
         u32 code = packet(command);
-        if (!code) code = answer(out, XO_DVD_SECTOR_BYTES, 5000);
+        if (!code) {
+            last.commands++;
+            code = answer(out, XO_DVD_SECTOR_BYTES, 5000);
+        }
         if (!code) {
             last.reads++;
-            return last.outcome = XO_DVD_OK;
+            return last.outcome = halted ? XO_DVD_STOPPED : XO_DVD_OK;    /* Read; B stops what comes next. */
         }
-        if (code == XO_DVD_TIMEOUT) return last.outcome = code;
+        if (code == XO_DVD_TIMEOUT || code == XO_DVD_STOPPED) return last.outcome = code;
         last.sense = sense();
         u32 key = last.sense >> 16, reason = (last.sense >> 8) & 0xffu;
+        if (key == 6u) ++changes;                   /* The disc changed (M100). */
         if (key == 2u && reason == 0x3au) return last.outcome = XO_DVD_NO_DISC;
         if (!((key == 2u && reason == 0x04u) || key == 6u)) return last.outcome = XO_DVD_REFUSED;
         last.retries++;
-        xo_delay_ms(500);
+        if (rest(500)) return last.outcome = XO_DVD_STOPPED;
     }
     return last.outcome = XO_DVD_NOT_READY;
+}
+
+/* One sector of a run (M98): the drive no longer busy, no failure, then
+ * the sector offered, as libxenon's xenon_ata_pio_read takes each one. */
+static u32 take(u8 *out, u32 limit_ms) {
+    if (wait(BUSY, 0, limit_ms)) return failed();
+    if (xo_mmio_read8(STATUS) & FAILED) {                     /* Failed between two sectors. */
+        last.error = xo_mmio_read8(ERROR);
+        return XO_DVD_REFUSED;
+    }
+    if (wait(BUSY | REQUEST, REQUEST, limit_ms)) return failed();
+    for (u32 i = 0; i < XO_DVD_SECTOR_BYTES; i += 4u) {
+        u32 word = xo_mmio_read32be(DATA);
+        out[i] = (u8)(word >> 24);
+        out[i + 1u] = (u8)(word >> 16);
+        out[i + 2u] = (u8)(word >> 8);
+        out[i + 3u] = (u8)word;
+    }
+    return XO_DVD_OK;
+}
+
+u32 xo_dvd_read_many(u32 sector, u32 count, u8 *out) {
+    /* The same READ, its count above one: libxenon's xenon_atapi_read_sectors. */
+    u8 command[12] = {0x28, 0, (u8)(sector >> 24), (u8)(sector >> 16), (u8)(sector >> 8), (u8)sector,
+                      0, (u8)(count >> 8), (u8)count, 0, 0, 0};
+    if (!out || !count || count > XO_DVD_RUN) return last.outcome = XO_DVD_REFUSED;    /* Nothing sent. */
+    halted = 0;
+    if (!last.present && xo_dvd_probe()) return last.outcome;
+    for (u32 attempt = 0; attempt < 20u; ++attempt) {
+        u32 code = packet(command);
+        if (!code) {
+            last.commands++;
+            if (wait(BUSY | READY, READY, 5000)) code = failed();     /* As libxenon, after the packet. */
+        }
+        for (u32 s = 0; !code && s < count; ++s) code = take(out + s * XO_DVD_SECTOR_BYTES, 5000);
+        if (!code && (xo_mmio_read8(STATUS) & FAILED)) {
+            last.error = xo_mmio_read8(ERROR);
+            code = XO_DVD_REFUSED;
+        }
+        if (!code) {
+            last.reads += count;
+            return last.outcome = halted ? XO_DVD_STOPPED : XO_DVD_OK;
+        }
+        if (code == XO_DVD_TIMEOUT || code == XO_DVD_STOPPED) return last.outcome = code;
+        last.sense = sense();
+        u32 key = last.sense >> 16, reason = (last.sense >> 8) & 0xffu;
+        if (key == 6u) ++changes;
+        if (key == 2u && reason == 0x3au) return last.outcome = XO_DVD_NO_DISC;
+        if (!((key == 2u && reason == 0x04u) || key == 6u)) return last.outcome = XO_DVD_REFUSED;
+        last.retries++;
+        if (rest(500)) return last.outcome = XO_DVD_STOPPED;
+    }
+    return last.outcome = XO_DVD_NOT_READY;
+}
+
+/* The read speed (M99, the user's decision, 4 December 2026): SET CD SPEED,
+ * read speed 0xFFFF, "as fast as the drive allows"; the write speed at
+ * 0xFFFF as the standard asks of a drive that does not write; rotation left
+ * as it is. No data either way. The drive forgets it when the console is
+ * switched off. Neither libxenon nor XeLL sends it: the packet is the
+ * public standard's (MMC). */
+u32 xo_dvd_set_speed(void) {
+    static const u8 command[12] = {0xbb, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0};
+    halted = 0;
+    if (!last.present && xo_dvd_probe()) return last.outcome;
+    u32 code = packet(command);
+    /* Done: neither busy nor asking for data. */
+    if (!code && wait(BUSY | READY | REQUEST, READY, 5000)) code = failed();
+    if (!code && (xo_mmio_read8(STATUS) & FAILED)) {
+        last.error = xo_mmio_read8(ERROR);
+        code = XO_DVD_REFUSED;
+    }
+    last.speed_sense = code == XO_DVD_REFUSED ? sense() : 0;
+    last.speed = code;
+    return last.outcome = code;
 }
 
 u32 xo_dvd_toc(struct xo_dvd_toc *out) {
@@ -181,6 +317,7 @@ u32 xo_dvd_toc(struct xo_dvd_toc *out) {
     static u8 data[804];                    /* 4 + 100 entries of 8 bytes. */
     if (!out) return XO_DVD_REFUSED;
     out->tracks = 0;
+    halted = 0;
     if (!last.present && xo_dvd_probe()) return last.outcome;
     for (u32 attempt = 0; attempt < 20u; ++attempt) {
         u32 code = packet(command);
@@ -197,7 +334,8 @@ u32 xo_dvd_toc(struct xo_dvd_toc *out) {
                           | ((u32)data[at + 6u] << 8) | data[at + 7u];
                 if (out->tracks && start < out->start[out->tracks - 1u]) break;     /* Not in order: damaged. */
                 out->start[out->tracks] = start;
-                if (data[at + 2u] == 0xaau) return last.outcome = out->tracks ? XO_DVD_OK : XO_DVD_REFUSED;
+                if (data[at + 2u] == 0xaau)
+                    return last.outcome = !out->tracks ? XO_DVD_REFUSED : halted ? XO_DVD_STOPPED : XO_DVD_OK;
                 if (out->tracks >= XO_DVD_TRACKS) break;                            /* More than a CD can hold. */
                 out->data[out->tracks] = (data[at + 1u] & 0x04u) != 0;
                 out->tracks++;
@@ -207,25 +345,105 @@ u32 xo_dvd_toc(struct xo_dvd_toc *out) {
         }
         last.sense = sense();
         u32 key = last.sense >> 16, reason = (last.sense >> 8) & 0xffu;
+        if (key == 6u) ++changes;
         if (key == 2u && reason == 0x3au) return last.outcome = XO_DVD_NO_DISC;
         if (!((key == 2u && reason == 0x04u) || key == 6u)) return last.outcome = XO_DVD_REFUSED;
         last.retries++;
-        xo_delay_ms(500);
+        if (rest(500)) return last.outcome = XO_DVD_STOPPED;
     }
     return last.outcome = XO_DVD_NOT_READY;
 }
 
 u32 xo_dvd_read_audio(u32 sector, u8 *out) {
     /* Any kind of sector, user data only: on an audio CD, 2352 bytes of sound. */
+    halted = 0;
     u8 command[12] = {0xbe, 0, (u8)(sector >> 24), (u8)(sector >> 16), (u8)(sector >> 8), (u8)sector,
                       0, 0, 1, 0x10, 0, 0};
     if (!out) return XO_DVD_REFUSED;
     if (!last.present && xo_dvd_probe()) return last.outcome;
     u32 code = packet(command);
-    if (!code) code = answer(out, XO_DVD_AUDIO_BYTES, 5000);
+    if (!code) {
+        last.commands++;
+        code = answer(out, XO_DVD_AUDIO_BYTES, 5000);
+    }
     if (code == XO_DVD_REFUSED) last.sense = sense();
     if (!code) last.reads++;
+    if (!code && halted) code = XO_DVD_STOPPED;  /* Read; B stops the playing (M100). */
     return last.outcome = code;
+}
+
+/* M105: `bytes` taken in the blocks the drive offers, each as long as it
+ * says. A block that is not a multiple of 4, or longer than what is left,
+ * is taken all the same and dropped: the drive is never left with data
+ * waiting, and the read is refused. */
+static u32 blocks(u8 *out, u32 bytes, u32 limit_ms) {
+    for (u32 got = 0; got < bytes;) {
+        if (wait(BUSY, 0, limit_ms)) return failed();
+        if (xo_mmio_read8(STATUS) & FAILED) {                     /* Failed between two blocks. */
+            last.error = xo_mmio_read8(ERROR);
+            return XO_DVD_REFUSED;
+        }
+        if (wait(BUSY | REQUEST, REQUEST, limit_ms)) return failed();
+        u32 offered = xo_mmio_read8(MIDDLE) | (xo_mmio_read8(HIGH) << 8);
+        if (!offered) offered = bytes - got;                       /* Not said: what is left. */
+        if ((offered & 3u) || offered > bytes - got) {
+            for (u32 i = 0; i < offered; i += 4u) (void)xo_mmio_read32be(DATA);
+            return XO_DVD_REFUSED;
+        }
+        for (u32 i = 0; i < offered; i += 4u) {
+            u32 word = xo_mmio_read32be(DATA);
+            out[got + i] = (u8)(word >> 24);
+            out[got + i + 1u] = (u8)(word >> 16);
+            out[got + i + 2u] = (u8)(word >> 8);
+            out[got + i + 3u] = (u8)word;
+        }
+        got += offered;
+    }
+    return XO_DVD_OK;
+}
+
+/* M105: why a READ CD of several sectors was refused, judged as a READ's:
+ * 0 to send it again (the disc spins up; or it changed, and that is
+ * counted), else the outcome. */
+static u32 judged(void) {
+    last.sense = sense();
+    u32 k = last.sense >> 16, why = (last.sense >> 8) & 0xffu;
+    if (k == 6u) {
+        ++changes;
+        return 0;
+    }
+    if (k == 2u && why == 0x3au) return XO_DVD_NO_DISC;
+    return (k == 2u && why == 0x04u) ? 0 : XO_DVD_REFUSED;
+}
+
+u32 xo_dvd_read_audio_many(u32 sector, u32 count, u8 *out) {
+    /* xo_dvd_read_audio's READ CD, its count above one (M105). */
+    u8 command[12] = {0xbe, 0, (u8)(sector >> 24), (u8)(sector >> 16), (u8)(sector >> 8), (u8)sector,
+                      0, 0, (u8)count, 0x10, 0, 0};
+    if (!out || count < 1u || count > XO_DVD_RUN) return last.outcome = XO_DVD_REFUSED;     /* Nothing sent. */
+    halted = 0;
+    if (!last.present && xo_dvd_probe()) return last.outcome;
+    for (u32 round = 0; round < 20u; ++round) {
+        u32 code = packet(command);
+        if (code == XO_DVD_OK) {
+            last.commands++;
+            if (wait(BUSY | READY, READY, 5000)) code = failed();
+        }
+        if (code == XO_DVD_OK) code = blocks(out, count * XO_DVD_AUDIO_BYTES, 5000);
+        if (code == XO_DVD_OK && (xo_mmio_read8(STATUS) & FAILED)) {
+            last.error = xo_mmio_read8(ERROR);
+            code = XO_DVD_REFUSED;
+        }
+        if (code == XO_DVD_OK) {
+            last.reads += count;
+            return last.outcome = halted ? XO_DVD_STOPPED : XO_DVD_OK;
+        }
+        if (code == XO_DVD_TIMEOUT || code == XO_DVD_STOPPED) return last.outcome = code;
+        if ((code = judged()) != 0) return last.outcome = code;
+        last.retries++;
+        if (rest(500)) return last.outcome = XO_DVD_STOPPED;
+    }
+    return last.outcome = XO_DVD_NOT_READY;
 }
 
 const struct xo_dvd_report *xo_dvd_report(void) { return &last; }

@@ -7,7 +7,9 @@ of the USB key into the folder of its kind (M92, step 4b), by pieces, B to
 stop and everything given back (CopyTests: a simulated key and disk); since
 M97, another folder of XENONOS chosen with X before the copy, and START
 inside XENONOS to delete a file or an empty folder, or to move a file to
-another folder of XENONOS (ChangeTests).
+another folder of XENONOS (ChangeTests); since M109, to rename a file or a
+folder, its new name typed on the keyboard of the screen; since M110, to
+delete a folder and everything in it, counted and checked first.
 
 DriverTests runs kernel/hdd.c alone on Windows x64 against the simulated
 disk of tests/hdd_sim.py: the gate, the bounds of the data partition, the
@@ -28,15 +30,17 @@ from pathlib import Path
 
 from fat_image import FatImage
 from hdd_sim import DATA_SECTOR, SECTOR, FatxImage, HardDisk
+from native_video import menu_goto, screen_text  # M124: the main menu in sections.
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, FatEntry, MenuInfo, PadState,
                           find_zig, load_renderer, screen_text, snapshot)
-from test_fatx_write import (STAMP, TREE, chain, changes, entry_raw, full_root, only_bytes, only_ours, table_unchanged,
-                             table_value)
+from test_fatx_write import (STAMP, TREE, chain, changes, entry_raw, full_root, only_bytes, only_ours, set_table,
+                             table_unchanged, table_value)
 from usb_sim import OHCI, Simulator, UsbKey
 
 ROOT = Path(__file__).resolve().parents[1]
 HDD_OK, ABSENT, TIMEOUT, REFUSED, UNSUPPORTED = range(5)
-OK, FOLDER_FULL, WRITE_ERROR = 0, 11, 2
+OK, FOLDER_FULL, WRITE_ERROR, STOPPED = 0, 11, 2, 23
+TICK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32)
 UP, DOWN, START, A, B, X, Y = 0x0001, 0x0002, 0x0010, 0x1000, 0x2000, 0x4000, 0x8000
 BOTH_KEYS = "A : OUVRIR  X : CREER LES DOSSIERS  Y : BONJOUR.TXT  B : RETOUR"
 FOLDER_KEYS = "A : OUVRIR     X : CREER LES DOSSIERS     B : RETOUR"
@@ -52,6 +56,13 @@ def action_number(name):
     text = (ROOT / "include/menu.h").read_text(encoding="utf-8")
     start = text.index("XO_ACTION_NONE")
     names = re.findall(r"XO_ACTION_[A-Z0-9_]+", text[start:text.index("};", start)])
+    return names.index(name)
+
+
+def screen_number(name):
+    text = (ROOT / "include/menu.h").read_text(encoding="utf-8")
+    start = text.index("XO_MENU_MAIN")
+    names = re.findall(r"XO_MENU_[A-Z0-9_]+", text[start:text.index("};", start)])
     return names.index(name)
 
 
@@ -388,9 +399,8 @@ class FlowTests(unittest.TestCase):
     def open_hard(self):
         info = MenuInfo(0, 0x1000, 0, self.config)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(5):
-            self.press(DOWN)
-        self.assertEqual(self.lines()[6], "> FICHIERS DU DISQUE DUR")
+        menu_goto(self.press, self.lines, "FICHIERS DU DISQUE DUR")
+        self.assertIn("> FICHIERS DU DISQUE DUR", self.lines())
         self.press(A)
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
 
@@ -623,6 +633,39 @@ class FlowTests(unittest.TestCase):
         self.assertIn("  (DOSSIER VIDE)", self.lines())
         self.assertEqual(self.lines()[-1], "A : OUVRIR     B : RETOUR")
 
+    def test_multimedia_opens_xenonos_folders(self):
+        # M125: Multimédia's Images, Musique and Vidéos open the browser in XENONOS's folder (any case);
+        # B there goes straight back to the section; a folder not there yet says so. Read only.
+        tree = dict(TREE)
+        tree["XENONOS"] = {"IMAGES": {"MIRE.PNG": b"\x89PNG", "vacances": {"a.txt": b"a"}}, "musique": {"a.wav": b"RIFF"}}
+        image = FatxImage(tree)
+        disk = self.disk(image)
+        before = dict(image.data)
+        info = MenuInfo(0, 0x1000, 0, self.config)
+        self.lib.xo_menu_start(ctypes.byref(info))
+        menu_goto(self.press, self.lines, "IMAGES DU DISQUE DUR")
+        self.press(A)
+        self.assertEqual(self.lib.xo_menu_screen(), FILES)
+        self.assertEqual(self.lines()[1], "DOSSIER : IMAGES")
+        self.assertEqual(sorted(self.rows()), ["MIRE.PNG", "vacances"])
+        self.enter("vacances")                                      # Below it, B goes up first.
+        self.press(B)
+        self.assertEqual(self.lines()[1], "DOSSIER : IMAGES")
+        self.press(B)
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_section(), self.lib.xo_menu_selection()), (0, 2, 0))
+        menu_goto(self.press, self.lines, "MUSIQUE DU DISQUE DUR")
+        self.press(A)
+        self.assertEqual(self.lines()[1], "DOSSIER : musique")
+        self.press(B)
+        menu_goto(self.press, self.lines, "VIDEOS DU DISQUE DUR")
+        self.press(A)
+        self.assertEqual(self.lines()[0], "DOSSIER INTROUVABLE")
+        self.assertIn("LE DOSSIER XENONOS/VIDEOS N'EXISTE PAS ENCORE SUR LE DISQUE DUR.", self.lines())
+        self.assertEqual(self.press(Y), 0)                          # Nothing to write from there.
+        self.press(B)
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (0, 2))
+        self.assertEqual((changes(before, image.data), disk.write_sectors, disk.data_writes), ([], [], 0))
+
     def test_those_already_there_are_left_alone(self):
         tree = dict(TREE)
         tree["XENONOS"] = {"musique": {"a.wav": b"RIFF"}, "TEXTES": {}, "IMAGES": b"un fichier"}
@@ -720,8 +763,7 @@ class CopyTests(unittest.TestCase):
         self.lib.xo_usb_poll()
         info = MenuInfo(0, 0x1000, 0, self.config)
         self.lib.xo_menu_start(ctypes.byref(info))
-        for _ in range(3):
-            self.press(DOWN)
+        menu_goto(self.press, self.lines, "FICHIERS DE LA CLE USB")
         self.press(A)
         self.assertEqual(self.lines()[0], "FICHIERS DE LA CLE USB")
         self.before = dict(self.image.data)
@@ -997,7 +1039,11 @@ SONG = bytes((i * 11 + i // 999) & 255 for i in range(3 * 16384 + 77))
 CHANGE_TREE = dict(TREE)
 CHANGE_TREE["XENONOS"] = {"IMAGES": {}, "MUSIQUE": {"vieux.txt": b"une note"}, "VIDEOS": {}, "TEXTES": {},
                           "CHANSON.M4A": SONG, "VIDE": {}, "BONJOUR.TXT": b"Bonjour"}
-MENU_LINE = "START : EFFACER OU DEPLACER"
+MENU_LINE = "START : EFFACER, DEPLACER OU RENOMMER"     # M109.
+ALBUM_TREE = dict(CHANGE_TREE)
+ALBUM_TREE["XENONOS"] = dict(CHANGE_TREE["XENONOS"])
+ALBUM_TREE["XENONOS"]["ALBUM"] = {"a.txt": b"une note", "SOUS": {"b.bin": SONG, "PLUS": {"c.txt": b"c" * 700}},
+                                  "VIDE": {}}
 
 
 @unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
@@ -1013,6 +1059,9 @@ class ChangeTests(unittest.TestCase):
         cls.lib = load_renderer()
         cls.delete_action = action_number("XO_ACTION_HDD_DELETE")
         cls.move_action = action_number("XO_ACTION_HDD_MOVE")
+        cls.rename_action = action_number("XO_ACTION_HDD_RENAME")       # M109.
+        cls.rename_screen = screen_number("XO_MENU_RENAME")
+        cls.delete_all_action = action_number("XO_ACTION_HDD_DELETE_ALL")   # M110.
 
     def start(self, tree=CHANGE_TREE):
         self.image = FatxImage(tree)
@@ -1063,7 +1112,7 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(self.lines()[1], "DOSSIER : Content")
         self.press(B)
         self.enter("XENONOS")
-        self.assertEqual(self.lines()[-2:], [MENU_LINE, "A : OUVRIR     B : RETOUR"])
+        self.assertEqual(self.lines()[-3:], [MENU_LINE, "BACK : NOUVEAU DOSSIER ICI", "A : OUVRIR     B : RETOUR"])
         self.enter("VIDE")                                              # Nothing under the cursor.
         self.assertNotIn(MENU_LINE, self.lines())
         self.assertEqual(self.press(START), 0)
@@ -1073,7 +1122,8 @@ class ChangeTests(unittest.TestCase):
 
     def test_b_cancels_at_each_step(self):
         self.start()
-        for steps in ((START, B), (START, A, B), (START, DOWN, A, B), (START, DOWN, A, DOWN, A, B)):
+        for steps in ((START, B), (START, A, B), (START, DOWN, A, B), (START, DOWN, A, DOWN, A, B),
+                      (START, DOWN, DOWN, A, B), (START, UP, A, START, B)):     # M109: the keyboard, the same name.
             self.select("CHANSON.M4A")
             for button in steps:
                 self.assertEqual(self.press(button), 0, steps)
@@ -1122,11 +1172,13 @@ class ChangeTests(unittest.TestCase):
         self.assertIn("QUE FAIRE DE CE DOSSIER ?", self.lines())
         self.assertNotIn("  DEPLACER VERS...", self.lines())          # Folders do not move.
         self.press(DOWN)
+        self.assertIn("> RENOMMER", self.lines())                     # M109.
+        self.press(DOWN)
         self.assertIn("> EFFACER", self.lines())
-        self.assertEqual(self.press(A), 0)
-        self.assertIn("CE DOSSIER N'EST PAS VIDE : EFFACE D'ABORD CE QU'IL CONTIENT.", self.lines())
-        self.assertEqual(self.lines()[-1], "B : RETOUR")
-        self.assertEqual(self.press(A), 0)
+        self.assertEqual(self.press(A), 0)                               # M110: it and what it holds, counted.
+        self.assertIn("XENONOS VA EFFACER CE DOSSIER ET TOUT CE QU'IL CONTIENT :", self.lines())
+        self.assertIn("DEDANS : 1 FICHIER, 0 DOSSIER, 1 KO", self.lines())
+        self.assertEqual(self.lines()[-1], "A : TOUT EFFACER     B : ANNULER")
         self.press(B)
         self.nothing_written()
         self.select("VIDE")
@@ -1224,6 +1276,268 @@ class ChangeTests(unittest.TestCase):
         self.lib.xo_files_after_move(102, 0)                           # What kernel/main.c shows then.
         self.assertIn("UN PROGRAMME EST OUVERT : RIEN N'A ETE FAIT (CODE 102).", self.lines())
 
+    # ---- a folder and everything in it (M110)
+    def delete_all(self, stop_at=None):
+        """What kernel/main.c does for the action (hdd_delete_all); B once `stop_at` entries are deleted."""
+        ticks = []
+
+        def tick(done, total):
+            ticks.append((done, total))
+            return 1 if stop_at is not None and done >= stop_at else 0
+        hook, written, deleted = TICK(tick), ctypes.c_uint32(), ctypes.c_uint32()
+        path, total = self.lib.xo_files_target(), self.lib.xo_files_erase_total()
+        code = self.lib.xo_disk_delete_tree(path, ctypes.cast(hook, ctypes.c_void_p), ctypes.byref(deleted),
+                                            ctypes.byref(written))
+        self.lib.xo_files_after_delete_all(code, written.value, deleted.value)
+        return code, deleted.value, written.value, total, path.decode("latin-1"), ticks
+
+    def names_in(self, cluster):
+        names = []
+        for s in range(self.image.per_cluster):
+            raw = self.image.data.get(self.image.cluster_sector(cluster) + s, bytes(SECTOR))
+            for at in range(0, SECTOR, 64):
+                if raw[at] in (0, 0xff):
+                    return names
+                if raw[at] != 0xe5:
+                    names.append(raw[at + 2:at + 2 + raw[at]].decode("ascii"))
+        return names
+
+    def tree_of(self, path):
+        """The entries (slots) and the clusters of a folder and everything in it."""
+        slots, clusters, todo = set(), [], [path]
+        while todo:
+            p = todo.pop()
+            parent, name = p.rsplit("/", 1)
+            slot = self.image.find(self.folder_cluster(parent), name)
+            raw = entry_raw(self.image, slot)
+            first = int.from_bytes(raw[0x2c:0x30], "big")
+            slots.add(slot)
+            clusters += chain(self.image, first) if first else []
+            if raw[1] & 0x10:
+                todo += [p + "/" + n for n in self.names_in(first)]
+        return slots, clusters
+
+    def ask_delete_all(self):
+        self.select("ALBUM")
+        self.press(START)
+        self.assertIn("> EFFACER", self.lines())
+        self.assertEqual(self.press(A), 0)
+
+    def test_a_full_folder_deleted(self):
+        self.start(ALBUM_TREE)
+        self.ask_delete_all()
+        lines = self.lines()
+        for line in ("XENONOS VA EFFACER CE DOSSIER ET TOUT CE QU'IL CONTIENT :", "NOM : ALBUM", "DOSSIER : XENONOS",
+                     "DEDANS : 3 FICHIERS, 3 DOSSIERS, 51 KO", "TOUT EST LU ET VERIFIE AVANT. PUIS UNE FICHE APRES L'AUTRE,",
+                     "XENONOS NE SAIT PAS LES RECUPERER ENSUITE.", "NI TES SAUVEGARDES."):
+            self.assertIn(line, lines)
+        self.assertEqual(lines[-1], "A : TOUT EFFACER     B : ANNULER")
+        self.nothing_written()                                          # Counted, read only.
+        self.assertEqual(self.press(A), self.delete_all_action)
+        self.assertEqual(self.hard.write_sectors, [])
+        slots, clusters = self.tree_of("XENONOS/ALBUM")
+        self.assertEqual(len(slots), 7)
+        code, deleted, written, total, path, ticks = self.delete_all()
+        self.assertEqual((code, deleted, total, path), (OK, 7, 7, "XENONOS/ALBUM"))
+        self.assertEqual(ticks, [(i, 7) for i in range(1, 8)])
+        self.assertIn("DOSSIER EFFACE AVEC TOUT CE QU'IL CONTENAIT.", self.lines())
+        self.assertIn("SECTEURS ECRITS : %d" % written, self.lines())
+        self.assertTrue(only_bytes(self.image, self.before, slots, clusters))
+        self.assertEqual([table_value(self.image, c) for c in clusters], [0] * len(clusters))
+        self.assertEqual(self.content("XENONOS", "CHANSON.M4A"), SONG)    # The rest as it was.
+        self.assertEqual(self.lib.xo_hdd_write(DATA_SECTOR + 100, DATA), REFUSED)  # The gate is closed again.
+        self.press(B)
+        self.assertNotIn("ALBUM", self.rows())
+        self.assertIn("CHANSON.M4A", self.rows())
+
+    def test_a_full_folder_stopped_with_b_then_finished(self):
+        self.start(ALBUM_TREE)
+        self.ask_delete_all()
+        self.assertEqual(self.press(A), self.delete_all_action)
+        code, deleted, written, total, path, ticks = self.delete_all(stop_at=2)
+        self.assertEqual((code, deleted, total, ticks), (STOPPED, 2, 7, [(1, 7), (2, 7)]))
+        self.assertIn("EFFACEMENT ARRETE PAR B : 2 SUR 7 EFFACES ;", self.lines())
+        self.assertIn("LE RESTE EST INTACT.", self.lines())
+        self.press(B)
+        self.assertIn("ALBUM", self.rows())
+        self.ask_delete_all()
+        self.assertIn("DEDANS : 1 FICHIER, 3 DOSSIERS, 1 KO", self.lines())   # SOUS, PLUS, c.txt and VIDE are left.
+        self.assertEqual(self.press(A), self.delete_all_action)
+        code, deleted, written, total, path, ticks = self.delete_all()
+        self.assertEqual((code, deleted, total), (OK, 5, 5))
+        self.press(B)
+        self.assertNotIn("ALBUM", self.rows())
+
+    def test_a_damaged_folder_refused_before_anything(self):
+        self.start(ALBUM_TREE)
+        b = entry_raw(self.image, self.image.find(self.folder_cluster("XENONOS/ALBUM/SOUS"), "b.bin"))
+        clusters = chain(self.image, int.from_bytes(b[0x2c:0x30], "big"))
+        set_table(self.image, clusters[1], 0xffffffff if self.image.wide else 0xffff)   # It ends too soon.
+        self.before = dict(self.image.data)
+        self.ask_delete_all()
+        self.assertIn("FICHIER OU DOSSIER INCOHERENT : RIEN N'A ETE FAIT (CODE 5).", self.lines())
+        self.assertEqual(self.lines()[-1], "B : RETOUR")
+        self.assertEqual((self.lib.xo_files_target(), self.lib.xo_files_erase_total()), (None, 0))
+        self.assertEqual(self.press(A), 0)
+        self.nothing_written()
+        self.lib.xo_files_after_delete_all(102, 0, 0)                  # What kernel/main.c shows then.
+        self.assertIn("UN PROGRAMME EST OUVERT : RIEN N'A ETE FAIT (CODE 102).", self.lines())
+
+    # ---- renaming (M109)
+    def keyboard_text(self):
+        """The text on the keyboard's screen (spaces drawn _), without its cursor."""
+        line = self.lines()[1]
+        return line[:-1] if line.endswith("<") else line
+
+    def type_name(self, name, erase=None):
+        for _ in range(len(self.keyboard_text()) if erase is None else erase):
+            self.press(X)
+        for c in name:
+            self.lib.xo_keyboard_type(ord(c))
+
+    def ask_rename(self, name, down):
+        self.select(name)
+        self.press(START)
+        for _ in range(down):
+            self.press(DOWN)
+        self.assertIn("> RENOMMER", self.lines())
+        self.assertEqual(self.press(A), 0)
+        self.assertEqual(self.lib.xo_menu_screen(), self.rename_screen)
+        self.assertEqual(self.lib.xo_menu_private(), 1)               # Never read from the PC.
+
+    def rename(self):
+        """What kernel/main.c does for the action (hdd_rename)."""
+        written, path, name = ctypes.c_uint32(), self.lib.xo_files_target(), self.lib.xo_files_new_name()
+        code = self.lib.xo_disk_rename(path, name, ctypes.byref(written))
+        self.lib.xo_files_after_rename(code, written.value)
+        return code, written.value, path.decode("latin-1"), name.decode("latin-1")
+
+    def name_bytes(self, slot):
+        return {slot} | {(slot[0], slot[1] + i) for i in range(2, 44)}
+
+    def test_a_file_renamed(self):
+        self.start()
+        self.ask_rename("CHANSON.M4A", 2)
+        self.assertEqual(self.lines()[0], "NOUVEAU NOM DU FICHIER (42 CARACTERES AU PLUS)")
+        self.assertEqual(self.keyboard_text(), "CHANSON.M4A")             # The name to correct.
+        self.type_name("Ma chanson (2).m4a")
+        self.assertEqual(self.keyboard_text(), "Ma_chanson_(2).m4a")
+        self.assertEqual(self.press(START), 0)
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_private()), (FILES, 0))
+        self.assertEqual(self.lib.xo_keyboard_length(), 0)               # The keyboard forgot it.
+        lines = self.lines()
+        self.assertEqual(lines[0], "ECRIRE SUR LE DISQUE DUR ?")
+        for line in ("XENONOS VA RENOMMER CE FICHIER :", "NOM : CHANSON.M4A", "NOUVEAU NOM : Ma chanson (2).m4a",
+                     "DOSSIER : XENONOS", "SEUL SON NOM CHANGE, DANS SA FICHE : UN SECTEUR, RELU.",
+                     "SON CONTENU NE BOUGE PAS. RIEN D'AUTRE NE CHANGE :", "NI CONTENT, NI TES PROFILS, NI TES SAUVEGARDES.",
+                     "APRES : ATTENDS 30 SECONDES AVANT D'ETEINDRE."):
+            self.assertIn(line, lines)
+        self.assertNotIn("LES COPIES DE CE GENRE N'IRONT PLUS DANS CE DOSSIER ;", lines)
+        self.assertEqual(lines[-1], "A : RENOMMER     B : ANNULER")
+        self.assertEqual(self.press(A), self.rename_action)
+        self.assertEqual(self.hard.write_sectors, [])                  # The menu itself writes nothing.
+        slot = self.image.find(self.folder_cluster("XENONOS"), "CHANSON.M4A")
+        raw = entry_raw(self.image, slot)
+        code, written, path, name = self.rename()
+        self.assertEqual((code, written, path, name), (OK, 1, "XENONOS/CHANSON.M4A", "Ma chanson (2).m4a"))
+        self.assertIn("RENOMME.", self.lines())
+        self.assertIn("SECTEURS ECRITS : 1", self.lines())
+        self.assertEqual(entry_raw(self.image, slot),
+                         bytes([18]) + raw[1:2] + b"Ma chanson (2).m4a".ljust(42, b"\xff") + raw[44:])
+        self.assertTrue(only_bytes(self.image, self.before, self.name_bytes(slot), []))
+        self.assertEqual(self.content("XENONOS", "Ma chanson (2).m4a"), SONG)
+        self.assertEqual(self.lib.xo_hdd_write(DATA_SECTOR + 100, DATA), REFUSED)  # The gate is closed again.
+        self.press(B)
+        self.assertIn("Ma chanson (2).m4a", self.rows())
+        self.assertNotIn("CHANSON.M4A", self.rows())
+
+    def test_a_folder_renamed(self):
+        self.start()
+        self.ask_rename("MUSIQUE", 1)
+        self.assertEqual(self.lines()[0], "NOUVEAU NOM DU DOSSIER (42 CARACTERES AU PLUS)")
+        self.type_name("Chansons")
+        self.press(START)
+        lines = self.lines()
+        for line in ("XENONOS VA RENOMMER CE DOSSIER :", "NOM : MUSIQUE", "NOUVEAU NOM : Chansons",
+                     "LES COPIES DE CE GENRE N'IRONT PLUS DANS CE DOSSIER ;",
+                     "X DANS XENONOS EN RECREERA UN VIDE A SON ANCIEN NOM.",
+                     "CE QU'IL CONTIENT NE BOUGE PAS. RIEN D'AUTRE NE CHANGE :"):
+            self.assertIn(line, lines)
+        self.assertEqual(self.press(A), self.rename_action)
+        slot = self.image.find(self.folder_cluster("XENONOS"), "MUSIQUE")
+        self.assertEqual(self.rename(), (OK, 1, "XENONOS/MUSIQUE", "Chansons"))
+        self.assertTrue(only_bytes(self.image, self.before, self.name_bytes(slot), []))
+        self.press(B)
+        self.assertIn(FOLDER_KEYS, self.lines())                       # X makes MUSIQUE again, as said.
+        self.select("Chansons")
+        self.press(A)
+        self.assertEqual(self.lines()[1], "DOSSIER : Chansons")
+        self.assertEqual(self.rows(), ["vieux.txt"])
+
+    def test_wrong_names_corrected_or_cancelled(self):
+        self.start()
+        self.ask_rename("CHANSON.M4A", 2)
+        self.type_name("*", erase=0)
+        self.assertEqual(self.press(START), 0)
+        lines = self.lines()
+        self.assertEqual(lines[0], "RENOMMER")
+        self.assertIn("CE NOM A UN SIGNE QUE LE DISQUE DUR N'ACCEPTE PAS.", lines)
+        self.assertIn("NOM TAPE : CHANSON.M4A*", lines)
+        self.assertEqual(lines[-1], "A : CORRIGER     B : ANNULER")
+        self.assertEqual((self.lib.xo_files_target(), self.lib.xo_files_new_name()), (None, None))
+        self.assertEqual(self.press(A), 0)                               # Corrected: the keyboard again,
+        self.assertEqual(self.lib.xo_menu_screen(), self.rename_screen)
+        self.assertEqual(self.keyboard_text(), "CHANSON.M4A*")          # on what was typed.
+        for name, said in (("CHANSON.M4A", "LE NOM N'A PAS CHANGE : RIEN A ECRIRE."),
+                           (" chanson", "UN NOM NE COMMENCE NI NE FINIT PAR UN ESPACE OU UN POINT."),
+                           ("chanson.", "UN NOM NE COMMENCE NI NE FINIT PAR UN ESPACE OU UN POINT."),
+                           ("a" * 43, "CE NOM EST TROP LONG (42 CARACTERES AU PLUS)."),
+                           ("chanson/2", "CE NOM A UN SIGNE QUE LE DISQUE DUR N'ACCEPTE PAS.")):
+            self.type_name(name)
+            self.press(START)
+            self.assertIn(said, self.lines(), name)
+            self.assertEqual(self.press(A), 0)
+        self.type_name("")
+        self.assertEqual(self.press(START), 0)                           # Nothing typed: the keyboard stays.
+        self.assertEqual(self.lib.xo_menu_screen(), self.rename_screen)
+        self.assertEqual(self.press(B), 0)                               # B: back to the list.
+        self.assertEqual(self.lib.xo_menu_screen(), FILES)
+        self.assertEqual(self.lines()[1], "DOSSIER : XENONOS")
+        self.assertEqual((self.lib.xo_files_target(), self.lib.xo_keyboard_length()), (None, 0))
+        self.nothing_written()
+
+    def test_a_name_already_there_and_the_case_alone(self):
+        self.start()
+        self.ask_rename("CHANSON.M4A", 2)
+        self.type_name("bonjour.txt")                                  # BONJOUR.TXT is there.
+        self.press(START)
+        self.assertEqual(self.press(A), self.rename_action)
+        self.assertEqual(self.rename()[:2], (8, 0))
+        self.assertIn("CE NOM EST DEJA PRIS (CODE 8).", self.lines())
+        self.nothing_written()
+        self.press(B)
+        self.ask_rename("CHANSON.M4A", 2)
+        self.type_name("chanson.m4a")                                  # Its case alone: the same entry.
+        self.press(START)
+        self.assertEqual(self.press(A), self.rename_action)
+        slot = self.image.find(self.folder_cluster("XENONOS"), "CHANSON.M4A")
+        self.assertEqual(self.rename()[:2], (OK, 1))
+        self.assertTrue(only_bytes(self.image, self.before, self.name_bytes(slot), []))
+        self.assertEqual(self.content("XENONOS", "chanson.m4a"), SONG)
+
+    def test_rename_on_a_disk_that_refuses_and_a_program_open(self):
+        self.start()
+        self.ask_rename("BONJOUR.TXT", 2)
+        self.type_name("SALUT.TXT")
+        self.press(START)
+        self.assertEqual(self.press(A), self.rename_action)
+        self.hard.fail_write = True
+        self.assertEqual(self.rename()[:2], (WRITE_ERROR, 0))
+        self.assertIn("LE DISQUE DUR A REFUSE OU MAL GARDE UNE ECRITURE (CODE 2).", self.lines())
+        self.assertEqual(changes(self.before, self.image.data), [])
+        self.lib.xo_files_after_rename(102, 0)                         # What kernel/main.c shows then.
+        self.assertIn("UN PROGRAMME EST OUVERT : RIEN N'A ETE FAIT (CODE 102).", self.lines())
+
 
 class FormTests(unittest.TestCase):
     """Who may write, and when."""
@@ -1241,9 +1555,16 @@ class FormTests(unittest.TestCase):
         self.assertEqual(self.callers("xo_disk_make_home"), ["main.c"])
         self.assertEqual(self.callers("xo_disk_make_note"), ["main.c"])
         self.assertEqual(self.callers("xo_disk_make_folders"), ["main.c"])
-        self.assertEqual(self.callers("xo_disk_copy"), ["main.c"])
+        self.assertEqual(self.callers("xo_disk_copy"), [])                              # V1.8.0: by xo_disk_copy_many only,
+        self.assertEqual(self.callers("xo_disk_copy_many"), ["main.c"])                 # itself from the confirmation.
+        self.assertEqual(self.callers("xo_disk_new_folder"), ["main.c"])                # V1.8.0: and a CD's, in disk.c.
+        disk = self.text["disk.c"]
+        self.assertEqual(disk.count("xo_disk_copy(file, path, stamp, tick, &written, &stopped)"), 1)
         self.assertEqual(self.callers("xo_disk_delete"), ["main.c"])                    # M97.
         self.assertEqual(self.callers("xo_disk_move"), ["main.c"])
+        self.assertEqual(self.callers("xo_disk_rename"), ["main.c"])                    # M109.
+        self.assertEqual(self.callers("xo_disk_delete_tree"), ["main.c"])               # M110.
+        self.assertEqual(self.callers("xo_disk_survey"), ["files.c"])                   # Read only.
         main = self.text["main.c"]
         self.assertEqual(main.count("hdd_home();"), 1)
         self.assertIn("        } else if (action == XO_ACTION_HDD_HOME) {\n            hdd_home();", main)
@@ -1256,21 +1577,30 @@ class FormTests(unittest.TestCase):
         self.assertEqual(main.count("xo_disk_make_folders("), 1)
         self.assertEqual(main.count("hdd_copy();"), 1)
         self.assertIn("        } else if (action == XO_ACTION_HDD_COPY) {\n            hdd_copy();", main)
-        self.assertEqual(main.count("xo_disk_copy(file, path, fatx_stamp(), copy_tick, &written, &stopped)"), 1)
-        for name, action in (("hdd_delete", "XO_ACTION_HDD_DELETE"), ("hdd_move", "XO_ACTION_HDD_MOVE")):
+        # V1.8.0: one copy or several, by xo_disk_copy_many (kernel/disk.c), from the confirmation only.
+        self.assertEqual(main.count("xo_disk_copy_many(list, count, xo_files_copy_destination(), rip, fatx_stamp(), copy_tick, &many)"), 1)
+        for name, action in (("hdd_delete", "XO_ACTION_HDD_DELETE"), ("hdd_move", "XO_ACTION_HDD_MOVE"),
+                             ("hdd_rename", "XO_ACTION_HDD_RENAME"), ("hdd_delete_all", "XO_ACTION_HDD_DELETE_ALL")):
             self.assertEqual(main.count(name + "();"), 1)
             self.assertIn("        } else if (action == %s) {\n            %s();" % (action, name), main)
         self.assertEqual(main.count("xo_disk_delete("), 1)
         self.assertEqual(main.count("xo_disk_move("), 1)
+        self.assertEqual(main.count("xo_disk_rename("), 1)
+        self.assertEqual(main.count("xo_disk_delete_tree("), 1)
+        # M109: a USB keyboard types the new name too.
+        self.assertIn("|| xo_menu_screen() == XO_MENU_RENAME);", main)
 
     def test_delete_and_move_never_log_names_nor_with_a_program(self):
         main = self.text["main.c"]
         for name, check in (("hdd_delete", "    if (programs_open() || !path) {"),
-                            ("hdd_move", "    if (programs_open() || !path || !folder) {")):
+                            ("hdd_move", "    if (programs_open() || !path || !folder) {"),
+                            ("hdd_rename", "    if (programs_open() || !path || !name) {"),
+                            ("hdd_delete_all", "    if (programs_open() || !path || !total) {")):
             body = main[main.index("static void %s(void) {" % name):]
             body = body[:body.index("\n}\n")]
             self.assertIn(check, body)
-            for wrong in ("put(line, n, path)", "put(line, n, folder)", "xo_netlog_line(path)", "xo_netlog_line(folder)"):
+            for wrong in ("put(line, n, path)", "put(line, n, folder)", "xo_netlog_line(path)", "xo_netlog_line(folder)",
+                          "put(line, n, name)", "xo_netlog_line(name)"):
                 self.assertNotIn(wrong, body)
         log = main[main.index("static void change_log(const char *what, u32 code, u32 written) {"):]
         log = log[:log.index("\n}\n")]
@@ -1280,7 +1610,7 @@ class FormTests(unittest.TestCase):
         main = self.text["main.c"]
         body = main[main.index("static void hdd_copy(void) {"):]
         body = body[:body.index("\n}\n")]
-        self.assertIn("    if (programs_open() || !file) {", body)
+        self.assertIn("    if (programs_open() || !count) {", body)
         for wrong in ("put(line, n, name)", "put(line, n, file->name)", "xo_netlog_line(name)", "xo_netlog_line(path)",
                       "put(line, n, path)"):
             self.assertNotIn(wrong, body)
@@ -1288,12 +1618,23 @@ class FormTests(unittest.TestCase):
         tick = main[main.index("static u32 copy_tick(u32 done, u32 size) {"):]
         self.assertIn("    return (pressed & XO_PAD_B) != 0;", tick[:tick.index("\n}\n")])
         disk = self.text["disk.c"]
-        self.assertEqual((disk.count("xo_hdd_write_gate(1);"), disk.count("xo_hdd_write_gate(0);")), (6, 6))
+        self.assertEqual((disk.count("xo_hdd_write_gate(1);"), disk.count("xo_hdd_write_gate(0);")), (9, 9))   # M109, M110, V1.8.0.
+        # M105: one writer for every source (the key, a data disc, a track of an audio CD).
+        core = disk[disk.index("static u32 copy_core(const char *path, u32 total, copy_fill fill"):]
+        core = core[:core.index("\n}\n")]
+        self.assertIn("        if (code || stop) {                     /* Everything taken given back. */\n"
+                      "            u32 back = xo_fatxw_abandon();", core)
+        self.assertEqual(disk.count("copy_core(path, "), 2)                    # Its two callers.
         copy = disk[disk.index("u32 xo_disk_copy(const struct xo_fat_entry *file"):]
         copy = copy[:copy.index("\n}\n")]
-        self.assertIn("        if (code || stop) {                     /* Everything taken given back. */\n"
-                      "            u32 back = xo_fatxw_abandon();", copy)
         self.assertIn("!xo_disk_copy_allowed(file->name)) return XO_DISK_COPY_REFUSED;", copy)
+        track = disk[disk.index("u32 xo_disk_copy_track(u32 track, const char *path"):]
+        track = track[:track.index("\n}\n")]
+        self.assertIn("if (source != XO_DISK_DISC || !audio || !xo_disk_current(&problem) || !path || !track", track)
+        self.assertIn("        || toc.data[track - 1u])\n        return XO_DISK_COPY_REFUSED;", track)
+        disk_many = disk[disk.index("u32 xo_disk_copy_many("):]
+        self.assertEqual(disk_many[:disk_many.index("\n}\n")].count(
+            "code = track ? xo_disk_copy_track(track, path, stamp, tick, &written, &stopped)"), 1)          # V1.8.0.
 
     def test_the_gate_first_and_the_bounds_before_anything_is_sent(self):
         hdd = self.text["hdd.c"]
@@ -1327,7 +1668,7 @@ class FormTests(unittest.TestCase):
         self.assertEqual(menu.count("XO_KEY_MENU"), 1)
         self.assertIn("        if (outcome == 10u) return XO_ACTION_HDD_DELETE;", menu)
         self.assertIn("        if (outcome == 11u) return XO_ACTION_HDD_MOVE;", menu)
-        self.assertEqual(files.count("XO_KEY_MENU"), 1)
+        self.assertEqual(files.count("XO_KEY_MENU"), 1)                 # V1.9.0: the tray's button is gone.
         self.assertIn("    } else if ((keys & XO_KEY_MENU) && changeable()) {", files)
         self.assertIn("    return xo_disk_source() == XO_DISK_HARD && !files.problem && files.depth >= 1u\n"
                       "           && same_name(\"XENONOS\", files.name[1]) && files.cursor < files.count;", files)

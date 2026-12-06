@@ -1,3 +1,5 @@
+#include "view.h"
+#include "french.h"
 #include "wifi.h"
 #include "smp.h"
 #include "crypto.h"
@@ -57,12 +59,27 @@ static u8 frame[XO_USB_WIFI_FRAME + PACKET];
 static struct detail heard[XO_WIFI_NETWORKS];   /* Same order as the networks of the scan. */
 static struct xo_wifi_scan list;                /* The scan shown on the page. */
 static u8 own[6];                               /* The module's hardware address, for the handshake. */
+/* The lease of the link kept up (M101): renewed half way through. */
+static struct xo_dhcp_client wifi_dhcp;
+static u32 wifi_now;
 static struct {
     u32 online, address;
     u8 bssid[6];
     u32 received, sent, failed, failure, logged;
     u32 misses;                             /* Sends failed in a row (M93). */
 } link;
+/* What the box's next group key needs (M102): kept while the link is up.
+ * Secret: never printed or logged. */
+static struct xo_wpa_group group_keys;
+static u32 group_renewals, group_said;
+static void (*frame_hook)(const u8 *frame, u32 length);         /* M103. */
+static u32 link_losses;             /* M107: links lost by themselves (never one left on purpose). */
+
+/* The link is gone: the keys kept for it go with it (M102). */
+static void link_down(void) {
+    link.online = 0;
+    xo_wpa_group_forget(&group_keys);
+}
 static struct {
     u32 valid, name_bytes;
     u8 name[32], key[32];
@@ -297,6 +314,7 @@ static void wipe(void) {
 
 void xo_wifi_forget(void) {
     wipe();
+    xo_view_drop();                             /* M125: the names drawn go too. */
     for (u32 i = 0; i < sizeof(heard); ++i) ((u8 *)heard)[i] = 0;
     for (u32 i = 0; i < sizeof(list); ++i) ((u8 *)&list)[i] = 0;
     if (!link.online)                           /* The link still needs our address. */
@@ -598,6 +616,56 @@ void xo_wifi_list_draw(u32 selection) {
     xo_console_puts("\nB : RETOUR AU MENU\n");
     xo_console_color(XO_WHITE);
     xo_console_clear_below();
+    /* M125: the page's description; the names as they are (wiped with the list). */
+    xo_view_begin(XO_VIEW_LIST, XO_ICON_WIFI, "R\xe9seaux Wi-Fi");
+    xo_view_place("\xc9" "coute seule : le module n'a rien \xe9mis.");
+    xo_view_empty(list.outcome ? "La recherche n'a pas abouti" : "Aucun r\xe9seau entendu");
+    for (u32 i = 0; !list.outcome && i < list.count && i < shown && i < XO_VIEW_ROWS; ++i) {
+        const struct xo_wifi_network *n = &list.network[i];
+        char name[33], detail[32], security[16];
+        u32 k = 0;
+        for (; k < n->name_bytes && k < 32u; ++k) name[k] = n->name[k] >= 0x20u && n->name[k] != 0x7fu ? (char)n->name[k] : '?';
+        name[k] = 0;
+        if (!n->name_bytes) {
+            const char *hidden = "(nom cach\xe9)";
+            for (k = 0; hidden[k]; ++k) name[k] = hidden[k];
+            name[k] = 0;
+        }
+        xo_french_line(security_name(n->security), security, sizeof(security), 1);
+        u32 d = 0;
+        detail[d++] = 'C';
+        detail[d++] = 'a';
+        detail[d++] = 'n';
+        detail[d++] = 'a';
+        detail[d++] = 'l';
+        detail[d++] = ' ';
+        if (n->channel >= 10u) detail[d++] = (char)('0' + n->channel / 10u % 10u);
+        detail[d++] = (char)('0' + n->channel % 10u);
+        detail[d++] = ' ';
+        detail[d++] = (char)0xb7;
+        detail[d++] = ' ';
+        detail[d++] = '-';
+        if (n->signal >= 100u) detail[d++] = (char)('0' + n->signal / 100u % 10u);
+        if (n->signal >= 10u) detail[d++] = (char)('0' + n->signal / 10u % 10u);
+        detail[d++] = (char)('0' + n->signal % 10u);
+        detail[d++] = ' ';
+        detail[d++] = 'd';
+        detail[d++] = 'B';
+        detail[d++] = 'm';
+        detail[d++] = ' ';
+        detail[d++] = (char)0xb7;
+        detail[d++] = ' ';
+        for (k = 0; security[k] && d + 1u < sizeof(detail); ++k) detail[d++] = security[k];
+        detail[d] = 0;
+        xo_view_row(security_name(n->security)[0] != 'O' ? XO_ICON_LOCK : XO_ICON_WIFI, name, detail, i == selection ? XO_VIEW_CHOSEN : 0u);
+        for (k = 0; k < sizeof(name); ++k) ((volatile char *)name)[k] = 0;
+    }
+    if (xo_wifi_listed()) {
+        xo_view_key(XO_BUTTON_CROSS, "Choisir");
+        xo_view_key(XO_BUTTON_A, "Se connecter");
+        xo_view_key(XO_BUTTON_X, "Essai sans mot de passe");
+    }
+    xo_view_key(XO_BUTTON_B, "Retour au menu");
 }
 
 u32 xo_wifi_scan_page(void) {
@@ -780,10 +848,11 @@ u32 xo_wifi_online(void) { return link.online; }
 void xo_wifi_disconnect(void) {
     static struct xo_wifi_join left;
     if (!link.online) return;
-    link.online = 0;
+    link_down();
     farewell(link.bssid, &left);
     xo_netlog_line(left.left && !left.left_result ? "WIFI : DECONNECTE" : "WIFI : DECONNEXION NON CONFIRMEE");
     for (u32 i = 0; i < sizeof(link); ++i) ((u8 *)&link)[i] = 0;
+    xo_dhcp_stop(&wifi_dhcp);
     wipe();
 }
 
@@ -938,12 +1007,12 @@ static u8 sending[20 + 14 + XO_WPA_REPLY_MAX];
 /* One EAPOL frame to the access point: the firmware's transmit header (20
  * bytes: lengths and offset, the rest zero), an Ethernet II header, the
  * frame. */
-static u32 send_eapol(u32 row, const u8 *eapol, u32 bytes) {
+static u32 send_eapol(const u8 *bssid, const u8 *eapol, u32 bytes) {
     for (u32 i = 0; i < sizeof(sending); ++i) sending[i] = 0;
     put16(sending + 2, 14u + bytes);
     put16(sending + 4, 20);
     for (u32 i = 0; i < 6u; ++i) {
-        sending[20 + i] = heard[row].bssid[i];
+        sending[20 + i] = bssid[i];
         sending[26 + i] = own[i];
     }
     sending[32] = 0x88;
@@ -1000,7 +1069,8 @@ static u32 send_packet_within(const u8 *eth, u32 bytes, u32 limit_ms) {
         link.failed++;
         link.failure = code;
         if (link.online && ++link.misses >= MISSES_MOST) {
-            link.online = 0;
+            link_down();
+            ++link_losses;
             xo_netlog_line("WIFI : LIAISON PERDUE (ENVOIS SANS REPONSE)");
         }
     } else {
@@ -1075,7 +1145,53 @@ static void lease_and_serve(u32 row, struct xo_wifi_link *out) {
     link.received = link.sent = link.failed = link.failure = link.logged = link.misses = 0;
     link.online = 1;
     out->kept = 1;
+    xo_dhcp_bound(&wifi_dhcp, xid, &lease);         /* Its time starts at the next turn (M101). */
 }
+
+/* The box's key messages once connected (M102): a new group key is proved,
+ * installed in the module (the same volatile command as when connecting),
+ * then acknowledged, as wpa_supplicant does. It leaves memory once
+ * installed; only counts are logged, and each oddity once per link. */
+static u8 group_reply[XO_WPA_REPLY_MAX];
+
+static void group_said_once(u32 bit, const char *line) {
+    if (group_said & bit) return;
+    group_said |= bit;
+    xo_netlog_line(line);
+}
+
+static void group_message(const u8 *eapol, u32 bytes) {
+    struct text t;
+    u32 reply_bytes = 0;
+    u32 step = xo_wpa_group_input(&group_keys, eapol, bytes, group_reply, &reply_bytes);
+    t.n = 0;
+    t.s[0] = 0;
+    if (step == XO_WPA_GROUP_NEW) {
+        u32 result = install_key(5, group_keys.key);
+        for (u32 i = 0; i < sizeof(group_keys.key); ++i) group_keys.key[i] = 0;     /* In the module now. */
+        if (result) {
+            add(&t, "WIFI : NOUVELLE CLE DE GROUPE REFUSEE PAR LE MODULE, CODE ");
+            add_hex(&t, result, 4);
+        } else if (send_eapol(link.bssid, group_reply, reply_bytes)) {
+            add(&t, "WIFI : NOUVELLE CLE DE GROUPE INSTALLEE, REPONSE NON ENVOYEE");
+        } else {
+            ++group_renewals;
+            add(&t, "WIFI : CLE DE GROUPE RENOUVELEE (");
+            add_dec(&t, group_renewals, 1);
+            add(&t, ")");
+        }
+        xo_netlog_line(t.s);
+    } else if (step == XO_WPA_GROUP_BAD_PROOF) {
+        group_said_once(1u, "WIFI : MESSAGE DE CLE MAL SIGNE, IGNORE");
+    } else if (step == XO_WPA_GROUP_MALFORMED) {
+        group_said_once(2u, "WIFI : MESSAGE DE CLE INUTILISABLE, IGNORE");
+    } else if (step == XO_WPA_GROUP_PAIRWISE) {
+        group_said_once(4u, "WIFI : LA BOX REDEMANDE LA CLE DE LIAISON (NON GERE)");
+    }
+    for (u32 i = 0; i < sizeof(group_reply); ++i) group_reply[i] = 0;
+}
+
+u32 xo_wifi_group_renewals(void) { return group_renewals; }
 
 /* One turn of the link, without waiting: at most one frame is taken, ARP
  * and ping are answered, a command datagram is handed back. */
@@ -1083,9 +1199,10 @@ void xo_wifi_service(struct xo_net_command *command) {
     u32 got = 0, offset = 0, length = 0, ethertype = 0;
     if (command) command->length = 0;
     if (!link.online) return;
-    u32 code = xo_usb_wifi_data_poll(frame, PACKET, &got);
+    u32 code = xo_usb_wifi_data_poll(frame, sizeof(frame), &got);   /* V1.6.0: a whole frame at once. */
     if (code > 1u) {
-        link.online = 0;
+        link_down();
+        ++link_losses;
         xo_netlog_line("WIFI : LIAISON PERDUE (VOIE DE DONNEES)");
         return;
     }
@@ -1099,10 +1216,58 @@ void xo_wifi_service(struct xo_net_command *command) {
     packet[12] = (u8)(ethertype >> 8);
     packet[13] = (u8)ethertype;
     for (u32 i = 0; i < length; ++i) packet[14 + i] = payload[i];
-    u32 size = xo_net_input_as(own, link.address, packet, 14u + length, reply_packet, sizeof(reply_packet),
-                               command);
+    if (ethertype == 0x888eu) {                     /* The box's key messages (M102). */
+        group_message(packet + 14, length);
+        return;
+    }
+    /* The lease's answers (M101): a step may send at once. */
+    u32 size = xo_dhcp_step(&wifi_dhcp, own, wifi_now, packet, 14u + length, reply_packet, sizeof(reply_packet));
     if (size) send_packet(reply_packet, size);
+    if (!link.address) return;                      /* Asking afresh: nothing to answer for. */
+    size = xo_net_input_as(own, link.address, packet, 14u + length, reply_packet, sizeof(reply_packet), command);
+    if (size) send_packet(reply_packet, size);
+    if (frame_hook && link.online) frame_hook(packet, 14u + length);     /* The way out's (M103). */
 }
+
+void xo_wifi_on_frame(void (*hook)(const u8 *frame, u32 length)) { frame_hook = hook; }
+
+u32 xo_wifi_send(const u8 *eth, u32 bytes) {
+    if (!eth || !link.online || !link.address) return 1;
+    return send_packet(eth, bytes);
+}
+
+const u8 *xo_wifi_mac(void) { return own; }
+
+u32 xo_wifi_losses(void) { return link_losses; }
+
+/* M107: the waits before each new try, then none (about 69 minutes in all). */
+u32 xo_wifi_retry_wait(u32 attempt) {
+    static const u32 waits[] = {10000u, 30000u, 60000u, 120000u, 300000u, 600000u, 1200000u, 1800000u};
+    return attempt < sizeof(waits) / sizeof(waits[0]) ? waits[attempt] : 0;
+}
+
+void xo_wifi_lease(u32 now_ms) {
+    wifi_now = now_ms;
+    if (!link.online) return;
+    u32 size = xo_dhcp_step(&wifi_dhcp, own, now_ms, 0, 0, reply_packet, sizeof(reply_packet));
+    if (size) send_packet(reply_packet, size);
+    if (wifi_dhcp.changed) {
+        wifi_dhcp.changed = 0;
+        link.address = wifi_dhcp.address;
+        xo_netlog_line(link.address ? "WIFI : ADRESSE DONNEE A NOUVEAU PAR LA BOX" : "WIFI : ADRESSE PERDUE, DEMANDEE A NOUVEAU");
+    }
+    if (wifi_dhcp.state == XO_DHCP_GAVE_UP) {       /* Without an address the link is not kept. */
+        xo_netlog_line("WIFI : LA BOX NE DONNE PLUS D'ADRESSE");
+        ++link_losses;
+        xo_wifi_disconnect();
+    }
+}
+
+void xo_wifi_renew(void) {
+    if (link.online) xo_dhcp_renew(&wifi_dhcp);
+}
+
+const struct xo_dhcp_client *xo_wifi_dhcp(void) { return &wifi_dhcp; }
 
 /* Asks the firmware for one event, if it has any: this is where a link the
  * access point has cut is noticed. Takes a few milliseconds: to be called
@@ -1113,7 +1278,8 @@ void xo_wifi_watch(void) {
     if (!read_message(1, &got) && got >= 8u && get32(inbox) == TYPE_EVENT) {
         u32 event = get32(inbox + 4) & 0xffffu;
         if (event == 3u || event == 8u || event == 9u) {        /* Link lost, deauthenticated, disassociated. */
-            link.online = 0;
+            link_down();
+            ++link_losses;
             xo_netlog_line("WIFI : LIAISON PERDUE (LA BOX A COUPE)");
         }
     }
@@ -1122,7 +1288,7 @@ void xo_wifi_watch(void) {
 /* The next waiting log line, over the link: straight to the machine that
  * commands when there is one, as a broadcast otherwise. */
 void xo_wifi_log(void) {
-    if (!link.online) return;
+    if (!link.online || !link.address) return;      /* Asking afresh (M101): the lines wait. */
     /* Both forms, as on the cable: one of them may not get through. */
     xo_net_identity(own, link.address);
     u32 size = xo_netlog_direct(reply_packet, sizeof(reply_packet));
@@ -1245,7 +1411,7 @@ static u32 connect(u32 row, const u8 *passphrase, u32 bytes, const u8 *key, stru
                 if (step == XO_WPA_SECOND || step == XO_WPA_FOURTH) {
                     if (step == XO_WPA_SECOND) out->first++;
                     else out->third++;
-                    code = send_eapol(row, reply, reply_bytes);
+                    code = send_eapol(heard[row].bssid, reply, reply_bytes);
                     if (code) {
                         out->code = code;
                         out->outcome = XO_WIFI_LINK_SEND;
@@ -1281,6 +1447,8 @@ static u32 connect(u32 row, const u8 *passphrase, u32 bytes, const u8 *key, stru
             out->outcome = XO_WIFI_LINK_KEYS;
         }
     }
+    if (!out->outcome) xo_wpa_group_keep(&group_keys, &wpa);     /* For the box's next group key (M102). */
+    group_renewals = group_said = 0;
     xo_wpa_forget(&wpa);
 
     if (!out->outcome) lease_and_serve(row, out);
@@ -1290,6 +1458,7 @@ static u32 connect(u32 row, const u8 *passphrase, u32 bytes, const u8 *key, stru
         return out->outcome;
     }
     u32 reached = out->outcome;
+    xo_wpa_group_forget(&group_keys);           /* Not kept: nothing to renew. */
     leave(row, &out->join);
     out->outcome = reached;
     wipe();

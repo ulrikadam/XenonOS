@@ -2,6 +2,8 @@
 #include "usb.h"
 #include "dvd.h"
 #include "iso.h"
+#include "udf.h"
+#include "hfs.h"
 #include "hdd.h"
 #include "fatx.h"
 #include "fatx_write.h"
@@ -29,23 +31,80 @@ struct xo_fat *xo_disk_volume(u32 *problem) {
 /* ---- the disc in the drive, and the internal hard disk ---- */
 
 static struct xo_fat other;                 /* The disc or the hard disk, whichever is chosen. */
+static struct xo_fat aside;                 /* M105: the hard disk's folders while the disc is shown. */
 static struct xo_dvd_toc toc;
 static u32 source, ready, tried, trouble, audio;
+/* M100: the disc changed under the volume (`renew`); the drive's count of
+ * "disc changed" when the volume was mounted; a mount under way; the tray. */
+static u32 renew, seen_changes, mounting, tray_moved, tray_at;
+/* V1.7.0: 0 the disc was not tried as UDF, 1 it is read as UDF, 2 it was tried and not read. */
+static u32 udf_state;
+/* V1.13.0: the same for a Mac's disc (HFS, HFS Plus; kernel/hfs.c). */
+static u32 hfs_state;
+/* V1.8.0: what a disc neither ISO 9660 nor UDF is (XO_DISK_KIND_*), the
+ * first bytes of its sector 16; the tray as the system controller last
+ * said it (0: not said since the last order), and the last order. */
+static u32 disc_kind;
+static u8 disc_sample[8];
+static void identify(void);
 
-static u32 disc_sector(u32 sector, u8 *out) { return xo_dvd_read(sector, out); }
+/* A read of a mounted disc during which the drive said the disc changed:
+ * refused, and the volume is to be read again from its root (M100). */
+static u32 changed_under(void) {
+    if (mounting || xo_dvd_changes() == seen_changes) return 0;
+    renew = 1;
+    return 1;
+}
+
+/* Whether the read went well or not: a sector the new disc has not is refused. */
+static u32 disc_sector(u32 sector, u8 *out) {
+    u32 code = xo_dvd_read(sector, out);
+    return changed_under() | code;
+}
+
+static u32 disc_run(u32 sector, u32 count, u8 *out) {
+    u32 code = xo_dvd_read_many(sector, count, out);
+    return changed_under() | code;
+}
 static u32 hard_sector(u32 sector, u8 *out) { return xo_hdd_read(sector, out); }
 
 void xo_disk_select(u32 which) {
     source = which <= XO_DISK_HARD ? which : XO_DISK_KEY;
-    ready = audio = 0;
+    ready = audio = renew = tray_moved = 0;
     other.mounted = 0;
 }
+
+u32 xo_disk_changed(void) { return source == XO_DISK_DISC && ready && renew; }
+
+void xo_disk_renew(void) {
+    if (source == XO_DISK_DISC && renew) {
+        ready = audio = 0;
+        other.mounted = 0;
+    }
+    renew = 0;
+}
+
+void xo_disk_tray(u32 now_ms) {
+    tray_moved = 1;
+    tray_at = now_ms;
+    if (source == XO_DISK_DISC) renew = 1;      /* Whatever was mounted may be gone. */
+}
+
+u32 xo_disk_tray_state(u32 now_ms) {
+    return !tray_moved ? 0u : now_ms - tray_at < XO_DISK_TRAY_QUIET ? 1u : 2u;
+}
+
+void xo_disk_tray_done(void) { tray_moved = 0; }
 
 u32 xo_disk_source(void) { return source; }
 u32 xo_disk_on_disc(void) { return source != XO_DISK_KEY; }
 u32 xo_disk_audio(void) { return audio; }
 const struct xo_dvd_toc *xo_disk_toc(void) { return audio ? &toc : 0; }
 u32 xo_disk_disc_problem(void) { return trouble; }
+u32 xo_disk_udf(void) { return source == XO_DISK_DISC ? udf_state : 0u; }
+u32 xo_disk_hfs(void) { return source == XO_DISK_DISC ? hfs_state : 0u; }
+u32 xo_disk_disc_kind(void) { return source == XO_DISK_DISC ? disc_kind : 0u; }
+const u8 *xo_disk_disc_sample(void) { return disc_sample; }
 
 u32 xo_disk_disc_tried(void) {
     u32 was = tried;
@@ -87,10 +146,67 @@ static u32 no_file(struct xo_fat *fs, u32 first, u32 size, u32 offset, u8 *out, 
 
 static u32 mount_disc(void) {
     u32 code = xo_dvd_probe();
+    if (code == XO_DVD_STOPPED) return XO_DISK_DISC_STOPPED;
     if (code) return code == XO_DVD_ABSENT ? XO_DISK_NO_DRIVE : XO_DISK_DRIVE_ERROR;
+    udf_state = hfs_state = disc_kind = 0;
+    for (u32 i = 0; i < sizeof(disc_sample); ++i) disc_sample[i] = 0;
+    mounting = 1;                               /* "Changed" is expected here: a disc just closed in. */
     u32 format = xo_iso_mount(&other, disc_sector);
-    if (!format) return 0;
+    mounting = 0;
+    seen_changes = xo_dvd_changes();
+    if (!format) {
+        xo_iso_fast(disc_run);                  /* Files by runs of sectors (M98). */
+        return 0;
+    }
+    /* V1.7.0: no ISO 9660 volume, yet its sectors were read: a UDF disc
+     * (kernel/udf.c)? The same READ only. Its last sector and the start of
+     * its last session come from the list of tracks, when the drive gives
+     * one. A disc both ISO 9660 and UDF stays read as ISO 9660, as before. */
+    if (format == XO_FAT_NO_PARTITION && xo_dvd_report()->outcome == XO_DVD_OK) {
+        u32 last = 0, session = 0;
+        if (!xo_dvd_toc(&toc) && toc.tracks && toc.start[toc.tracks]) {
+            last = toc.start[toc.tracks] - 1u;
+            session = toc.start[toc.tracks - 1u];
+        }
+        mounting = 1;
+        u32 udf = xo_udf_mount(&other, disc_sector, last, session);
+        mounting = 0;
+        seen_changes = xo_dvd_changes();
+        if (!udf) {
+            xo_udf_fast(disc_run);
+            udf_state = 1;
+            return 0;
+        }
+        u32 now = xo_dvd_report()->outcome;
+        if (now == XO_DVD_STOPPED) return XO_DISK_DISC_STOPPED;
+        if (now == XO_DVD_NO_DISC || now == XO_DVD_NOT_READY) return XO_DISK_NO_DISC;
+        if (udf != XO_FAT_NO_PARTITION) {
+            udf_state = 2;
+            return 300u + udf;                  /* A UDF disc not read: 301, or 304. */
+        }
+        /* V1.13.0 (the user's request): neither ISO 9660 nor UDF, a Mac's
+         * disc (kernel/hfs.c)? The same READ only, from sector 0. */
+        mounting = 1;
+        u32 hfs = xo_hfs_mount(&other, disc_sector, last);
+        mounting = 0;
+        seen_changes = xo_dvd_changes();
+        if (!hfs) {
+            xo_hfs_fast(disc_run);
+            hfs_state = 1;
+            return 0;
+        }
+        now = xo_dvd_report()->outcome;
+        if (now == XO_DVD_STOPPED) return XO_DISK_DISC_STOPPED;
+        if (now == XO_DVD_NO_DISC || now == XO_DVD_NOT_READY) return XO_DISK_NO_DISC;
+        if (hfs != XO_FAT_NO_PARTITION) {
+            hfs_state = 2;
+            disc_kind = XO_DISK_KIND_MAC;
+            return 400u + hfs;                  /* A Mac's disc not read: 401, 404 or 405. */
+        }
+        identify();                             /* V1.8.0: what it is, for the screen and the journal. */
+    }
     u32 drive = xo_dvd_report()->outcome;
+    if (drive == XO_DVD_STOPPED) return XO_DISK_DISC_STOPPED;  /* B (M100). */
     if (drive == XO_DVD_NO_DISC || drive == XO_DVD_NOT_READY) return XO_DISK_NO_DISC;
     if (drive == XO_DVD_TIMEOUT) return XO_DISK_DRIVE_ERROR;
     /* "Illegal mode for this track": what the drive answers when asked for
@@ -108,28 +224,68 @@ static u32 mount_disc(void) {
             return 0;
         }
     }
+    seen_changes = xo_dvd_changes();
+    if (xo_dvd_report()->outcome == XO_DVD_STOPPED) return XO_DISK_DISC_STOPPED;
     if (xo_dvd_report()->outcome == XO_DVD_NO_DISC) return XO_DISK_NO_DISC;
     if (no_data) return 300u + XO_FAT_NO_PARTITION;
     return drive ? XO_DISK_DRIVE_ERROR : 300u + format;
 }
 
-static u32 mount_hard(void) {
+static u32 mount_hard_in(struct xo_fat *fs) {
     u32 code = xo_hdd_probe();
     if (code) return code == XO_HDD_ABSENT ? XO_DISK_NO_HARD : XO_DISK_HARD_ERROR;
     u32 sectors = xo_hdd_report()->sectors;
     if (sectors <= XO_FATX_DATA_SECTOR + 64u) return 300u + XO_FAT_NO_PARTITION;
-    u32 format = xo_fatx_mount(&other, hard_sector, XO_FATX_DATA_SECTOR, sectors - XO_FATX_DATA_SECTOR);
+    u32 format = xo_fatx_mount(fs, hard_sector, XO_FATX_DATA_SECTOR, sectors - XO_FATX_DATA_SECTOR);
     if (format == XO_FAT_READ_ERROR && xo_hdd_report()->outcome) return XO_DISK_HARD_ERROR;
     return format ? 300u + format : 0;
 }
 
+static u32 mount_hard(void) { return mount_hard_in(&other); }
+
+/* V1.17.1 (seen on the console with V1.17.0: the player's music stopped
+ * when the browser went back to the hard disk, which mounted it again).
+ * The document of a program on the hard disk is read through a mount of
+ * its own: `aside` (M105's, for the copies' folders, which are never
+ * offered with a program open), mounted once, again after
+ * xo_disk_hard_forget or if something else left it unmounted. While a
+ * program is open nothing is written to the hard disk: what the document
+ * reads stays as it was. */
+static u32 aside_document;
+
+struct xo_fat *xo_disk_hard_document(u32 *problem) {
+    if (problem) *problem = 0;
+    if (!aside_document || !aside.mounted) {
+        u32 code = mount_hard_in(&aside);
+        if (code) {
+            aside.mounted = 0;
+            aside_document = 0;
+            if (problem) *problem = code;
+            return 0;
+        }
+        aside_document = 1;
+    }
+    return &aside;
+}
+
+void xo_disk_hard_forget(void) { aside_document = 0; }
+
+static u32 mounts;
+u32 xo_disk_mounts(void) { return mounts; }
+
 struct xo_fat *xo_disk_current(u32 *problem) {
     if (source == XO_DISK_KEY) return xo_disk_volume(problem);
     if (problem) *problem = 0;
+    if (xo_disk_changed()) {                    /* Only the browser reads it again (M100). */
+        if (problem) *problem = XO_DISK_DISC_CHANGED;
+        return 0;
+    }
     if (ready) return &other;
     tried = 1;
     audio = 0;
+    renew = 0;          /* M106: read from its root now; a tray moved while nothing was mounted is no change. */
     trouble = source == XO_DISK_DISC ? mount_disc() : mount_hard();
+    mounts++;
     if (!trouble) {
         ready = 1;
         return &other;
@@ -268,8 +424,35 @@ u32 xo_disk_make_folders(u32 stamp, u32 *written, u32 *made, u32 *already) {
  * through the driver's gate and the writer's fence (kernel/fatx_write.c).
  * Stopped (`tick` says so) or failed, every cluster taken is given back. */
 #define COPY_PIECE 65536u
+/* Shared by the copy and the measure of the disc (M98), which never run
+ * together: each is called from thread 0 and runs to its end. */
+static u8 piece[COPY_PIECE];
 
 static u32 upper(u32 c) { return c >= 'a' && c <= 'z' ? c - 32u : c; }
+
+/* V1.8.0 (the user's request): a disc neither ISO 9660 nor UDF, named for
+ * the screen and the journal; never read further. An Xbox game, original
+ * (XDVDFS: "MICROSOFT*XBOX*MEDIA" at sector 32), a Mac's disc (HFS: "BD",
+ * "H+" or "HX" 1024 bytes in; an Apple map: "ER" at sector 0), else
+ * something else, whose sector 16's first bytes are kept. READ only, three
+ * sectors at most, into the copy's piece (no copy runs during a mount). */
+static void identify(void) {
+    static const char xbox[] = "MICROSOFT*XBOX*MEDIA";
+    u32 same = !xo_dvd_read(32, piece);
+    for (u32 i = 0; same && xbox[i]; ++i) same = piece[i] == (u8)xbox[i];
+    if (same) {
+        disc_kind = XO_DISK_KIND_XBOX;
+        return;
+    }
+    if (!xo_dvd_read(0, piece) && ((piece[1024] == 'B' && piece[1025] == 'D') || (piece[1024] == 'H' && (piece[1025] == '+'
+        || piece[1025] == 'X')) || (piece[0] == 'E' && piece[1] == 'R'))) {
+        disc_kind = XO_DISK_KIND_MAC;
+        return;
+    }
+    disc_kind = XO_DISK_KIND_OTHER;
+    if (!xo_dvd_read(16, piece))
+        for (u32 i = 0; i < sizeof(disc_sample); ++i) disc_sample[i] = piece[i];
+}
 
 static u32 ends_with(const char *name, const char *tail) {
     u32 n = 0, t = 0;
@@ -334,14 +517,14 @@ void xo_disk_copy_name(const char *name, char *out) {
     out[k] = 0;
 }
 
-u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, xo_disk_tick tick,
-                 u32 *written, u32 *stopped) {
-    static u8 piece[COPY_PIECE];
-    u32 problem = 0, before = xo_hdd_written(), done = 0, stop = 0, code;
-    struct xo_fat *key = source == XO_DISK_KEY ? xo_disk_volume(&problem) : 0;
-    if (written) *written = 0;
-    if (stopped) *stopped = 0;
-    if (!key || !file || !path || file->directory || !xo_disk_copy_allowed(file->name)) return XO_DISK_COPY_REFUSED;
+/* ---- Copies (M92; since M105 from the disc too): one writer for every
+ * source. `fill` gives the bytes of the file to write, piece after piece,
+ * or an error; it sets *stop when B stopped a read of the disc. */
+typedef u32 (*copy_fill)(u32 done, u8 *out, u32 want, u32 *stop);
+
+static u32 copy_core(const char *path, u32 total, copy_fill fill, u32 stamp, xo_disk_tick tick, u32 *written,
+                     u32 *stopped) {
+    u32 before = xo_hdd_written(), done = 0, stop = 0, code;
     if (xo_hdd_probe()) return XO_FATXW_READ_ERROR;
     u32 sectors = xo_hdd_report()->sectors;
     code = sectors <= XO_FATX_DATA_SECTOR + 64u
@@ -354,13 +537,12 @@ u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, x
         u32 cluster = xo_fatxw_cluster_bytes();
         u32 size = cluster && cluster <= COPY_PIECE ? COPY_PIECE / cluster * cluster : 0;
         if (!code && !size) code = XO_FATXW_TOO_LARGE;
-        while (!code && !stop && done < file->size) {
-            u32 want = file->size - done < size ? file->size - done : size, got = 0;
-            if (xo_fat_read(key, file->cluster, file->size, done, piece, want, &got) || got != want) {
-                code = XO_DISK_COPY_KEY_ERROR;
-            } else if ((code = xo_fatxw_append(piece, want)) == XO_FATXW_OK) {
+        while (!code && !stop && done < total) {
+            u32 want = total - done < size ? total - done : size;
+            code = fill(done, piece, want, &stop);
+            if (!code && !stop && (code = xo_fatxw_append(piece, want)) == XO_FATXW_OK) {
                 done += want;
-                if (tick && tick(done, file->size)) stop = 1;
+                if (tick && tick(done, total)) stop = 1;
             }
         }
         if (!code && !stop) code = xo_fatxw_end();
@@ -373,6 +555,154 @@ u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, x
     if (written) *written = xo_hdd_written() - before;
     if (stopped) *stopped = stop;
     return code;
+}
+
+/* A file of the key, or (M105) of a data disc. */
+static struct xo_fat *copy_from;
+static const struct xo_fat_entry *copy_entry;
+
+static u32 fill_file(u32 done, u8 *out, u32 want, u32 *stop) {
+    u32 got = 0;
+    if (!xo_fat_read(copy_from, copy_entry->cluster, copy_entry->size, done, out, want, &got) && got == want) return 0;
+    if (source != XO_DISK_DISC) return XO_DISK_COPY_KEY_ERROR;
+    if (xo_disk_changed()) return XO_DISK_DISC_CHANGED;        /* Another disc: nothing of it is written. */
+    if (xo_dvd_report()->outcome == XO_DVD_STOPPED) {        /* B, while the drive made us wait. */
+        *stop = 1;
+        return 0;
+    }
+    return XO_DISK_COPY_DISC_ERROR;
+}
+
+u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, xo_disk_tick tick,
+                 u32 *written, u32 *stopped) {
+    u32 problem = 0;
+    struct xo_fat *from = source == XO_DISK_KEY ? xo_disk_volume(&problem)
+                        : source == XO_DISK_DISC && !audio ? xo_disk_current(&problem) : 0;
+    if (written) *written = 0;
+    if (stopped) *stopped = 0;
+    if (!from && problem == XO_DISK_DISC_CHANGED) return XO_DISK_DISC_CHANGED;     /* Said as it is (M106). */
+    if (!from || !file || !path || file->directory || !xo_disk_copy_allowed(file->name)) return XO_DISK_COPY_REFUSED;
+    copy_from = from;
+    copy_entry = file;
+    return copy_core(path, file->size, fill_file, stamp, tick, written, stopped);
+}
+
+/* ---- A track of an audio CD as a WAV file (M105) ---- */
+
+static u32 track_first, track_sectors, copy_run, carry_sector, carry_held;
+static u8 carry[XO_DVD_AUDIO_BYTES];        /* A sector cut by the end of a piece. */
+
+static void le32(u8 *p, u32 v) {
+    p[0] = (u8)v;
+    p[1] = (u8)(v >> 8);
+    p[2] = (u8)(v >> 16);
+    p[3] = (u8)(v >> 24);
+}
+
+/* RIFF, WAVE: PCM, 2 channels, 44100 samples a second of 16 bits each. */
+static void wav_header(u8 *h, u32 sound) {
+    static const u8 fixed[XO_DISK_WAV_HEADER] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E',
+                                                 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0,
+                                                 0x44, 0xac, 0, 0, 0x10, 0xb1, 2, 0, 4, 0, 16, 0,
+                                                 'd', 'a', 't', 'a', 0, 0, 0, 0};
+    for (u32 i = 0; i < XO_DISK_WAV_HEADER; ++i) h[i] = fixed[i];
+    le32(h + 4, sound + 36u);
+    le32(h + 40, sound);
+}
+
+/* Sound read from the disc: by runs when the drive takes them, else one
+ * sector at a time (and so on until the end). */
+static u32 take_sound(u32 sector, u32 count, u8 *out, u32 *stop) {
+    u32 code = count > 1u ? xo_dvd_read_audio_many(sector, count, out) : xo_dvd_read_audio(sector, out);
+    if (count > 1u && code == XO_DVD_REFUSED && !changed_under()) {
+        copy_run = 1;
+        code = XO_DVD_OK;
+        for (u32 i = 0; i < count && code == XO_DVD_OK; ++i)
+            code = xo_dvd_read_audio(sector + i, out + i * XO_DVD_AUDIO_BYTES);
+    }
+    if (changed_under()) return XO_DISK_DISC_CHANGED;
+    if (code == XO_DVD_STOPPED) {
+        *stop = 1;
+        return 0;
+    }
+    return code ? XO_DISK_COPY_DISC_ERROR : 0;
+}
+
+static u32 fill_track(u32 done, u8 *out, u32 want, u32 *stop) {
+    u32 at = 0;
+    while (at < want) {
+        u32 position = done + at;
+        if (position < XO_DISK_WAV_HEADER) {
+            u8 head[XO_DISK_WAV_HEADER];
+            wav_header(head, track_sectors * XO_DVD_AUDIO_BYTES);
+            for (; at < want && done + at < XO_DISK_WAV_HEADER; ++at) out[at] = head[done + at];
+            continue;
+        }
+        u32 sound = position - XO_DISK_WAV_HEADER, sector = sound / XO_DVD_AUDIO_BYTES;
+        u32 within = sound % XO_DVD_AUDIO_BYTES;
+        if (sector >= track_sectors) return XO_DISK_COPY_DISC_ERROR;
+        if (!within && want - at >= XO_DVD_AUDIO_BYTES) {           /* Whole sectors, straight in. */
+            u32 count = (want - at) / XO_DVD_AUDIO_BYTES;
+            if (count > copy_run) count = copy_run;
+            if (count > track_sectors - sector) count = track_sectors - sector;
+            u32 code = take_sound(track_first + sector, count, out + at, stop);
+            if (code || *stop) return code;
+            at += count * XO_DVD_AUDIO_BYTES;
+            continue;
+        }
+        if (!carry_held || carry_sector != sector) {                 /* A sector cut by a piece's end. */
+            carry_held = 0;
+            u32 code = take_sound(track_first + sector, 1, carry, stop);
+            if (code || *stop) return code;
+            carry_sector = sector;
+            carry_held = 1;
+        }
+        u32 n = XO_DVD_AUDIO_BYTES - within;
+        if (n > want - at) n = want - at;
+        for (u32 i = 0; i < n; ++i) out[at + i] = carry[within + i];
+        at += n;
+    }
+    return 0;
+}
+
+u32 xo_disk_copy_track(u32 track, const char *path, u32 stamp, xo_disk_tick tick, u32 *written, u32 *stopped) {
+    u32 problem = 0;
+    if (written) *written = 0;
+    if (stopped) *stopped = 0;
+    copy_run = XO_DVD_RUN;
+    carry_held = 0;
+    if (source == XO_DISK_DISC && audio && !xo_disk_current(&problem) && problem == XO_DISK_DISC_CHANGED)
+        return XO_DISK_DISC_CHANGED;                                    /* Said as it is (M106). */
+    if (source != XO_DISK_DISC || !audio || !xo_disk_current(&problem) || !path || !track || track > toc.tracks
+        || toc.data[track - 1u])
+        return XO_DISK_COPY_REFUSED;
+    track_first = toc.start[track - 1u];
+    track_sectors = toc.start[track] - track_first;
+    if (!track_sectors || track_sectors > (0xffffffffu - XO_DISK_WAV_HEADER) / XO_DVD_AUDIO_BYTES)
+        return XO_DISK_COPY_REFUSED;
+    return copy_core(path, XO_DISK_WAV_HEADER + track_sectors * XO_DVD_AUDIO_BYTES, fill_track, stamp, tick, written,
+                     stopped);
+}
+
+u32 xo_disk_copy_run(void) { return copy_run; }
+
+void xo_disk_copy_target(const struct xo_fat_entry *file, char *out) {
+    if (!out) return;
+    out[0] = 0;
+    if (!file) return;
+    if (source == XO_DISK_DISC && audio) {
+        static const char wav[] = "Piste 00.wav";
+        for (u32 i = 0; i < sizeof(wav); ++i) out[i] = wav[i];
+        out[6] = (char)('0' + file->cluster / 10u % 10u);
+        out[7] = (char)('0' + file->cluster % 10u);
+        return;
+    }
+    xo_disk_copy_name(file->name, out);
+}
+
+u32 xo_disk_copy_size(const struct xo_fat_entry *file) {
+    if (!file) return 0;
+    return source == XO_DISK_DISC && audio ? XO_DISK_WAV_HEADER + file->size : file->size;
 }
 
 /* ---- Deleting and moving inside XENONOS (M97, step 5's second part):
@@ -410,6 +740,155 @@ u32 xo_disk_move(const char *path, const char *folder, u32 *written) {
     return code;
 }
 
+/* M110: a folder and everything in it. The check only reads: the gate
+ * stays closed. */
+u32 xo_disk_survey(const char *path, u32 *files, u32 *folders, u32 *kilobytes) {
+    u32 code = path ? hard_writer() : XO_FATXW_BAD_NAME;
+    if (!code) code = xo_fatxw_survey(path, files, folders, kilobytes);
+    return code;
+}
+
+u32 xo_disk_delete_tree(const char *path, xo_disk_tick tick, u32 *deleted, u32 *written) {
+    u32 before = xo_hdd_written(), code = path ? hard_writer() : XO_FATXW_BAD_NAME;
+    if (deleted) *deleted = 0;
+    if (!code) {
+        xo_hdd_write_gate(1);
+        code = xo_fatxw_delete_tree(path, tick, deleted);
+        xo_hdd_write_gate(0);
+    }
+    if (source == XO_DISK_HARD) ready = 0;     /* What is shown is read again. */
+    if (written) *written = xo_hdd_written() - before;
+    return code;
+}
+
+/* M109: the same way, the writer's own renaming. */
+u32 xo_disk_rename(const char *path, const char *name, u32 *written) {
+    u32 before = xo_hdd_written(), code = path && name ? hard_writer() : XO_FATXW_BAD_NAME;
+    if (!code) {
+        xo_hdd_write_gate(1);
+        code = xo_fatxw_rename(path, name);
+        xo_hdd_write_gate(0);
+    }
+    if (source == XO_DISK_HARD) ready = 0;     /* What is shown is read again. */
+    if (written) *written = xo_hdd_written() - before;
+    return code;
+}
+
+/* V1.8.0 (the user's request): an empty folder the user named, inside
+ * XENONOS, the writer's own, the same way. */
+u32 xo_disk_new_folder(const char *path, u32 stamp, u32 *written) {
+    u32 before = xo_hdd_written(), code = path ? hard_writer() : XO_FATXW_BAD_NAME;
+    if (!code) {
+        xo_hdd_write_gate(1);
+        code = xo_fatxw_folder(path, stamp);
+        xo_hdd_write_gate(0);
+    }
+    if (source == XO_DISK_HARD) ready = 0;     /* What is shown is read again. */
+    if (written) *written = xo_hdd_written() - before;
+    return code;
+}
+
+static u32 join(char *out, u32 n, u32 room, const char *text) {
+    while (text && *text && n + 1u < room) out[n++] = *text++;
+    out[n] = 0;
+    return n;
+}
+
+/* "name.ext" as "name (k).ext", the hard disk's 42 characters at most. */
+static void numbered(const char *name, u32 k, char *out) {
+    char tag[6];
+    u32 t = 0, n = 0, dot = 0, dotted = 0, o = 0;
+    tag[t++] = ' ';
+    tag[t++] = '(';
+    if (k >= 10u) tag[t++] = (char)('0' + k / 10u % 10u);
+    tag[t++] = (char)('0' + k % 10u);
+    tag[t++] = ')';
+    while (name[n] && n + 1u < XO_DISK_COPY_NAME) ++n;
+    for (u32 i = 0; i < n; ++i)
+        if (name[i] == '.') {
+            dot = i;
+            dotted = 1;
+        }
+    u32 tail = dotted && dot && n - dot + t < XO_DISK_COPY_NAME ? n - dot : 0, head = n - tail;
+    while (head && head + t + tail > XO_DISK_COPY_NAME - 1u) --head;
+    for (u32 i = 0; i < head; ++i) out[o++] = name[i];
+    for (u32 i = 0; i < t; ++i) out[o++] = tag[i];
+    for (u32 i = 0; i < tail; ++i) out[o++] = name[dot + i];
+    out[o] = 0;
+}
+
+/* V1.8.0 (the user's request: several files at once, a whole CD, and a
+ * name already taken no longer stops a copy): the files of `list` one
+ * after the other, each by xo_disk_copy (or xo_disk_copy_track), into
+ * XENONOS/`folder` ("": XENONOS itself; 0: each file into its kind's
+ * folder). A name taken becomes "name (2)", up to (99): nothing is ever
+ * replaced. `rip`: a new folder "CD 01" to "CD 99" is made first inside
+ * `folder` (0: MUSIQUE), and every track goes there. B stops the file under
+ * way (everything it took is given back) and the rest; the first problem
+ * stops too. What was copied stays. */
+u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *folder, u32 rip, u32 stamp,
+                      xo_disk_tick tick, struct xo_disk_many *r) {
+    char name[XO_DISK_COPY_NAME], taken[XO_DISK_COPY_NAME], base[XO_DISK_MANY_PATH], path[XO_DISK_MANY_PATH];
+    if (!r) return XO_DISK_COPY_REFUSED;
+    r->total = count;
+    r->index = r->done = r->renamed = r->written = r->stopped = r->code = 0;
+    r->made[0] = 0;
+    if (!list || !count) return r->code = XO_DISK_COPY_REFUSED;
+    u32 b = join(base, 0, sizeof(base), "XENONOS");
+    if (rip) {
+        b = join(base, b, sizeof(base), "/");
+        b = join(base, b, sizeof(base), folder ? folder : "MUSIQUE");
+        if (folder && !folder[0]) b = join(base, 0, sizeof(base), "XENONOS");
+        u32 code = XO_FATXW_EXISTS;
+        for (u32 k = 1; k <= 99u && code == XO_FATXW_EXISTS; ++k) {
+            char cd[6] = {'C', 'D', ' ', (char)('0' + k / 10u), (char)('0' + k % 10u), 0};
+            u32 written = 0, p = join(path, 0, sizeof(path), base);
+            p = join(path, p, sizeof(path), "/");
+            join(path, p, sizeof(path), cd);
+            code = xo_disk_new_folder(path, stamp, &written);
+            r->written += written;
+            if (!code) join(r->made, 0, sizeof(r->made), cd);
+        }
+        if (code) return r->code = code;
+        b = join(base, 0, sizeof(base), path);
+    }
+    for (u32 i = 0; i < count; ++i) {
+        const struct xo_fat_entry *file = &list[i];
+        r->index = i;
+        xo_disk_copy_target(file, name);
+        u32 d = b;
+        const char *kind = rip ? "" : folder ? folder : xo_disk_copy_folder(name);
+        char dir[XO_DISK_MANY_PATH];
+        d = join(dir, 0, sizeof(dir), base);
+        if (kind[0]) {
+            d = join(dir, d, sizeof(dir), "/");
+            d = join(dir, d, sizeof(dir), kind);
+        }
+        u32 code = XO_FATXW_EXISTS, stopped = 0;
+        for (u32 k = 1; k <= 99u && code == XO_FATXW_EXISTS; ++k) {
+            u32 written = 0;
+            if (k == 1u) join(taken, 0, sizeof(taken), name);
+            else numbered(name, k, taken);
+            u32 p = join(path, 0, sizeof(path), dir);
+            p = join(path, p, sizeof(path), "/");
+            if (p + 1u >= sizeof(path)) return r->code = XO_FATXW_BAD_NAME;
+            join(path, p, sizeof(path), taken);
+            u32 track = source == XO_DISK_DISC && audio ? file->cluster : 0u;
+            code = track ? xo_disk_copy_track(track, path, stamp, tick, &written, &stopped)
+                         : xo_disk_copy(file, path, stamp, tick, &written, &stopped);
+            r->written += written;
+            if (!code && k > 1u) r->renamed++;
+        }
+        if (code) return r->code = code;
+        if (stopped) {
+            r->stopped = 1;
+            return 0;
+        }
+        r->done++;
+    }
+    return 0;
+}
+
 /* No structure is copied: the kernel has no memcpy. */
 static void folder_entry(struct xo_fat_entry *out, const char *name, u32 cluster) {
     u32 k = 0;
@@ -426,6 +905,7 @@ u32 xo_disk_home_folders(struct xo_fat_entry *out, u32 most) {
     struct xo_fat *fs = 0;
     if (source == XO_DISK_HARD) fs = xo_disk_current(&problem);
     else if (source == XO_DISK_KEY && !mount_hard()) fs = &other;  /* Aside: `ready` stays 0, the key is shown. */
+    else if (source == XO_DISK_DISC && !mount_hard_in(&aside)) fs = &aside;    /* M105: the disc stays mounted. */
     if (!fs || !out || !most || !find_entry(fs, 0, "XENONOS", &home, &size, &folder) || !folder) return 0;
     folder_entry(&out[count++], "XENONOS", home);
     for (u32 skip = 0; skip < 4096u && count < most; skip += 16u) {
@@ -436,6 +916,65 @@ u32 xo_disk_home_folders(struct xo_fat_entry *out, u32 most) {
         if (!more) break;
     }
     return count;
+}
+
+/* The reading speed of the disc (M98): the start of `file`, `most` bytes at
+ * most, `per_command` sectors a READ (1: one READ a sector, as before M98),
+ * into a piece that is thrown away; `tick` may stop it. Read only: nothing
+ * is written anywhere. */
+u32 xo_disk_measure(const struct xo_fat_entry *file, u32 per_command, u32 most, xo_disk_tick tick,
+                    u32 *read, u32 *stopped) {
+    u32 problem = 0;
+    if (read) *read = 0;
+    if (stopped) *stopped = 0;
+    if (source != XO_DISK_DISC || !file || file->directory || !file->size || !per_command || per_command > XO_DVD_RUN)
+        return XO_DVD_REFUSED;
+    if (!xo_disk_current(&problem) || audio) return XO_DVD_REFUSED;
+    u32 size = file->size < most ? file->size : most, first = file->cluster, room = 0;
+    if (udf_state == 1u || hfs_state == 1u) {      /* V1.7.0, V1.13.0: the file's first piece, in a row. */
+        if ((udf_state == 1u ? xo_udf_place(file->cluster, &first, &room) : xo_hfs_place(file->cluster, &first, &room))
+            || !room)
+            return XO_DVD_REFUSED;
+        if (size > room * XO_DVD_SECTOR_BYTES) size = room * XO_DVD_SECTOR_BYTES;
+    } else {
+        u32 disc = xo_iso_sectors();
+        if (!first || first >= disc) return XO_DVD_REFUSED;
+        room = disc - first;
+    }
+    u32 sectors = (size + XO_DVD_SECTOR_BYTES - 1u) / XO_DVD_SECTOR_BYTES;
+    if (sectors > room) return XO_DVD_REFUSED;
+    for (u32 s = 0; s < sectors;) {                 /* XO_DVD_RUN sectors fit in the piece. */
+        u32 count = sectors - s < per_command ? sectors - s : per_command;
+        u32 code = per_command == 1u ? xo_dvd_read(first + s, piece)
+                                     : xo_dvd_read_many(first + s, count, piece);
+        if (code) return code;
+        s += count;
+        u32 done = s * XO_DVD_SECTOR_BYTES < size ? s * XO_DVD_SECTOR_BYTES : size;
+        if (read) *read = done;
+        if (tick && (s % 32u == 0u || s == sectors) && tick(done, size)) {
+            if (stopped) *stopped = 1;
+            break;
+        }
+    }
+    return XO_DVD_OK;
+}
+
+/* The highest read speed (M99, the user's decision): one SET CD SPEED, on a
+ * data disc only, from the measure only. */
+u32 xo_disk_disc_speed(void) {
+    u32 problem = 0;
+    if (source != XO_DISK_DISC || !xo_disk_current(&problem) || audio) return XO_DVD_REFUSED;
+    return xo_dvd_set_speed();
+}
+
+/* V1.5.3: the same, `count` sectors at once (kernel/backup.c). */
+u32 xo_disk_write_many(u32 lba, u32 count, const u8 *data) {
+    u32 problem = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    if (!fs || !data || !count) return 1;
+    u32 sectors = fs->cluster_count * fs->sectors_per_cluster;
+    if (lba < fs->data_lba || lba - fs->data_lba >= sectors || count > sectors - (lba - fs->data_lba)) return 1;
+    return xo_usb_storage_write_many(lba, count, data);
 }
 
 u32 xo_disk_write(u32 lba, const u8 *data) {

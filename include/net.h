@@ -3,11 +3,13 @@
 #include "xenonos.h"
 
 /* The smallest network stack that lets the kernel talk to a PC on the same
- * cable: it answers ARP and ping for a fixed link-local address, sends UDP
- * broadcasts (its log), and accepts UDP commands on one port. No DHCP, no
- * routing, no TCP, no name lookup: the kernel never tries to reach anything
- * beyond the cable. Frames are untrusted input and are checked field by
- * field. Pure functions: no hardware access. See docs/RESEAU.md.
+ * cable: it answers ARP and ping for its address, sends UDP broadcasts (its
+ * log), and accepts UDP commands on one port. The cable's address is the
+ * fixed link-local one, or since M101 the one the home router gives (DHCP).
+ * No routing, no TCP, no name lookup: the kernel never tries to reach
+ * anything beyond the home network. Frames are untrusted input and are
+ * checked field by field. Pure functions: no hardware access. See
+ * docs/RESEAU.md.
  */
 #define XO_NET_ADDRESS 0xa9fe243cu      /* 169.254.36.60 */
 #define XO_NET_LOG_PORT 3600u           /* Kernel -> PC, broadcast. */
@@ -48,23 +50,88 @@ u32 xo_net_input_as(const u8 mac[6], u32 address, const u8 *frame, u32 length, u
 /* Who the datagram builders below speak as, until changed back: the Wi-Fi
  * side while a log line is prepared for it. Null or zero: the wired side. */
 void xo_net_identity(const u8 *mac, u32 address);
+/* The cable's address (M101): the one the home router gave, with its mask
+ * (its subnet's broadcast is then taken too), or 0 for the fixed one. */
+void xo_net_set_wired(u32 address, u32 mask);
+u32 xo_net_wired(void);
 
-/* ---- DHCP client messages. Used on the Wi-Fi link only, since the user's
- * decision of 2026-11-29 ("Oui, l'adresse"); the wired side keeps its fixed
- * address. Pure: they build and read frames. ---- */
+/* ---- M103: what kernel/inet.c needs to go beyond the home network, and
+ * only it: pure builders and readers, from and to the identity given. ---- */
+/* A broadcast ARP question: who has `target`? (we are `mac`, `address`). */
+u32 xo_net_arp_ask(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 target);
+/* An ARP answer to us (`mac`, `address`): 1, with who answered. */
+u32 xo_net_arp_answer(const u8 *frame, u32 length, const u8 mac[6], u32 address, u32 *sender, u8 sender_mac[6]);
+/* A UDP datagram from (mac, address, port) to (to_mac, to, to_port), with
+ * the usual time to live: its length, or 0. */
+u32 xo_net_udp(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, const u8 to_mac[6], u32 to,
+               u32 to_port, const u8 *data, u32 length);
+/* A UDP datagram received for (address, port), checked like the commands:
+ * its payload's length (0: not one), where it came from, and the payload. */
+u32 xo_net_udp_for(const u8 *frame, u32 length, u32 address, u32 port, u32 *from, u32 *from_port,
+                   const u8 **payload);
+/* M104: a TCP segment (RFC 9293). An opening (SYN) carries our largest
+ * segment, 1460 bytes. Its length, or 0. */
+u32 xo_net_tcp(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, const u8 to_mac[6], u32 to,
+               u32 to_port, u32 seq, u32 ack, u32 flags, u32 window, const u8 *data, u32 length);
+/* A TCP segment received for (address, port), its checksum verified: 1. */
+struct xo_net_segment {
+    u32 from, from_port, seq, ack, flags, window, length;
+    const u8 *data;
+};
+u32 xo_net_tcp_for(const u8 *frame, u32 length, u32 address, u32 port, struct xo_net_segment *out);
+
+/* ---- DHCP client messages. Used on the Wi-Fi link since the user's
+ * decision of 2026-11-29 ("Oui, l'adresse"), and on the cable since M101.
+ * Pure: they build and read frames. ---- */
 enum { XO_DHCP_DISCOVER = 1, XO_DHCP_OFFER = 2, XO_DHCP_REQUEST = 3, XO_DHCP_ACK = 5, XO_DHCP_NAK = 6 };
 struct xo_dhcp_lease {
     u32 kind;                           /* XO_DHCP_OFFER, XO_DHCP_ACK or XO_DHCP_NAK. */
     u32 address, server, mask, router, seconds;
+    u32 dns;                            /* M101: its first name server, if it gave one (kept for later). */
 };
-/* A broadcast DISCOVER or REQUEST (342 bytes). Returns its length, or 0. */
+/* A broadcast DISCOVER or REQUEST (342 bytes). Returns its length, or 0.
+ * A REQUEST with `server` 0 asks again for an address held (M101: no server
+ * named, the address in "requested", as after a restart). */
 u32 xo_dhcp_build(u8 *frame, u32 capacity, const u8 mac[6], u32 xid, u32 kind, u32 requested, u32 server);
 /* Reads a server's answer to our transaction. Returns its kind, or 0 when
  * the frame is not a valid answer for us. */
 u32 xo_dhcp_parse(const u8 *frame, u32 length, const u8 mac[6], u32 xid, struct xo_dhcp_lease *out);
 
+/* ---- The DHCP client (M101): the cable's, and the Wi-Fi's renewals ----
+ * One step per turn of the main loop, and one per frame received: it never
+ * waits. A step may hand back a frame to send. Only a private address is
+ * taken. Half way through the lease it asks again for the same address,
+ * every XO_DHCP_RENEW_EVERY_MS; at the end of the lease without an answer,
+ * or on a refusal, the address is given up and asked for afresh (after
+ * XO_DHCP_WAIT_MS for a refusal; XO_DHCP_TRIES refusals in a row: it gives
+ * up). */
+enum { XO_DHCP_IDLE, XO_DHCP_SELECTING, XO_DHCP_REQUESTING, XO_DHCP_BOUND, XO_DHCP_RENEWING, XO_DHCP_GAVE_UP };
+#define XO_DHCP_WAIT_MS 2000u               /* For an offer or an answer, */
+#define XO_DHCP_TRIES 4u                    /* this many times, then it gives up. */
+#define XO_DHCP_RENEW_EVERY_MS 10000u
+#define XO_DHCP_LONGEST 2000000u            /* Seconds of a lease counted at most (23 days). */
+struct xo_dhcp_client {
+    u32 state, xid, tries, sent_at;
+    u32 refused;                            /* Refusals in a row. */
+    u32 offered, server;                    /* The offer asked for. */
+    u32 address, mask, router, dns, seconds;    /* The lease held; address 0: none. */
+    u32 bound_at, noted;                    /* When it was granted, and whether that was noted. */
+    u32 changed;                            /* Set when the address held changed: cleared by the caller. */
+};
+void xo_dhcp_start(struct xo_dhcp_client *c, u32 xid);    /* From nothing: a DISCOVER at the next step. */
+void xo_dhcp_stop(struct xo_dhcp_client *c);              /* No link: nothing held. */
+void xo_dhcp_renew(struct xo_dhcp_client *c);             /* Now: held -> asked again; else asked afresh. */
+/* A lease obtained elsewhere (the Wi-Fi's first): held from the next step on. */
+void xo_dhcp_bound(struct xo_dhcp_client *c, u32 xid, const struct xo_dhcp_lease *lease);
+/* `frame` 0: the clock's step. Returns the length of a frame written to
+ * `out` to send, or 0. */
+u32 xo_dhcp_step(struct xo_dhcp_client *c, const u8 mac[6], u32 now_ms, const u8 *frame, u32 length,
+                 u8 *out, u32 capacity);
+/* Milliseconds before the lease is asked again (0: now, or none held). */
+u32 xo_dhcp_renews_in(const struct xo_dhcp_client *c, u32 now_ms);
+
 /* ---- Log lines waiting to be sent (kernel/netlog.c) ---- */
-#define XO_NETLOG_LINES 48u
+#define XO_NETLOG_LINES 128u     /* M120: was 48; M119's start-up pushed out its first three lines. */
 #define XO_NETLOG_WIDTH 100u
 
 void xo_netlog_reset(void);
@@ -98,6 +165,10 @@ struct xo_command {
  * it with the same number until it is acknowledged, and the kernel carries
  * out a given number only once. */
 u32 xo_command_parse(const u8 *text, u32 length, struct xo_command *out);
+/* M108: whether a command of `kind` may be carried out. The PC's commands
+ * are closed at power-on and opened on the pad only (kernel/main.c):
+ * closed, only PING is answered. */
+u32 xo_command_allowed(u32 kind, u32 open);
 /* One line of the answer to "USB": "U c p D hex" (device descriptor) or
  * "U c p C ooo hex" (configuration descriptor from offset ooo), with at most
  * 32 bytes of data. `line` holds XO_NETLOG_WIDTH characters. Returns the

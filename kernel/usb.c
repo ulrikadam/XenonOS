@@ -10,7 +10,7 @@
  */
 enum {
     OHCI_REVISION = 0x00, OHCI_CONTROL = 0x04, OHCI_CMDSTATUS = 0x08,
-    OHCI_INTSTATUS = 0x0c, OHCI_INTDISABLE = 0x14, OHCI_HCCA = 0x18,
+    OHCI_INTSTATUS = 0x0c, OHCI_INTENABLE = 0x10, OHCI_INTDISABLE = 0x14, OHCI_HCCA = 0x18,
     OHCI_CONTROLHEAD = 0x20, OHCI_CONTROLCURRENT = 0x24, OHCI_BULKHEAD = 0x28,
     OHCI_BULKCURRENT = 0x2c,
     OHCI_DONEHEAD = 0x30, OHCI_FMINTERVAL = 0x34, OHCI_FMNUMBER = 0x3c,
@@ -41,9 +41,19 @@ enum {
 #define EHCI_RESET 2u
 #define EHCI_HALTED 0x1000u
 
-/* Transfer descriptor word 0. Condition code 15 = not accessed yet;
- * delay-interrupt 7 = never raise an interrupt. */
+/* Transfer descriptor word 0. Condition code 15 = not accessed yet. The
+ * delay-interrupt field: 7 (never raise an interrupt) in the small loader,
+ * as always. Since V1.9.1 the kernel's is 1, libxenon's own value
+ * (drivers/usb/ohci.c, V_OHCI_TD_DI(1)): the controller writes its done
+ * queue back within a frame and says so (WDH), which is what lets it
+ * interrupt. With V1.9.0 it was 7 everywhere: no request ever came from
+ * the ordinary controllers, seen on the console. The driver still looks at
+ * its transfers itself. */
+#ifndef XO_IN_LOADER
+#define TD_FRESH 0xf0200000u
+#else
 #define TD_FRESH 0xf0e00000u
+#endif
 #define TD_ROUND 0x00040000u         /* A short packet is not an error. */
 #define TD_SETUP 0x00000000u
 #define TD_OUT 0x00080000u
@@ -100,9 +110,27 @@ enum {
     AT_FAST = 16384, FAST_BYTES = 4096
 };
 _Static_assert(AT_BULK_TD == AT_BULK_ED + 32, "a bulk pipe is one line: 2 EDs then 4 TDs");
+#ifdef XO_IN_LOADER
 _Static_assert(BLOCK_BYTES * 2 == AT_RUN && AT_RUN + RUN_BYTES == AT_FAST && AT_FAST + FAST_BYTES == XO_USB_POOL_BYTES,
                "pool layout");
+#else
+/* V1.6.0: then one page for the Wi-Fi module's frames, received and sent. */
+enum { AT_WIFI_FRAMES = AT_FAST + FAST_BYTES };
+_Static_assert(BLOCK_BYTES * 2 == AT_RUN && AT_RUN + RUN_BYTES == AT_FAST && AT_WIFI_FRAMES + 4096 == XO_USB_POOL_BYTES,
+               "pool layout");
+#endif
 _Static_assert(XO_USB_RUN_SECTORS * XO_USB_SECTOR == RUN_BYTES, "a run fills its area");
+#ifdef XO_IN_LOADER
+#define LIST_END(memory) 0u
+#else
+/* V1.14.0 (M144): after the keyboard's lines, those of five more pipes per
+ * controller (more pads, a mouse, a hub), two lines each; the periodic list
+ * ends with them (pipes_init), never with 0 as the loader's does. */
+enum { AT_PIPES = 2816, PIPES = 5, PIPE_BYTES = 2 * LINE };
+_Static_assert(AT_PIPES + PIPES * PIPE_BYTES == BLOCK_BYTES, "the pipes fill the block's end");
+#define LIST_END(memory) bus((memory) + AT_PIPES)
+static void pipes_init(u32 index, u8 *memory);
+#endif
 
 static struct {
     u32 running, ports, next_address;
@@ -313,6 +341,9 @@ static u32 ohci_start(u32 index) {
      * pad's EDs are slipped in before it, never after. */
     put32(memory + AT_KBD_IDLE, ED_SKIP);
     put32(memory + AT_IDLE_ED + 12, bus(memory + AT_KBD_IDLE));
+#ifndef XO_IN_LOADER
+    pipes_init(index, memory);
+#endif
     for (u32 i = 0; i < 32u; ++i) put32(memory + AT_HCCA + i * 4u, bus(memory + AT_IDLE_ED));
     xo_dma_sync(memory, BLOCK_BYTES);
     hc[index].next_address = 1;
@@ -612,7 +643,7 @@ static void kbd_arm(void) {
 
 static void kbd_detach(void) {
     u8 *memory = block(kbd.controller);
-    put32(memory + AT_KBD_IDLE + 12, 0);
+    put32(memory + AT_KBD_IDLE + 12, LIST_END(memory));
     xo_dma_sync(memory + AT_KBD_IDLE, LINE);
     xo_delay_ms(2);                          /* The controller leaves the ED. */
     kbd.bound = kbd.count = kbd.last = kbd.modifiers = 0;
@@ -630,7 +661,7 @@ static void kbd_attach(u32 index, u32 port, const struct target *to, u32 endpoin
               | (to->low_speed ? 0x2000u : 0) | (packet << 16));
     put32(ed + 4, bus(td));
     put32(ed + 8, bus(td));
-    put32(ed + 12, 0);
+    put32(ed + 12, LIST_END(memory));
     kbd.bound = 1;
     kbd_arm();
     put32(memory + AT_KBD_IDLE + 12, bus(ed));
@@ -807,7 +838,19 @@ static void clear_halt(u32 in) {
  * `area` (inside the pool, `room` bytes); otherwise the `length` bytes
  * already there are sent.
  * Returns 0 = done, 1 = the key refused the command, other = link failure. */
+#ifndef XO_IN_LOADER
+static u32 scsi_at_one(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out, u8 *area, u32 room);
+static void (*storage_turn)(void);   /* V1.6.0: the kernel's hook (xo_usb_storage_on_turn). */
 static u32 scsi_at(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out, u8 *area, u32 room) {
+    u32 code = scsi_at_one(command, command_bytes, length, actual, out, area, room);
+    if (storage_turn) storage_turn();       /* V1.6.0: the Wi-Fi drained between two commands. */
+    return code;
+}
+#define SCSI_AT scsi_at_one
+#else
+#define SCSI_AT scsi_at                     /* The loader keeps its own name and code. */
+#endif
+static u32 SCSI_AT(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out, u8 *area, u32 room) {
     u8 *memory = block(disk.controller);
     u8 *cbw = memory + AT_COMMAND, *csw = memory + AT_STATUS;
     u32 got = 0, code;
@@ -991,6 +1034,18 @@ static u32 find_wifi_pipe(const u8 *config, u32 length, u32 endpoint, u32 *packe
     return 1;
 }
 
+#ifndef XO_IN_LOADER
+/* V1.7.0: the key's EDs head this controller's bulk list only while the key
+ * is at ordinary speed. Taken at high speed, the key is the other
+ * controller's: V1.6.0 took it so at power-on with the Wi-Fi module beside
+ * it, the Wi-Fi was then appended after EDs that were no longer in service,
+ * the bulk list stayed off, and every message to the module timed out (seen
+ * on the console: "MODULE WIFI : ECHEC ENVOI 00000001"). */
+#define KEY_ON_LIST(index) (disk.bound && !disk.fast && disk.controller == (index))
+#else
+#define KEY_ON_LIST(index) (disk.bound && disk.controller == (index))     /* The loader's, unchanged. */
+#endif
+
 /* Takes the pipe out of the bulk list. The key's EDs, when there are any on
  * the same controller, stay in service. */
 static void wifi_close(void) {
@@ -998,7 +1053,7 @@ static void wifi_close(void) {
     u32 index = wifi.controller;
     u8 *memory = block(index);
     wifi.open = wifi.armed = 0;
-    if (disk.bound && disk.controller == index) {
+    if (KEY_ON_LIST(index)) {
         xo_dma_sync(memory + AT_BULK_ED, LINE);
         put32(memory + AT_BULK_ED + 28, 0);
         xo_dma_sync(memory + AT_BULK_ED, LINE);
@@ -1008,6 +1063,75 @@ static void wifi_close(void) {
     }
     xo_delay_ms(2);                         /* The controller has left the EDs. */
 }
+
+#ifndef XO_IN_LOADER
+/* V1.6.0 (the user's decision, 5 December 2026: "il faut avoir le contrôle
+ * des ports usb à 100 %", step 1). Until V1.5.4 the module's data came in 64
+ * bytes at a time, one packet armed for each of the kernel's turns, and the
+ * data pipe's IN and OUT shared one line, so that every send withdrew the
+ * pending read. With the kernel busy (the backup, a big copy) the module
+ * could hand nothing over, filled up, refused what was sent ("ENVOIS SANS
+ * REPONSE") and stayed deaf. Now: the IN transfer takes a whole frame (the
+ * controller gathers its packets by itself), a send is one transfer, the
+ * data pipe's OUT ED has a line of its own (no read withdrawn any more),
+ * and the kernel's loop may drain the module between two commands of the
+ * key (xo_usb_storage_on_turn). Kept out of the small loader. Its two
+ * buffers are the pool's last page (AT_WIFI_FRAMES), one writer each (the
+ * controller for the frame received, the processor for the frame sent). */
+enum { AT_WIFI3_ED = 2688, WIFI_FRAME_TD = XO_USB_WIFI_FRAME + 64u };
+_Static_assert(AT_WIFI3_ED >= AT_KBD_BUFFER + 128 && AT_WIFI3_ED + LINE <= BLOCK_BYTES, "the OUT line, its own");
+#define WIFI_RX (xo_usb_pool + AT_WIFI_FRAMES)
+#define WIFI_TX (xo_usb_pool + AT_WIFI_FRAMES + 2048u)
+_Static_assert(WIFI_FRAME_TD <= 2048u, "a frame fits its half page");
+void xo_usb_storage_on_turn(void (*hook)(void)) { storage_turn = hook; }
+
+/* bulk_on, the ED and its TDs given (the data pipe's OUT line). */
+static u32 bulk_line(u32 controller, u8 *line, u32 *tail, u32 in, u8 *buffer, u32 length, u32 limit_ms) {
+    u32 base = ohci_base[controller];
+    u8 *ed = line, *td = line + 32u;
+    xo_dma_sync(line, LINE);
+    u32 head = get32(ed + 8), end_now = get32(ed + 4);
+    if ((head & 1u) || (head & ~15u) != end_now) return 2;
+    u32 use = *tail, next = use ^ 1u;
+    u32 end = bus(td + next * 16u);
+    if (length) xo_dma_sync(buffer, length);
+    td_fill(td + use * 16u, in ? (TD_IN | TD_ROUND) : TD_OUT, bus(buffer), length, end);
+    put32(ed + 4, end);
+    *tail = next;
+    xo_dma_sync(line, LINE);
+    xo_mmio_write32le(base + OHCI_CMDSTATUS, OHCI_BLF);
+    for (u32 ms = 0; ms < limit_ms; ++ms) {
+        xo_delay_ms(1);
+        xo_dma_sync(line, LINE);
+        head = get32(ed + 8);
+        if (head & 1u) return 0x100u | (get32(td + use * 16u) >> 28);
+        if ((head & ~15u) == end) return 0;
+    }
+    u32 flags = get32(ed);                  /* Given up, as bulk_on does. */
+    put32(ed, flags | ED_SKIP);
+    xo_dma_sync(line, LINE);
+    xo_delay_ms(2);
+    xo_dma_sync(line, LINE);
+    put32(ed + 8, end | (get32(ed + 8) & 2u));
+    put32(ed, flags);
+    xo_dma_sync(line, LINE);
+    return 1;
+}
+
+/* The data pipe: its IN ED and TDs on one line, its OUT ED and TDs on another. */
+static void wifi_data_pipe(u8 *in_line, u8 *out_line, u32 address, u32 endpoint, u32 packet, u32 next) {
+    put32(in_line, address | (endpoint << 7) | ED_DIRECTION_IN | (packet << 16));
+    put32(in_line + 4, bus(in_line + 32));
+    put32(in_line + 8, bus(in_line + 32));
+    put32(in_line + 12, bus(out_line));
+    xo_dma_sync(in_line, LINE);
+    put32(out_line, address | (endpoint << 7) | ED_DIRECTION_OUT | (packet << 16));
+    put32(out_line + 4, bus(out_line + 32));
+    put32(out_line + 8, bus(out_line + 32));
+    put32(out_line + 12, next);
+    xo_dma_sync(out_line, LINE);
+}
+#endif
 
 /* One pipe's line: IN ED, OUT ED, their TDs. `next` continues the list. */
 static void wifi_pipe(u8 *ed, u32 address, u32 endpoint, u32 packet, u32 next) {
@@ -1035,9 +1159,13 @@ static u32 wifi_open(u32 index, u32 port, u32 configuration, u32 packet) {
     if (code) return code;
     wifi.data = find_wifi_pipe(hc[index].raw_config[port], hc[index].raw_config_bytes[port],
                                WIFI_DATA_ENDPOINT, &data_packet) && data_packet == packet;
+#ifdef XO_IN_LOADER
     if (wifi.data) wifi_pipe(data, to.address, WIFI_DATA_ENDPOINT, packet, 0);
+#else
+    if (wifi.data) wifi_data_pipe(data, memory + AT_WIFI3_ED, to.address, WIFI_DATA_ENDPOINT, packet, 0);
+#endif
     wifi_pipe(ed, to.address, WIFI_COMMAND_ENDPOINT, packet, wifi.data ? bus(data) : 0);
-    if (disk.bound && disk.controller == index) {
+    if (KEY_ON_LIST(index)) {
         /* The list already runs for the key, whose endpoints are idle between
          * two commands: the pipes are appended after the key's last ED. */
         xo_dma_sync(memory + AT_BULK_ED, LINE);
@@ -1090,6 +1218,17 @@ u32 xo_usb_wifi_open(u32 *controller, u32 *port, u32 *code) {
 static u32 wifi_data_cancel(void);
 
 static u32 wifi_send(u32 pipe, const u8 *data, u32 bytes, u32 limit_ms) {
+#ifndef XO_IN_LOADER
+    if (pipe) {                             /* V1.6.0: one transfer, on the OUT line of its own. */
+        u8 *out_line = block(wifi.controller) + AT_WIFI3_ED;
+        for (u32 i = 0; i < bytes; ++i) WIFI_TX[i] = data[i];
+        u32 code = bulk_line(wifi.controller, out_line, &wifi.tail[1][0], 0, WIFI_TX, bytes, limit_ms);
+        if (!code && bytes % wifi.packet == 0u)     /* Whole packets only: an empty one ends the message. */
+            code = bulk_line(wifi.controller, out_line, &wifi.tail[1][0], 0, WIFI_TX, 0, limit_ms);
+        if (code > 1u) wifi_close();
+        return code;
+    }
+#endif
     u32 at = pipe ? AT_WIFI2_ED : AT_WIFI_ED;
     /* The pending read and the transfer about to be queued live on the same
      * line of the pool: the controller must not be writing there while it
@@ -1143,15 +1282,21 @@ u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes) {
     if (bytes) *bytes = 0;
     if (!wifi.open || !wifi.data || !out || !bytes || capacity < 64u) return 3;
     u8 *line = block(wifi.controller) + AT_WIFI2_ED, *td = line + 32u;
+#ifdef XO_IN_LOADER
     u8 *buffer = block(wifi.controller) + AT_WIFI2_DATA + 64u;
+    const u32 room = 64u;
+#else
+    u8 *buffer = WIFI_RX;                   /* V1.6.0: a whole frame, gathered by the controller. */
+    const u32 room = WIFI_FRAME_TD;
+#endif
     xo_dma_sync(line, LINE);
     u32 head = get32(line + 8);
     if (!wifi.armed) {
         if ((head & 1u) || (head & ~15u) != get32(line + 4)) return 2;
         u32 use = wifi.tail[1][1], next = use ^ 1u;
         u32 end = bus(td + next * 16u);
-        xo_dma_sync(buffer, 64);
-        td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), 64, end);
+        xo_dma_sync(buffer, room);
+        td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), room, end);
         put32(line + 4, end);
         wifi.tail[1][1] = next;
         wifi.armed = 1;
@@ -1168,10 +1313,14 @@ u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes) {
     }
     if ((head & ~15u) != wifi.armed_end) return 1;
     u32 current = get32(td + wifi.armed_td * 16u + 4);
-    u32 done = current ? current - bus(buffer) : 64u;
+    u32 done = current ? current - bus(buffer) : room;
     wifi.armed = 0;
+#ifdef XO_IN_LOADER
     if (done > 64u) return 2;
-    xo_dma_sync(buffer, 64);
+#else
+    if (done > room || done > capacity) return 2;
+#endif
+    xo_dma_sync(buffer, room);
     for (u32 i = 0; i < done; ++i) out[i] = buffer[i];
     *bytes = done;
     return 0;
@@ -1296,6 +1445,32 @@ u32 xo_usb_storage_write(u32 number, const u8 *data) {
     return 0;
 }
 
+#ifndef XO_IN_LOADER                   /* V1.5.3: the kernel's only; the loader stays as it is. */
+/* V1.5.3 (the user's decision): `count` sectors (1 to XO_USB_RUN_SECTORS) by
+ * one WRITE (10), the same command as xo_usb_storage_write with a larger
+ * count, through the run's area; for the backup's files only (kernel/disk.c,
+ * xo_disk_write_many). One command instead of sixteen: the controller the
+ * key shares with the Wi-Fi module at the front is busy far less. */
+u32 xo_usb_storage_write_many(u32 number, u32 count, const u8 *data) {
+    if (!disk.ready || !data || !count || count > XO_USB_RUN_SECTORS || number >= disk.blocks
+        || count > disk.blocks - number) return 1;
+    u8 write10[10] = {0x2a, 0, (u8)(number >> 24), (u8)(number >> 16), (u8)(number >> 8),
+                      (u8)number, 0, 0, (u8)count, 0};
+    static const u8 commit[10] = {0x35};     /* SYNCHRONIZE CACHE */
+    u8 *area = xo_usb_pool + AT_RUN;
+    u32 bytes = count * XO_USB_SECTOR, sent = 0, code = 1;
+    for (u32 attempt = 0; attempt < 2u && code; ++attempt) {
+        for (u32 i = 0; i < bytes; ++i) area[i] = data[i];      /* Again on each attempt. */
+        code = scsi_at(write10, 10, bytes, &sent, 1, area, RUN_BYTES);
+        if (code == 1u) sense();             /* Refused once: ask why, retry. */
+        else if (code) return code;
+    }
+    if (code || sent != bytes) return code ? code : 2u;
+    if (scsi(commit, 10, 0, 0) == 1u) sense();
+    return 0;
+}
+#endif
+
 /* Printed once, after the first failed control transfer: everything needed
  * to tell whether the controller ran the transfer and what it wrote back. */
 static void diagnose(u32 index) {
@@ -1368,6 +1543,642 @@ static void failure(const char *step, u32 code) {
 
 static void pad_ask(void);
 
+#ifndef XO_IN_LOADER
+/* ---- V1.14.0 (M144, the user's decision of 6 December 2026: "Le hub, la
+ * souris, plusieurs manettes"): more devices, the kernel only ----
+ *
+ * Each controller keeps five more pipes at the end of its block, two lines
+ * each (AT_PIPES): the first line holds an idle ED that is always in the
+ * periodic list, the pipe's IN ED, its two TDs and their two 32-byte
+ * buffers; the second its OUT ED, two TDs and a 16-byte packet (pads only).
+ * A pipe is linked by its own idle ED's pointer, never by rewriting another
+ * pipe's line, and each line is written by the kernel only while its queue
+ * is empty, as the pad's and the keyboard's.
+ *
+ * Followed the way libxenon's drivers/usb does (usbctrl.c, usbhid.c,
+ * usbhub.c): the wireless receiver's four places (its interfaces 0, 2, 4, 6,
+ * each with an IN and an OUT endpoint), the pads' lights (wired 01 03 n,
+ * wireless 00 00 08 40+n, n = 2 + player - 1), a boot mouse (SET_PROTOCOL
+ * 0 to its interface; its report: buttons, x, y, wheel), one hub (its
+ * descriptor, each port powered, then reset and identified on a change its
+ * interrupt endpoint reports). One hub, on a console's plug: no hub behind
+ * a hub, no USB key behind one (the key stays on the console's plugs, the
+ * small loader's and the fast switch's). Player 1 is the pad the loader's
+ * code follows (`pad`); the others take 2 to 4 when they are linked. */
+enum { PIPE_FREE, PIPE_PAD, PIPE_MOUSE, PIPE_HUB };
+#define PIPE_BUFFER 32u
+#define HUB_PORTS 7u
+static struct pipe {
+    u32 kind, port, hub_port;               /* The console's plug; the hub's port, 1 to 7 (0: none). */
+    u32 address, low_speed, packet, endpoint, out_endpoint;
+    u32 tail, out_tail, errors, packets;
+    u32 wireless, slot, player, light_due;  /* Pads: player 2 to 4, 0 while not linked. */
+    struct xo_pad_state state;
+} pipes[2][PIPES];
+static u32 players_taken;                   /* Bit n - 1: player n has a pad (bit 0: `pad`'s). */
+static u32 kbd_hub_port, pad_hub_port;      /* Where the keyboard and the first pad are on the hub; 0: not on it. */
+
+static struct {
+    u32 bound, controller, pipe, buttons, changed;
+    int dx, dy, wheel;
+} mouse;
+
+static struct {
+    u32 bound, controller, port, pipe, ports, delay, pending, first;
+    struct target to;
+    u32 seen[HUB_PORTS + 1u];
+} hub;
+
+static u8 *pipe_line(u32 c, u32 i) { return block(c) + AT_PIPES + i * PIPE_BYTES; }
+static u32 pipe_next(u32 c, u32 i) { return i + 1u < PIPES ? bus(pipe_line(c, i + 1u)) : 0u; }
+
+static void pipes_init(u32 index, u8 *memory) {
+    for (u32 i = 0; i < PIPES; ++i) {
+        u8 *idle = memory + AT_PIPES + i * PIPE_BYTES;
+        put32(idle, ED_SKIP);
+        put32(idle + 12, i + 1u < PIPES ? bus(idle + PIPE_BYTES) : 0u);
+        struct pipe *p = &pipes[index][i];
+        if (p->kind == PIPE_PAD && p->player) players_taken &= ~(1u << (p->player - 1u));
+        p->kind = PIPE_FREE;
+        p->player = 0;
+    }
+    put32(memory + AT_KBD_IDLE + 12, LIST_END(memory));
+    if (mouse.bound && mouse.controller == index) mouse.bound = 0;
+    if (hub.bound && hub.controller == index) hub.bound = 0;
+}
+
+/* Queues one IN request; the pipe's queue is empty. */
+static void pipe_arm(u32 c, u32 i) {
+    struct pipe *p = &pipes[c][i];
+    u8 *line = pipe_line(c, i), *ed = line + 16, *td = line + 32;
+    u32 use = p->tail, next = use ^ 1u;
+    u8 *buffer = line + 64 + use * PIPE_BUFFER;
+    td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), p->packet < PIPE_BUFFER ? p->packet : PIPE_BUFFER,
+            bus(td + next * 16u));
+    put32(ed + 4, bus(td + next * 16u));
+    p->tail = next;
+    xo_dma_sync(line, LINE);
+}
+
+static u32 pipe_take(u32 c) {
+    for (u32 i = 0; i < PIPES; ++i)
+        if (pipes[c][i].kind == PIPE_FREE) return i;
+    return PIPES;
+}
+
+/* Prepared while the controller cannot reach it, then linked. */
+static void pipe_attach(u32 c, u32 i, u32 kind, u32 port, u32 hub_port, const struct target *to, u32 endpoint,
+                        u32 packet, u32 out_endpoint) {
+    struct pipe *p = &pipes[c][i];
+    u8 *line = pipe_line(c, i), *ed = line + 16, *td = line + 32, *out = line + LINE;
+    p->kind = kind;
+    p->port = port;
+    p->hub_port = hub_port;
+    p->address = to->address;
+    p->low_speed = to->low_speed;
+    p->packet = packet;
+    p->endpoint = endpoint;
+    p->out_endpoint = out_endpoint;
+    p->tail = p->out_tail = p->errors = p->packets = 0;
+    p->wireless = p->slot = p->player = p->light_due = 0;
+    p->state.connected = p->state.buttons = p->state.lt = p->state.rt = 0;
+    p->state.lx = p->state.ly = p->state.rx = p->state.ry = 0;
+    u32 speed = to->low_speed ? 0x2000u : 0;
+    put32(ed, to->address | (endpoint << 7) | ED_DIRECTION_IN | speed | (packet << 16));
+    put32(ed + 4, bus(td));
+    put32(ed + 8, bus(td));
+    put32(ed + 12, out_endpoint ? bus(out) : pipe_next(c, i));
+    if (out_endpoint) {
+        put32(out, to->address | (out_endpoint << 7) | ED_DIRECTION_OUT | speed | (packet << 16));
+        put32(out + 4, bus(out + 16));
+        put32(out + 8, bus(out + 16));
+        put32(out + 12, pipe_next(c, i));
+        xo_dma_sync(out, LINE);
+    }
+    pipe_arm(c, i);
+    put32(line + 12, bus(ed));
+    xo_dma_sync(line, LINE);
+}
+
+static void pipe_detach(u32 c, u32 i) {
+    struct pipe *p = &pipes[c][i];
+    u8 *line = pipe_line(c, i);
+    put32(line + 12, pipe_next(c, i));
+    xo_dma_sync(line, LINE);
+    xo_delay_ms(2);                          /* The controller leaves the EDs. */
+    if (p->kind == PIPE_PAD && p->player) players_taken &= ~(1u << (p->player - 1u));
+    if (p->kind == PIPE_MOUSE && mouse.bound && mouse.controller == c && mouse.pipe == i) mouse.bound = 0;
+    if (p->kind == PIPE_HUB && hub.bound && hub.controller == c && hub.pipe == i) hub.bound = 0;
+    p->kind = PIPE_FREE;
+    p->player = 0;
+}
+
+/* One finished IN request: 1 and its bytes, 2 after an error (cleared),
+ * 0 while it waits. Armed again either way. */
+static u32 pipe_poll(u32 c, u32 i, u8 *out, u32 *bytes) {
+    struct pipe *p = &pipes[c][i];
+    u8 *line = pipe_line(c, i), *ed = line + 16;
+    xo_dma_sync(line, LINE);
+    u32 head = get32(ed + 8), tail = get32(ed + 4);
+    if (!(head & 1u) && (head & ~15u) != tail) return 0;
+    u32 used = p->tail ^ 1u, result = 1;
+    u8 *td = line + 32 + used * 16u, *buffer = line + 64 + used * PIPE_BUFFER;
+    *bytes = 0;
+    if (head & 1u) {
+        p->errors++;
+        put32(ed + 8, tail | (head & 2u));   /* Halted: cleared, the toggle kept. */
+        result = 2;
+    } else {
+        u32 current = get32(td + 4), size = p->packet < PIPE_BUFFER ? p->packet : PIPE_BUFFER;
+        u32 n = current ? current - bus(buffer) : size;
+        if (n > PIPE_BUFFER) n = 0;
+        for (u32 k = 0; k < n; ++k) out[k] = buffer[k];
+        *bytes = n;
+        p->packets++;
+    }
+    pipe_arm(c, i);
+    return result;
+}
+
+/* One short packet on the pipe's OUT endpoint; 0 when it could not be
+ * queued now (the last one still waits). */
+static u32 pipe_send(u32 c, u32 i, const u8 *bytes, u32 count) {
+    struct pipe *p = &pipes[c][i];
+    if (!p->out_endpoint || count > 16u) return 0;
+    u8 *out = pipe_line(c, i) + LINE, *td = out + 16;
+    xo_dma_sync(out, LINE);
+    u32 head = get32(out + 8), tail = get32(out + 4);
+    if (head & 1u) {
+        head = tail | (head & 2u);
+        put32(out + 8, head);
+    }
+    if ((head & ~15u) != tail) return 0;
+    u32 use = p->out_tail, next = use ^ 1u;
+    for (u32 k = 0; k < count; ++k) out[48 + k] = bytes[k];
+    td_fill(td + use * 16u, TD_OUT, bus(out + 48), count, bus(td + next * 16u));
+    put32(out + 4, bus(td + next * 16u));
+    p->out_tail = next;
+    xo_dma_sync(out, LINE);
+    return 1;
+}
+
+/* ---- more pads ---- */
+
+static void say_player(u32 player, const char *what) {
+    xo_console_color(XO_GREEN);
+    xo_console_puts("MANETTE ");
+    xo_console_dec(player);
+    xo_console_puts(what);
+    xo_console_color(XO_WHITE);
+}
+
+/* Its light, libxenon's command 2 + its index (player - 1). */
+static void pipe_light(u32 c, u32 i) {
+    struct pipe *p = &pipes[c][i];
+    u8 wired[3] = {0x01, 0x03, (u8)(0x02u + p->player - 1u)};
+    u8 radio[12] = {0x00, 0x00, 0x08, (u8)(0x40u + 0x02u + p->player - 1u)};
+    if (!p->player) return;
+    p->light_due = !(p->wireless ? pipe_send(c, i, radio, sizeof(radio)) : pipe_send(c, i, wired, sizeof(wired)));
+}
+
+static void pipe_linked(u32 c, u32 i, u32 linked) {
+    struct pipe *p = &pipes[c][i];
+    if (linked && !p->player) {
+        for (u32 n = 2; n <= 4u && !p->player; ++n)
+            if (!(players_taken & (1u << (n - 1u)))) p->player = n;
+        if (!p->player) return;              /* Four pads already. */
+        players_taken |= 1u << (p->player - 1u);
+        say_player(p->player, " CONNECTEE\n");
+        pipe_light(c, i);
+    } else if (!linked && p->player) {
+        say_player(p->player, " ETEINTE\n");
+        players_taken &= ~(1u << (p->player - 1u));
+        p->player = 0;
+    }
+}
+
+/* The n-th Xbox 360 pad interface (vendor FF, 5D, wired 01 or receiver 81)
+ * of a configuration: its IN and OUT interrupt endpoints. */
+static u32 find_pad_place(const u8 *config, u32 length, u32 n, u32 *endpoint, u32 *packet, u32 *out_endpoint,
+                          u32 *wireless) {
+    u32 match = 0, seen = 0, found = 0;
+    *endpoint = *out_endpoint = 0;
+    for (u32 i = 0; i + 2u <= length;) {
+        u32 size = config[i], kind = config[i + 1];
+        if (size < 2u || i + size > length) break;
+        if (kind == 4u && size >= 9u) {
+            if (found) break;
+            match = config[i + 5] == 0xffu && config[i + 6] == 0x5du && (config[i + 7] == 0x01u || config[i + 7] == 0x81u);
+            if (match) {
+                *wireless = config[i + 7] == 0x81u;
+                match = seen++ == n;
+            }
+        } else if (kind == 5u && size >= 7u && match && (config[i + 3] & 3u) == 3u) {
+            if (config[i + 2] & 0x80u) {
+                if (!*endpoint) {
+                    *endpoint = config[i + 2] & 15u;
+                    *packet = config[i + 4] | ((u32)config[i + 5] << 8);
+                    found = 1;
+                }
+            } else if (!*out_endpoint) {
+                *out_endpoint = config[i + 2] & 15u;
+            }
+        }
+        i += size;
+    }
+    return found && *packet && *packet <= 64u;
+}
+
+/* A pad (or a receiver's places) beyond the first: places `first` to 3. */
+static void pads_more(u32 c, u32 port, u32 hub_port, const struct target *to, const u8 *config, u32 length, u32 first,
+                      u32 configured, u32 configuration) {
+    u32 radio = 0, e0 = 0, p0 = 0, o0 = 0;
+    find_pad_place(config, length, 0, &e0, &p0, &o0, &radio);
+    for (u32 n = first; n < 4u; ++n) {
+        u32 endpoint = 0, packet = 0, out_endpoint = 0, wireless = 0;
+        if (!find_pad_place(config, length, n, &endpoint, &packet, &out_endpoint, &wireless)) {
+            /* The receiver's descriptor can be longer than what is kept:
+             * its later places as libxenon finds them (endpoints 1 + 2n). */
+            if (!radio || !n) return;
+            endpoint = out_endpoint = 1u + 2u * n;
+            packet = 32;
+            wireless = 1;
+        }
+        u32 i = pipe_take(c);
+        if (i == PIPES) {
+            xo_console_puts("  PLUS DE PLACE POUR UNE MANETTE\n");
+            return;
+        }
+        if (!configured) {
+            if (control(c, to, 0x00, 9, configuration, 0, 0, 0, 0)) { failure("ACTIVATION", 0); return; }
+            configured = 1;
+        }
+        pipe_attach(c, i, PIPE_PAD, port, hub_port, to, endpoint, packet, out_endpoint);
+        struct pipe *p = &pipes[c][i];
+        p->wireless = wireless;
+        p->slot = n;
+        if (wireless) {
+            static const u8 poll[12] = {0x00, 0x00, 0x00, 0x40};
+            pipe_send(c, i, poll, sizeof(poll));             /* Who is there (libxenon's usbctrl_poll). */
+        } else {
+            p->state.connected = 1;
+            pipe_linked(c, i, 1);
+            return;                                          /* A wired pad has one place. */
+        }
+    }
+}
+
+/* ---- the mouse ---- */
+
+/* A boot mouse interface (class 03, subclass 01, protocol 02). */
+static u32 find_mouse(const u8 *config, u32 length, u32 *endpoint, u32 *packet, u32 *interface) {
+    u32 match = 0;
+    for (u32 i = 0; i + 2u <= length;) {
+        u32 size = config[i], kind = config[i + 1];
+        if (size < 2u || i + size > length) break;
+        if (kind == 4u && size >= 9u) {
+            match = config[i + 5] == 0x03u && config[i + 6] == 0x01u && config[i + 7] == 0x02u;
+            *interface = config[i + 2];
+        } else if (kind == 5u && size >= 7u && match && (config[i + 3] & 3u) == 3u && (config[i + 2] & 0x80u)) {
+            *endpoint = config[i + 2] & 15u;
+            *packet = config[i + 4] | ((u32)config[i + 5] << 8);
+            return *packet && *packet <= 64u;
+        }
+        i += size;
+    }
+    return 0;
+}
+
+static u32 mouse_attach(u32 c, u32 port, u32 hub_port, const struct target *to, u32 configuration, u32 endpoint,
+                        u32 packet, u32 interface) {
+    if (mouse.bound) {
+        xo_console_puts("  UNE SOURIS EST DEJA SUIVIE\n");
+        return 1;
+    }
+    u32 i = pipe_take(c);
+    if (i == PIPES) {
+        xo_console_puts("  PLUS DE PLACE POUR LA SOURIS\n");
+        return 1;
+    }
+    u32 code = control(c, to, 0x00, 9, configuration, 0, 0, 0, 0);
+    if (code) { failure("ACTIVATION", code); return 1; }
+    control(c, to, 0x21, 0x0b, 0, interface, 0, 0, 0);     /* The boot protocol (libxenon's usbhid). */
+    pipe_attach(c, i, PIPE_MOUSE, port, hub_port, to, endpoint, packet, 0);
+    mouse.bound = 1;
+    mouse.controller = c;
+    mouse.pipe = i;
+    mouse.buttons = 0;
+    mouse.dx = mouse.dy = mouse.wheel = 0;
+    xo_console_color(XO_GREEN);
+    xo_console_puts("  SOURIS USB\n");
+    xo_console_color(XO_WHITE);
+    return 1;
+}
+
+/* ---- the hub ---- */
+
+static u32 is_hub(const u8 *device, const u8 *config, u32 length) {
+    if (device[4] == 9u) return 1;
+    for (u32 i = 0; i + 2u <= length;) {
+        u32 size = config[i];
+        if (size < 2u || i + size > length) break;
+        if (config[i + 1] == 4u && size >= 9u && config[i + 5] == 9u) return 1;
+        i += size;
+    }
+    return 0;
+}
+
+static u32 hub_request(u32 type, u32 request, u32 feature, u32 port) {
+    return control(hub.controller, &hub.to, type, request, feature, port, 0, 0, 0);
+}
+
+static u32 hub_status(u32 port, u32 *status, u32 *change) {
+    u8 data[4];
+    u32 got = 0, code = control(hub.controller, &hub.to, 0xa3, 0, 0, port, data, 4, &got);
+    if (code || got < 4u) return 1;
+    *status = data[0] | ((u32)data[1] << 8);
+    *change = data[2] | ((u32)data[3] << 8);
+    return 0;
+}
+
+static void hub_attach(u32 c, u32 port, const struct target *to, u32 configuration, const u8 *config, u32 length) {
+    if (hub.bound) {
+        xo_console_puts("  UN HUB EST DEJA SUIVI\n");
+        return;
+    }
+    u32 endpoint = 0, packet = 0;
+    for (u32 i = 0, in_hub = 0; i + 2u <= length && !endpoint;) {
+        u32 size = config[i], kind = config[i + 1];
+        if (size < 2u || i + size > length) break;
+        if (kind == 4u && size >= 9u) in_hub = config[i + 5] == 9u;
+        else if (kind == 5u && size >= 7u && in_hub && (config[i + 3] & 3u) == 3u && (config[i + 2] & 0x80u)) {
+            endpoint = config[i + 2] & 15u;
+            packet = config[i + 4] | ((u32)config[i + 5] << 8);
+        }
+        i += size;
+    }
+    u32 i = pipe_take(c);
+    if (!endpoint || !packet || packet > 8u || i == PIPES) {
+        xo_console_puts(i == PIPES ? "  PLUS DE PLACE POUR LE HUB\n" : "  HUB SANS POINT D'INTERRUPTION\n");
+        return;
+    }
+    u32 code = control(c, to, 0x00, 9, configuration, 0, 0, 0, 0);
+    if (code) { failure("ACTIVATION", code); return; }
+    u8 data[16];
+    u32 got = 0;
+    code = control(c, to, 0xa0, 6, 0x2900, 0, data, 9, &got);      /* Its descriptor. */
+    if (code || got < 7u || data[1] != 0x29u || !data[2]) { failure("DESCRIPTEUR DU HUB", code); return; }
+    hub.controller = c;
+    hub.port = port;
+    hub.to.address = to->address;                           /* Field by field: no structure copy. */
+    hub.to.low_speed = to->low_speed;
+    hub.to.packet_bytes = to->packet_bytes;
+    hub.ports = data[2] < HUB_PORTS ? data[2] : HUB_PORTS;
+    hub.delay = (u32)data[5] * 2u + 20u;                    /* libxenon's: bPwrOn2PwrGood * 2 + 20 ms. */
+    if (hub.delay > 520u) hub.delay = 520u;
+    for (u32 k = 0; k <= HUB_PORTS; ++k) hub.seen[k] = 0;
+    hub.bound = 1;
+    /* Each port's power on, as libxenon's usbhub_scan_ports, then its wait. */
+    for (u32 k = 1; k <= hub.ports; ++k) {
+        u32 status = 0, change = 0;
+        if (!hub_status(k, &status, &change) && !(status & 0x100u)) hub_request(0x23, 3, 8, k);
+    }
+    xo_delay_ms(hub.delay);
+    pipe_attach(c, i, PIPE_HUB, port, 0, to, endpoint, packet, 0);
+    hub.pipe = i;
+    hub.pending = 0xfeu;                                    /* Every port looked at once. */
+    hub.first = 1;
+    xo_console_color(XO_GREEN);
+    xo_console_puts("  HUB USB, ");
+    xo_console_dec(hub.ports);
+    xo_console_puts(" PORTS\n");
+    xo_console_color(XO_WHITE);
+}
+
+/* Everything on a port of the hub let go of (k), or on all of them (0). */
+static void hub_gone(u32 k) {
+    u32 c = hub.controller;
+    if (kbd.bound && kbd.controller == c && kbd.port == hub.port && kbd_hub_port && (!k || kbd_hub_port == k)) {
+        kbd_detach();
+        xo_console_puts("CLAVIER DEBRANCHE\n");
+    }
+    if (pad.bound && pad.controller == c && pad.port == hub.port && pad_hub_port && (!k || pad_hub_port == k)) {
+        pad_detach();
+        xo_console_puts("MANETTE DEBRANCHEE\n");
+    }
+    for (u32 i = 0; i < PIPES; ++i) {
+        struct pipe *p = &pipes[c][i];
+        if (p->kind == PIPE_FREE || p->kind == PIPE_HUB || p->port != hub.port || !p->hub_port) continue;
+        if (k && p->hub_port != k) continue;
+        if (p->kind == PIPE_PAD && p->player) say_player(p->player, " DEBRANCHEE\n");
+        if (p->kind == PIPE_MOUSE) xo_console_puts("SOURIS DEBRANCHEE\n");
+        pipe_detach(c, i);
+    }
+    if (k) hub.seen[k] = 0;
+}
+
+/* A device on port k of the hub, just reset: given an address, identified,
+ * and followed when it is a keyboard, a pad or a mouse. */
+static void hub_enumerate(u32 k, u32 low_speed) {
+    u8 data[DATA_BYTES];
+    u32 c = hub.controller, got = 0, code;
+    struct target to = {0, low_speed, 8};
+    code = control(c, &to, 0x80, 6, 0x0100, 0, data, 8, &got);
+    if (code || got < 8u) { failure("DESCRIPTEUR", code); return; }
+    u32 packet0 = data[7];
+    if (packet0 != 8u && packet0 != 16u && packet0 != 32u && packet0 != 64u) packet0 = 8;
+    if (hc[c].next_address > 127u) { failure("PLUS D'ADRESSE", 0); return; }
+    u32 address = hc[c].next_address++;
+    code = control(c, &to, 0x00, 5, address, 0, 0, 0, 0);
+    if (code) { failure("ADRESSE", code); return; }
+    xo_delay_ms(5);
+    to.address = address;
+    to.packet_bytes = packet0;
+    u8 device[18];
+    code = control(c, &to, 0x80, 6, 0x0100, 0, device, 18, &got);
+    if (code || got < 18u) { failure("IDENTITE", code); return; }
+    hub.seen[k] = 1;
+    xo_console_color(XO_WHITE);
+    xo_console_puts("  IDENTITE ");
+    hex4(device[8] | ((u32)device[9] << 8));
+    xo_console_putc(':');
+    hex4(device[10] | ((u32)device[11] << 8));
+    xo_console_puts(" CLASSE ");
+    hex2(device[4]);
+    xo_console_putc('\n');
+    code = control(c, &to, 0x80, 6, 0x0200, 0, data, 9, &got);
+    if (code || got < 9u) { failure("CONFIGURATION", code); return; }
+    u32 total = data[2] | ((u32)data[3] << 8), configuration = data[5];
+    if (total > DATA_BYTES) total = DATA_BYTES;
+    code = control(c, &to, 0x80, 6, 0x0200, 0, data, total, &got);
+    if (code) { failure("CONFIGURATION", code); return; }
+    u32 endpoint = 0, packet = 0, interface = 0, wireless = 0, out_endpoint = 0, in = 0, out = 0;
+    if (is_hub(device, data, got)) {
+        xo_console_puts("  UN HUB SUR UN HUB N'EST PAS SUIVI\n");
+    } else if (find_mouse(data, got, &endpoint, &packet, &interface)) {
+        mouse_attach(c, hub.port, k, &to, configuration, endpoint, packet, interface);
+    } else if (find_keyboard(data, got, &endpoint, &packet, &interface)) {
+        if (kbd.bound) { xo_console_puts("  UN CLAVIER EST DEJA SUIVI\n"); return; }
+        code = control(c, &to, 0x00, 9, configuration, 0, 0, 0, 0);
+        if (code) { failure("ACTIVATION", code); return; }
+        control(c, &to, 0x21, 0x0b, 0, interface, 0, 0, 0);
+        control(c, &to, 0x21, 0x0a, 0, interface, 0, 0, 0);
+        if (!packet || packet > 64u) { failure("TAILLE DE PAQUET", packet); return; }
+        xo_console_color(XO_GREEN);
+        xo_console_puts("  CLAVIER USB\n");
+        xo_console_color(XO_WHITE);
+        kbd_attach(c, hub.port, &to, endpoint, packet);
+        kbd_hub_port = k;
+    } else if (find_pad(data, got, &endpoint, &packet, &wireless, &out_endpoint)) {
+        if (!packet || packet > 64u) { failure("TAILLE DE PAQUET", packet); return; }
+        xo_console_color(XO_GREEN);
+        xo_console_puts(wireless ? "  RECEPTEUR DE MANETTES SANS FIL\n" : "  MANETTE FILAIRE\n");
+        xo_console_color(XO_WHITE);
+        if (pad.bound) {
+            pads_more(c, hub.port, k, &to, data, got, 0, 0, configuration);
+            return;
+        }
+        code = control(c, &to, 0x00, 9, configuration, 0, 0, 0, 0);
+        if (code) { failure("ACTIVATION", code); return; }
+        pad_attach(c, hub.port, &to, endpoint, packet, wireless, out_endpoint);
+        pad_hub_port = k;
+        if (!wireless) xo_usb_pad_led();
+        else pad_ask();
+        if (wireless) pads_more(c, hub.port, k, &to, data, got, 1, 1, configuration);
+    } else if (find_storage(data, got, &in, &out, &packet)) {
+        xo_console_puts("  CLE USB SUR UN HUB : BRANCHEZ-LA SUR LA CONSOLE\n");
+    }
+}
+
+/* The ports whose change the hub reported (or all, once attached). */
+static void hub_service(void) {
+    if (!hub.bound || !hc[hub.controller].running || !hub.pending) return;
+    u32 todo = hub.pending, first = hub.first;
+    hub.pending = hub.first = 0;
+    for (u32 k = 1; k <= hub.ports; ++k) {
+        if (!(todo & (1u << k))) continue;
+        u32 status = 0, change = 0;
+        if (hub_status(k, &status, &change)) continue;
+        if (change & 2u) hub_request(0x23, 1, 17, k);                  /* C_PORT_ENABLE. */
+        if (!(change & 1u) && !(first && (status & 1u) && !hub.seen[k])) continue;
+        if (change & 1u) hub_request(0x23, 1, 16, k);                  /* C_PORT_CONNECTION. */
+        if (hub.seen[k]) hub_gone(k);
+        xo_console_color(status & 1u ? XO_GREEN : XO_AMBER);
+        xo_console_puts("HUB PORT ");
+        xo_console_dec(k);
+        xo_console_puts(!(status & 1u) ? " : DEBRANCHE\n" : (status & 0x200u) ? " : APPAREIL BASSE VITESSE\n"
+                                                                             : " : APPAREIL PLEINE VITESSE\n");
+        xo_console_color(XO_WHITE);
+        if (!(status & 1u)) continue;
+        /* Reset, as libxenon's usbhub_reset_device: until the reset bit
+         * falls, then a rest, then its change cleared. */
+        hub_request(0x23, 3, 4, k);
+        u32 done = 0;
+        for (u32 ms = 0; ms < 500u && !done; ms += 10u) {
+            xo_delay_ms(10);
+            done = !hub_status(k, &status, &change) && !(status & 0x10u);
+        }
+        xo_delay_ms(50);
+        hub_request(0x23, 1, 20, k);                                   /* C_PORT_RESET. */
+        if (!done || hub_status(k, &status, &change) || !(status & 2u)) {
+            failure("REMISE A ZERO DU PORT DU HUB", status);
+            continue;
+        }
+        hub_enumerate(k, (status & 0x200u) != 0);
+    }
+}
+
+/* ---- for the console's plugs: enumerate, the poll, the fast switch ---- */
+
+/* A mouse or a hub on a console's plug; 1 when it was one of them. */
+static u32 more_root(u32 c, u32 port, const struct target *to, u32 configuration, const u8 *config, u32 length) {
+    u32 endpoint = 0, packet = 0, interface = 0;
+    if (is_hub(hc[c].raw_device[port], config, length)) {
+        hub_attach(c, port, to, configuration, config, length);
+        return 1;
+    }
+    if (find_mouse(config, length, &endpoint, &packet, &interface))
+        return mouse_attach(c, port, 0, to, configuration, endpoint, packet, interface);
+    return 0;
+}
+
+/* A plug of the console emptied, or every plug of a controller (port ~0u). */
+static void more_unplugged(u32 c, u32 port) {
+    if (hub.bound && hub.controller == c && (port == ~0u || hub.port == port)) hub_gone(0);
+    for (u32 i = 0; i < PIPES; ++i) {
+        struct pipe *p = &pipes[c][i];
+        if (p->kind == PIPE_FREE || (port != ~0u && p->port != port)) continue;
+        if (p->kind == PIPE_PAD && p->player) say_player(p->player, " DEBRANCHEE\n");
+        if (p->kind == PIPE_MOUSE) xo_console_puts("SOURIS DEBRANCHEE\n");
+        pipe_detach(c, i);
+    }
+    if (!pad.bound) pad_hub_port = 0;
+    if (!kbd.bound) kbd_hub_port = 0;
+}
+
+static u32 more_shares(u32 c) {
+    u32 shares = 0;
+    for (u32 i = 0; i < PIPES; ++i) {
+        if (pipes[c][i].kind == PIPE_PAD) shares |= XO_SHARES_PAD;
+        else if (pipes[c][i].kind != PIPE_FREE) shares |= XO_SHARES_OTHER;
+    }
+    return shares;
+}
+
+/* ---- for the kernel's loop ---- */
+
+u32 xo_usb_poll_more(void) {
+    u32 events = 0;
+    u8 data[PIPE_BUFFER];
+    for (u32 c = 0; c < 2u; ++c) {
+        if (!hc[c].running) continue;
+        for (u32 i = 0; i < PIPES; ++i) {
+            struct pipe *p = &pipes[c][i];
+            if (p->kind == PIPE_FREE) continue;
+            u32 bytes = 0, got = pipe_poll(c, i, data, &bytes);
+            if (p->kind == PIPE_PAD && p->light_due) pipe_light(c, i);
+            if (got != 1u) continue;
+            if (p->kind == PIPE_PAD) {
+                u32 event = xo_pad_decode(data, bytes, p->wireless, &p->state);
+                if (event & XO_PAD_LINK) pipe_linked(c, i, p->state.connected);
+                if (p->player) events |= event;
+            } else if (p->kind == PIPE_MOUSE && bytes >= 3u) {
+                mouse.buttons = data[0] & 7u;
+                mouse.dx += (int)(signed char)data[1];
+                mouse.dy += (int)(signed char)data[2];
+                if (bytes >= 4u) mouse.wheel += (int)(signed char)data[3];
+                mouse.changed = 1;
+            } else if (p->kind == PIPE_HUB && bytes) {
+                hub.pending |= (data[0] | (bytes > 1u ? (u32)data[1] << 8 : 0u)) & 0xfeu;
+            }
+        }
+    }
+    return events;
+}
+
+const struct xo_pad_state *xo_usb_player(u32 player) {
+    if (player == 1u) return pad.bound && pad.state.connected ? &pad.state : 0;
+    for (u32 c = 0; c < 2u; ++c)
+        for (u32 i = 0; i < PIPES; ++i)
+            if (pipes[c][i].kind == PIPE_PAD && pipes[c][i].player == player && player) return &pipes[c][i].state;
+    return 0;
+}
+
+u32 xo_usb_mouse_take(struct xo_usb_mouse *out) {
+    if (!mouse.bound || !out) return 0;
+    out->buttons = mouse.buttons;
+    out->dx = mouse.dx;
+    out->dy = mouse.dy;
+    out->wheel = mouse.wheel;
+    out->changed = mouse.changed;
+    mouse.dx = mouse.dy = mouse.wheel = 0;
+    mouse.changed = 0;
+    return 1;
+}
+
+u32 xo_usb_hub_ports(void) { return hub.bound ? hub.ports : 0u; }
+#endif
+
 /* Resets the port, gives the device an address and reads who it is. */
 static void enumerate(u32 index, u32 port, u32 low_speed) {
     u8 data[DATA_BYTES];
@@ -1414,6 +2225,9 @@ static void enumerate(u32 index, u32 port, u32 low_speed) {
     for (u32 i = 0; i < hc[index].raw_config_bytes[port]; ++i) hc[index].raw_config[port][i] = data[i];
     u32 endpoint = 0, packet = 0, wireless = 0, out_endpoint = 0;
     u32 interface = 0;
+#ifndef XO_IN_LOADER
+    if (more_root(index, port, &to, configuration, data, got)) return;     /* V1.14.0: a hub, a mouse. */
+#endif
     if (!kbd.bound && find_keyboard(data, got, &endpoint, &packet, &interface)) {
         code = control(index, &to, 0x00, 9, configuration, 0, 0, 0, 0);
         if (code) { failure("ACTIVATION", code); return; }
@@ -1427,6 +2241,9 @@ static void enumerate(u32 index, u32 port, u32 low_speed) {
         xo_console_puts("  CLAVIER USB\n");
         xo_console_color(XO_WHITE);
         kbd_attach(index, port, &to, endpoint, packet);
+#ifndef XO_IN_LOADER
+        kbd_hub_port = 0;
+#endif
         return;
     }
     if (!find_pad(data, got, &endpoint, &packet, &wireless, &out_endpoint)) {
@@ -1452,12 +2269,23 @@ static void enumerate(u32 index, u32 port, u32 low_speed) {
     hex2(0x80u | endpoint);
     xo_console_putc('\n');
     xo_console_color(XO_WHITE);
+#ifdef XO_IN_LOADER
     if (pad.bound) { xo_console_puts("  UNE MANETTE EST DEJA SUIVIE\n"); return; }
+#else
+    if (pad.bound) {                         /* V1.14.0: another pad, or a receiver's places. */
+        pads_more(index, port, 0, &to, data, got, 0, 0, configuration);
+        return;
+    }
+#endif
     code = control(index, &to, 0x00, 9, configuration, 0, 0, 0, 0);
     if (code) { failure("ACTIVATION", code); return; }
     pad_attach(index, port, &to, endpoint, packet, wireless, out_endpoint);
     if (!wireless) xo_usb_pad_led();
     else pad_ask();
+#ifndef XO_IN_LOADER
+    pad_hub_port = 0;
+    if (wireless) pads_more(index, port, 0, &to, data, got, 1, 1, configuration);   /* Its places 2 to 4. */
+#endif
 }
 
 /* Sends one short packet to the pad. The idle line holding the OUT endpoint
@@ -1525,6 +2353,9 @@ u32 xo_usb_storage_shares(void) {
     }
     if (pad.bound && pad.controller == index) shares |= XO_SHARES_PAD;
     if (wifi.open && wifi.controller == index) shares |= XO_SHARES_WIFI;
+#ifndef XO_IN_LOADER
+    shares |= more_shares(index);
+#endif
     return shares;
 }
 
@@ -1557,6 +2388,9 @@ u32 xo_usb_storage_fast(struct xo_usb_fast *report, u32 shared_allowed) {
     if (pad.bound && pad.controller == index) pad_detach();
     if (kbd.bound && kbd.controller == index) kbd_detach();
     if (wifi.open && wifi.controller == index) wifi_close();
+#ifndef XO_IN_LOADER
+    more_unplugged(index, ~0u);              /* V1.14.0: found again like the rest. */
+#endif
     storage_detach();
     for (u32 p = 0; p < hc[index].ports; ++p) {
         hc[index].seen[p] = 0;
@@ -1648,6 +2482,38 @@ u32 xo_usb_storage_fast(struct xo_usb_fast *report, u32 shared_allowed) {
     return XO_FAST_OK;
 }
 
+#ifndef XO_IN_LOADER
+/* V1.17.0: four times a second or so while the key is fast, the other plugs
+ * of its controller (xo_ehci_watch); the journal says how each was found
+ * the first time, then each plug given back. */
+static u32 fast_turns, fast_told;
+
+static void fast_watch(void) {
+    u32 states[XO_USB_MAX_PORTS];
+    if (!disk.bound || !disk.fast) {
+        fast_told = 0;
+        return;
+    }
+    if (++fast_turns % 5u) return;             /* xo_usb_poll comes 20 times a second. */
+    u32 given = xo_ehci_watch(disk.fast_port, states);
+    if (!fast_told) {
+        fast_told = 1;
+        xo_console_puts("USB RAPIDE : PRISES");
+        for (u32 p = 0; p < xo_ehci_ports() && p < XO_USB_MAX_PORTS; ++p) {
+            xo_console_putc(' ');
+            xo_console_hex(states[p]);
+        }
+        xo_console_putc('\n');
+    }
+    for (u32 p = 0; given; ++p, given >>= 1) {
+        if (!(given & 1u)) continue;
+        xo_console_puts("USB RAPIDE : PRISE ");
+        xo_console_dec(p + 1u);
+        xo_console_puts(" RENDUE AU CONTROLEUR ORDINAIRE\n");
+    }
+}
+#endif
+
 void xo_usb_poll(void) {
     if (disk.bound && disk.fast && !xo_ehci_connected(disk.fast_port)) {
         fast_drop();
@@ -1684,6 +2550,9 @@ void xo_usb_poll(void) {
                 xo_console_color(XO_AMBER);
                 xo_console_puts("MANETTE DEBRANCHEE\n");
             }
+#ifndef XO_IN_LOADER
+            if (hc[i].seen[p]) more_unplugged(i, p);         /* V1.14.0: the other pads, the mouse, the hub. */
+#endif
             hc[i].seen[p] = state;
             hc[i].device[p].kind = XO_USB_NONE;      /* Until it is identified again. */
             xo_console_color(state ? XO_GREEN : XO_AMBER);
@@ -1699,6 +2568,10 @@ void xo_usb_poll(void) {
             }
         }
     }
+#ifndef XO_IN_LOADER
+    hub_service();                          /* V1.14.0: what the hub said changed. */
+    fast_watch();                           /* V1.17.0: a device plugged in later beside the fast key. */
+#endif
 }
 
 u32 xo_usb_poll_pad(void) {
@@ -1738,3 +2611,35 @@ u32 xo_usb_poll_pad(void) {
 const struct xo_pad_state *xo_usb_pad(void) {
     return pad.bound ? &pad.state : 0;
 }
+
+#ifndef XO_IN_LOADER
+/* V1.9.0 (the user's decision of 5 December 2026, "on termine le CPU en 1
+ * fois"): the controller's interrupts, as the OHCI standard (1.0a, 7.1.4
+ * to 7.1.6) and Linux's ohci-hcd ask for them: the master switch, a done
+ * queue written back, an unrecoverable error. Not the root hub's change:
+ * XenonOS looks at its plugs itself, and Linux's ohci-hcd notes that with
+ * some controllers that request stays raised until the plugs' own bits are
+ * cleared. Off: everything disabled, what XenonOS (and libxenon) write at
+ * start. The driver still looks at its transfers every turn. */
+#define OHCI_IRQS 0x80000012u
+void xo_usb_irq(u32 index, u32 on) {
+    if (index > 1u || !hc[index].running) return;
+    u32 base = ohci_base[index];
+    if (on) {
+        xo_mmio_write32le(base + OHCI_INTSTATUS, 0x7fu);
+        xo_mmio_write32le(base + OHCI_INTENABLE, OHCI_IRQS);
+    } else {
+        xo_mmio_write32le(base + OHCI_INTDISABLE, 0xffffffffu);
+    }
+}
+
+/* What it asked for, cleared (each bit by writing it). */
+u32 xo_usb_irq_ack(u32 index) {
+    if (index > 1u || !hc[index].running) return 0;
+    u32 base = ohci_base[index], status = xo_mmio_read32le(base + OHCI_INTSTATUS) & 0x7fu;
+    if (status) xo_mmio_write32le(base + OHCI_INTSTATUS, status);
+    return status;
+}
+
+u32 xo_usb_running(u32 index) { return index <= 1u && hc[index].running; }
+#endif

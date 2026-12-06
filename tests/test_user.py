@@ -16,7 +16,7 @@ from native_video import OfProgram, load_renderer
 ROOT = Path(__file__).resolve().parents[1]
 SHIFT, BASE, END = 0x30000000, 0x00400000, 0x00800000
 LOW, HIGH = SHIFT + BASE, SHIFT + END                   # The program's own 4 MiB, as it sees them.
-HEAP, HEAP_END, LENT = 0x10000000, 0x1c000000, 0x21000000
+HEAP, HEAP_END, LENT = 0x10000000, 0x1e000000, 0x21000000      # V1.10.0: the distributor ends below the screen.
 PAGE, CACHED, READ_ONLY = 0x10000, 0x190, 0x193
 HEADER = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
 NAMES = re.findall(r"XO_REQUEST_[A-Z0-9_]+", HEADER[HEADER.index("enum {\n    XO_REQUEST_EXIT"):].split("};")[0])
@@ -101,7 +101,10 @@ class RequestTests(unittest.TestCase):
                          [1, 9, 10, 23, 28])
         main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
         calls = re.findall(r"CALL_[A-Z0-9_]+", main[main.index("enum {\n    CALL_CLEAR = 1"):].split("};")[0])
-        self.assertEqual(["XO_REQUEST_" + c[5:] for c in calls], NAMES[1:29])
+        self.assertEqual(["XO_REQUEST_" + c[5:] for c in calls], NAMES[1:29] + ["XO_REQUEST_PLAYER_PAD", "XO_REQUEST_MOUSE",
+                                                                  "XO_REQUEST_DOC_NAME", "XO_REQUEST_DOC_READ",
+                                                                  "XO_REQUEST_SOUND_PCM", "XO_REQUEST_SOUND_WAITING",
+                                                                  "XO_REQUEST_ORDERS", "XO_REQUEST_DOC_NEXT"])
 
     def test_what_the_kernel_answers_itself_and_what_is_unknown_never_pass(self):
         for number in (NUMBER["EXIT"], NUMBER["INFO"], NUMBER["MEMORY_TAKE"], NUMBER["MEMORY_GIVE"], 29, 63, 65,
@@ -195,7 +198,7 @@ class RequestTests(unittest.TestCase):
     def test_only_the_distributor_s_memory_is_lent(self):
         lend = self.lib.xo_user_lend
         for place, size in ((0x00100000, PAGE), (BASE, PAGE), (HEAP - PAGE, PAGE), (HEAP_END, PAGE),
-                            (HEAP_END - PAGE, PAGE + 1), (0x1e000000, PAGE), (0xea000000, PAGE), (HEAP + 4, PAGE),
+                            (HEAP_END - PAGE, PAGE + 1), (0x1f000000, PAGE), (0xea000000, PAGE), (HEAP + 4, PAGE),
                             (HEAP, 0), (HEAP, HEAP_END - HEAP + 1), (HEAP, 0xffffffff), (HEAP, 0xffff0001)):
             self.assertEqual(lend(place, size), 0, (hex(place), hex(size)))
         self.assertEqual(lend(HEAP_END - PAGE, PAGE), HEAP_END - PAGE + LENT)
@@ -228,8 +231,9 @@ class RequestTests(unittest.TestCase):
         for name in (b"", b"SAV", b"WIFI.SAVE", b"WIFI.SA", b"SAV.TXT", b"LISEZMOI.TXT"):
             self.assertEqual(self.lib.xo_user_is_save(name), 0, name)
         self.assertEqual([self.lib.xo_user_is_kernel_save(n) for n in
-                          (b"WIFI.SAV", b"Wifi.sav", b"WIFI.SAVE", b"WIFI", b"XWIFI.SAV", b"COMETE.SAV", b"")],
-                         [1, 1, 0, 0, 0, 0, 0])
+                          (b"WIFI.SAV", b"Wifi.sav", b"WIFI.SAVE", b"WIFI", b"XWIFI.SAV", b"COMETE.SAV", b"",
+                           b"REGLAGES.SAV", b"Reglages.sav", b"REGLAGES", b"XREGLAGES.SAV")],
+                         [1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0])
         self.assertEqual((self.lib.xo_user_is_save(None), self.lib.xo_user_is_kernel_save(None)), (0, 0))
 
 
@@ -366,16 +370,16 @@ class FormTests(unittest.TestCase):
         self.assertRegex(self.entry, r"stw 1, 0\(9\)\n\s*mfmsr 5\n\s*std 5, 8\(9\)")    # Bytes 8 to 15: words 2 and 3.
 
     def test_a_program_with_all_rights_needs_a_yes(self):
-        run = self.between("static void run_program(void) {", "static struct {")
+        run = self.between("static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 source, u32 directory, u32 media) {", "static struct {")
         self.assertLess(run.index("!all_rights_accepted()"), run.index("xo_smp_run(program_job"))
         self.assertLess(run.index("xo_spread_fill((volatile u32 *)xo_app_base(program)"), run.index("xo_app_load("))
-        asked = self.between("static u32 all_rights_accepted(void) {", "static void run_program(void) {")
+        asked = self.between("static u32 all_rights_accepted(void) {", "static void run_program(")
         self.assertIn("held = 0xffffu", asked)                      # A fresh press: the one that chose the file does not count.
         self.assertIn("return !(pressed & XO_PAD_B);", asked)
 
     def test_the_wifi_secret_is_out_of_a_program_s_reach(self):
         self.assertRegex(self.between("static u32 api_file_read(", "\n}"), r"xo_user_is_save\(name\)")
-        run = self.between("static void run_program(void) {", "static struct {")
+        run = self.between("static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 source, u32 directory, u32 media) {", "static struct {")
         self.assertLess(run.index("xo_save_name(file->name"), run.index("xo_user_is_kernel_save(opened[program].save)"))
         # The save and the files are those of the program served, where it was started (step 7).
         for name in ("api_save_read", "api_save_write"):

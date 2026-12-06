@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.png binary
+# V1.18.0: the sound player's third-party code is kept byte for byte (tests pin its SHA-256).
+apps/lecteur/third_party/** -text
