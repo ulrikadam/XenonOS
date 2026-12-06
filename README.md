@@ -8,7 +8,7 @@ mice, Ethernet and a working driver for the console's internal Wi-Fi
 module, six CPU threads, memory protection for programs, and the graphics
 chip's 3D.
 
-No Linux, no Microsoft code, no SDK, no libxenon linked in. XenonOS is
+No Linux, no Microsoft code or SDK, no libxenon linked in. XenonOS is
 started by [XeLL](https://github.com/Free60Project/xell-reloaded), or, on a
 FreeMyXe console, by its own small loader in place of XeLL's blue screen,
 and then runs alone on the machine.
@@ -43,6 +43,7 @@ up.*
 - [Install and run](#install-and-run)
 - [Using it](#using-it)
 - [Watching and driving it from a PC](#watching-and-driving-it-from-a-pc)
+- [Write your own programs](#write-your-own-programs)
 - [Build from source](#build-from-source)
 - [Safety and privacy by design](#safety-and-privacy-by-design)
 - [How it is tested](#how-it-is-tested)
@@ -83,7 +84,7 @@ up.*
 | | |
 | --- | --- |
 | Version | V1.18.0, 150 milestones (M1 to M150), each one announced, tested on a PC, then tried on the console |
-| PC tests | 1 607, against simulated hardware, plus hundreds of rules taken out on purpose that must each be noticed |
+| PC tests | 1 633, against simulated hardware, plus hundreds of rules taken out on purpose that must each be noticed |
 | Consoles | Xbox 360 S "Trinity" and "Corona", dashboard 17559 |
 | Kernel | a file of about 1.6 MB; in its 3 MB window, 878 KB stay a watched reserve |
 | Sample programs | `LECTEUR` (the sound player), `COMETE` (a game), `CUBE3D` (3D), `BONJOUR`, `GARDE`, `TACHES`, `CHRONO` |
@@ -312,6 +313,35 @@ Over an Ethernet cable without a router the console uses the fixed address
 [docs/RESEAU.md](docs/RESEAU.md) and
 [docs/ESSAIS-A-DISTANCE.md](docs/ESSAIS-A-DISTANCE.md).
 
+## Write your own programs
+
+A `.XOA` program is plain C that receives a table of services from the
+kernel: text, drawing, pads and mouse, time, files, notes and sampled
+sound, BMP pictures, a save, memory on request, 3D through the graphics
+chip, up to three threads. It runs without rights, and the kernel checks
+everything it asks for.
+
+The **developer kit**, `XenonOS-SDK-v1.18.0.zip` in the release (or
+[`sdk/`](sdk/) here), builds one **without building XenonOS**, on Windows,
+Linux or macOS. It needs Python 3.8 or later; the compiler (Zig 0.14.1) is
+fetched by the kit itself, its SHA-256 checked, and kept in the kit's
+folder.
+
+```
+python xoa.py zig              # once: the compiler
+python xoa.py new mygame       # a folder with main.c, from the template
+python xoa.py build mygame     # build/MYGAME.XOA, to copy to the key's root
+```
+
+The template is a small game that shows the text screen, the pad, drawing,
+a note and a save. The kit also holds six sample programs with their
+sources, and `xoa.py where` names the function at the address a fault
+screen gives. It builds exactly the bytes `scripts/build.py` builds
+(`tests/test_sdk.py` checks every program of `apps/`, from the sources and
+from the zip). The guide, step by step and service by service:
+[sdk/README.md](sdk/README.md) (English), [sdk/LISEZMOI.md](sdk/LISEZMOI.md)
+(French).
+
 ## Build from source
 
 Requirements: Windows x64 and Python 3.11 or later. The build downloads its
@@ -322,7 +352,7 @@ to regenerate the letters, pictograms and pictures.
 ```powershell
 python scripts/bootstrap.py           # once: downloads Zig 0.14.1, checks its SHA-256
 python scripts/build.py               # the kernel, the loader, the programs and the sample files, in build/
-python scripts/tests_paralleles.py    # the 1 607 PC tests, on several processes (or: python -m unittest discover -s tests)
+python scripts/tests_paralleles.py    # the 1 633 PC tests, on several processes (or: python -m unittest discover -s tests)
 ```
 
 The build produces:
@@ -336,7 +366,8 @@ The build produces:
 | `build/xenon-crashtest.elf` | a build that faults on purpose, to test the exception screen; not the normal kernel |
 
 `python scripts/xell_image.py ORIGINAL` then makes the image for FreeMyXe
-from your own `xell-2f.bin` (see [INSTALL.md](INSTALL.md)).
+from your own `xell-2f.bin` (see [INSTALL.md](INSTALL.md)), and
+`python scripts/make_sdk.py` the developer kit, `build/XenonOS-SDK-v1.18.0.zip`.
 
 ## Safety and privacy by design
 
@@ -383,7 +414,7 @@ its ISO 9660 / UDF / HFS images, a hard disk with its FATX partition, real
 threads for the multi-thread code, and libxenon's original 3D and screen
 code run on the PC for a word-for-word comparison. The sound player is
 compiled for the PC and its sound compared to the source sample by sample.
-**1 607 tests.** Many rules are then taken out one at a time (`--faults`,
+**1 633 tests.** Many rules are then taken out one at a time (`--faults`,
 `FAULTS` lists): each must be noticed, and the writing code is also run
 with the power cut at every write.
 
@@ -402,6 +433,7 @@ console.
 | `loader/` | The small loader that reads `NOYAU.ELF` |
 | `include/` | Headers; `xo_app.h` is the interface offered to programs |
 | `apps/` | Sample programs: `lecteur` (the sound player, with its decoders in `third_party/`), `comete`, `cube3d`, `bonjour`, `garde`, `taches`, `chrono` |
+| `sdk/` | The developer kit: `xoa.py`, the template `modele/`, the guide in English and French |
 | `scripts/` | Build, generated assets, PC-side log and trial tools, the scripts that carry libxenon's code over, the FreeMyXe image |
 | `tests/` | Tests and hardware simulators |
 | `docs/` | Documentation (French) |

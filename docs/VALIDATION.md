@@ -1,5 +1,41 @@
 # Validation — 29 et 30 novembre 2026
 
+## Le kit des développeurs (avec V1.18.0, le noyau inchangé) : tests PC
+
+**La demande** (6 décembre 2026) : « si quelqu'un veut développer un
+programme .XOA, il a besoin de quoi ? », puis « Oui, fais le kit ».
+
+**Le kit** ([sdk/LISEZMOI.md](../sdk/LISEZMOI.md)) : `sdk/xoa.py` (nouveau
+programme à partir de `sdk/modele/main.c`, compilation avec les options et
+l'édition des liens de `scripts/build.py` plus une carte `NOM.map`,
+sauvegarde vierge, informations, la fonction à une adresse d'écran de
+faute, Zig 0.14.1 téléchargé et vérifié par son SHA-256 officiel) ; le
+guide en français et en anglais ; `scripts/make_sdk.py` en fait le zip
+(19 fichiers, 76 202 octets, toujours les mêmes octets). Le noyau, le petit
+chargeur et les programmes ne changent pas.
+
+Tests sur PC (`tests/test_sdk.py`, 26 tests ; la suite entière : 1633
+tests, aucun échec) : les options, les sources et l'édition des liens
+comparées à celles de `scripts/build.py` ; les sept programmes d'`apps/`
+construits par le kit **identiques octet pour octet** à `build/*.XOA`,
+depuis les sources et depuis le zip seul, ailleurs ; une option faussée à
+la main (-O1, ou sans `--strip-all`) est bien vue. Le modèle compilé pour
+le PC et joué contre le faux noyau de `tests/test_app.py` : trois étoiles
+attrapées à la croix puis deux au stick, trois notes, le record écrit puis
+relu et gardé, rien dessiné hors de l'image ni sur le bandeau, sans fichier
+`.SAV`, une sauvegarde d'autre chose. Les refus de l'outil : noms de plus
+de 8 signes, sauvegardes du noyau (`WIFI`, `REGLAGES`, `CLES`, `NAND`), une
+sauvegarde existante jamais remplacée, une archive de Zig dont l'empreinte
+n'est pas l'officielle (rien d'extrait), des noms d'archive qui sortiraient
+de son dossier ; l'extraction essayée sur un zip et un tar.xz fabriqués
+(aucun téléchargement pendant les tests).
+
+**Pas essayé** : le téléchargement réel de Zig par `xoa.py zig` (le Zig de
+ce PC sert), Linux, macOS et les PC Arm (seul Windows x86-64 a servi).
+**Console : pas encore essayé** : `MODELE.XOA` n'a jamais tourné sur une
+console. Les exemples sont ceux de `apps/`, aux mêmes octets que ceux du
+zip USB.
+
 ## Jalon M150, version V1.18.0 (le panneau du bouton guide dans le style de l'interface) : tests PC
 
 **La demande** (6 décembre 2026) : « il faut refaire tout le menu du bouton

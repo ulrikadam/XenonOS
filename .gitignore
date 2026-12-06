@@ -10,3 +10,7 @@ AGENTS.local.md
 docs/PORTAGE-17349.md
 # Written by the local packaging tool.
 SHA256SUMS.txt
+# The compiler the developers' kit fetches for itself (sdk/xoa.py zig): about 330 MB.
+/sdk/zig/
+/sdk/zig-download/
+/sdk/zig-*/

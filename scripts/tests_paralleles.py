@@ -43,7 +43,8 @@ def copy_tree(worker):
     """The project without build/, then build/'s own files (the kernel, the loader, the programs)."""
     if worker.exists():
         shutil.rmtree(worker)
-    shutil.copytree(ROOT, worker, ignore=shutil.ignore_patterns("build", "__pycache__", ".git"))
+    # V1.18.0: not the compiler either, if the kit fetched one into sdk/ (the copies are told where Zig is).
+    shutil.copytree(ROOT, worker, ignore=shutil.ignore_patterns("build", "__pycache__", ".git", "zig", "zig-download"))
     (worker / "build").mkdir()
     for item in BUILD.iterdir():
         if item.is_file() and not item.name.startswith(SKIPPED_BUILD_FILES):

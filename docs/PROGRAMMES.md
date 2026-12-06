@@ -311,7 +311,23 @@ Une faute du processeur dans un programme affiche l'écran rouge de M3.
 
 ## Écrire un programme
 
-Créer `apps/<nom>/main.c` ; `scripts/build.py` produit `build/<NOM>.XOA`.
+**Le kit des développeurs (V1.18.0)** permet d'écrire un programme sans
+compiler le noyau : [sdk/LISEZMOI.md](../sdk/LISEZMOI.md) (le guide pas à
+pas, service par service), [sdk/README.md](../sdk/README.md) en anglais.
+Son outil `sdk/xoa.py` crée un programme à partir d'un modèle
+(`sdk/modele/main.c`), le compile avec les options et l'édition des liens
+de `scripts/build.py`, fait une sauvegarde vierge, et nomme la fonction à
+l'adresse d'un écran de faute (par la carte `NOM.map` qu'il écrit à côté).
+`scripts/make_sdk.py` en fait le zip publié (`build/XenonOS-SDK-vX.Y.Z.zip` :
+l'outil, les trois en-têtes, les deux scripts d'édition des liens, le modèle,
+six exemples, les deux guides, la licence). `tests/test_sdk.py` vérifie que
+le kit construit chaque programme d'`apps/` octet pour octet comme
+`scripts/build.py`, depuis les sources et depuis le zip seul, fait jouer le
+modèle sur PC contre le faux noyau de `tests/test_app.py`, et essaie les
+refus de l'outil. Le modèle n'a pas encore tourné sur la console.
+
+Dans les sources : créer `apps/<nom>/main.c` ; `scripts/build.py` produit
+`build/<NOM>.XOA` (et `python sdk/xoa.py compiler apps/<nom>` le seul).
 
 ```c
 #include "xo_app.h"

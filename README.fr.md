@@ -45,6 +45,7 @@ inventés.*
 - [Installer et lancer](#installer-et-lancer)
 - [S'en servir](#sen-servir)
 - [Suivre et piloter depuis un PC](#suivre-et-piloter-depuis-un-pc)
+- [Écrire vos programmes](#écrire-vos-programmes)
 - [Compiler](#compiler)
 - [Sûreté et vie privée](#sûreté-et-vie-privée)
 - [Comment c'est essayé](#comment-cest-essayé)
@@ -85,7 +86,7 @@ inventés.*
 | | |
 | --- | --- |
 | Version | V1.18.0, 150 jalons (M1 à M150), chacun annoncé, essayé sur PC, puis essayé sur la console |
-| Essais sur PC | 1 607, contre du matériel simulé, plus des centaines de règles retirées exprès qui doivent chacune être remarquées |
+| Essais sur PC | 1 633, contre du matériel simulé, plus des centaines de règles retirées exprès qui doivent chacune être remarquées |
 | Consoles | Xbox 360 S « Trinity » et « Corona », tableau de bord 17559 |
 | Noyau | un fichier d'environ 1,6 Mo ; dans sa fenêtre de 3 Mo, 878 Ko restent une réserve surveillée |
 | Programmes d'exemple | `LECTEUR` (le lecteur de sons), `COMETE` (un jeu), `CUBE3D` (3D), `BONJOUR`, `GARDE`, `TACHES`, `CHRONO` |
@@ -322,6 +323,35 @@ Par un câble Ethernet sans box, la console prend l'adresse fixe
 [docs/RESEAU.md](docs/RESEAU.md) et
 [docs/ESSAIS-A-DISTANCE.md](docs/ESSAIS-A-DISTANCE.md).
 
+## Écrire vos programmes
+
+Un programme `.XOA` est du C ordinaire qui reçoit du noyau une table de
+services : texte, dessin, manettes et souris, heure, fichiers, notes et son
+échantillonné, images BMP, une sauvegarde, de la mémoire à la demande, la
+3D par la puce graphique, jusqu'à trois fils. Il tourne sans droits, et le
+noyau vérifie tout ce qu'il demande.
+
+Le **kit des développeurs**, `XenonOS-SDK-v1.18.0.zip` dans la version
+publiée (ou [`sdk/`](sdk/) ici), en construit un **sans compiler XenonOS**,
+sous Windows, Linux ou macOS. Il faut Python 3.8 ou plus récent ; le
+compilateur (Zig 0.14.1) est récupéré par le kit lui-même, son SHA-256
+vérifié, et gardé dans le dossier du kit.
+
+```
+python xoa.py zig                 # une fois : le compilateur
+python xoa.py nouveau monjeu      # un dossier avec main.c, à partir du modèle
+python xoa.py compiler monjeu     # build/MONJEU.XOA, à copier à la racine de la clé
+```
+
+Le modèle est un petit jeu qui montre l'écran texte, la manette, le dessin,
+une note et une sauvegarde. Le kit contient aussi six programmes d'exemple
+avec leurs sources, et `xoa.py adresse` nomme la fonction à l'adresse que
+donne un écran de faute. Il construit exactement les octets que construit
+`scripts/build.py` (`tests/test_sdk.py` le vérifie pour chaque programme
+d'`apps/`, depuis les sources et depuis le zip). Le guide, pas à pas et
+service par service : [sdk/LISEZMOI.md](sdk/LISEZMOI.md) (français),
+[sdk/README.md](sdk/README.md) (anglais).
+
 ## Compiler
 
 Il faut Windows x64 et Python 3.11 ou plus récent. La compilation
@@ -332,7 +362,7 @@ NumPy ne servent qu'à refaire les lettres, les pictogrammes et les images.
 ```powershell
 python scripts/bootstrap.py           # une fois : télécharge Zig 0.14.1, vérifie son SHA-256
 python scripts/build.py               # le noyau, le chargeur, les programmes et les fichiers d'exemple, dans build/
-python scripts/tests_paralleles.py    # les 1 607 essais sur PC, sur plusieurs processus (ou : python -m unittest discover -s tests)
+python scripts/tests_paralleles.py    # les 1 633 essais sur PC, sur plusieurs processus (ou : python -m unittest discover -s tests)
 ```
 
 Ce que la compilation produit :
@@ -347,7 +377,9 @@ Ce que la compilation produit :
 
 `python scripts/xell_image.py ORIGINAL` fait ensuite l'image pour FreeMyXe à
 partir de votre propre `xell-2f.bin` (voir
-[docs/INSTALLATION.md](docs/INSTALLATION.md)).
+[docs/INSTALLATION.md](docs/INSTALLATION.md)), et
+`python scripts/make_sdk.py` le kit des développeurs,
+`build/XenonOS-SDK-v1.18.0.zip`.
 
 ## Sûreté et vie privée
 
@@ -399,7 +431,7 @@ lecteur de disques avec ses images ISO 9660 / UDF / HFS, un disque dur avec
 sa partition FATX, de vrais fils pour le code multi-fils, et le code 3D et
 d'écran d'origine de libxenon exécuté sur PC pour une comparaison mot pour
 mot. Le lecteur de sons est compilé pour le PC et son son comparé à
-l'échantillon près. **1 607 essais.** Beaucoup de règles sont ensuite
+l'échantillon près. **1 633 essais.** Beaucoup de règles sont ensuite
 retirées une à une (`--faults`, listes `FAULTS`) : chacune doit être
 remarquée, et le code d'écriture est aussi exécuté avec une coupure de
 courant à chaque écriture.
@@ -419,6 +451,7 @@ jalon, deux comptes séparés : ce que couvrent les essais sur PC, et ce qui a
 | `loader/` | Le petit chargeur qui lit `NOYAU.ELF` |
 | `include/` | En-têtes ; `xo_app.h` est l'interface offerte aux programmes |
 | `apps/` | Programmes d'exemple : `lecteur` (le lecteur de sons, ses décodeurs dans `third_party/`), `comete`, `cube3d`, `bonjour`, `garde`, `taches`, `chrono` |
+| `sdk/` | Le kit des développeurs : `xoa.py`, le modèle `modele/`, le guide en français et en anglais |
 | `scripts/` | Compilation, fichiers générés, outils du journal et des essais côté PC, les scripts qui reprennent le code de libxenon, l'image pour FreeMyXe |
 | `tests/` | Essais et simulateurs du matériel |
 | `docs/` | Documentation |
