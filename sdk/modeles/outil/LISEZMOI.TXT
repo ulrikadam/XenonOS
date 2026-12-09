@@ -1,0 +1,2 @@
+Bonjour ! Ce fichier est lu par le programme NOM avec xo_file_load.
+Modifiez-le : il est copie a cote de NOM.XOA.

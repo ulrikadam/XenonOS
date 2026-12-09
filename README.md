@@ -9,7 +9,7 @@ SDK, no libxenon linked in.
 *Version française : [README.fr.md](README.fr.md). The interface and the
 detailed documentation in [`docs/`](docs) are in French.*
 
-> **Status: hobby project, V1.36.0 (9 December 2026).** It runs on the
+> **Status: hobby project, V1.37.0 (9 December 2026).** It runs on the
 > author's two Xbox 360 S consoles ("Trinity" and "Corona" boards); other
 > models are untested. It does not replace the console's own system, it
 > cannot run Xbox 360 games, and it contains no exploit: the console must
@@ -69,7 +69,7 @@ and the message formats of Linux's `mwifiex`, with its own WPA2 handshake.
 1. You need an Xbox 360 that can already start XeLL (for example
    ABadAvatar / BadUpdate → FreeMyXe → XeLL on dashboard 17559, or a
    hardware-modified console).
-2. From the release's `XenonOS-v1.36.0-USB.zip`, copy `xenon.elf` and the
+2. From the release's `XenonOS-v1.37.0-USB.zip`, copy `xenon.elf` and the
    `APP` folder to the root of a FAT32 USB key, with the blank `.SAV` files
    your key does not have yet. Never overwrite a `.SAV` you already have.
 3. Unplug the network cable and turn Wi-Fi off before running the exploit
@@ -92,9 +92,13 @@ music, close it). Step-by-step notes for each version (French):
 A `.XOA` program is plain C that receives a table of services from the
 kernel: text, drawing, pads and mouse, time, files, sound, pictures, a save,
 memory, 3D, threads, TCP connections. The developer kit
-(`XenonOS-SDK-v1.36.0.zip` in the release, or [`sdk/`](sdk/)) builds one
+(`XenonOS-SDK-v1.37.0.zip` in the release, or [`sdk/`](sdk/)) builds one
 without building XenonOS, on Windows, Linux or macOS, with Python 3.8 or
 later; it fetches its own compiler (Zig 0.14.1) and checks its SHA-256.
+Since V1.37.0 it also has a small library (libxo: drawing, text, the pad,
+sound, pictures, a save), templates (a game, a tool, 3D, sound, network), a
+simulator that runs a program on the PC in a window, tools for pictures,
+pictograms and sounds, and the line of the code where a program crashed.
 Guide: [sdk/README.md](sdk/README.md).
 
 ## Build from source
@@ -135,7 +139,7 @@ python scripts/tests_paralleles.py    # the PC tests
 The same C files are compiled for a PC and run against simulators written in
 Python (USB controllers, keys, pads, the Wi-Fi module and a WPA2 access
 point, the audio and Ethernet controllers, disc and hard disk images, a NAS)
-and against libxenon's own code for word-for-word comparisons: 1 909 tests.
+and against libxenon's own code for word-for-word comparisons: 1 928 tests.
 Rules are also taken out one at a time on purpose, and each must be noticed.
 This checks the logic, not the hardware: each version is then tried on the
 console, and [docs/VALIDATION.md](docs/VALIDATION.md) keeps the two records

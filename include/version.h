@@ -7,7 +7,7 @@
  * A milestone that adds something: the next V1.x.0; a correction: the
  * next V1.x.y. The milestones keep their own names in the documents. Shown
  * on the screen, in the journal's first line and in the archives' names. */
-#define XO_VERSION "V1.36.0"
+#define XO_VERSION "V1.37.0"
 #define XO_VERSION_MILESTONE "M167"
 #define XO_PROJECT_LINK "github.com/ulrikadam/XenonOS"
 

@@ -150,6 +150,67 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.37.0 (M169 : le kit de développement agrandi) : tests PC
+
+**La demande** (9 décembre 2026) : « il faut améliorer considérablement le
+SDK », puis les choix : une bibliothèque, plusieurs modèles, des outils
+d'images et d'icônes, un guide complet, un simulateur sur PC, mieux
+comprendre les plantages.
+
+**Ce qui est fait** ([../sdk/LISEZMOI.md](../sdk/LISEZMOI.md), parties 4 à
+7, 12 et 13) :
+
+- **libxo** (`sdk/libxo/`) : textes et nombres (`xo_format`, à la façon de
+  printf), hasard, sinus et angles sans virgule, cadence des images,
+  manette et souris (appuis, répétition, sticks), une toile agrandie à
+  l'écran par la puce graphique (points, lignes, rectangles, cercles,
+  triangles, lettres du noyau), images BMP, sons WAV, fichiers, sauvegarde
+  marquée. Elle est ajoutée d'elle-même quand un programme inclut `xo.h`,
+  et seules les fonctions utilisées vont dans le `.XOA` ;
+- **cinq modèles** de plus : `xoa.py nouveau NOM --modele jeu`, `outil`,
+  `3d`, `son`, `reseau` ;
+- **un simulateur** (`xoa.py lancer`) : le programme compilé pour le PC,
+  chaque service imité (écran texte, dessin, toile, 3D dessinée par le
+  processeur du PC, son écrit dans un fichier WAV, manette au clavier ou
+  manette Xbox branchée au PC, souris, fichiers, sauvegarde à part, tâches,
+  Internet du PC) ; un plantage y est nommé avec sa ligne ;
+- **des outils** en Python seul : `image` (PNG ou BMP en BMP 24 bits),
+  `icone` (le pictogramme et le nom de la carte du programme), `son` (WAV en
+  WAV 16 bits) ;
+- `adresse` donne maintenant **la ligne du code** (la table des lignes est
+  gardée à part, dans `NOM-debogage.elf`) et accepte la ligne de l'écran de
+  faute collée telle quelle ;
+- le guide en 17 parties, en anglais et en français.
+
+Le noyau ne change que par son numéro de version (7 octets). Les neuf
+programmes de XenonOS gardent exactement leurs octets de la V1.36.0 : la
+table des lignes, qui change quelques instructions sur le PowerPC, n'est
+ajoutée qu'aux programmes compilés par le kit, et `--sans-lignes` redonne
+les octets de la compilation de XenonOS.
+
+**Tests sur PC** (la suite entière : **1 928 tests, aucun échec, 7 sautés**) :
+`tests/test_v1370.py` (19 tests) fait tourner libxo dans le simulateur
+(format, chaînes, racine carrée, sinus et atan2 comparés à Python, hasard,
+sauvegarde, fichiers, mélange des couleurs, dessin vérifié point par point,
+lettres, image, WAV) ; crée chaque modèle, le compile pour la console et le
+lance sans fenêtre dans le simulateur, puis vérifie son écran (le cube 3D
+dessiné au centre) ; lie toute libxo pour la console, aussi en virgule
+logicielle, et vérifie que l'édition des liens ne garde que ce qui sert ;
+vérifie qu'`adresse` et un plantage dans le simulateur donnent la bonne
+ligne ; compare les PNG lus à ceux de Pillow (16 bits compris), et essaie
+les icônes et les sons. `tests/test_sdk.py` : les fichiers du zip du kit,
+et les exemples compilés depuis le zip seul aux mêmes octets que la
+compilation de XenonOS (avec `--sans-lignes`).
+
+**Pas vérifié** : aucun programme fait avec libxo ni aucun modèle n'a encore
+tourné sur la console (la toile agrandie par `film_show` n'est essayée que
+dans le simulateur) ; les essais lancent le simulateur sans fenêtre : la
+fenêtre, le clavier, la souris et une manette Xbox branchée au PC ne sont
+pas essayés par eux ; le simulateur n'est essayé que sous Windows.
+
+**Sur la console** : rien à essayer pour le noyau ni pour ses programmes,
+inchangés ; un programme fait avec le kit reste à essayer.
+
 ## V1.36.0 (M168 : le lecteur réseau, SMB) : tests PC
 
 **La demande** (9 décembre 2026) : « je souhaite que tu crées un module pour

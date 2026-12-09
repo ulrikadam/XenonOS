@@ -474,6 +474,46 @@ réseau, NAS, etc.", chose SMB and "garder sur la clé"
 - `tests/test_v1360.py` runs the three modules against a drive written in
   Python from the specifications; keep it independent of the C.
 
+## The developers' kit grows (V1.37.0, M169)
+
+On 9 December 2026 the user asked "il faut améliorer considérablement le
+SDK" and chose a library, several templates, tools for pictures and
+pictograms, a complete guide, a PC simulator and a better understanding of
+crashes (not sending a crash over the network, not a program log). Rules:
+
+- **libxo** (`sdk/libxo/`, `xo.h`) uses only the services of
+  `include/xo_app.h`: no C library, no 64-bit division (no libgcc for the
+  PowerPC), no struct copies. Each of its files begins with
+  `#define XO_APP_LIBRARY 1`, so that `xo_app.h` leaves out the request and
+  `XO_APP` (they belong to the program's `main.c` only). `sdk/xoa.py` adds
+  it only when a source includes `"xo.h"`, with `-ffunction-sections
+  -fdata-sections` and `--gc-sections`; a program without it is built as
+  before. XenonOS's own programs in `apps/` never include it
+  (`tests/test_v1370.py`). `xo_tables.c` is written by
+  `scripts/make_libxo_tables.py` from `kernel/video.c`'s letters: run it
+  again when they change.
+- **Lines.** `xoa.py build` compiles with `-gline-tables-only -gdwarf-4`
+  and keeps the unstripped link as `NAME-debogage.elf` for `where`. That
+  flag changes a few PowerPC instructions, so `scripts/build.py` never uses
+  it: XenonOS's programs keep the bytes tried on the console, and
+  `xoa.py build --sans-lignes` gives those very bytes
+  (`tests/test_sdk.py`). Never add `-g...` to `scripts/build.py`.
+- **The simulator** (`sdk/simulateur/sim.c`, `fenetre.py`): the program
+  compiled for the PC by Zig (`xo_app_test_entry`), every service imitated.
+  A new service in `xo_app.h` needs its twin there. It writes only into
+  `build/simulateur/` (its own `NAME-simulateur.sav`, never a key's
+  `.SAV`); programs with `XO_APP_VECTOR` are refused. Its Internet is the
+  PC's own.
+- **The tools** (`sdk/outils.py`) use Python's standard library only
+  (Pillow only in the tests, skipped without it). The pictogram's format
+  (`XOIC`) is the kernel's.
+- **The templates** (`sdk/modeles/`): their word `NOM` becomes the
+  program's name; the tests build each for the console and run it in the
+  simulator.
+- The kit's version is XenonOS's (`SDK_VERSION` in `sdk/xoa.py`); its zip
+  is made by `scripts/make_sdk.py` (which brings `libxo/`, `modeles/`,
+  `simulateur/` and `outils.py`).
+
 ## Engineering rules
 
 - Read `docs/BOOT.md` before touching the entry ABI, memory map, CPU state

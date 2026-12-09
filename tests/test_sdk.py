@@ -95,7 +95,7 @@ class SameBytesTests(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory()
         cls.out = Path(cls.work.name)
         for folder in PROGRAMS + [ROOT / "sdk/modele"]:
-            xoa.compile_program(folder, cls.out, cls.zig, quiet=True)
+            xoa.compile_program(folder, cls.out, cls.zig, quiet=True, lines=False)   # V1.37.0: build.py's bytes.
 
     @classmethod
     def tearDownClass(cls):
@@ -175,6 +175,11 @@ class KitTests(unittest.TestCase):
                     "include/pad.h", "include/xenonos.h", "ld/app_user.ld", "ld/app.ld", "modele/main.c"}
         for name in make_sdk.EXAMPLES:
             expected |= {"exemples/%s/%s" % (name, p.name) for p in (ROOT / "apps" / name).iterdir() if p.is_file()}
+        # V1.37.0: libxo, the templates, the simulator and the tools.
+        expected.add("outils.py")
+        for folder in ("libxo", "modeles", "simulateur"):
+            expected |= {p.relative_to(ROOT / "sdk").as_posix() for p in (ROOT / "sdk" / folder).rglob("*")
+                         if p.is_file() and "__pycache__" not in p.parts}
         self.assertEqual({n[len(self.top) + 1:] for n in self.names}, expected)
         self.assertIn("exemples/cube3d/g3d_math.h", expected)
         for line in (self.kit / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
@@ -201,7 +206,7 @@ class KitTests(unittest.TestCase):
 
     def test_the_examples_from_the_kit_alone(self):
         out = self.base / "out-examples"
-        made = self.run_kit("build", *["exemples/" + n for n in make_sdk.EXAMPLES], "--out", str(out))
+        made = self.run_kit("build", *["exemples/" + n for n in make_sdk.EXAMPLES], "--out", str(out), "--sans-lignes")
         self.assertEqual(made.returncode, 0, made.stderr + made.stdout)
         for name in make_sdk.EXAMPLES:
             self.assertEqual((out / (name.upper() + ".XOA")).read_bytes(),

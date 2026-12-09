@@ -9,7 +9,7 @@ ni code ou kit de Microsoft, ni libxenon lié.
 *English version: [README.md](README.md). L'interface et la documentation
 détaillée de [`docs/`](docs) sont en français.*
 
-> **État : projet de loisir, V1.36.0 (9 décembre 2026).** Il tourne sur les
+> **État : projet de loisir, V1.37.0 (9 décembre 2026).** Il tourne sur les
 > deux Xbox 360 S de l'auteur (cartes « Trinity » et « Corona ») ; les autres
 > modèles ne sont pas essayés. Il ne remplace pas le système de la console,
 > il ne lance pas les jeux Xbox 360 et ne contient aucune faille : la console
@@ -70,7 +70,7 @@ de main WPA2.
 1. Il faut une Xbox 360 qui sait déjà démarrer XeLL (par exemple
    ABadAvatar / BadUpdate → FreeMyXe → XeLL sur le tableau de bord 17559, ou
    une console modifiée par le matériel).
-2. Du fichier `XenonOS-v1.36.0-USB.zip` de la page des versions, copiez
+2. Du fichier `XenonOS-v1.37.0-USB.zip` de la page des versions, copiez
    `xenon.elf` et le dossier `APP` à la racine d'une clé USB en FAT32, avec
    les fichiers `.SAV` vides que votre clé n'a pas encore. N'écrasez jamais
    un `.SAV` que vous avez déjà.
@@ -94,11 +94,15 @@ de chaque version : [docs/ESSAI-ECRAN.md](docs/ESSAI-ECRAN.md).
 Un programme `.XOA` est du C ordinaire qui reçoit du noyau une table de
 services : texte, dessin, manettes et souris, heure, fichiers, son, images,
 une sauvegarde, de la mémoire, la 3D, des fils, des connexions TCP. Le kit
-de développement (`XenonOS-SDK-v1.36.0.zip` sur la page des versions, ou
+de développement (`XenonOS-SDK-v1.37.0.zip` sur la page des versions, ou
 [`sdk/`](sdk/)) en construit un sans construire XenonOS, sous Windows, Linux
 ou macOS, avec Python 3.8 ou plus récent ; il va chercher son compilateur
-(Zig 0.14.1) et vérifie son SHA-256. Le guide :
-[sdk/LISEZMOI.md](sdk/LISEZMOI.md).
+(Zig 0.14.1) et vérifie son SHA-256. Depuis V1.37.0, il a aussi une petite
+bibliothèque (libxo : dessin, texte, manette, son, images, sauvegarde), des
+modèles (un jeu, un outil, la 3D, le son, le réseau), un simulateur qui fait
+tourner un programme sur le PC dans une fenêtre, des outils pour les images,
+les pictogrammes et les sons, et la ligne du code où un programme a planté.
+Le guide : [sdk/LISEZMOI.md](sdk/LISEZMOI.md).
 
 ## Compiler
 
@@ -139,7 +143,7 @@ python scripts/tests_paralleles.py    # les essais sur PC
 Les mêmes fichiers C sont compilés pour un PC et confrontés à des simulateurs
 écrits en Python (contrôleurs USB, clés, manettes, module Wi-Fi et point
 d'accès WPA2, contrôleurs du son et du réseau, images de disques et du disque
-dur, un NAS) et au code même de libxenon, comparé mot pour mot : 1 909
+dur, un NAS) et au code même de libxenon, comparé mot pour mot : 1 928
 essais. Des règles sont aussi retirées une à une exprès, et chacune doit être
 remarquée. Cela vérifie la logique, pas le matériel : chaque version est
 ensuite essayée sur la console, et [docs/VALIDATION.md](docs/VALIDATION.md)

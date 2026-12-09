@@ -17,6 +17,7 @@ itself: the same sources and the same Zig give the same bytes
 or later and nothing else.
 """
 import argparse
+import sys as _sys
 import concurrent.futures
 import hashlib
 import locale
@@ -34,8 +35,9 @@ import tempfile
 import urllib.request
 import zipfile
 
-SDK_VERSION = "1.36.0"                  # The XenonOS release this kit comes with (include/version.h).
+SDK_VERSION = "1.37.0"                  # The XenonOS release this kit comes with (include/version.h).
 HERE = Path(__file__).resolve().parent
+_sys.path.insert(0, str(HERE))                  # V1.37.0: outils.py, beside this file.
 EXE = ".exe" if sys.platform == "win32" else ""
 
 # Zig 0.14.1, the compiler XenonOS is built with: the official archives and
@@ -118,6 +120,23 @@ def source_tree():
     """The XenonOS source tree this file sits in (sdk/ beside include/ and apps/), or None."""
     root = HERE.parent
     return root if (root / "scripts/build.py").is_file() and (root / "include/xo_app.h").is_file() else None
+
+
+LIBXO_INCLUDE = re.compile(r'^\s*#\s*include\s*"xo\.h"', re.M)
+
+
+def libxo():
+    """libxo's folder (V1.37.0): beside xoa.py, in the kit as in the source tree (sdk/libxo)."""
+    folder = HERE / "libxo"
+    if not (folder / "xo.h").is_file():
+        raise Refused("libxo is missing beside xoa.py (libxo/xo.h).", "libxo manque à côté de xoa.py (libxo/xo.h).")
+    return folder
+
+
+def uses_libxo(sources):
+    """1 when one of the program's own files includes "xo.h"."""
+    return any(own and LIBXO_INCLUDE.search(source.read_text(encoding="utf-8", errors="replace"))
+               for source, _, own in sources)
 
 
 def kit_files():
@@ -379,7 +398,7 @@ def program_name(folder):
     return name
 
 
-def compile_program(folder, out, zig, quiet=False):
+def compile_program(folder, out, zig, quiet=False, lines=True):
     """FOLDER -> OUT/NAME.XOA, as scripts/build.py builds apps/NAME. Returns the file's path."""
     folder = Path(folder).resolve()
     main = folder / "main.c"
@@ -407,6 +426,14 @@ def compile_program(folder, out, zig, quiet=False):
     # Without rights unless it asks for all of them (docs/PROTECTION.md).
     protected = "#define XO_APP_ALL_RIGHTS" not in text
     sources = app_sources(folder)
+    # V1.37.0: libxo, when the program includes "xo.h": its files built as the program's own, each function
+    # in its own section, and the link keeps only those used.
+    library = uses_libxo(sources)
+    if library:
+        lib = libxo()
+        includes += ["-I", str(lib), "-ffile-prefix-map=%s=libxo" % lib]
+        extra = ["-ffunction-sections", "-fdata-sections"] + (["-DXO_APP_FLOAT=1"] if "#define XO_APP_FLOAT" in text or vector else [])
+        sources += [(p, list(extra), True) for p in sorted(lib.glob("*.c"))]
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     target = out / (name + ".XOA")
@@ -416,7 +443,11 @@ def compile_program(folder, out, zig, quiet=False):
         for number, (source, extra, own) in enumerate(sources):
             obj = Path(work) / ("%03d-%s.o" % (number, source.stem))
             used = own_flags if own else [f for f in flags if f not in WARNINGS] + ["-w"]
-            commands.append((source, obj, [*clang, *used, *includes, *extra, "-DXO_APP_BUILD=1", "-c", str(source),
+            # V1.37.0: with the table of its lines (stripped from the .XOA, kept in NAME-debogage.elf for "where").
+            # It changes a few instructions on the PowerPC: without it ("--sans-lignes"), the bytes of
+            # scripts/build.py, which builds XenonOS's own programs so.
+            table = ["-gline-tables-only", "-gdwarf-4"] if lines else []
+            commands.append((source, obj, [*clang, *used, *includes, *extra, *table, "-DXO_APP_BUILD=1", "-c", str(source),
                                            "-o", str(obj)]))
         with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
             done = list(pool.map(lambda c: subprocess.run(c[2], capture_output=True, text=True), commands))
@@ -431,13 +462,24 @@ def compile_program(folder, out, zig, quiet=False):
         script = scripts / ("app_user.ld" if protected else "app.ld")
         # The map beside it says where each function is (command "where"); it changes nothing in the .XOA.
         chart = out / (name + ".map")
-        result = subprocess.run([zig, "ld.lld", *LINK, *app_link(folder), "-T", str(script), "-Map=" + str(chart),
+        result = subprocess.run([zig, "ld.lld", *LINK, *(["--gc-sections"] if library else []), *app_link(folder),
+                                 "-T", str(script), "-Map=" + str(chart),
                                  "-o", str(target),
                                  *[str(c[1]) for c in commands]], capture_output=True, text=True)
         if result.returncode != 0:
             sys.stderr.write(result.stdout + result.stderr)
             raise Refused("The link failed: see the message above (%s)." % hint(result.stderr),
                           "L'édition des liens a échoué : voir le message ci-dessus (%s)." % hint(result.stderr, True))
+        # V1.37.0, for "where": the same link, not stripped (NAME-debogage.elf): the same code as the .XOA, with
+        # the table of its lines; and where the program's folder is.
+        debug = out / (name + "-debogage.elf")
+        if lines:
+            subprocess.run([zig, "ld.lld", *[w for w in LINK if w != "--strip-all"], *(["--gc-sections"] if library else []),
+                            *app_link(folder), "-T", str(script), "-o", str(debug),
+                            *[str(c[1]) for c in commands]], capture_output=True, text=True)
+        elif debug.exists():
+            debug.unlink()                  # An older build's: its lines are not this code's.
+        (out / (name + ".dossier")).write_text(str(folder), encoding="utf-8")
         # Its objects were in a folder now gone: each is named by its source instead.
         text_map = chart.read_text(encoding="utf-8", errors="replace")
         for source, obj, _ in commands:
@@ -551,11 +593,150 @@ def describe(data, in_french=None):
 
 # ---------------------------------------------------------------- the commands
 
+# ---------------------------------------------------------------- the PC simulator (V1.37.0)
+
+CRASHES = {0xC0000005: ("it read or wrote memory it does not own (a bad pointer, an array overrun)",
+                        "il a lu ou écrit une mémoire qui n'est pas la sienne (mauvais pointeur, tableau dépassé)"),
+           0xC0000094: ("it divided an integer by zero", "il a divisé un entier par zéro"),
+           0xC00000FD: ("its stack overflowed (too deep a recursion, too large a local array)",
+                        "sa pile a débordé (récursion trop profonde, tableau local trop grand)"),
+           0xC000001D: ("it ran an instruction that does not exist", "il a exécuté une instruction qui n'existe pas"),
+           -11: ("it read or wrote memory it does not own (a bad pointer, an array overrun)",
+                 "il a lu ou écrit une mémoire qui n'est pas la sienne (mauvais pointeur, tableau dépassé)"),
+           -8: ("it divided an integer by zero", "il a divisé un entier par zéro")}
+
+
+def compile_for_pc(folder, out, zig):
+    """FOLDER's program built for this PC as a library, with the simulator's services (simulateur/sim.c)."""
+    folder = Path(folder).resolve()
+    if not (folder / "main.c").is_file():
+        raise Refused("%s has no main.c." % shown(folder), "%s n'a pas de main.c." % shown(folder))
+    name = program_name(folder)
+    include, _ = kit_files()
+    lib, sim = libxo(), HERE / "simulateur" / "sim.c"
+    text = (folder / "main.c").read_text(encoding="utf-8")
+    if "#define XO_APP_VECTOR" in text:
+        raise Refused("A program using the console's vector unit (XO_APP_VECTOR) cannot run on the PC: try it on "
+                      "the console.", "Un programme qui utilise l'unité vectorielle de la console (XO_APP_VECTOR) ne "
+                      "peut pas tourner sur le PC : essayez-le sur la console.")
+    sources = app_sources(folder)
+    library = uses_libxo(sources)
+    defines = ["-DXO_APP_FLOAT=1"] if "#define XO_APP_FLOAT" in text else []
+    if library:
+        sources += [(p, [], True) for p in sorted(lib.glob("*.c"))]
+    else:
+        sources.append((lib / "xo_tables.c", [], True))         # The kernel's letters, for the text screen.
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    suffix = ".dll" if sys.platform == "win32" else ".dylib" if sys.platform == "darwin" else ".so"
+    target = out / (name + suffix)
+    pic = [] if sys.platform == "win32" else ["-fPIC"]
+    program = [zig, "cc", "-std=c11", "-O1", "-g", "-gdwarf-4", *pic, "-ffreestanding", "-fno-builtin", "-nostdinc", "-I", str(include),
+               "-I", str(lib), "-ffile-prefix-map=%s=%s" % (folder, folder.name), "-Wall", "-Wno-unused-parameter",
+               "-Wno-unused-function"]
+    with tempfile.TemporaryDirectory(prefix="xoa-pc-") as work:
+        commands = []
+        for number, (source, extra, own) in enumerate(sources):
+            obj = Path(work) / ("%03d-%s.o" % (number, source.stem))
+            commands.append((source, obj, [*program, *extra, *defines, *([] if own else ["-w"]), "-c", str(source),
+                                           "-o", str(obj)]))
+        obj = Path(work) / "sim.o"
+        commands.append((sim, obj, [zig, "cc", "-std=c11", "-O1", "-g", *pic, "-I", str(include), "-w", "-c", str(sim),
+                                    "-o", str(obj)]))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
+            done = list(pool.map(lambda c: subprocess.run(c[2], capture_output=True, text=True), commands))
+        failed = False
+        for (source, _, _), result in zip(commands, done):
+            if result.stdout or result.stderr:
+                sys.stderr.write(result.stdout + result.stderr)
+            failed = failed or result.returncode != 0
+        if failed:
+            raise Refused("The program does not compile for the PC: see the messages above.",
+                          "Le programme ne se compile pas pour le PC : voir les messages ci-dessus.")
+        system = ["-lws2_32"] if sys.platform == "win32" else ["-lpthread", "-lm"] if sys.platform != "darwin" else []
+        result = subprocess.run([zig, "cc", "-shared", "-o", str(target), *[str(c[1]) for c in commands], *system],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            sys.stderr.write(result.stdout + result.stderr)
+            raise Refused("The link for the PC failed: see the message above (%s)." % hint(result.stderr),
+                          "L'édition des liens pour le PC a échoué : voir le message ci-dessus (%s)." % hint(result.stderr, True))
+    return target, name
+
+
+def command_run(args):
+    zig = find_zig(args.zig)
+    out = Path(args.out) / "simulateur"
+    target, name = compile_for_pc(args.folder, out, zig)
+    window = HERE / "simulateur" / "fenetre.py"
+    command = [sys.executable, str(window), str(target), str(Path(args.folder).resolve()), str(out.resolve()), name]
+    if args.document:
+        command.append(str(Path(args.document).resolve()))
+    if args.headless:
+        command += ["--sans-fenetre", str(args.duree), args.touches or "", args.capture or "-"]
+    elif args.small:
+        command.append("--petit")
+    say("Simulated on the PC (not the console): %s" % name, "Simulé sur le PC (pas la console) : %s" % name)
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    sys.stdout.write("\n".join(line for line in result.stdout.splitlines() if not line.startswith("PLANTAGE ")) + "\n")
+    code = result.returncode
+    if code in (0, 3):
+        return code
+    signed = code - (1 << 32) if code > 0x7fffffff else code
+    why = CRASHES.get(code) or CRASHES.get(signed)
+    if code == 4:                               # Caught on the program's thread: its words say which.
+        words = (result.stdout or "").lower()
+        why = CRASHES[0xC0000094] if "divide" in words else CRASHES[0xC000001D] if "illegal" in words \
+            else CRASHES[0xC0000005]
+    if why:
+        say("The program crashed: %s." % why[0], "Le programme a planté : %s." % why[1])
+    else:
+        say("The simulator stopped with code %d." % code, "Le simulateur s'est arrêté avec le code %d." % code)
+    tell_crash(target, out / (name + "-plantage.txt"), Path(args.folder).resolve())
+    return 2
+
+
+def tell_crash(library, record, folder):
+    """The line where the simulated program crashed, and its callers: what sim.c wrote, read with the line table
+    of the PC's library. Only the program's own files and libxo's are named (not the simulator's)."""
+    import outils
+    if not record.is_file():
+        return
+    try:
+        words = record.read_text(encoding="utf-8").split()
+        data = library.read_bytes()
+        base = outils.pe_base(data) if data[:2] == b"MZ" else 0
+        seen = []
+        for number, word in enumerate(words[1:]):
+            place = outils.line_of(library, base + int(word, 16))
+            if not place or not place[1] or "simulateur" in place[0].replace("\\", "/") or place in seen:
+                continue
+            seen.append(place)
+            path, line = place
+            if number == 0:
+                say("  where: line %d of %s" % (line, path), "  où : ligne %d de %s" % (line, path))
+                source = next((c for c in (Path(path), folder / Path(path).name, folder.parent / path, HERE / path)
+                               if c.is_file()), None)
+                if source:
+                    text = source.read_text(encoding="utf-8", errors="replace").splitlines()
+                    for n in range(max(1, line - 2), min(len(text), line + 2) + 1):
+                        print("  %s %5d | %s" % (">" if n == line else " ", n, text[n - 1]), flush=True)
+            else:
+                say("  called from line %d of %s" % (line, path), "  appelée depuis la ligne %d de %s" % (line, path))
+            if len(seen) >= 4:
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+
+
 def command_build(args):
     zig = find_zig(args.zig)
     for folder in args.folders:
-        compile_program(folder, args.out, zig)
+        compile_program(folder, args.out, zig, lines=not args.no_lines)
     return 0
+
+
+TEMPLATES = {"simple": "simple", "jeu": "jeu", "game": "jeu", "outil": "outil", "tool": "outil", "3d": "3d",
+             "son": "son", "sound": "son", "reseau": "reseau", "network": "reseau"}
 
 
 def command_new(args):
@@ -563,20 +744,30 @@ def command_new(args):
     if not NAME.match(name):
         raise Refused("A program's name: 1 to 8 letters, digits, - or _ (the key's files keep short names).",
                       "Le nom d'un programme : 1 à 8 lettres, chiffres, - ou _ (la clé garde des noms courts).")
-    template = HERE / "modele" / "main.c"
-    if not template.is_file():
-        raise Refused("The template modele/main.c is missing beside xoa.py.", "Le modèle modele/main.c manque à côté de xoa.py.")
+    kind = TEMPLATES.get((args.modele or "simple").lower())
+    if not kind:
+        raise Refused("Templates: simple, game (jeu), tool (outil), 3d, sound (son), network (reseau).",
+                      "Modèles : simple, jeu, outil, 3d, son, reseau.")
+    # V1.37.0: the templates of modeles/ (made with libxo); "simple", the first one, is modele/main.c.
+    files = [HERE / "modele" / "main.c"] if kind == "simple" else sorted(
+        p for p in (HERE / "modeles" / kind).glob("*") if p.is_file())
+    if not files or not all(p.is_file() for p in files):
+        raise Refused("The template %s is missing beside xoa.py." % kind, "Le modèle %s manque à côté de xoa.py." % kind)
     folder = Path(args.into) / name.lower()
     if folder.exists():
         raise Refused("%s already exists: nothing was changed." % shown(folder),
                       "%s existe déjà : rien n'a été changé." % shown(folder))
     folder.mkdir(parents=True)
-    text = template.read_text(encoding="utf-8").replace("MODELE", name)
-    (folder / "main.c").write_text(text, encoding="utf-8", newline="\n")
-    say("New program: %s\n  build it:  python %s build %s\n  then copy build/%s.XOA to the USB key's folder APP (or its root)."
-        % (shown(folder / "main.c"), shown(Path(__file__)), shown(folder), name),
-        "Nouveau programme : %s\n  compilez-le :  python %s compiler %s\n  puis copiez build/%s.XOA dans le dossier APP de la clé USB (ou à sa racine)."
-        % (shown(folder / "main.c"), shown(Path(__file__)), shown(folder), name))
+    for template in files:
+        text = template.read_text(encoding="utf-8")
+        text = text.replace("MODELE", name) if kind == "simple" else re.sub(r"\bNOM\b", name, text)
+        (folder / template.name).write_text(text, encoding="utf-8", newline="\n")
+    say("New program (%s): %s\n  try it on the PC:  python %s run %s\n  build it:  python %s build %s\n"
+        "  then copy build/%s.XOA to the USB key's folder APP (or its root)."
+        % (kind, shown(folder / "main.c"), shown(Path(__file__)), shown(folder), shown(Path(__file__)), shown(folder), name),
+        "Nouveau programme (%s) : %s\n  essayez-le sur le PC :  python %s lancer %s\n  compilez-le :  python %s compiler %s\n"
+        "  puis copiez build/%s.XOA dans le dossier APP de la clé USB (ou à sa racine)."
+        % (kind, shown(folder / "main.c"), shown(Path(__file__)), shown(folder), shown(Path(__file__)), shown(folder), name))
     return 0
 
 
@@ -622,6 +813,15 @@ def functions(chart):
     return sorted(found)
 
 
+def source_line(debug, address):
+    """(file, line) of `address` in a debug ELF (its DWARF line table, read by outils.py), or None."""
+    import outils
+    try:
+        return outils.line_of(debug, address)
+    except (IndexError, ValueError, struct.error):
+        return None
+
+
 def command_where(args):
     chart = Path(args.program)
     if chart.suffix.upper() != ".MAP":
@@ -629,24 +829,89 @@ def command_where(args):
     if not chart.is_file():
         raise Refused("No map %s: build the program again with this kit." % shown(chart),
                       "Pas de carte %s : recompilez le programme avec ce kit." % shown(chart))
-    try:
-        address = int(args.address.lower().replace("0x", ""), 16)
-    except ValueError:
+    # The screen's words may be pasted as they are: "INSTRUCTION FAUTIVE A L'ADRESSE 30400A40"; one word alone
+    # is an address however short ("0x10").
+    words = " ".join(args.address).split()
+    alone = re.fullmatch(r"(?:0x)?([0-9A-Fa-f]{1,8})", words[0]) if len(words) == 1 else None
+    found = [alone.group(1)] if alone else re.findall(r"\b(?:0x)?([0-9A-Fa-f]{8})\b", " ".join(words))
+    if not found:
         raise Refused("An address is written in hexadecimal, as the screen shows it: 30400A34.",
                       "Une adresse s'écrit en hexadécimal, comme l'écran la montre : 30400A34.")
-    best = None
-    for start, _, name, place in functions(chart):
-        if start <= address:
-            best = (start, name, place)
-    if best is None or address - best[0] > 0x100000:
-        say("%08X is not in the program's code." % address, "%08X n'est pas dans le code du programme." % address)
-        return 1
-    start, name, place = best
-    say("%08X is in %s (%s), %d bytes after its start." % (address, name, place, address - start),
-        "%08X est dans %s (%s), %d octets après son début." % (address, name, place, address - start))
+    named = 0
+    for text in found:
+        address = int(text, 16)
+        best = None
+        for start, _, function, place in functions(chart):
+            if start <= address:
+                best = (start, function, place)
+        if best is None or address - best[0] > 0x100000:
+            say("%08X is not in the program's code." % address, "%08X n'est pas dans le code du programme." % address)
+            continue
+        start, function, place = best
+        named += 1
+        say("%08X is in %s (%s), %d bytes after its start." % (address, function, place, address - start),
+            "%08X est dans %s (%s), %d octets après son début." % (address, function, place, address - start))
+        program_folder = chart.with_name(chart.stem.upper() + ".dossier")
+        debug = chart.with_name(chart.stem.upper() + "-debogage.elf")
+        at = source_line(debug, address) if debug.is_file() and program_folder.is_file() else None
+        if at and not at[1]:
+            say("  (code the compiler added: no line of its own)", "  (code ajouté par le compilateur : pas de ligne à lui)")
+        elif at:
+            path, number = at
+            say("  line %d of %s:" % (number, path), "  ligne %d de %s :" % (number, path))
+            # The file names it keeps start at the program's folder's name (-ffile-prefix-map).
+            folder_path = Path(program_folder.read_text(encoding="utf-8").strip())
+            source = next((c for c in (Path(path), HERE / path, folder_path.parent / path, folder_path / Path(path).name)
+                           if c.is_file()), None)
+            if source:
+                lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+                for n in range(max(1, number - 2), min(len(lines), number + 2) + 1):
+                    print("  %s %5d | %s" % (">" if n == number else " ", n, lines[n - 1]), flush=True)
     say("(At -O2 small functions are often written inside their caller: run is usually inside xo_user_start.)",
         "(En -O2 les petites fonctions sont souvent recopiées dans celle qui les appelle : run est en général "
         "dans xo_user_start.)")
+    return 0 if named else 1
+
+
+def command_image(args):
+    import outils
+    try:
+        target, w, h, alpha = outils.make_image(args.picture, args.out, args.width, args.height)
+    except (outils.Unreadable, OSError, ValueError) as problem:
+        raise Refused("%s: %s." % (args.picture, problem), "%s : %s." % (args.picture, problem))
+    say("Picture: %s, %d x %d points%s. Copy it beside the program; xo_image_load(&picture, \"%s\") reads it."
+        % (shown(target), w, h, ", transparent parts in magenta (FF00FF)" if alpha else "", target.name),
+        "Image : %s, %d x %d points%s. Copiez-la à côté du programme ; xo_image_load(&image, \"%s\") la lit."
+        % (shown(target), w, h, ", parties transparentes en magenta (FF00FF)" if alpha else "", target.name))
+    return 0
+
+
+def command_icon(args):
+    import outils
+    folder = Path(args.folder)
+    if not (folder / "main.c").is_file():
+        raise Refused("%s has no main.c." % shown(folder), "%s n'a pas de main.c." % shown(folder))
+    label = args.label or program_name(folder).capitalize()
+    try:
+        target = outils.make_icon(folder, args.picture, label)
+    except (outils.Unreadable, OSError, ValueError) as problem:
+        raise Refused("%s: %s." % (args.picture, problem), "%s : %s." % (args.picture, problem))
+    say("Pictogram: %s (\"%s\" on its card). Build the program again: the menu shows it."
+        % (shown(target), label), "Pictogramme : %s (« %s » sur sa carte). Recompilez le programme : le menu "
+        "le montre." % (shown(target), label))
+    return 0
+
+
+def command_sound(args):
+    import outils
+    try:
+        target, rate, channels, frames = outils.make_sound(args.sound, args.out, args.rate, args.mono)
+    except (outils.Unreadable, OSError, ValueError) as problem:
+        raise Refused("%s: %s." % (args.sound, problem), "%s : %s." % (args.sound, problem))
+    say("Sound: %s, %d Hz, %s, %.1f s. Copy it beside the program; xo_sound_load(&sound, \"%s\") reads it."
+        % (shown(target), rate, "mono" if channels == 1 else "stereo", frames / rate, target.name),
+        "Son : %s, %d Hz, %s, %.1f s. Copiez-le à côté du programme ; xo_sound_load(&son, \"%s\") le lit."
+        % (shown(target), rate, "mono" if channels == 1 else "stéréo", frames / rate, target.name))
     return 0
 
 
@@ -671,13 +936,36 @@ def main(argv=None):
                        "un nouveau programme à partir du modèle")
     p.add_argument("name")
     p.add_argument("--into", default=".", help="where to make its folder" if not FR else "où créer son dossier")
+    p.add_argument("--modele", "--template", default="simple", help="simple, game, tool, 3d, sound, network" if not FR
+                   else "simple, jeu, outil, 3d, son, reseau")
     p.set_defaults(run=command_new)
     p = sub.add_parser("build", aliases=["compiler"], help="FOLDER -> build/NAME.XOA" if not FR else
                        "DOSSIER -> build/NOM.XOA")
     p.add_argument("folders", nargs="+", metavar="FOLDER")
     p.add_argument("--out", default="build", help="where the .XOA goes" if not FR else "où va le .XOA")
     p.add_argument("--zig", help="Zig's path" if not FR else "le chemin de Zig")
+    p.add_argument("--sans-lignes", "--no-lines", dest="no_lines", action="store_true",
+                   help="without the table of lines: the bytes of XenonOS's own build" if not FR else
+                   "sans la table des lignes : les octets de la compilation de XenonOS")
     p.set_defaults(run=command_build)
+    p = sub.add_parser("run", aliases=["lancer"], help="try FOLDER on the PC, in a window" if not FR else
+                       "essayer DOSSIER sur le PC, dans une fenêtre")
+    p.add_argument("folder", metavar="FOLDER")
+    p.add_argument("--out", default="build")
+    p.add_argument("--zig", help="Zig's path" if not FR else "le chemin de Zig")
+    p.add_argument("--document", help="the file given as the program's document" if not FR else
+                   "le fichier donné comme document du programme")
+    p.add_argument("--petit", "--small", dest="small", action="store_true", help="a window half as large" if not FR
+                   else "une fenêtre moitié moins grande")
+    p.add_argument("--sans-fenetre", "--headless", dest="headless", action="store_true",
+                   help="no window: for tests and pictures" if not FR else "sans fenêtre : pour les essais et les images")
+    p.add_argument("--duree", "--duration", dest="duree", type=int, default=3000, help="without a window: how many ms"
+                   if not FR else "sans fenêtre : combien de ms")
+    p.add_argument("--touches", "--presses", dest="touches", help='without a window: "A@500,B@2000" (button@ms)' if not FR
+                   else 'sans fenêtre : "A@500,B@2000" (bouton@ms)')
+    p.add_argument("--capture", help="without a window: the last screen as a PNG file" if not FR else
+                   "sans fenêtre : le dernier écran en fichier PNG")
+    p.set_defaults(run=command_run)
     p = sub.add_parser("save", aliases=["sauvegarde"], help="a blank save file NAME.SAV" if not FR else
                        "un fichier de sauvegarde vierge NOM.SAV")
     p.add_argument("name")
@@ -689,9 +977,31 @@ def main(argv=None):
     p = sub.add_parser("where", aliases=["adresse"], help="the function at an address of a fault screen" if not FR
                        else "la fonction à une adresse de l'écran de faute")
     p.add_argument("program", help="NAME, NAME.XOA or a .map file" if not FR else "NOM, NOM.XOA ou un fichier .map")
-    p.add_argument("address")
+    p.add_argument("address", nargs="+", help="one or more addresses, or the screen's line as it is" if not FR else
+                   "une ou plusieurs adresses, ou la ligne de l'écran telle quelle")
+    p.add_argument("--zig", help="Zig's path" if not FR else "le chemin de Zig")
     p.add_argument("--out", default="build")
     p.set_defaults(run=command_where)
+    p = sub.add_parser("image", help="a PNG or BMP picture as a BMP the program reads" if not FR else
+                       "une image PNG ou BMP en BMP que le programme lit")
+    p.add_argument("picture")
+    p.add_argument("--largeur", "--width", dest="width", type=int)
+    p.add_argument("--hauteur", "--height", dest="height", type=int)
+    p.add_argument("--out", default="build")
+    p.set_defaults(run=command_image)
+    p = sub.add_parser("icon", aliases=["icone"], help="FOLDER's pictogram in the menu, from a picture" if not FR
+                       else "le pictogramme de DOSSIER dans le menu, d'après une image")
+    p.add_argument("folder", metavar="FOLDER")
+    p.add_argument("picture")
+    p.add_argument("--nom", "--label", dest="label", help="the name on its card" if not FR else "le nom sur sa carte")
+    p.set_defaults(run=command_icon)
+    p = sub.add_parser("sound", aliases=["son"], help="a WAV sound as the 16-bit WAV the program reads" if not FR else
+                       "un son WAV en WAV 16 bits que le programme lit")
+    p.add_argument("sound")
+    p.add_argument("--frequence", "--rate", dest="rate", type=int)
+    p.add_argument("--mono", action="store_true")
+    p.add_argument("--out", default="build")
+    p.set_defaults(run=command_sound)
     args = parser.parse_args(argv)
     # Accents survive a pipe or a file too (the console itself already takes them).
     for stream in (sys.stdout, sys.stderr):

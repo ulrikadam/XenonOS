@@ -30,7 +30,13 @@ def contents():
         "ld/app_user.ld": ROOT / "apps/app_user.ld",
         "ld/app.ld": ROOT / "apps/app.ld",
         "modele/main.c": ROOT / "sdk/modele/main.c",
+        "outils.py": ROOT / "sdk/outils.py",                    # V1.37.0: pictures, pictograms, sounds, lines.
     }
+    # V1.37.0: libxo, the templates (python xoa.py new NAME --modele ...) and the PC simulator (xoa.py run).
+    for folder in ("libxo", "modeles", "simulateur"):
+        for path in sorted((ROOT / "sdk" / folder).rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts:
+                files[path.relative_to(ROOT / "sdk").as_posix()] = path
     for name in EXAMPLES:
         for path in sorted((ROOT / "apps" / name).iterdir()):
             if path.is_file():

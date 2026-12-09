@@ -398,7 +398,9 @@ struct xo_app_header {
 #ifndef XO_APP_NEEDS
 #define XO_APP_NEEDS XO_API_VERSION
 #endif
-#if defined(__powerpc__) && defined(XO_APP_PROTECTED)
+/* V1.37.0: XO_APP_LIBRARY (libxo's own files, sdk/libxo): the services come through the table the program
+ * was given; the request and the table are its main.c's only. */
+#if defined(__powerpc__) && defined(XO_APP_PROTECTED) && !defined(XO_APP_LIBRARY)
 /* The program's side of a request. */
 u32 xo_request(u32 number, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f);
 __asm__(".section .text.xo_request,\"ax\",@progbits\n.globl xo_request\n.type xo_request,@function\nxo_request:\n"
@@ -536,7 +538,7 @@ XO_USER_UNUSED u32 xo_user_game_fetch(u32 kind, void *out, u32 room) {
     __attribute__((section(".xo_header"), used)) \
     const struct xo_app_header xo_app_header = { \
         XO_APP_USER_MAGIC, (XO_APP_NEEDS) < 8u ? 8u : (XO_APP_NEEDS), xo_user_start, XO_APP_TASKS}
-#elif defined(__powerpc__)
+#elif defined(__powerpc__) && !defined(XO_APP_LIBRARY)
 #define XO_APP(function) \
     __attribute__((section(".xo_header"), used)) \
     const struct xo_app_header xo_app_header = {XO_APP_MAGIC, XO_APP_NEEDS, function, 0}

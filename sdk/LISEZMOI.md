@@ -11,22 +11,33 @@ ne voit que sa propre mémoire, et le noyau vérifie tout ce qu'il demande.
 
 Ce kit contient tout ce qu'il faut pour en construire un **sans compiler
 XenonOS lui-même** : les en-têtes, les scripts d'édition des liens, un petit
-outil (`xoa.py`), un modèle et six exemples. Il construit un programme
-exactement comme le fait la compilation de XenonOS : la même source donne
-les mêmes octets.
+outil (`xoa.py`), des modèles et six exemples, et, depuis V1.37.0, **libxo**
+(une bibliothèque : textes, dessin, manette, son, images, sauvegarde), un
+**simulateur** qui fait tourner un programme sur le PC dans une fenêtre, des
+**outils** pour les images, les pictogrammes et les sons, et la **ligne** du
+code où un programme a planté. Avec `--sans-lignes`, il construit un
+programme exactement comme le fait la compilation de XenonOS : la même
+source donne les mêmes octets (par défaut il garde aussi la table des lignes
+du programme, pour la section 13, ce qui change quelques-unes de ses
+instructions).
 
 - [1. Ce qu'il faut](#1-ce-quil-faut)
 - [2. Installer le kit](#2-installer-le-kit)
 - [3. Votre premier programme, pas à pas](#3-votre-premier-programme-pas-à-pas)
-- [4. Comment un programme est fait](#4-comment-un-programme-est-fait)
-- [5. Les services, famille par famille](#5-les-services-famille-par-famille)
-- [6. Les règles (pas de bibliothèque C, mémoire, nombres)](#6-les-règles)
-- [7. De plus gros programmes : plusieurs fichiers, votre bibliothèque C, le code d'autrui](#7-de-plus-gros-programmes)
-- [8. Quand quelque chose ne va pas](#8-quand-quelque-chose-ne-va-pas)
-- [9. Les exemples](#9-les-exemples)
-- [10. Les commandes de l'outil](#10-les-commandes-de-loutil)
-- [11. Dans les sources de XenonOS](#11-dans-les-sources-de-xenonos)
-- [12. Licence](#12-licence)
+- [4. L'essayer sur le PC : le simulateur](#4-lessayer-sur-le-pc--le-simulateur)
+- [5. Partir d'un modèle](#5-partir-dun-modèle)
+- [6. libxo, la bibliothèque](#6-libxo-la-bibliothèque)
+- [7. Un jeu pas à pas avec libxo](#7-un-jeu-pas-à-pas-avec-libxo)
+- [8. Comment un programme est fait](#8-comment-un-programme-est-fait)
+- [9. Les services, famille par famille](#9-les-services-famille-par-famille)
+- [10. Les règles (pas de bibliothèque C, mémoire, nombres)](#10-les-règles)
+- [11. De plus gros programmes : plusieurs fichiers, votre bibliothèque C, le code d'autrui](#11-de-plus-gros-programmes)
+- [12. Images, pictogrammes et sons : les outils](#12-images-pictogrammes-et-sons--les-outils)
+- [13. Quand quelque chose ne va pas](#13-quand-quelque-chose-ne-va-pas)
+- [14. Les exemples](#14-les-exemples)
+- [15. Les commandes de l'outil](#15-les-commandes-de-loutil)
+- [16. Dans les sources de XenonOS](#16-dans-les-sources-de-xenonos)
+- [17. Licence](#17-licence)
 
 ## 1. Ce qu'il faut
 
@@ -43,8 +54,8 @@ noyau.
 
 ## 2. Installer le kit
 
-1. Décompressez `XenonOS-SDK-v1.36.0.zip` où vous voulez. Ouvrez un
-   terminal dans le dossier `XenonOS-SDK-v1.36.0` (sous Windows : dans
+1. Décompressez `XenonOS-SDK-v1.37.0.zip` où vous voulez. Ouvrez un
+   terminal dans le dossier `XenonOS-SDK-v1.37.0` (sous Windows : dans
    l'Explorateur, *Fichier › Ouvrir Windows PowerShell*, ou tapez
    `powershell` dans la barre d'adresse).
 2. Récupérez le compilateur :
@@ -75,7 +86,11 @@ Le dossier du kit :
 | `include/` | `xo_app.h` (les services), `pad.h` (la manette), `xenonos.h` (les types de base) |
 | `ld/` | les scripts d'édition des liens : `app_user.ld` (sans droits, l'habituel) et `app.ld` (tous les droits) |
 | `modele/` | le modèle que copie `xoa.py nouveau` |
-| `exemples/` | six programmes de XenonOS, avec leurs sources (section 9) |
+| `modeles/` | les modèles de `xoa.py nouveau --modele` (section 5) |
+| `libxo/` | la bibliothèque (section 6) |
+| `simulateur/` | le simulateur sur PC (section 4) |
+| `outils.py` | les outils des images, pictogrammes, sons et lignes (section 12) |
+| `exemples/` | six programmes de XenonOS, avec leurs sources (section 14) |
 | `README.md`, `LISEZMOI.md` | ce guide, en anglais et en français |
 | `LICENSE.txt` | la licence GNU GPL version 2 |
 | `SHA256SUMS.txt` | l'empreinte SHA-256 de chaque fichier du kit |
@@ -138,10 +153,261 @@ de XenonOS par-dessus n'importe quel programme : *Reprendre le programme*,
 *Garder ouvert, revenir au menu* ou *Arrêter le programme*.
 
 **7. Le modifier.** Changez `monjeu/main.c` avec n'importe quel éditeur de
-texte, puis compilez et copiez à nouveau. La section 5 liste tout ce que le
+texte, essayez-le sur le PC (`python xoa.py lancer monjeu`, section 4), puis
+compilez et copiez à nouveau. La section 9 liste tout ce que le
 programme peut demander.
 
-## 4. Comment un programme est fait
+## 4. L'essayer sur le PC : le simulateur
+
+Avant de copier quoi que ce soit sur la clé, lancez le programme sur votre
+PC :
+
+```
+python xoa.py lancer monjeu
+```
+
+Le kit le compile pour le PC, avec une doublure de chaque service de
+`xo_app.h`, et l'ouvre dans une fenêtre de 1280 × 720 points, l'écran de la
+console en 720p. Le clavier fait la manette :
+
+| Touche | Manette |
+| --- | --- |
+| flèches | la croix |
+| `I` `J` `K` `L` | le stick gauche |
+| Espace | A |
+| Échap, Retour arrière | B |
+| `X`, `Y` | X, Y |
+| Entrée | START |
+| Tab | BACK |
+| `1`, `2` | LB, RB |
+| `3`, `4` | LT, RT |
+
+La souris est la souris. Sous Windows, une manette Xbox branchée au PC est le
+joueur 1, comme sur la console.
+
+Quand le programme se termine (ou quand vous fermez la fenêtre), l'outil dit
+comment : son résultat (`RESULTAT 12`), et ce qui a manqué en route
+(`fichier absent : FOND.BMP` : un fichier absent du dossier du programme). Il
+garde aussi, dans `build/simulateur/` :
+
+| Fichier | Ce qu'il contient |
+| --- | --- |
+| `NOM-son.wav` | tous les sons du programme (notes et échantillons), à écouter |
+| `NOM-ecran.txt` | tout ce qu'il a écrit sur l'écran texte : pratique pour montrer des valeurs |
+| `NOM-simulateur.sav` | sa sauvegarde (le `.SAV` de la clé n'est jamais touché) |
+
+Options : `--petit` (une fenêtre moitié moins grande), `--document FICHIER`
+(le fichier donné au programme comme document) et, sans fenêtre, pour des
+essais et des images : `--sans-fenetre --duree 3000 --touches
+"A@500,B@2500" --capture image.png` (les appuis, bouton@millisecondes, puis
+le dernier écran en image PNG).
+
+Quand le programme **plante** dans le simulateur, l'outil dit pourquoi et
+où :
+
+```
+Le programme a planté : il a lu ou écrit une mémoire qui n'est pas la sienne
+  où : ligne 36 de monjeu/main.c
+       35 |     struct star *s = 0;
+  >    36 |     s->y += 2;
+  appelée depuis la ligne 91 de monjeu/main.c
+```
+
+**Ce qui diffère de la console.** Le simulateur est le moyen rapide
+d'essayer, pas la console :
+
+- c'est le processeur du PC qui fait tourner le programme : les pointeurs
+  font 64 bits (ne gardez jamais un pointeur dans un `u32`), les octets sont
+  dans l'autre ordre (un nombre lu tel quel dans les octets d'un fichier en
+  sort différent), et tout est plus rapide : ce qui est fluide sur le PC peut
+  être lent sur la console ;
+- la 3D est dessinée par le processeur du PC, proche de l'image de la puce
+  mais pas identique ; le son est écrit dans un fichier, pas entendu ;
+- Internet est la connexion du PC lui-même ;
+- pas simulés : l'unité vectorielle (les programmes avec `XO_APP_VECTOR`
+  sont refusés), le panneau et les ordres du bouton guide, les joueurs 2 à 4,
+  `doc_next`.
+
+Essayez toujours le programme sur la console avant de le partager. La
+fenêtre demande tkinter, livré avec Python sous Windows et macOS (sous
+Linux : le paquet `python3-tk`).
+
+## 5. Partir d'un modèle
+
+`python xoa.py nouveau NOM --modele GENRE` fait un programme qui marche déjà :
+
+| Genre | Ce que c'est |
+| --- | --- |
+| `simple` (par défaut) | le premier modèle : l'écran texte, la manette, le dessin, une note, une sauvegarde, sans libxo |
+| `jeu` | un petit jeu sur une toile de 320 × 180 agrandie à l'écran : des étoiles à attraper, le score, le record gardé |
+| `outil` | des pages de texte choisies dans une liste : la console, l'heure, la manette, un fichier du dossier du programme |
+| `3d` | un cube tourné au stick gauche, dessiné par la puce graphique (nombres à virgule) |
+| `son` | un air en notes, un accord fait échantillon par échantillon, et un fichier WAV du dossier |
+| `reseau` | une page web lue sur Internet (http simple) |
+
+Chacun dit en tête ce qu'il montre. Son mot `NOM` devient le nom de votre
+programme. Essayez-le tout de suite : `python xoa.py lancer NOM`.
+
+## 6. libxo, la bibliothèque
+
+libxo est une petite bibliothèque faite pour les programmes de XenonOS. Pour
+s'en servir, incluez `xo.h` au lieu de `xo_app.h`, et appelez d'abord
+`xo_begin(api)` :
+
+```c
+#include "xo.h"
+
+static u32 run(const struct xo_api *api) {
+    xo_begin(api);
+    if (!xo_canvas_open(320, 180, 1)) return 0;     /* 320 x 180 points, agrandis, nets */
+    for (;;) {
+        xo_frame(60);                               /* 60 fois par seconde ; lit la manette */
+        if (xo_pressed(XO_PAD_B)) break;
+        xo_clear(XO_RGB(16, 24, 48));
+        xo_textf(10, 10, 2, XO_WHITE, "Bonjour ! %d", 42);
+        xo_show();
+    }
+    xo_canvas_close();
+    return 0;
+}
+
+XO_APP(run);
+```
+
+`python xoa.py compiler` voit le `#include "xo.h"` et ajoute libxo de
+lui-même. Seules les fonctions que le programme utilise vont dans son
+`.XOA`, et un programme qui ne l'inclut pas est compilé exactement comme
+avant. libxo n'utilise que les services de `xo_app.h` : elle marche avec ou
+sans droits, sur la console et dans le simulateur. Les services restent à
+portée par `xo` (`xo->puts`, `xo->width`...). `libxo/xo.h` décrit chaque
+fonction (en anglais) ; les voici, famille par famille.
+
+**Textes et nombres.**
+
+| Fonction | Ce qu'elle fait |
+| --- | --- |
+| `xo_format(out, taille, "...", ...)` | à la façon de printf dans `out` : `%d %i %u %x %X %c %s %%`, `-`, `0`, une largeur, `%.5s` ; `%f` et `%.2f` dans les programmes `XO_APP_FLOAT`. Finit toujours par un zéro ; rend la longueur |
+| `xo_printf("...", ...)` | la même chose, sur l'écran texte |
+| `xo_strlen`, `xo_strcopy(out, taille, texte)`, `xo_strappend(out, taille, texte)` | longueur, copie et ajout, jamais au-delà de `taille` |
+| `xo_strcmp`, `xo_strequal_nocase`, `xo_atoi` | comparer ; égal aux majuscules près ; `" -12"` → -12 |
+| `memcpy`, `memmove`, `memset`, `memcmp` | celles de la bibliothèque C, pour que les copies du compilateur marchent aussi |
+| `xo_alloc(octets)`, `xo_free(p)` | de la mémoire au-delà des 4 Mio du programme (`memory_take`) |
+
+**Les nombres.** `xo_random()`, `xo_random_below(n)`,
+`xo_random_between(a, b)` (partis de l'heure par `xo_begin` ;
+`xo_random_seed` pour une suite fixe) ; `xo_abs`, `xo_min`, `xo_max`,
+`xo_clamp`, `xo_sign`, `xo_isqrt`. Des angles sans virgule : un tour vaut
+4096 (`XO_TURN`), `xo_sin(a)` et `xo_cos(a)` donnent des 65536es (`XO_ONE`),
+`xo_atan2(y, x)` un angle, et `xo_fixed_mul(a, b)` multiplie deux nombres
+16.16. Avec `XO_APP_FLOAT` : `xo_sinf`, `xo_cosf`, `xo_sqrtf`, `xo_atan2f` et
+`XO_PI`.
+
+**Le temps.** `xo_frame(60)` est la cadence d'un jeu : il attend l'heure de
+l'image suivante, puis lit la manette et la souris et nourrit le son en
+cours. `xo_frame_ms()` est le temps entre les deux dernières ; `xo_now()` les
+millisecondes depuis le démarrage de la console.
+
+**La manette et la souris.**
+
+| Fonction | Ce qu'elle dit |
+| --- | --- |
+| `xo_held(XO_PAD_A)` | le bouton est enfoncé (plusieurs à la fois : `XO_PAD_A \| XO_PAD_START`) |
+| `xo_pressed(b)`, `xo_released(b)` | il vient d'être enfoncé, ou lâché, à ce tour |
+| `xo_repeat(b)` | enfoncé, puis encore toutes les 80 ms après 400 ms tenu : pour les listes |
+| `xo_stick_x()`, `xo_stick_y()` | le stick gauche, de -100 (gauche, haut) à 100 (droite, bas), 0 près du milieu ; `xo_stick2_x/y` le droit |
+| `xo_direction()` | la croix et le stick gauche ensemble, en `XO_PAD_UP`, `DOWN`, `LEFT`, `RIGHT` |
+| `xo_trigger_left()`, `xo_trigger_right()` | de 0 à 255 |
+| `xo_mouse_x()`, `xo_mouse_y()`, `xo_mouse_held(1)`, `xo_mouse_pressed(1)`, `xo_mouse_wheel()` | la souris, en points de la toile (1 gauche, 2 droit, 4 milieu) |
+
+**La toile.** `xo_canvas_open(largeur, hauteur, net)` ouvre une image en
+mémoire (0, 0 : la taille de l'écran). Plus petite que l'écran, elle est
+agrandie pour le remplir, en gardant sa forme, par la puce graphique
+(`film_show`, XenonOS V1.25.0 ou plus récent) ; `net` 1 répète chaque point
+(pixel art), 0 lisse. Dessinez dessus, puis `xo_show()` la met à l'écran
+d'un coup. `xo_canvas_close()` la rend.
+
+| Fonction | Dessine |
+| --- | --- |
+| `xo_clear(c)` | tout d'une couleur |
+| `xo_pixel(x, y, c)`, `xo_get_pixel(x, y)` | un point ; ce qu'il y a |
+| `xo_line`, `xo_rect`, `xo_fill_rect` | une ligne, le tour d'un rectangle, un plein |
+| `xo_circle`, `xo_fill_circle`, `xo_fill_triangle` | des cercles et des triangles |
+| `xo_text(x, y, échelle, c, "...")`, `xo_textf(...)` | les lettres du noyau (6 × 9 points, accents du Latin-1), `échelle` fois plus grandes, transparentes autour ; `xo_text_width` |
+| `xo_blend(a, b, dose)` | une couleur entre deux (0 à 255) |
+
+Les couleurs s'écrivent `0x00RRGGBB` ; `XO_RGB(r, g, b)` en fait une ;
+`XO_BLACK`, `XO_WHITE`, `XO_RED`, `XO_GREEN`, `XO_BLUE`, `XO_YELLOW`,
+`XO_ORANGE`, `XO_PURPLE`, `XO_GREY` sont prêtes. Les points hors de la toile
+ne sont simplement pas dessinés.
+
+**Les images.** `xo_image_load(&image, "VAISSEAU.BMP")` lit un BMP du
+dossier du programme (`python xoa.py image` en fait un d'après un PNG,
+section 12) ; `xo_draw_image`, `xo_draw_image_part` (une vignette d'une
+planche, une couleur laissée transparente, `XO_NONE` pour aucune),
+`xo_draw_image_scaled` ; `xo_image_free`.
+
+**Le son.** `xo_beep(hz, ms)` met une note dans la file. `xo_sound_load(&son,
+"BOUM.WAV")` lit un WAV d'échantillons de 16 bits (`python xoa.py son` en
+fait un), `xo_sound_play(&son)` le lance (`xo_frame` le donne au noyau),
+`xo_sound_stop`, `xo_sound_playing`, `xo_sound_free`.
+
+**Les fichiers et la sauvegarde.** `xo_file_load("NIVEAU1.TXT", &octets)`
+lit tout un fichier du dossier du programme (un octet zéro suit sa fin : un
+texte est une chaîne C tel quel ; `xo_free` le rend). `xo_save_store(&donnees,
+sizeof(donnees), MARQUE)` garde jusqu'à 488 octets dans la sauvegarde avec un
+nombre de votre choix ; `xo_save_load(&donnees, sizeof(donnees), MARQUE)` ne
+les rend que si ce nombre et cette taille y sont : une sauvegarde d'une autre
+version de votre programme n'est jamais prise pour la vôtre.
+
+## 7. Un jeu pas à pas avec libxo
+
+Voici le chemin le plus court vers un jeu à vous. Partez du modèle de jeu et
+changez-le une étape à la fois, en essayant chacune avec
+`python xoa.py lancer` :
+
+```
+python xoa.py nouveau attrape --modele jeu
+python xoa.py lancer attrape
+```
+
+**1. La cadence et l'écran.** Tout se passe dans `run` : ouvrir une toile,
+puis, 60 fois par seconde, lire la manette (`xo_frame`), bouger les choses,
+les dessiner, les montrer. Agrandissez ou réduisez la toile avec `WIDTH` et
+`HEIGHT` : 320 × 180 donne de gros pixels, 640 × 360 de plus fins.
+
+**2. Le joueur.** `play` bouge la raquette avec `xo_direction()`. Rendez-la
+plus rapide en changeant le `4`, ou suivez finement le stick gauche :
+`paddle += xo_stick_x() / 20;`.
+
+**3. Ce qui tombe.** Chaque étoile a une place et une vitesse
+(`struct star`). `new_star` la remet au-dessus de l'écran au hasard. Ajoutez
+une deuxième sorte d'étoile avec un champ `kind`, dessinée d'une autre
+couleur.
+
+**4. Le score.** `xo_textf(4, 3, 1, XO_WHITE, "SCORE %d", score)` l'écrit.
+Prenez l'échelle 2 ou 3 pour de plus grandes lettres ; `xo_text_width`
+centre un titre.
+
+**5. Des sons.** `xo_beep(880, 40)` quand une étoile est attrapée. Pour un
+vrai son : `python xoa.py son boum.wav --out attrape`, puis
+`xo_sound_load(&boum, "BOUM.WAV")` une fois, et `xo_sound_play(&boum)`.
+
+**6. Une image.** Dessinez un vaisseau dans n'importe quel logiciel de dessin,
+enregistrez-le en PNG, puis
+`python xoa.py image vaisseau.png --largeur 24 --out attrape`, chargez-le une
+fois avec `xo_image_load` et dessinez-le à la place de la raquette avec
+`xo_draw_image_part(&vaisseau, 0, 0, 24, 16, paddle - 12, HEIGHT - 20, 0xFF00FF)` :
+ses parties transparentes sont devenues magenta, et le magenta n'est pas
+dessiné.
+
+**7. Sa carte dans le menu.** `python xoa.py icone attrape vaisseau.png --nom
+"Attrape !"` fait son pictogramme.
+
+**8. Sur la console.** `python xoa.py compiler attrape`, puis copiez
+`build/ATTRAPE.XOA`, les fichiers `.BMP` et `.WAV` dans le dossier `APP` de
+la clé, et la sauvegarde une fois (`python xoa.py sauvegarde ATTRAPE`).
+
+## 8. Comment un programme est fait
 
 Le plus petit programme :
 
@@ -191,7 +457,7 @@ XO_APP(run);
   kit (12). `xoa.py compiler` affiche le plus ancien XenonOS qui peut le
   faire tourner.
 
-## 5. Les services, famille par famille
+## 9. Les services, famille par famille
 
 Les couleurs s'écrivent `0x00RRVVBB`. Toute adresse donnée au noyau doit
 être dans la mémoire du programme : le noyau vérifie, et refuse (le service
@@ -449,8 +715,9 @@ compilés avec `-maltivec` que si leur ligne `options` le dit.
 ### Internet (version 14)
 
 Depuis XenonOS V1.21.0, un programme peut ouvrir des connexions TCP vers
-Internet, **seulement quand l'utilisateur a ouvert Internet à la manette**
-(Réseau, « Ouvrir Internet » ; fermé à chaque allumage) et seulement vers
+Internet, **seulement quand Internet est ouvert sur la console** (depuis V1.29.0 il
+s'ouvre au démarrage, sauf si Réglages › Réseau › Internet au démarrage dit
+non) et seulement vers
 des adresses publiques (jamais le réseau de la maison). Rien n'attend :
 le programme regarde l'état entre deux images.
 
@@ -472,6 +739,30 @@ l'heure (secondes depuis 1970, 0 inconnue). XenonOS ne fait que porter les
 octets : ce qui part est ce que le programme donne. Pour HTTPS, voir le
 navigateur (`apps/navigue`, BearSSL).
 
+### Une image montrée par la puce graphique (version 15)
+
+Depuis XenonOS V1.25.0, `film_show(image, largeur, hauteur, pas,
+largeur_montrée, hauteur_montrée)` met une image du programme à l'écran par
+la puce graphique, agrandie ou réduite à la taille demandée, centrée, en noir
+autour (`largeur_montrée | XO_FILM_SHARP`, V1.26.1 : chaque point répété,
+pas lissé). Le processeur ne copie rien : l'image doit être dans une mémoire
+de `memory_take`, dans la disposition de la puce (des carreaux de 32 × 32
+points, décrits dans `xo_app.h`), et rester telle quelle jusqu'au retour du
+`film_show` suivant : prenez-en deux, chacune à son tour. Il rend 0 quand la
+puce ne peut pas servir : dessinez alors avec `gfx_blit`. La toile de libxo
+(section 6) fait tout cela d'elle-même.
+
+### L'état d'un jeu (version 16)
+
+Depuis XenonOS V1.32.0, pour un émulateur lancé par la section Jeux (et
+aucun autre programme) : `game_store(XO_GAME_STATE ou XO_GAME_BATTERY,
+données, octets)` garde l'état de toute la machine, ou la mémoire à pile de
+la cartouche (1 Mio au plus), sur la clé à côté du jeu ;
+`game_fetch(genre, out, place)` le rend (0 : rien, ou l'utilisateur a
+demandé une nouvelle partie). Quand l'utilisateur arrête le jeu par le
+bouton guide, `orders()` donne `XO_ORDER_QUIT` : gardez l'état, puis
+terminez en moins de 15 s.
+
 ### Tout d'un coup d'œil
 
 | Version | Services | XenonOS |
@@ -489,11 +780,13 @@ navigateur (`apps/navigue`, BearSSL).
 | 12 | `orders`, `doc_next` | V1.17.0 |
 | 13 | aucun service nouveau : l'unité vectorielle (`XO_APP_VECTOR`) | V1.20.0 |
 | 14 | `net_open`, `net_state`, `net_send`, `net_receive`, `net_close`, `net_random`, `clock_utc` | V1.21.0 |
+| 15 | `film_show` | V1.25.0 |
+| 16 | `game_store`, `game_fetch` | V1.32.0 |
 
 `include/xo_app.h` décrit chacun dans ses commentaires (en anglais) : c'est
 la référence.
 
-## 6. Les règles
+## 10. Les règles
 
 **Pas de bibliothèque C.** Ni `printf`, ni `malloc`, ni `strlen`, ni
 `<string.h>`, ni `<math.h>` : `#include "xo_app.h"` apporte `u8` et `u32`,
@@ -541,7 +834,7 @@ qui est pris sur les 4 Mio.
 chiffres, `-` ou `_`. Ses fichiers (`file_read`, `image_load`) sont
 cherchés dans le dossier d'où il a été lancé.
 
-## 7. De plus gros programmes
+## 11. De plus gros programmes
 
 **Plusieurs fichiers C.** Tous les `.c` du dossier du programme sont
 compilés, `main.c` d'abord, avec les mêmes options, puis liés ensemble. Vos
@@ -590,20 +883,53 @@ le lecteur de sons, le lecteur vidéo et le navigateur de XenonOS sont
 construits depuis `apps/lecteur`, `apps/video` et `apps/navigue` sous les
 noms `PULSAR.XOA`, `CINEMA.XOA` et `BOUSSOLE.XOA`.
 
-## 8. Quand quelque chose ne va pas
+## 12. Images, pictogrammes et sons : les outils
+
+Trois commandes préparent les fichiers d'un programme, avec Python seul (rien
+d'autre à installer) :
+
+```
+python xoa.py image vaisseau.png --largeur 48 --out monjeu
+```
+
+fait d'un PNG (ou d'un BMP) le fichier `monjeu/VAISSEAU.BMP`, 24 bits, le
+genre que lisent `xo_image_load` et `image_load` ; `--largeur` et/ou
+`--hauteur` le redimensionnent (la forme est gardée quand un seul est donné).
+Les parties transparentes deviennent magenta (`0xFF00FF`) : dessinez-le en
+laissant cette couleur de côté.
+
+```
+python xoa.py icone monjeu vaisseau.png --nom "Mon jeu"
+```
+
+écrit `monjeu/icone.c` : le pictogramme du programme sur sa carte de la
+section Programmes, et le nom dessous. Les parties opaques de l'image sont
+dessinées (sans transparence : ses parties claires), dans la couleur du menu
+comme les pictogrammes de XenonOS. Recompilez le programme : le `.XOA` le
+porte.
+
+```
+python xoa.py son boum.wav --frequence 22050 --mono --out monjeu
+```
+
+fait d'un WAV (entiers de 8, 16, 24 ou 32 bits, ou nombres à virgule) un WAV
+d'échantillons de 16 bits, le genre que lit `xo_sound_load`, à la fréquence
+demandée (4000 à 192000 trames par seconde), en mono si demandé.
+
+## 13. Quand quelque chose ne va pas
 
 **La compilation s'arrête.** Lisez le premier message :
 `fichier:ligne:colonne: error:` dit où. Les plus courants :
 
 | Message | Ce qu'il veut dire | Que faire |
 | --- | --- | --- |
-| `undefined symbol: memcpy` (ou `memset`) | le compilateur les a appelées de lui-même | ajoutez les deux fonctions de la section 6 |
+| `undefined symbol: memcpy` (ou `memset`) | le compilateur les a appelées de lui-même | incluez `xo.h` (libxo les apporte), ou ajoutez les deux fonctions de la section 10 |
 | `undefined symbol: __udivdi3` (ou `__umoddi3`) | une division de nombres de 64 bits | divisez sur 32 bits |
 | `undefined symbol: __mulsf3`, `__floatunsisf`, `__adddf3`, ... | des nombres à virgule sans `XO_APP_FLOAT` | écrivez `#define XO_APP_FLOAT 1` avant l'`#include` |
 | `undefined symbol: quelque_chose` | une fonction utilisée mais écrite nulle part | écrivez-la, ou retirez l'appel |
 | `program too large for the 4 MiB area` | le code et les données sont trop gros | passez les grands tableaux à `memory_take` |
 | `exactly one XO_APP() per program` | `XO_APP` manque, ou est écrit deux fois | un seul `XO_APP(run);`, dans un seul fichier |
-| `unused variable`, `comparison of integers of different signs`, `declaration shadows` | un avertissement, et les avertissements sont des erreurs | corrigez (section 6) |
+| `unused variable`, `comparison of integers of different signs`, `declaration shadows` | un avertissement, et les avertissements sont des erreurs | corrigez (section 10) |
 | `Zig 0.14.1 est introuvable` | le compilateur n'est pas encore là | `python xoa.py zig` |
 
 L'outil ajoute à la fin, en clair, la raison la plus probable.
@@ -611,7 +937,7 @@ L'outil ajoute à la fin, en clair, la raison la plus probable.
 **La console dit `PROGRAMME PREVU POUR UNE AUTRE VERSION DE XENONOS`.** Le
 programme demande des services plus récents que ce XenonOS : mettez XenonOS
 à jour, ou écrivez `#define XO_APP_NEEDS n` avec la plus ancienne version
-dont vous utilisez les services (le tableau de la section 5).
+dont vous utilisez les services (le tableau de la section 9).
 
 **Le programme s'arrête sur une faute.** XenonOS l'arrête et dit pourquoi :
 `IL A VOULU LIRE A L'ADRESSE ...` (il a lu hors de sa mémoire : un mauvais
@@ -626,9 +952,17 @@ python xoa.py adresse MONJEU 30400A40
 
 ```
 30400A40 est dans draw_band (monjeu/main.c), 12 octets après son début.
+  ligne 57 de monjeu/main.c :
+       55 | static void draw_band(u32 score) {
+       56 |     char text[40];
+  >    57 |     api->gfx_fill(0, 0, api->width, BAR, BAND);
+       58 |     ...
 ```
 
-Il lit `build/MONJEU.map`, écrit à chaque compilation. Le compilateur
+La ligne entière de l'écran peut être collée telle quelle. Il lit
+`build/MONJEU.map` et `build/MONJEU-debogage.elf` (le même programme avec la
+table de ses lignes), écrits à chaque compilation. Dans le simulateur, un
+plantage est nommé de la même façon, tout seul (section 4). Le compilateur
 recopie souvent les petites fonctions dans celle qui les appelle : `run`
 apparaît en général comme `xo_user_start`.
 
@@ -636,10 +970,12 @@ apparaît en général comme `xo_user_start`.
 ni `sleep_ms`, ou il a oublié `gfx_present` après avoir dessiné.
 
 **Montrer des valeurs.** Il n'y a pas de débogueur : écrivez les nombres à
-l'écran avec `put_dec` / `put_hex`, ou avec `gfx_text` après les avoir
-changés en texte.
+l'écran avec `xo_printf` (libxo), `put_dec` / `put_hex`, ou avec `gfx_text`
+après les avoir changés en texte (`xo_format`). Dans le simulateur, tout ce
+qui est écrit sur l'écran texte est aussi gardé dans
+`build/simulateur/NOM-ecran.txt`.
 
-## 9. Les exemples
+## 14. Les exemples
 
 Les six programmes d'`exemples/` sont ceux fournis avec XenonOS (le zip USB
 de la version publiée les contient compilés, avec leurs fichiers de
@@ -655,32 +991,36 @@ exemples/comete`.
 | `chrono` | Une minute de travail qui n'a pas besoin de l'écran, et qui continue derrière le menu |
 | `garde` | Essaie ce qu'un programme sans droits ne doit pas faire (A, X, Y, RB, START : écrire ou lire la mémoire du noyau, une instruction du noyau, une instruction vectorielle, de la mémoire relue après l'avoir rendue) : chaque essai doit finir par XenonOS qui l'arrête et dit pourquoi |
 
-## 10. Les commandes de l'outil
+## 15. Les commandes de l'outil
 
 | Commande | En anglais | Ce qu'elle fait |
 | --- | --- | --- |
 | `python xoa.py zig [--archive FICHIER]` | | Récupère Zig 0.14.1 dans `zig/` (ou extrait une archive déjà téléchargée, après l'avoir vérifiée) |
-| `python xoa.py nouveau NOM [--into DOSSIER]` | `new` | Crée le dossier `nom/` à partir du modèle |
-| `python xoa.py compiler DOSSIER... [--out DOSSIER] [--zig CHEMIN]` | `build` | Construit `NOM.XOA` et `NOM.map` dans `build/` |
+| `python xoa.py nouveau NOM [--modele GENRE] [--into DOSSIER]` | `new` | Crée le dossier `nom/` à partir d'un modèle (section 5) |
+| `python xoa.py lancer DOSSIER [--petit] [--document FICHIER] [--sans-fenetre ...]` | `run` | Fait tourner le programme sur le PC, dans une fenêtre (section 4) |
+| `python xoa.py compiler DOSSIER... [--out DOSSIER] [--zig CHEMIN] [--sans-lignes]` | `build` | Construit `NOM.XOA`, `NOM.map` et `NOM-debogage.elf` (ses lignes) dans `build/` ; `--sans-lignes` : sans les lignes, les octets de la compilation de XenonOS |
 | `python xoa.py sauvegarde NOM [--out DOSSIER]` | `save` | Écrit un `NOM.SAV` vierge ; jamais par-dessus un fichier existant |
 | `python xoa.py infos FICHIER.XOA...` | `info` | Dit ce qu'est un programme : droits, version des services, mémoire, tâches |
-| `python xoa.py adresse NOM ADRESSE [--out DOSSIER]` | `where` | Nomme la fonction à une adresse d'un écran de faute |
+| `python xoa.py adresse NOM ADRESSE... [--out DOSSIER]` | `where` | Nomme la fonction et la ligne du code à une adresse d'un écran de faute (ou la ligne de l'écran, collée) |
+| `python xoa.py image IMAGE [--largeur L] [--hauteur H] [--out DOSSIER]` | | Un PNG ou un BMP en BMP qu'un programme lit (section 12) |
+| `python xoa.py icone DOSSIER IMAGE [--nom NOM]` | `icon` | Le pictogramme du programme dans le menu (section 12) |
+| `python xoa.py son SON [--frequence HZ] [--mono] [--out DOSSIER]` | `sound` | Un WAV en WAV 16 bits qu'un programme lit (section 12) |
 
 L'outil parle français quand le système est en français ; `XOA_LANG=fr` ou
 `XOA_LANG=en` choisit. `XENONOS_ZIG` donne le chemin de Zig.
 
-## 11. Dans les sources de XenonOS
+## 16. Dans les sources de XenonOS
 
 Dans une copie du dépôt de XenonOS, le même outil est `sdk/xoa.py` : il
 utilise alors `include/` et `apps/*.ld` du dépôt. Un programme placé dans
 `apps/NOM/` est aussi construit par `scripts/build.py` avec le noyau, dans
-`build/NOM.XOA` ; `python sdk/xoa.py compiler apps/NOM` le construit seul,
-et donne les mêmes octets. `tests/test_sdk.py` le vérifie pour chaque
+`build/NOM.XOA` ; `python sdk/xoa.py compiler apps/NOM --sans-lignes` le
+construit seul, et donne les mêmes octets. `tests/test_sdk.py` le vérifie pour chaque
 programme d'`apps/`, depuis les sources et depuis le zip du kit. Plus de
 détails : `docs/PROGRAMMES.md`, `docs/PROTECTION.md`, `docs/3D.md`,
 `docs/SAUVEGARDE.md`, `docs/MEMOIRE.md`.
 
-## 12. Licence
+## 17. Licence
 
 Les fichiers du kit font partie de XenonOS, sous la licence publique
 générale GNU version 2 (`LICENSE.txt`). Zig, récupéré par `xoa.py zig`, est

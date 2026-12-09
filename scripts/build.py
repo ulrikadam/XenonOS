@@ -276,7 +276,11 @@ def main():
         for number, (source, extra, own) in enumerate(app_sources(folder)):
             obj = objdir / ("%03d-%s.o" % (number, source.stem))
             quiet = own_flags if own else [f for f in flags if f not in ("-Wall", "-Wextra", "-Wshadow", "-Werror")] + ["-w"]
-            commands.append([*clang, *common, *quiet, *includes, *extra, "-DXO_APP_BUILD=1", "-c", str(source), "-o", str(obj)])
+            # V1.37.0: never with a table of lines (-g...): on the PowerPC it changes a few instructions, and these
+            # programs keep the bytes tried on the console. The kit adds it to its own builds ("xoa.py build"),
+            # and builds these very bytes with "--sans-lignes" (tests/test_sdk.py).
+            commands.append([*clang, *common, *quiet, *includes, *extra, "-DXO_APP_BUILD=1", "-c",
+                             str(source), "-o", str(obj)])
             objects_here.append(str(obj))
         # V1.19.0: compiled side by side (VIDEO.XOA brings some 340 of FFmpeg's files); the same commands.
         run_all(commands)
