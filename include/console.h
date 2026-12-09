@@ -36,6 +36,7 @@ void xo_console_goto(u32 row, u32 col);
 void xo_console_clear_below(void);
 void xo_console_putc(char);             /* '\n' starts a new line; long lines wrap. */
 void xo_console_puts(const char *);
+void xo_console_puts_most(const char *, u32 most);      /* V1.23.4: a program's text, no further than checked. */
 void xo_console_hex(u32 value);         /* Always 8 digits. */
 void xo_console_dec(u32 value);
 /* Fixed last row, outside the scrolling area; truncated to the width. */

@@ -3,6 +3,8 @@
 #   noyau   : un fichier du noyau, tel quel, avec tous ses avertissements (les images des pochettes).
 #   options : les réglages des lignes « tiers » qui suivent.
 #   tiers   : le code d'autrui, gardé tel quel, compilé sans ses avertissements (THIRD_PARTY.md).
+# V1.22.0 : le nom choisi par l'utilisateur le 7 décembre 2026 pour le lecteur de sons (PULSAR.XOA).
+nom PULSAR
 noyau ../../kernel/png.c
 noyau ../../kernel/jpeg.c
 options -DHAVE_INTTYPES_H=1 -DHAVE_STRING_H=1 -DHAVE_MEMCPY=1 '-DPACKAGE_VERSION="2.11.4"' -Ithird_party/faad2/include -Ithird_party/faad2/libfaad

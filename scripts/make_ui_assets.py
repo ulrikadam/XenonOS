@@ -126,11 +126,13 @@ ICONS = [
     ("pause", [fill(24, 18, 17, 60, 5), fill(55, 18, 17, 60, 5)]),
     ("next", [poly((16, 20), (60, 48), (16, 76)), fill(64, 20, 14, 56, 4)]),
     ("previous", [fill(18, 20, 14, 56, 4), poly((80, 20), (36, 48), (80, 76))]),
+    # V1.34.0: the top bar says when a mouse is there (a keyboard and the pads have theirs).
+    ("mouse", [box(26, 10, 44, 76, 22), line(48, 12, 48, 38, 6), line(28, 40, 68, 40, 6)]),
 ]
 ICON_NAMES = [name for name, _ in ICONS]
 # V1.18.0: the panel's own pictograms are drawn in its rows only, at the tiny size: not at the others, for the
 # kernel's window.
-TINY_ONLY = ["pause", "next", "previous"]
+TINY_ONLY = ["pause", "next", "previous", "mouse"]
 ICON_SIZES = [("big", 96, CARD_ICONS), ("small", 40, [n for n in ICON_NAMES if n not in TINY_ONLY]), ("tiny", 28, None)]
 
 
@@ -334,21 +336,65 @@ def c_source():
            '#include "ui_assets.h"', ""]
     for name, size, cell_w, cell_h in FONTS:
         width, height, baseline, advances, data = glyphs(size, cell_w, cell_h)
-        packed = b"".join(pack(g) for g in data)
-        each = len(packed) // len(data)
+        # V1.23.5 (the review of 7 December 2026): signs drawn alike are kept once (some 35 a font are
+        # the "?" of a sign the font lacks, and the two spaces are empty): each sign's place in slot_*.
+        kept, slots = [], []
+        for g in data:
+            one = pack(g)
+            if one not in kept: kept.append(one)
+            slots.append(kept.index(one))
+        # V1.23.6 (the review of 7 December 2026): each drawing cut down to its ink (nine points in ten of
+        # a sign's box are empty): where the ink starts in the box and how big it is (box_*), and where
+        # its rows are (offset_*). An empty drawing (the space) has no ink at all.
+        whole = {}
+        for g in data: whole.setdefault(pack(g), g)
+        packed, boxes, offsets = b"", [], []
+        for one in kept:
+            g = whole[one]
+            rows, cols = np.nonzero(g.max(axis=1))[0], np.nonzero(g.max(axis=0))[0]
+            offsets.append(len(packed))
+            if not len(rows):
+                boxes += [0, 0, 0, 0]
+                continue
+            top, bottom, left, right = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+            boxes += [left, top, right - left, bottom - top]
+            packed += pack(g[top:bottom, left:right])
+        assert max(boxes) < 256
         out += c_array("glyphs_%s" % name, packed)
         out += c_array("advance_%s" % name, bytes(advances))
-        out.append("const struct xo_font xo_font_%s = {%du, %du, %du, %du, glyphs_%s, advance_%s};"
-                   % (name, width, height, baseline, each, name, name))
+        out += c_array("slot_%s" % name, bytes(slots))
+        out += c_array("box_%s" % name, bytes(boxes))
+        out.append("const u32 offset_%s[%d] = {" % (name, len(offsets)))
+        for k in range(0, len(offsets), 12):
+            out.append("    " + "".join("%du," % v for v in offsets[k:k + 12]))
+        out.append("};")
+        out.append("const struct xo_font xo_font_%s = {%du, %du, %du, glyphs_%s, advance_%s, slot_%s, box_%s, offset_%s};"
+                   % (name, width, height, baseline, name, name, name, name, name))
         out.append("")
     for name, size, only in ICON_SIZES:
         drawn = [n for n in ICON_NAMES if only is None or n in only]
-        packed = b"".join(pack(levels) for levels in icon_levels(size, only))
-        each = len(packed) // len(drawn)
+        # V1.23.6 (the review of 7 December 2026): as the letters, each pictogram cut down to its ink
+        # (two points in five of its square are empty): its box in the square, and where its rows are.
+        packed, boxes, offsets = b"", [], []
+        for g in icon_levels(size, only):
+            rows, cols = np.nonzero(g.max(axis=1))[0], np.nonzero(g.max(axis=0))[0]
+            offsets.append(len(packed))
+            if not len(rows):
+                boxes += [0, 0, 0, 0]
+                continue
+            top, bottom, left, right = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+            boxes += [left, top, right - left, bottom - top]
+            packed += pack(g[top:bottom, left:right])
+        assert max(boxes) < 256 and len(offsets) == len(drawn)
         out += c_array("icons_%s" % name, packed)
         out += c_array("slots_%s" % name, bytes(drawn.index(n) if n in drawn else 255 for n in ICON_NAMES))
-        out.append("const struct xo_icons xo_icons_%s = {%du, %du, %du, icons_%s, slots_%s};"
-                   % (name, size, len(ICONS), each, name, name))
+        out += c_array("icon_box_%s" % name, bytes(boxes))
+        out.append("const u32 icon_offset_%s[%d] = {" % (name, len(offsets)))
+        for k in range(0, len(offsets), 12):
+            out.append("    " + "".join("%du," % v for v in offsets[k:k + 12]))
+        out.append("};")
+        out.append("const struct xo_icons xo_icons_%s = {%du, %du, icons_%s, slots_%s, icon_box_%s, icon_offset_%s};"
+                   % (name, size, len(ICONS), name, name, name, name))
         out.append("")
     # A quarter of a sine, then the whole turn, 1024 steps, scaled by 16384.
     sine = [int(round(16384 * math.sin(2 * math.pi * i / 1024))) for i in range(1024)]
@@ -368,14 +414,18 @@ def header():
            "struct xo_font {",
            "    u32 width, height;          /* Every glyph's box: drawn one point before the pen. */",
            "    u32 baseline;               /* From the box's top. */",
-           "    u32 glyph_bytes;",
-           "    const u8 *glyphs;           /* Latin-1 32..126 then 160..255. */",
+           "    const u8 *glyphs;           /* Each drawing's ink only, its rows padded to a whole byte. */",
            "    const u8 *advance;          /* How far each moves the pen. */",
+           "    const u8 *slot;             /* V1.23.5: each sign's drawing (signs drawn alike share one). */",
+           "    const u8 *box;              /* V1.23.6: for each drawing, its ink in the box: left, top, width, height. */",
+           "    const u32 *offset;          /* V1.23.6: for each drawing, where its rows start in glyphs. */",
            "};",
            "struct xo_icons {",
-           "    u32 size, count, icon_bytes;",
-           "    const u8 *data;",
-           "    const u8 *slot;             /* M125: each pictogram's place in data; 255: not at this size. */",
+           "    u32 size, count;",
+           "    const u8 *data;             /* Each pictogram's ink only, its rows padded to a whole byte. */",
+           "    const u8 *slot;             /* M125: each pictogram's number at this size; 255: not at this size. */",
+           "    const u8 *box;              /* V1.23.6: for each, its ink in the square: left, top, width, height. */",
+           "    const u32 *offset;          /* V1.23.6: for each, where its rows start in data. */",
            "};",
            "extern const struct xo_font " + ", ".join("xo_font_%s" % n for n, *_ in FONTS) + ";",
            "extern const struct xo_icons " + ", ".join("xo_icons_%s" % n for n, *_ in ICON_SIZES) + ";",

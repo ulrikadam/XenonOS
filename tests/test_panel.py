@@ -40,6 +40,7 @@ struct xo_shell_panel { u32 icon; char label[48]; char name[64]; const char *cho
 struct xo_shell_status { u32 unused; };
 struct xo_canvas { u32 unused; };
 static struct { u32 on, lost; } chip_ui;
+static struct { u32 on; } film;                     /* V1.25.0: no film by the chip here. */
 static u32 display = 1, back[64 * 32], aside[64 * 32], drawn, last_choice, presented, script[8][2], script_count, done_at;
 #define XO_BACK_BASE ((u32)back)
 #define XO_ASIDE_BASE ((u32)aside)

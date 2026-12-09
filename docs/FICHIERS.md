@@ -1,9 +1,10 @@
 # Lecture des fichiers de la clé USB (M7)
 
 > Depuis M12, à la demande de l'utilisateur, le noyau peut réécrire le
-> contenu d'un fichier de sauvegarde `.SAV` existant, et rien d'autre : voir
-> [SAUVEGARDE.md](SAUVEGARDE.md). Tout ce qui suit décrit la lecture, qui
-> reste sans effet sur la clé.
+> contenu d'un fichier de sauvegarde `.SAV` existant : voir
+> [SAUVEGARDE.md](SAUVEGARDE.md). Depuis V1.31.0 (M163), la clé a aussi les
+> commandes du disque dur : voir « Écrire sur la clé USB » plus bas. Le
+> reste de ce document décrit la lecture, qui reste sans effet sur la clé.
 
 ## Décision et périmètre
 
@@ -103,3 +104,83 @@ lecteur du noyau joue encore quand `LECTEUR.XOA` n'est pas sur la clé :
 Ce n'est qu'un lecteur de texte brut : un PDF, un document Word ou une
 page web s'ouvrent, mais montrent leur contenu tel qu'il est rangé, donc
 surtout des signes sans suite.
+
+## Écrire sur la clé USB (V1.31.0, M163)
+
+Le 8 décembre 2026, sur son « Oui, continue », l'utilisateur a voulu sur la
+clé les mêmes commandes que sur le disque dur, sauf toucher au noyau et à ce
+qui fait démarrer la console. Depuis V1.31.0 :
+
+- **START** sur un fichier ou un dossier de la clé : EFFACER, DÉPLACER
+  VERS... (un fichier, vers la racine de la clé ou un dossier de sa racine),
+  RENOMMER ; un dossier qui n'est pas vide s'efface avec tout ce qu'il
+  contient, tout étant d'abord lu, vérifié et compté (8 niveaux, 256 dossiers,
+  16 384 entrées au plus), B l'arrête entre deux fiches ;
+- **BACK** : un nouveau dossier, là où l'on est ;
+- **Y** sur un fichier du disque dur (RB, LB pour en marquer plusieurs),
+  quand une clé lisible est branchée : copie sur la clé, dans son dossier
+  `Pictures`, `Audio` ou `Video` s'il existe à sa racine, sinon à sa racine ;
+  X en choisit un autre (la racine ou un dossier de la racine). Un nom déjà
+  pris devient « nom (2) » : rien n'est jamais remplacé. B pendant la copie :
+  tout ce qui a été pris est rendu.
+
+Chaque commande passe par un écran de confirmation, puis A.
+
+**Jamais touchés**, quoi qu'on demande (`xo_fatw_protected`,
+`kernel/fat_write.c`) : à la racine de la clé `xenon.elf`, `NOYAU.ELF`,
+`FreeMyXe.ini`, les dossiers `BadUpdatePayload`, `Content` et
+`System Volume Information` et tout ce qu'ils contiennent ; tout fichier
+`.SAV`, où qu'il soit (un dossier qui en contient un n'est ni renommé ni
+effacé) ; un fichier en lecture seule. Rien n'est créé, déplacé ou renommé
+sous l'un de ces noms ni dans l'un de ces dossiers. START n'est pas proposé
+sur eux.
+
+**Comment c'est écrit** (`kernel/fat_write.c`, d'après la spécification FAT
+de Microsoft) :
+
+- jamais la table des partitions, le secteur de démarrage ni sa copie, ni les
+  secteurs réservés, sauf deux mots de FSInfo (le nombre de grappes libres et
+  la prochaine libre), et seulement quand FSInfo a ses trois signatures ;
+- chaque secteur écrit passe par une clôture : il est relu juste avant, refusé
+  entier si un seul octet hors de ce que la commande change n'est plus le même,
+  puis relu après l'écriture ; les deux tables sont écrites, leurs 4 bits du
+  haut gardés ; une clé dont les tables ne sont pas en miroir n'est pas
+  écrite, ni un volume trop petit pour être du FAT32 ;
+- une grappe n'est prise que si la table la dit libre, relue juste avant ;
+- un nouveau nom : 1 à 63 caractères ASCII imprimables (ce que le lecteur de
+  la clé montre), sans `" * / : < > ? \ |`, ni espace ni point à la fin ; un
+  nom long et un nom court (`NOM~N.EXT`) sont écrits ; un fichier déplacé
+  garde son nom long tel quel ;
+- un effacement marque la fiche (nom court d'abord, puis les morceaux du nom
+  long), puis rend les grappes, la chaîne vérifiée avant ; un déplacement ou
+  un renommage écrit la nouvelle fiche, puis marque l'ancienne : une coupure
+  entre les deux laisse le fichier à deux endroits, jamais perdu ;
+- deux fiches que le lecteur montre pareil (lettres accentuées montrées « ? »,
+  noms coupés à 63, majuscules) : aucune n'est prise pour l'autre (refusé) ;
+- une copie écrit les grappes par séries de 16 secteurs au plus, relues et
+  comparées (deux sommes de Fletcher), la fiche en dernier ;
+- depuis V1.31.1 (« Oui, accélère ») : les grappes d'un morceau de 64 Ko sont
+  prises ensemble, chaque secteur de la table n'est écrit qu'une fois pour
+  elles, les séries passent d'une grappe à la suivante, et la clé ne vide son
+  cache (SYNCHRONIZE CACHE) qu'une fois, juste avant d'écrire la fiche. Pour
+  1 Mo sur des grappes de 16 Ko : 163 écritures et 4 vidages sur la clé
+  simulée, au lieu d'environ 384 et 384.
+
+Le journal ne nomme jamais un fichier ni un dossier de la clé (« CLE USB :
+EFFACEMENT CONFIRME », « CLE USB : COPIE FAITE »...).
+
+**Essais.** `tests/test_v1310.py` : un vérificateur FAT32 écrit à part
+(tables égales, chaînes entières, aucune grappe prise deux fois ni perdue,
+noms longs, noms courts uniques, « . » et « .. », FSInfo), chaque commande,
+chaque protection essayée avec chaque commande (la clé comparée entière
+avant et après), une clé abîmée, un secteur changé entre-temps, une clé qui
+ne garde rien, une série mal gardée, la coupure de courant à chaque
+écriture ; puis les règles retirées une à une, chacune remarquée (36 depuis
+V1.31.1, avec une grappe prise entre-temps par un autre et le cache de la clé
+perdu à la coupure).
+
+**Sur la console** (V1.31.0, le 8 décembre 2026) : un déplacement (10 secteurs
+écrits) et un effacement (614) sans faute ; une copie de 82 Mo du disque dur
+vers la clé en **371 s (environ 220 Ko/s)** : trop lent, d'où V1.31.1, dont la
+vitesse reste à mesurer (le journal compte maintenant les écritures, celles en
+série et les vidages : « CLE USB : ECRITURES ... »).

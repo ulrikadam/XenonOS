@@ -36,6 +36,13 @@ LEFT, RIGHT, A, B = 0x0004, 0x0008, 0x1000, 0x2000
 RATE = 22050
 
 
+NAS_STUB = """/* V1.36.0: the network drive, absent here. */
+__attribute__((unused)) static struct { u32 none; } nas;
+__attribute__((unused)) static u32 xo_nas_generation(const void *drive) { (void)drive; return 0; }
+__attribute__((unused)) static struct xo_fat *nas_volume_get(u32 *problem) { if (problem) *problem = 0; return 0; }
+"""
+
+
 def pure(hz, seconds, rate=RATE):
     """Mono, a tone of `hz`, a short fade at both ends: which song it is, by its pitch."""
     import math
@@ -66,14 +73,14 @@ class FolderTests(test_v1150.PlayerBase):
         seen = set()
 
         def driver(kernel):
-            if kernel.polls % 8 == 0: seen.update(t for t in kernel.drawn_texts() if t.startswith("Lecteur"))
+            if kernel.polls % 8 == 0: seen.update(t for t in kernel.drawn_texts() if t.startswith("Pulsar"))
             return Kernel.until_the_end(kernel)
         kernel = self.play(self.kernel("UN.WAV", folder, driver=driver))
         self.assertEqual(kernel.opened, ["UN.WAV", "DEUX.WAV", "TROIS.WAV"])
         self.assertEqual(bytes(kernel.pcm), b"".join(stereo(pcm) for pcm in SONGS.values()))     # Each sample, once.
         self.assertTrue(kernel.says(ENDED))
         self.assertEqual(kernel.flushes, 1)                         # At the very end only.
-        self.assertTrue({"Lecteur \xb7 1 / 3", "Lecteur \xb7 3 / 3"} <= seen, seen)
+        self.assertTrue({"Pulsar \xb7 1 / 3", "Pulsar \xb7 3 / 3"} <= seen, seen)
 
     def test_what_cannot_be_played_is_passed_over(self):
         folder = [("UN.WAV", FILES["UN.WAV"]), ("RIEN.MP3", GARBAGE), ("TROIS.WAV", FILES["TROIS.WAV"])]
@@ -139,7 +146,7 @@ class FolderTests(test_v1150.PlayerBase):
         # Over there and back; and once more at its end (the folder may have changed meanwhile).
         self.assertEqual(kernel.opened, ["UN.WAV"] + ["RIEN.MP3", "COURT.FLAC", "RIEN.MP3", "UN.WAV"] * 2)
         self.assertTrue(kernel.says(ENDED))
-        self.assertTrue(kernel.says("Lecteur \xb7 1 / 3"))
+        self.assertTrue(kernel.says("Pulsar \xb7 1 / 3"))
         self.assertGreaterEqual(kernel.frames(), len(song) // 2)                    # On where it was,
         self.assertLess(kernel.frames(), len(song) // 2 + RATE * 45 // 100)        # not from its start.
 
@@ -196,7 +203,7 @@ class OrderTests(test_v1150.PlayerBase):
         self.assertGreaterEqual(log["paused_at"], log["behind_at"] + RATE)   # Behind, it played on.
         self.assertEqual(log["still"], log["paused_at"])             # Paused: nothing given.
         self.assertEqual(kernel.opened, ["UN.WAV", "DEUX.WAV"])
-        self.assertTrue(kernel.says("Lecteur \xb7 2 / 2"))
+        self.assertTrue(kernel.says("Pulsar \xb7 2 / 2"))
         self.assertTrue(kernel.says(ENDED))
         heard = bytes(kernel.pcm)
         self.assertEqual(heard[:log["paused_at"] * 4], stereo(one)[:log["paused_at"] * 4])
@@ -218,7 +225,7 @@ class OrderTests(test_v1150.PlayerBase):
         self.play(kernel)
         self.assertEqual(kernel.opened[-1:], ["AUTRE.WAV"])
         self.assertTrue(bytes(kernel.pcm).endswith(stereo(other)))
-        self.assertTrue(kernel.says("Lecteur \xb7 1 / 1"))
+        self.assertTrue(kernel.says("Pulsar \xb7 1 / 1"))
 
     def test_another_sound_while_it_says_what_went_wrong(self):
         kernel = Kernel("RIEN.MP3", GARBAGE, folder=[("RIEN.MP3", GARBAGE)])
@@ -282,6 +289,8 @@ u32 xo_files_playable(const char *name) {
     while (name[n]) ++n;
     return !(n > 4 && name[n - 4] == '.' && name[n - 3] == 'T' && name[n - 2] == 'X' && name[n - 1] == 'T');
 }
+/* V1.19.0: the films (documents of VIDEO.XOA): none in these folders. */
+u32 xo_files_watchable(const char *name) { (void)name; return 0; }
 %s
 %s
 %s
@@ -328,7 +337,7 @@ EXPORT u32 test_read(u32 offset, void *out, u32 bytes) { return api_doc_read(off
                             "const char *tail);\n", "")
         record = MAIN[MAIN.index("static struct {\n    u32 given, program;"):]
         record = record[:record.index("} document;") + len("} document;")]
-        part = MAIN[MAIN.index("/* V1.15.0: the document (version 11)."):MAIN.index("/* V1.15.0: sound made by a program")]
+        part = NAS_STUB + MAIN[MAIN.index("/* V1.15.0: the document (version 11)."):MAIN.index("/* V1.15.0: sound made by a program")]
         head = "static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {"
         new = MAIN[MAIN.index("/* V1.17.0: the guide button's last order, given once"):MAIN.index(head)] + function(MAIN, head)
         HOST.mkdir(parents=True, exist_ok=True)
@@ -417,7 +426,7 @@ BEHIND_SOURCE = r"""
 @CALLS@
 enum { OPEN_NONE, OPEN_FRONT, OPEN_KEPT, OPEN_LOST };
 static struct { u32 state; } opened[XO_PROGRAMS];
-static struct { u32 given, program; } document;
+static struct { u32 given, program, game; } document;    /* V1.26.0: a game is no player. */
 static struct { u32 uptime_ms; } loop;
 static struct { u32 noted, since; } behind_sleep[XO_PROGRAMS];
 static u32 serving = 7;
@@ -425,12 +434,13 @@ static u32 serving = 7;
 static u32 asks[XO_PROGRAMS][32][2], asked[XO_PROGRAMS], answered[XO_PROGRAMS], answers[XO_PROGRAMS][32];
 static u32 served[64][2], served_count;
 static struct xo_pad_state pad;
+static struct xo_app_mouse mouse;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %d\n", __LINE__); exit(3); } } while (0)
 u32 xo_smp_asked(u32 program, u32 *call, u32 values[XO_SMP_ASK_VALUES]) {
     if (answered[program] >= asked[program]) return 0;
     *call = asks[program][answered[program]][0];
     for (u32 i = 0; i < XO_SMP_ASK_VALUES; ++i) values[i] = 0;
-    values[0] = *call == CALL_PAD ? (u32)&pad : asks[program][answered[program]][1];
+    values[0] = *call == CALL_PAD ? (u32)&pad : *call == CALL_MOUSE ? (u32)&mouse : asks[program][answered[program]][1];
     return 1;
 }
 void xo_smp_answer(u32 program, u32 answer) { answers[program][answered[program]++] = answer; }
@@ -463,7 +473,7 @@ int main(void) {
     serve_behind();
     CHECK(answered[0] == 2 && answers[0][1] == 100u + CALL_FILE_READ);
     u32 never[] = {CALL_SOUND_PCM, CALL_SOUND_WAITING, CALL_DOC_READ, CALL_DOC_NEXT, CALL_ORDERS, CALL_PAD, CALL_GFX_BLIT,
-                   CALL_PUTS};
+                   CALL_PUTS, CALL_MOUSE};
     for (u32 i = 0; i < sizeof(never) / sizeof(never[0]); ++i) {
         world(OPEN_KEPT, OPEN_NONE, 1, 1);                      /* The document is the other's. */
         ask(0, never[i], 0);
@@ -471,22 +481,26 @@ int main(void) {
         serve_media();
         CHECK(answered[0] == 0 && served_count == 0);
     }
-    /* The player behind: its sound, document, orders, up to eight a turn; its pad empty, its drawing let go. */
+    /* The player behind: its sound, document, orders, up to eight a turn; its pad (V1.22.0: and its mouse)
+     * empty, its drawing let go. */
     world(OPEN_NONE, OPEN_KEPT, 1, 1);
     u32 calls[] = {CALL_ORDERS, CALL_SOUND_PCM, CALL_SOUND_WAITING, CALL_PAD, CALL_DOC_READ, CALL_GFX_BLIT,
-                   CALL_GFX_PRESENT, CALL_DOC_NEXT, CALL_DOC_NAME, CALL_SAVE_WRITE};
-    for (u32 i = 0; i < 10u; ++i) ask(1, calls[i], 0);
+                   CALL_GFX_PRESENT, CALL_DOC_NEXT, CALL_DOC_NAME, CALL_SAVE_WRITE, CALL_MOUSE};
+    for (u32 i = 0; i < 11u; ++i) ask(1, calls[i], 0);
     for (u32 i = 0; i < sizeof(pad); ++i) ((u8 *)&pad)[i] = 0xff;
+    for (u32 i = 0; i < sizeof(mouse); ++i) ((u8 *)&mouse)[i] = 0xff;
     serve_behind();
     CHECK(answered[1] == 8);
     serve_behind();
-    CHECK(answered[1] == 10);
-    for (u32 i = 0; i < 10u; ++i)
-        CHECK(answers[1][i] == (calls[i] == CALL_PAD || calls[i] == CALL_GFX_BLIT || calls[i] == CALL_GFX_PRESENT ? 0u
-                                : 100u + calls[i]));
-    CHECK(served_count == 7);                                   /* Neither the pad nor the drawing reached serve. */
-    for (u32 i = 0; i < served_count; ++i) CHECK(served[i][0] == 1 && served[i][1] != CALL_PAD && served[i][1] != CALL_GFX_BLIT);
+    CHECK(answered[1] == 11);
+    for (u32 i = 0; i < 11u; ++i)
+        CHECK(answers[1][i] == (calls[i] == CALL_PAD || calls[i] == CALL_MOUSE || calls[i] == CALL_GFX_BLIT
+                                || calls[i] == CALL_GFX_PRESENT ? 0u : 100u + calls[i]));
+    CHECK(served_count == 7);                                   /* Neither the pad, the mouse nor the drawing reached serve. */
+    for (u32 i = 0; i < served_count; ++i)
+        CHECK(served[i][0] == 1 && served[i][1] != CALL_PAD && served[i][1] != CALL_MOUSE && served[i][1] != CALL_GFX_BLIT);
     CHECK(pad.connected == 0 && pad.buttons == 0 && pad.lt == 0 && pad.ry == 0);
+    CHECK(mouse.buttons == 0 && mouse.x == 0 && mouse.y == 0 && mouse.wheel == 0);
     /* Nor anything else of the screen, the text, the 3D: it waits. */
     world(OPEN_NONE, OPEN_KEPT, 1, 1);
     ask(1, CALL_PUTS, 0);
@@ -550,7 +564,10 @@ BEHIND_FAULTS = [
     ("the panel stops the music", "media_program(p)) serve_aside(p);", "media_program(p)) {}"),
     ("any program in front served by the panel", "opened[p].state == OPEN_FRONT && media_program(p)",
      "opened[p].state == OPEN_FRONT"),
-    ("the player's pad left waiting", " || call == CALL_PAD\n", "\n"),
+    ("the player's pad left waiting", " || call == CALL_PAD || call == CALL_MOUSE\n", " || call == CALL_MOUSE\n"),
+    ("the player's mouse left waiting", " || call == CALL_PAD || call == CALL_MOUSE\n", " || call == CALL_PAD\n"),
+    ("its mouse given what the program had", "call == CALL_PAD ? sizeof(struct xo_pad_state) : sizeof(struct xo_app_mouse)",
+     "sizeof(struct xo_pad_state) - sizeof(struct xo_pad_state)"),
     ("its text answered", "|| (call >= CALL_GFX_START && call <= CALL_GFX_END);",
      "|| (call >= CALL_GFX_START && call <= CALL_GFX_END) || call == CALL_PUTS;"),
     ("served as the kernel", "        serving = program;                      /* Whose memory, files and save. */\n", ""),
@@ -720,14 +737,14 @@ class FormTests(unittest.TestCase):
 
     def test_version_12(self):
         header = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
-        self.assertIn("#define XO_API_VERSION 12u", header)
+        self.assertRegex(header, r"#define XO_API_VERSION 1[2-9]u")              # 12, or later (V1.20.0: 13).
         self.assertTrue(header.index("u32 (*sound_waiting)(void);") < header.index("u32 (*orders)(void);")
                         < header.index("u32 (*doc_next)(int step, char *name, u32 capacity, u32 *where);"))
-        self.assertIn("xo_user_waiting, xo_user_orders, xo_user_doc_next}; \\", header)
+        self.assertIn("xo_user_waiting, xo_user_orders, xo_user_doc_next", header)     # V1.21.0: more after.
         for table, prefix in (("static struct xo_api api = {", "api_"), ("static struct xo_api remote_api = {", "remote_")):
             body = MAIN[MAIN.index(table):]
             body = body[:body.index("};")]
-            self.assertTrue(body.rstrip().endswith(prefix + "sound_waiting, " + prefix + "orders, " + prefix + "doc_next"))
+            self.assertIn(prefix + "sound_waiting, " + prefix + "orders, " + prefix + "doc_next", body)   # V1.21.0: more after.
         serve = function(MAIN, "static u32 serve(u32 call, const u32 *v) {")
         for call in ("CALL_ORDERS", "CALL_DOC_NEXT"):
             self.assertIn("case " + call + ":", serve)
@@ -741,20 +758,20 @@ class FormTests(unittest.TestCase):
             self.assertNotIn(word, behind)                           # An ordinary program behind: as before.
         media = function(MAIN, "static u32 media_behind_may(u32 call) {")
         for call in ("CALL_SOUND_PCM", "CALL_SOUND_WAITING", "CALL_DOC_NAME", "CALL_DOC_READ", "CALL_DOC_NEXT",
-                     "CALL_ORDERS", "CALL_PAD", "CALL_GFX_START", "CALL_GFX_END"):
+                     "CALL_ORDERS", "CALL_PAD", "CALL_GFX_START", "CALL_GFX_END", "CALL_MOUSE"):
             self.assertIn(call, media)
-        for call in ("CALL_SAVE", "CALL_IMAGE", "CALL_G3D", "CALL_TASK", "CALL_PLAYER_PAD", "CALL_MOUSE", "CALL_PUTS"):
+        for call in ("CALL_SAVE", "CALL_IMAGE", "CALL_G3D", "CALL_TASK", "CALL_PLAYER_PAD", "CALL_PUTS"):
             self.assertNotIn(call, media)
         aside = function(MAIN, "static void serve_aside(u32 program) {")
         self.assertIn("u32 media = media_program(program);", aside)
         self.assertIn("turn < (media ? 8u : 1u)", aside)
         self.assertIn("behind_may(call) || (media && media_behind_may(call))", aside)
-        self.assertIn("if (media && call == CALL_PAD) {", aside)                       # Its pad says nothing,
+        self.assertIn("if (media && (call == CALL_PAD || call == CALL_MOUSE)) {", aside)                       # Its pad says nothing,
         self.assertIn("state[i] = 0;", aside)
         self.assertIn("(media && call >= CALL_GFX_START && call <= CALL_GFX_END)", aside)   # its drawing let go,
         self.assertIn("(call == CALL_SOUND_PCM && other_in_front(program))", aside)  # its sound refused then.
         self.assertIn("static u32 media_program(u32 program) { return program < XO_PROGRAMS && document.given "
-                      "&& document.program == program; }", MAIN)
+                      "&& document.program == program && !document.game; }", MAIN)      # V1.26.0: a game's emulator is no player.
         panel = function(MAIN, "static u32 panel(struct xo_shell_panel *p, u32 helper) {")
         self.assertIn("serve_media();", panel)
         self.assertIn("serve_media();", function(MAIN, "static u32 picture_progress(void) {"))
@@ -762,7 +779,7 @@ class FormTests(unittest.TestCase):
 
     def test_the_guides_choices(self):
         kept = function(MAIN, "static void kept_panel(void) {")
-        for text in ('"Revenir au lecteur"', '"Pause ou reprise"', '"Morceau suivant"', '"Arr\\xeater le lecteur"',
+        for text in ('"Revenir au lecteur"', '"Pause ou reprise"', 'media_next()', '"Arr\\xeater le lecteur"',
                      "panel_about(&p, program, 1);", "XO_ORDER_PAUSE + (chosen - 2u)"):
             self.assertIn(text, kept)
         front = function(MAIN, "static u32 program_panel(u32 program, u32 helper) {")

@@ -1451,12 +1451,13 @@ u32 xo_usb_storage_write(u32 number, const u8 *data) {
  * count, through the run's area; for the backup's files only (kernel/disk.c,
  * xo_disk_write_many). One command instead of sixteen: the controller the
  * key shares with the Wi-Fi module at the front is busy far less. */
-u32 xo_usb_storage_write_many(u32 number, u32 count, const u8 *data) {
+/* V1.31.1: SYNCHRONIZE CACHE after the run (`commit`), or later, by
+ * xo_usb_storage_commit (the key's writer: once a piece, not once a run). */
+static u32 write_run(u32 number, u32 count, const u8 *data, u32 commit_now) {
     if (!disk.ready || !data || !count || count > XO_USB_RUN_SECTORS || number >= disk.blocks
         || count > disk.blocks - number) return 1;
     u8 write10[10] = {0x2a, 0, (u8)(number >> 24), (u8)(number >> 16), (u8)(number >> 8),
                       (u8)number, 0, 0, (u8)count, 0};
-    static const u8 commit[10] = {0x35};     /* SYNCHRONIZE CACHE */
     u8 *area = xo_usb_pool + AT_RUN;
     u32 bytes = count * XO_USB_SECTOR, sent = 0, code = 1;
     for (u32 attempt = 0; attempt < 2u && code; ++attempt) {
@@ -1466,9 +1467,18 @@ u32 xo_usb_storage_write_many(u32 number, u32 count, const u8 *data) {
         else if (code) return code;
     }
     if (code || sent != bytes) return code ? code : 2u;
-    if (scsi(commit, 10, 0, 0) == 1u) sense();
+    return commit_now ? xo_usb_storage_commit() : 0u;
+}
+
+u32 xo_usb_storage_commit(void) {
+    static const u8 commit[10] = {0x35};     /* SYNCHRONIZE CACHE */
+    if (!disk.ready) return 1;
+    if (scsi(commit, 10, 0, 0) == 1u) sense();  /* Many keys have no cache and refuse it: not an error. */
     return 0;
 }
+
+u32 xo_usb_storage_write_many(u32 number, u32 count, const u8 *data) { return write_run(number, count, data, 1); }
+u32 xo_usb_storage_write_cached(u32 number, u32 count, const u8 *data) { return write_run(number, count, data, 0); }
 #endif
 
 /* Printed once, after the first failed control transfer: everything needed
@@ -2177,6 +2187,15 @@ u32 xo_usb_mouse_take(struct xo_usb_mouse *out) {
 }
 
 u32 xo_usb_hub_ports(void) { return hub.bound ? hub.ports : 0u; }
+
+/* V1.34.0: for the top bar, read only: a mouse followed, and how many pads have a player's light. */
+u32 xo_usb_mouse_there(void) { return mouse.bound; }
+
+u32 xo_usb_pads(void) {
+    u32 count = 0;
+    for (u32 player = 1; player <= 4u; ++player) count += xo_usb_player(player) != 0;
+    return count;
+}
 #endif
 
 /* Resets the port, gives the device an address and reads who it is. */

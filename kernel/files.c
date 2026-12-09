@@ -1,3 +1,4 @@
+#include "smb.h"                        /* V1.36.0: the network drive's results. */
 #include "files.h"
 #include "console.h"
 #include "disk.h"
@@ -72,7 +73,8 @@ static void mark_copy(struct xo_fat_entry *to, const struct xo_fat_entry *from) 
 
 static u32 markable(const struct xo_fat_entry *e) {
     return !files.problem && !e->directory && xo_disk_copy_allowed(e->name)
-           && (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC);
+           && (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC
+               || (xo_disk_source() == XO_DISK_HARD && xo_disk_key_ready()));   /* V1.31.0: onto the key. */
 }
 
 static void mark_toggle(const struct xo_fat_entry *e) {
@@ -118,6 +120,23 @@ static void footer(const char *keys) {
 }
 
 static const char *explain(u32 problem) {
+    if (xo_disk_source() == XO_DISK_NAS) {      /* V1.36.0: what went wrong with the network drive. */
+        u32 code = problem == XO_DISK_NO_NAS ? 0xffu
+                   : problem >= XO_DISK_NAS_PROBLEM ? problem - XO_DISK_NAS_PROBLEM : xo_disk_nas_why();
+        switch (code) {
+        case 0xffu: return "AUCUN LECTEUR RESEAU : REGLAGES, RESEAU, LECTEUR RESEAU";
+        case XO_SMB_NO_ANSWER: return "LE NAS NE REPOND PAS : SON ADRESSE, LE RESEAU ?";
+        case XO_SMB_CLOSED: return "LA CONNEXION AU NAS S'EST COUPEE";
+        case XO_SMB_DENIED: return "LE NAS REFUSE CET UTILISATEUR OU CE MOT DE PASSE";
+        case XO_SMB_NO_SHARE: return "CE DOSSIER PARTAGE N'EXISTE PAS SUR LE NAS";
+        case XO_SMB_NO_DIALECT: return "LE NAS NE PARLE PAS SMB 2 (SEULEMENT SMB 3 ?)";
+        case XO_SMB_NO_ACCESS: return "LE NAS REFUSE L'ACCES A CE DOSSIER";
+        case XO_SMB_NOT_FOUND: return "CE DOSSIER N'EXISTE PLUS SUR LE NAS";
+        case XO_SMB_SIGNATURE: return "SIGNATURE DU NAS INCORRECTE : CONNEXION REFUSEE";
+        case XO_SMB_TOO_BIG: return "TROP DE DOSSIERS VUS : RETOUR AU DEBUT DU PARTAGE";
+        default: return "LE NAS A REPONDU DE FACON INATTENDUE";
+        }
+    }
     if (xo_disk_source() == XO_DISK_HARD) {
         if (problem == XO_DISK_NO_HARD) return "PAS DE DISQUE DUR INTERNE";
         if (problem == XO_DISK_HARD_ERROR) return "LE DISQUE DUR NE REPOND PAS COMME ATTENDU";
@@ -215,10 +234,20 @@ static void load(void) {
     }
 }
 
+/* V1.31.0: the key shown; the screens of a write say where it goes (`target_key`: onto the key). */
+static u32 on_key(void) { return xo_disk_source() == XO_DISK_KEY; }
+static u32 target_key;
+static u32 here(char *out);
+static u32 append(char *out, u32 n, const char *name);
+
 /* A file of the USB key under the cursor, that may be copied (M92); since
- * M105 a file of a data disc too, or a track of an audio CD (as WAV). */
+ * M105 a file of a data disc too, or a track of an audio CD (as WAV); since
+ * V1.31.0 a file of the hard disk onto the key (Y keeps making XENONOS at
+ * the root and BONJOUR.TXT inside it while they are not there). */
 static u32 copiable(void) {
-    return (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC) && !files.problem
+    u32 hard = xo_disk_source() == XO_DISK_HARD && !(files.depth == 0u && files.home == 2u)
+               && !(files.depth == 1u && files.note == 2u) && xo_disk_key_ready();
+    return (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC || hard) && !files.problem
            && files.cursor < files.count
            && !files.page[files.cursor].directory && xo_disk_copy_allowed(files.page[files.cursor].name);
 }
@@ -236,14 +265,26 @@ static u32 measurable(void) {
            && !files.page[files.cursor].directory && files.page[files.cursor].size;
 }
 
-/* Inside XENONOS on the hard disk, with an entry under the cursor (M97). */
+/* Inside XENONOS on the hard disk, with an entry under the cursor (M97);
+ * since V1.31.0 anywhere on the key, the entry neither protected
+ * (xo_fatw_protected) nor read-only. */
+static char probe[DEPTH * XO_FAT_NAME_BYTES + 8u];
 static u32 changeable(void) {
+    if (on_key()) {
+        if (files.problem || files.cursor >= files.count || (files.page[files.cursor].attributes & 0x01u)) return 0;
+        u32 n = here(probe);
+        if (n) n = append(probe, n, "/");
+        append(probe, n, files.page[files.cursor].name);
+        return xo_disk_key_changeable(probe);
+    }
     return xo_disk_source() == XO_DISK_HARD && !files.problem && files.depth >= 1u
            && same_name("XENONOS", files.name[1]) && files.cursor < files.count;
 }
 
-/* V1.8.0: inside XENONOS on the hard disk, where a folder may be made. */
+/* V1.8.0: inside XENONOS on the hard disk, where a folder may be made;
+ * V1.31.0: on the key, but inside what is protected. */
 static u32 creatable(void) {
+    if (on_key()) return !files.problem && files.depth + 1u < DEPTH && (!here(probe) || xo_disk_key_changeable(probe));
     return xo_disk_source() == XO_DISK_HARD && !files.problem && files.depth >= 1u && files.depth + 1u < DEPTH
            && same_name("XENONOS", files.name[1]);
 }
@@ -302,10 +343,13 @@ static void size_words(u32 bytes, char *out, u32 room) {
 /* The page's description: where it is, its entries, its buttons. */
 static void view_list(const char *keys) {
     u32 source = xo_disk_source();
-    xo_view_begin(XO_VIEW_LIST, source == XO_DISK_HARD ? XO_ICON_HARDDISK : xo_disk_on_disc() ? XO_ICON_DISC : XO_ICON_USB,
-                  source == XO_DISK_HARD ? "Disque dur" : xo_disk_audio() ? "CD audio" : xo_disk_on_disc() ? "Disque" : "Cl\xe9 USB");
+    xo_view_begin(XO_VIEW_LIST, source == XO_DISK_NAS ? XO_ICON_NETWORK : source == XO_DISK_HARD ? XO_ICON_HARDDISK
+                  : xo_disk_on_disc() ? XO_ICON_DISC : XO_ICON_USB,
+                  source == XO_DISK_NAS ? "Lecteur r\xe9seau" : source == XO_DISK_HARD ? "Disque dur"
+                  : xo_disk_audio() ? "CD audio" : xo_disk_on_disc() ? "Disque" : "Cl\xe9 USB");
     char place[112];
-    u32 n = put_words(place, sizeof(place), 0, source == XO_DISK_HARD ? "Disque dur" : xo_disk_on_disc() ? "Disque" : "Cl\xe9 USB");
+    u32 n = put_words(place, sizeof(place), 0, source == XO_DISK_NAS ? "Lecteur r\xe9seau" : source == XO_DISK_HARD
+                      ? "Disque dur" : xo_disk_on_disc() ? "Disque" : "Cl\xe9 USB");
     for (u32 d = 1; d <= files.depth && d < DEPTH; ++d) {
         n = put_words(place, sizeof(place), n, "  /  ");
         n = put_words(place, sizeof(place), n, files.name[d]);
@@ -346,7 +390,8 @@ static void view_list(const char *keys) {
 }
 
 static void draw_list(void) {
-    heading(xo_disk_source() == XO_DISK_HARD ? "DISQUE DUR INTERNE (LECTURE SEULE)"
+    heading(xo_disk_source() == XO_DISK_NAS ? "LECTEUR RESEAU (LECTURE SEULE)"
+            : xo_disk_source() == XO_DISK_HARD ? "DISQUE DUR INTERNE (LECTURE SEULE)"
             : xo_disk_audio() ? "CD AUDIO"
             : xo_disk_on_disc() ? "FICHIERS DU DISQUE" : "FICHIERS DE LA CLE USB");
     if (files.problem) {
@@ -360,6 +405,7 @@ static void draw_list(void) {
     xo_console_color(XO_GREY);
     xo_console_puts("DOSSIER : ");
     xo_console_puts(files.depth ? files.name[files.depth]
+                    : xo_disk_source() == XO_DISK_NAS ? "RACINE DU DOSSIER PARTAGE"
                     : xo_disk_source() == XO_DISK_HARD ? "RACINE DU DISQUE DUR"
                     : xo_disk_on_disc() ? "RACINE DU DISQUE" : "RACINE DE LA CLE");
     xo_console_putc('\n');
@@ -404,7 +450,8 @@ static void draw_list(void) {
         xo_console_color(XO_GREY);
         xo_console_puts("\nSTART : EFFACER, DEPLACER OU RENOMMER\n");
     }
-    u32 copy_source = (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC) && files.count;
+    u32 copy_source = (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC
+                       || (xo_disk_source() == XO_DISK_HARD && xo_disk_key_ready())) && files.count;
     if (creatable()) {                              /* V1.8.0. */
         xo_console_color(XO_GREY);
         xo_console_puts(changeable() ? "BACK : NOUVEAU DOSSIER ICI\n" : "\nBACK : NOUVEAU DOSSIER ICI\n");
@@ -424,11 +471,13 @@ static void draw_list(void) {
            : xo_disk_audio() ? (copiable() ? "A : ECOUTER     Y : COPIER EN WAV     B : RETOUR" : "A : ECOUTER     B : RETOUR")
            : measurable() && copiable() ? "A : OUVRIR  X : MESURER LA LECTURE  Y : COPIER  B : RETOUR"
            : measurable() ? "A : OUVRIR     X : MESURER LA LECTURE     B : RETOUR"
-           : copiable() ? "A : OUVRIR     Y : COPIER SUR LE DISQUE DUR     B : RETOUR"
+           : copiable() && xo_disk_source() != XO_DISK_HARD ? "A : OUVRIR     Y : COPIER SUR LE DISQUE DUR     B : RETOUR"
            : files.home == 2u ? "A : OUVRIR     Y : CREER XENONOS     B : RETOUR"
            : files.folders == 2u && files.note == 2u ? "A : OUVRIR  X : CREER LES DOSSIERS  Y : BONJOUR.TXT  B : RETOUR"
            : files.folders == 2u ? "A : OUVRIR     X : CREER LES DOSSIERS     B : RETOUR"
-           : files.note == 2u ? "A : OUVRIR     Y : ECRIRE BONJOUR.TXT     B : RETOUR" : "A : OUVRIR     B : RETOUR";
+           : files.note == 2u ? "A : OUVRIR     Y : ECRIRE BONJOUR.TXT     B : RETOUR"
+           : copiable() ? "A : OUVRIR     Y : COPIER SUR LA CLE USB     B : RETOUR"     /* V1.31.0. */
+           : "A : OUVRIR     B : RETOUR";
     footer(keys);
     view_list(keys);                                /* M125: the page drawn as a list. */
     if (changeable()) xo_view_key(XO_BUTTON_START, "Effacer, d\xe9placer, renommer");
@@ -601,8 +650,9 @@ static const char *unread(const char *name) {
     static const struct { const char *ending, *kind; } known[] = {
         {"MP3", "SON MP3"}, {"OGG", "SON OGG"}, {"FLAC", "SON FLAC"}, {"AAC", "SON AAC"}, {"M4A", "SON M4A"},
         {"MP2", "SON MP2"}, {"MP1", "SON MP1"}, {"OGA", "SON OGG"}, {"AIF", "SON AIFF"}, {"AIFF", "SON AIFF"},
-        {"AIFC", "SON AIFF"}, {"WMA", "SON WMA"}, {"MP4", "VIDEO"}, {"AVI", "VIDEO"}, {"MKV", "VIDEO"}, {"WMV", "VIDEO"},
-        {"MOV", "VIDEO"}, {"MPG", "VIDEO"}, {"GIF", "IMAGE GIF"}, {"WEBP", "IMAGE WEBP"}, {"TIF", "IMAGE TIFF"},
+        {"AIFC", "SON AIFF"}, {"WMA", "SON WMA"}, {"MP4", "VIDEO"}, {"AVI", "VIDEO"}, {"MKV", "VIDEO"},
+        {"WMV", "VIDEO WMV"}, {"MOV", "VIDEO"}, {"MPG", "VIDEO"}, {"M4V", "VIDEO"}, {"WEBM", "VIDEO"},
+        {"MPEG", "VIDEO"}, {"VOB", "VIDEO"}, {"TS", "VIDEO"}, {"M2TS", "VIDEO"}, {"3GP", "VIDEO"}, {"GIF", "IMAGE GIF"}, {"WEBP", "IMAGE WEBP"}, {"TIF", "IMAGE TIFF"},
         {"PDF", "DOCUMENT PDF"}, {"DOC", "DOCUMENT WORD"}, {"DOCX", "DOCUMENT WORD"}, {"ODT", "DOCUMENT"},
         {"XLS", "TABLEAU"}, {"XLSX", "TABLEAU"}, {"ZIP", "ARCHIVE ZIP"}, {"RAR", "ARCHIVE RAR"},
         {"7Z", "ARCHIVE 7Z"}, {"EXE", "PROGRAMME WINDOWS"}, {"XEX", "PROGRAMME XBOX 360"},
@@ -635,6 +685,13 @@ static u32 media(const char *name) {
 /* V1.17.0: and the WAV files (the user's "les fichiers .wav doivent s'ouvrir
  * aussi avec lecteur.xoa"; without it on the key, the kernel plays them). */
 u32 xo_files_playable(const char *name) { return name && (media(name) || xo_wav_is(name)); }
+
+/* V1.19.0: the films VIDEO.XOA plays (docs/LECTEUR-VIDEO.md): "VIDEO", not
+ * "VIDEO WMV" (no decoder for it). */
+u32 xo_files_watchable(const char *name) {
+    const char *kind = name ? unread(name) : 0;
+    return kind && kind[0] == 'V' && kind[1] == 'I' && !kind[5];
+}
 
 static void draw_unread(const struct xo_fat_entry *entry, const char *kind) {
     heading(entry->name);
@@ -684,6 +741,7 @@ static void draw_confirm(const struct xo_fat_entry *entry) {
 /* Before the one write to the hard disk (M88): what will be written, what
  * will not, and the user's copy of their profile and saves. */
 static void draw_make(void) {
+    target_key = 0;
     heading("ECRIRE SUR LE DISQUE DUR ?");
     xo_console_puts("XENONOS VA CREER UN DOSSIER VIDE NOMME XENONOS\n");
     xo_console_puts("A LA RACINE DU DISQUE DUR. RIEN D'AUTRE NE CHANGE :\n");
@@ -700,6 +758,7 @@ static void draw_make(void) {
 
 /* Before the second write (M89): one small text file inside XENONOS. */
 static void draw_note(void) {
+    target_key = 0;
     heading("ECRIRE SUR LE DISQUE DUR ?");
     xo_console_puts("XENONOS VA ECRIRE UN PETIT FICHIER TEXTE, BONJOUR.TXT,\n");
     xo_console_puts("DANS LE DOSSIER XENONOS. RIEN D'AUTRE NE CHANGE :\n");
@@ -731,14 +790,37 @@ static u32 append(char *out, u32 n, const char *name) {
     return n;
 }
 
-/* The folder shown, as the writer is given it: XENONOS/... */
+/* The folder shown, as the writer is given it: XENONOS/... (V1.31.0: on the
+ * key, from its root, "" the root itself). */
 static u32 here(char *out) {
-    u32 n = append(out, 0, "XENONOS");
-    for (u32 d = 2; d <= files.depth; ++d) {
-        n = append(out, n, "/");
+    u32 key = on_key(), n = key ? 0u : append(out, 0, "XENONOS");
+    if (key) out[0] = 0;
+    for (u32 d = key ? 1u : 2u; d <= files.depth; ++d) {
+        if (n) n = append(out, n, "/");
         n = append(out, n, files.name[d]);
     }
     return n;
+}
+
+/* V1.31.0: the folder as the screens say it ("CLE USB/..." on the key). */
+static void where_shown(char *out) {
+    if (!on_key()) {
+        here(out);
+        return;
+    }
+    u32 n = append(out, 0, "CLE USB");
+    for (u32 d = 1; d <= files.depth; ++d) {
+        n = append(out, n, "/");
+        n = append(out, n, files.name[d]);
+    }
+}
+
+/* V1.31.0: the titles and what never changes, for the hard disk or the key. */
+static const char *ask_title(void) { return target_key ? "ECRIRE SUR LA CLE USB ?" : "ECRIRE SUR LE DISQUE DUR ?"; }
+static const char *done_title(void) { return target_key ? "ECRIRE SUR LA CLE USB" : "ECRIRE SUR LE DISQUE DUR"; }
+static const char *spared(void) {
+    return target_key ? "NI LE NOYAU, NI BADUPDATEPAYLOAD, NI CONTENT, NI LES .SAV.\n\n"
+                      : "NI CONTENT, NI TES PROFILS, NI TES SAUVEGARDES.\n\n";
 }
 
 /* The rows of the actions: EFFACER, DEPLACER VERS... (files only: folders
@@ -751,8 +833,9 @@ static u32 action_of(const struct xo_fat_entry *entry, u32 row) {
 
 static void draw_actions(const struct xo_fat_entry *entry) {
     static const char *const shown[] = {"EFFACER\n", "DEPLACER VERS...\n", "RENOMMER\n"};
-    here(pick.where);
-    heading("ECRIRE SUR LE DISQUE DUR ?");
+    target_key = on_key();
+    where_shown(pick.where);
+    heading(ask_title());
     xo_console_puts(entry->directory ? "QUE FAIRE DE CE DOSSIER ?\n\nNOM : " : "QUE FAIRE DE CE FICHIER ?\n\nNOM : ");
     xo_console_puts(entry->name);
     xo_console_puts("\nDOSSIER : ");
@@ -767,9 +850,12 @@ static void draw_actions(const struct xo_fat_entry *entry) {
 }
 
 static void draw_erase(const struct xo_fat_entry *entry) {
-    heading("ECRIRE SUR LE DISQUE DUR ?");
-    xo_console_puts(entry->directory ? "XENONOS VA EFFACER CE DOSSIER VIDE DU DISQUE DUR :\n\nNOM : "
-                                     : "XENONOS VA EFFACER CE FICHIER DU DISQUE DUR :\n\nNOM : ");
+    target_key = on_key();
+    heading(ask_title());
+    xo_console_puts(target_key ? (entry->directory ? "XENONOS VA EFFACER CE DOSSIER VIDE DE LA CLE USB :\n\nNOM : "
+                                                   : "XENONOS VA EFFACER CE FICHIER DE LA CLE USB :\n\nNOM : ")
+                    : entry->directory ? "XENONOS VA EFFACER CE DOSSIER VIDE DU DISQUE DUR :\n\nNOM : "
+                                       : "XENONOS VA EFFACER CE FICHIER DU DISQUE DUR :\n\nNOM : ");
     xo_console_puts(entry->name);
     xo_console_puts("\nDOSSIER : ");
     xo_console_puts(pick.where);
@@ -782,7 +868,7 @@ static void draw_erase(const struct xo_fat_entry *entry) {
     xo_console_color(XO_GREY);
     xo_console_puts("SA FICHE MARQUEE EFFACEE, PUIS SES GRAPPES RENDUES,\n");
     xo_console_puts("CHAQUE SECTEUR RELU. RIEN D'AUTRE NE CHANGE :\n");
-    xo_console_puts("NI CONTENT, NI TES PROFILS, NI TES SAUVEGARDES.\n\n");
+    xo_console_puts(spared());
     xo_console_color(XO_AMBER);
     xo_console_puts("XENONOS NE SAIT PAS LE RECUPERER ENSUITE.\n");
     xo_console_puts("APRES : ATTENDS 30 SECONDES AVANT D'ETEINDRE.\n");
@@ -792,7 +878,8 @@ static void draw_erase(const struct xo_fat_entry *entry) {
 /* M110: a folder and everything in it, counted first. */
 static void draw_erase_all(const struct xo_fat_entry *entry) {
     u32 big = pick.in_kilobytes >= 10240u;
-    heading("ECRIRE SUR LE DISQUE DUR ?");
+    target_key = on_key();
+    heading(ask_title());
     xo_console_puts("XENONOS VA EFFACER CE DOSSIER ET TOUT CE QU'IL CONTIENT :\n\nNOM : ");
     xo_console_puts(entry->name);
     xo_console_puts("\nDOSSIER : ");
@@ -807,8 +894,13 @@ static void draw_erase_all(const struct xo_fat_entry *entry) {
     xo_console_color(XO_GREY);
     xo_console_puts("TOUT EST LU ET VERIFIE AVANT. PUIS UNE FICHE APRES L'AUTRE,\n");
     xo_console_puts("CHAQUE SECTEUR RELU, LE DOSSIER LUI-MEME EN DERNIER.\n");
-    xo_console_puts("RIEN D'AUTRE NE CHANGE : NI CONTENT, NI TES PROFILS,\n");
-    xo_console_puts("NI TES SAUVEGARDES.\n\n");
+    if (target_key) {
+        xo_console_puts("RIEN D'AUTRE NE CHANGE :\n");
+        xo_console_puts(spared());
+    } else {
+        xo_console_puts("RIEN D'AUTRE NE CHANGE : NI CONTENT, NI TES PROFILS,\n");
+        xo_console_puts("NI TES SAUVEGARDES.\n\n");
+    }
     xo_console_color(XO_AMBER);
     xo_console_puts("XENONOS NE SAIT PAS LES RECUPERER ENSUITE.\n");
     xo_console_puts("B PENDANT L'EFFACEMENT : IL S'ARRETE, CE QUI EST EFFACE LE RESTE.\n");
@@ -819,11 +911,13 @@ static void draw_erase_all(const struct xo_fat_entry *entry) {
 static u32 is_home(u32 i) { return pick.folder[i].cluster == pick.home; }
 
 static void draw_dest(void) {
-    heading("ECRIRE SUR LE DISQUE DUR ?");
+    target_key = pick.for_copy ? xo_disk_source() == XO_DISK_HARD : on_key();      /* V1.31.0. */
+    heading(ask_title());
     if (!pick.count) {
         xo_console_color(XO_AMBER);
-        xo_console_puts(pick.for_copy ? "DOSSIER XENONOS INTROUVABLE SUR LE DISQUE DUR.\n"
-                                      : "AUCUN AUTRE DOSSIER DANS XENONOS.\n");
+        xo_console_puts(target_key ? (pick.for_copy ? "CLE USB ILLISIBLE.\n" : "AUCUN AUTRE DOSSIER A LA RACINE DE LA CLE.\n")
+                        : pick.for_copy ? "DOSSIER XENONOS INTROUVABLE SUR LE DISQUE DUR.\n"
+                                        : "AUCUN AUTRE DOSSIER DANS XENONOS.\n");
         footer("B : RETOUR");
         return;
     }
@@ -831,7 +925,8 @@ static void draw_dest(void) {
     const char *kind = pick.for_copy && files.cursor < files.count ? kind_folder() : 0;
     for (u32 i = 0; i < pick.count; ++i) {
         xo_console_color(i == pick.row ? XO_TITLE : XO_WHITE);
-        xo_console_puts(i == pick.row ? "> XENONOS" : "  XENONOS");
+        xo_console_puts(i == pick.row ? "> " : "  ");
+        xo_console_puts(target_key ? "CLE USB" : "XENONOS");
         if (!is_home(i)) {
             xo_console_putc('/');
             xo_console_puts(pick.folder[i].name);
@@ -843,25 +938,39 @@ static void draw_dest(void) {
 }
 
 static void draw_move(const struct xo_fat_entry *entry) {
-    heading("ECRIRE SUR LE DISQUE DUR ?");
+    target_key = on_key();
+    heading(ask_title());
     xo_console_puts("XENONOS VA DEPLACER CE FICHIER :\n\nNOM : ");
     xo_console_puts(entry->name);
     xo_console_puts("\nDE : ");
     xo_console_puts(pick.where);
     xo_console_puts("\nVERS : ");
+    if (target_key) xo_console_puts(pick.to[0] ? "CLE USB/" : "CLE USB");
     xo_console_puts(pick.to);
     xo_console_puts("\n\n");
     xo_console_color(XO_GREY);
     xo_console_puts("SA FICHE ECRITE DANS LE DOSSIER D'ARRIVEE, PUIS L'ANCIENNE\n");
     xo_console_puts("MARQUEE EFFACEE, CHAQUE SECTEUR RELU ; LE CONTENU NE BOUGE\n");
-    xo_console_puts("PAS. RIEN D'AUTRE NE CHANGE : NI CONTENT, NI TES PROFILS,\n");
-    xo_console_puts("NI TES SAUVEGARDES.\n\n");
+    if (target_key) {
+        xo_console_puts("PAS. RIEN D'AUTRE NE CHANGE :\n");
+        xo_console_puts(spared());
+    } else {
+        xo_console_puts("PAS. RIEN D'AUTRE NE CHANGE : NI CONTENT, NI TES PROFILS,\n");
+        xo_console_puts("NI TES SAUVEGARDES.\n\n");
+    }
     xo_console_color(XO_AMBER);
     xo_console_puts("APRES : ATTENDS 30 SECONDES AVANT D'ETEINDRE.\n");
     footer("A : DEPLACER     B : ANNULER");
 }
 
 static const char *write_problem(u32 code) {
+    if (target_key) {                               /* V1.31.0. */
+        if (code == XO_FATXW_READ_ERROR) return "ERREUR DE LECTURE DE LA CLE USB";
+        if (code == XO_FATXW_WRITE_ERROR) return "LA CLE USB A REFUSE OU MAL GARDE UNE ECRITURE";
+        if (code == XO_FATXW_NO_PARTITION || code == XO_FATXW_BAD_GEOMETRY) return "CLE USB ILLISIBLE OU NON FAT32";
+        if (code == XO_FATXW_NO_SPACE) return "PLUS DE PLACE SUR LA CLE USB";
+        if (code == XO_FATXW_NOT_FOUND) return "DOSSIER INTROUVABLE SUR LA CLE";
+    }
     static const char *const problems[] = {
         "", "ERREUR DE LECTURE DU DISQUE DUR", "LE DISQUE DUR A REFUSE OU MAL GARDE UNE ECRITURE",
         "PAS DE PARTITION XBOX 360 A L'ENDROIT ATTENDU", "PARTITION DE FORME INATTENDUE",
@@ -873,7 +982,7 @@ static const char *write_problem(u32 code) {
 }
 
 static void after_write(const char *done, u32 code, u32 written, const char *problem) {
-    heading("ECRIRE SUR LE DISQUE DUR");
+    heading(done_title());
     if (!code) {
         xo_console_color(XO_GREEN);
         xo_console_puts(done);
@@ -895,6 +1004,7 @@ static void after_write(const char *done, u32 code, u32 written, const char *pro
 
 /* Before the third write (M90): the four standard folders inside XENONOS. */
 static void draw_folders(void) {
+    target_key = 0;
     heading("ECRIRE SUR LE DISQUE DUR ?");
     xo_console_puts("XENONOS VA CREER, DANS LE DOSSIER XENONOS, LES DOSSIERS\n");
     xo_console_puts("VIDES IMAGES, MUSIQUE, VIDEOS ET TEXTES : CEUX QUI N'Y\n");
@@ -915,13 +1025,15 @@ static void draw_copy(const struct xo_fat_entry *entry) {
     char name[XO_DISK_COPY_NAME];
     const char *folder = xo_files_copy_folder();     /* Chosen with X, or by its kind (M97). */
     xo_disk_copy_target(entry, name);                /* M105: a track becomes "Piste NN.wav". */
-    heading("ECRIRE SUR LE DISQUE DUR ?");
-    xo_console_puts(xo_disk_source() == XO_DISK_KEY ? "COPIER CE FICHIER DE LA CLE USB SUR LE DISQUE DUR :\n\n"
+    target_key = xo_disk_source() == XO_DISK_HARD;  /* V1.31.0: from the hard disk onto the key. */
+    heading(ask_title());
+    xo_console_puts(target_key ? "COPIER CE FICHIER DU DISQUE DUR SUR LA CLE USB :\n\n"
+                    : xo_disk_source() == XO_DISK_KEY ? "COPIER CE FICHIER DE LA CLE USB SUR LE DISQUE DUR :\n\n"
                     : xo_disk_audio() ? "COPIER CETTE PISTE DU CD EN FICHIER WAV SUR LE DISQUE DUR :\n\n"
                     : "COPIER CE FICHIER DU DISQUE SUR LE DISQUE DUR :\n\n");
     xo_console_puts("NOM : ");
     xo_console_puts(name);
-    xo_console_puts("\nDOSSIER : XENONOS");
+    xo_console_puts(target_key ? "\nDOSSIER : CLE USB" : "\nDOSSIER : XENONOS");
     if (folder[0]) {
         xo_console_putc('/');
         xo_console_puts(folder);
@@ -932,11 +1044,18 @@ static void draw_copy(const struct xo_fat_entry *entry) {
     xo_console_color(XO_GREY);
     xo_console_puts("UNE GRAPPE LIBRE APRES L'AUTRE, CHAQUE SECTEUR RELU,\n");
     xo_console_puts("LA FICHE EN DERNIER. B PENDANT LA COPIE : TOUT EST RENDU.\n");
-    xo_console_puts("RIEN N'EST REMPLACE : NI CONTENT, NI TES PROFILS,\n");
-    xo_console_puts("NI TES SAUVEGARDES.\n\n");
+    if (target_key) {
+        xo_console_puts("RIEN N'EST REMPLACE :\n");
+        xo_console_puts(spared());
+    } else {
+        xo_console_puts("RIEN N'EST REMPLACE : NI CONTENT, NI TES PROFILS,\n");
+        xo_console_puts("NI TES SAUVEGARDES.\n\n");
+    }
     xo_console_color(XO_AMBER);
-    xo_console_puts("TON PROFIL ET TES SAUVEGARDES SONT-ILS COPIES SUR UNE CLE,\n");
-    xo_console_puts("DEPUIS LE TABLEAU DE BORD XBOX ? SINON : B.\n");
+    if (!target_key) {
+        xo_console_puts("TON PROFIL ET TES SAUVEGARDES SONT-ILS COPIES SUR UNE CLE,\n");
+        xo_console_puts("DEPUIS LE TABLEAU DE BORD XBOX ? SINON : B.\n");
+    }
     xo_console_puts("APRES : ATTENDS 30 SECONDES AVANT D'ETEINDRE.\n");
     footer("A : COPIER     X : AUTRE DOSSIER     B : ANNULER");
 }
@@ -946,7 +1065,8 @@ static void draw_copy_many(void) {
     u32 kilobytes = 0;
     const char *chosen = xo_files_copy_destination();
     for (u32 i = 0; i < marks.count; ++i) kilobytes += (xo_disk_copy_size(&marks.entry[i]) + 1023u) / 1024u;
-    heading("ECRIRE SUR LE DISQUE DUR ?");
+    target_key = xo_disk_source() == XO_DISK_HARD;  /* V1.31.0. */
+    heading(ask_title());
     if (marks.rip) {
         xo_console_puts("COPIER TOUT LE CD EN FICHIERS WAV SUR LE DISQUE DUR :\n\nPISTES : ");
         xo_console_dec(marks.count);
@@ -957,7 +1077,8 @@ static void draw_copy_many(void) {
         }
         xo_console_puts("CD 01, UN NOUVEAU DOSSIER\n(CD 02 S'IL EXISTE DEJA, ET AINSI DE SUITE)");
     } else {
-        xo_console_puts(xo_disk_source() == XO_DISK_KEY ? "COPIER CES FICHIERS DE LA CLE USB SUR LE DISQUE DUR :\n\n"
+        xo_console_puts(target_key ? "COPIER CES FICHIERS DU DISQUE DUR SUR LA CLE USB :\n\n"
+                        : xo_disk_source() == XO_DISK_KEY ? "COPIER CES FICHIERS DE LA CLE USB SUR LE DISQUE DUR :\n\n"
                         : xo_disk_audio() ? "COPIER CES PISTES DU CD EN FICHIERS WAV SUR LE DISQUE DUR :\n\n"
                         : "COPIER CES FICHIERS DU DISQUE SUR LE DISQUE DUR :\n\n");
         xo_console_puts("FICHIERS : ");
@@ -966,7 +1087,7 @@ static void draw_copy_many(void) {
         if (!chosen) {
             xo_console_puts("CHACUN DANS LE DOSSIER DE SON GENRE");
         } else {
-            xo_console_puts("XENONOS");
+            xo_console_puts(target_key ? "CLE USB" : "XENONOS");
             if (chosen[0]) {
                 xo_console_putc('/');
                 xo_console_puts(chosen);
@@ -979,11 +1100,18 @@ static void draw_copy_many(void) {
     xo_console_color(XO_GREY);
     xo_console_puts("UN NOM DEJA PRIS DEVIENT \"NOM (2)\" : RIEN N'EST REMPLACE.\n");
     xo_console_puts("B PENDANT LA COPIE : LE FICHIER EN COURS EST RENDU,\n");
-    xo_console_puts("CEUX DEJA COPIES RESTENT. NI CONTENT, NI TES PROFILS,\n");
-    xo_console_puts("NI TES SAUVEGARDES NE CHANGENT.\n\n");
+    if (target_key) {
+        xo_console_puts("CEUX DEJA COPIES RESTENT. RIEN D'AUTRE NE CHANGE :\n");
+        xo_console_puts(spared());
+    } else {
+        xo_console_puts("CEUX DEJA COPIES RESTENT. NI CONTENT, NI TES PROFILS,\n");
+        xo_console_puts("NI TES SAUVEGARDES NE CHANGENT.\n\n");
+    }
     xo_console_color(XO_AMBER);
-    xo_console_puts("TON PROFIL ET TES SAUVEGARDES SONT-ILS COPIES SUR UNE CLE,\n");
-    xo_console_puts("DEPUIS LE TABLEAU DE BORD XBOX ? SINON : B.\n");
+    if (!target_key) {
+        xo_console_puts("TON PROFIL ET TES SAUVEGARDES SONT-ILS COPIES SUR UNE CLE,\n");
+        xo_console_puts("DEPUIS LE TABLEAU DE BORD XBOX ? SINON : B.\n");
+    }
     xo_console_puts("APRES : ATTENDS 30 SECONDES AVANT D'ETEINDRE.\n");
     footer("A : COPIER     X : AUTRE DOSSIER     B : ANNULER");
 }
@@ -996,13 +1124,14 @@ static void draw_copy_any(void) {
 
 static const char *copy_said(u32 code) {
     return code == XO_DISK_COPY_KEY_ERROR ? "ERREUR DE LECTURE DE LA CLE USB"
+           : code == XO_DISK_COPY_HARD_ERROR ? "ERREUR DE LECTURE DU DISQUE DUR"     /* V1.31.0. */
            : code == XO_DISK_COPY_DISC_ERROR ? "ERREUR DE LECTURE DU DISQUE"     /* M105. */
            : code == XO_DISK_DISC_CHANGED ? "LE DISQUE A CHANGE PENDANT LA COPIE"
            : code == XO_DISK_COPY_REFUSED ? "CE FICHIER NE SE COPIE PAS" : write_problem(code);
 }
 
 void xo_files_after_copy_many(const struct xo_disk_many *r) {
-    heading("ECRIRE SUR LE DISQUE DUR");
+    heading(done_title());
     xo_console_color(r->code ? XO_AMBER : r->stopped ? XO_WHITE : XO_GREEN);
     if (r->code) {
         xo_console_puts(copy_said(r->code));
@@ -1034,13 +1163,14 @@ void xo_files_after_copy_many(const struct xo_disk_many *r) {
 }
 
 void xo_files_after_copy(u32 code, u32 written, u32 stopped) {
-    heading("ECRIRE SUR LE DISQUE DUR");
+    heading(done_title());
     xo_console_color(code ? XO_AMBER : stopped ? XO_WHITE : XO_GREEN);
     marks_clear();
     if (code) {
         xo_console_puts(copy_said(code));
     } else {
-        xo_console_puts(stopped ? "COPIE ARRETEE : RIEN N'EST RESTE SUR LE DISQUE DUR." : "COPIE FAITE.");
+        xo_console_puts(!stopped ? "COPIE FAITE." : target_key ? "COPIE ARRETEE : RIEN N'EST RESTE SUR LA CLE USB."
+                                                        : "COPIE ARRETEE : RIEN N'EST RESTE SUR LE DISQUE DUR.");
     }
     if (code) {
         xo_console_puts(" (CODE ");
@@ -1132,7 +1262,9 @@ static const char *change_problem(u32 code) {
            : code == XO_FATXW_OUTSIDE ? "HORS DU DOSSIER XENONOS : RIEN N'A ETE FAIT"
            : code == XO_FATXW_BAD_NAME ? "CE NOM NE S'ECRIT PAS : RIEN N'A ETE FAIT"
            : code == XO_FATXW_BAD_CHAIN ? "FICHIER OU DOSSIER INCOHERENT : RIEN N'A ETE FAIT"
-           : code == XO_FATXW_TOO_MANY ? "TROP DE FICHIERS, DE DOSSIERS OU DE NIVEAUX : RIEN N'A ETE FAIT" : 0;
+           : code == XO_FATXW_TOO_MANY ? "TROP DE FICHIERS, DE DOSSIERS OU DE NIVEAUX : RIEN N'A ETE FAIT"
+           : code == XO_FATXW_PROTECTED ? "PROTEGE (NOYAU, BADUPDATEPAYLOAD, CONTENT, .SAV) : RIEN N'A ETE FAIT"
+           : 0;
 }
 
 /* ---- Renaming (M109) */
@@ -1179,7 +1311,8 @@ static u32 taken_here(const char *name) {
 }
 
 static void draw_new_folder(void) {
-    heading("ECRIRE SUR LE DISQUE DUR ?");
+    target_key = on_key();
+    heading(ask_title());
     xo_console_puts("XENONOS VA CREER UN DOSSIER VIDE :\n\nNOM : ");
     xo_console_puts(pick.typed);
     xo_console_puts("\nDANS : ");
@@ -1188,7 +1321,7 @@ static void draw_new_folder(void) {
     xo_console_color(XO_GREY);
     xo_console_puts("UNE GRAPPE LIBRE, SA PLACE DANS LA TABLE, PUIS UNE FICHE\n");
     xo_console_puts("DANS LE DOSSIER, CHAQUE SECTEUR RELU. RIEN D'AUTRE NE CHANGE :\n");
-    xo_console_puts("NI CONTENT, NI TES PROFILS, NI TES SAUVEGARDES.\n\n");
+    xo_console_puts(spared());
     xo_console_color(XO_AMBER);
     xo_console_puts("APRES : ATTENDS 30 SECONDES AVANT D'ETEINDRE.\n");
     footer("A : CREER     B : ANNULER");
@@ -1206,7 +1339,8 @@ static void draw_name_bad(u32 problem) {
         "LE NOM N'A PAS CHANGE : RIEN A ECRIRE.", "CE NOM EST DEJA PRIS DANS CE DOSSIER."};
     heading(pick.making ? "NOUVEAU DOSSIER" : "RENOMMER");
     xo_console_color(XO_AMBER);
-    xo_console_puts(said[problem < 7u ? problem : 3u]);
+    xo_console_puts(on_key() && problem == 3u ? "CE NOM A UN SIGNE QUE XENONOS N'ECRIT PAS SUR LA CLE."   /* V1.31.0. */
+                    : said[problem < 7u ? problem : 3u]);
     xo_console_color(XO_WHITE);
     xo_console_puts("\n\nNOM TAPE : ");
     xo_console_puts(pick.typed);
@@ -1217,13 +1351,14 @@ static void draw_name_bad(u32 problem) {
 }
 
 static u32 standard_folder(const struct xo_fat_entry *entry) {
-    return entry->directory && files.depth == 1u
+    return entry->directory && files.depth == 1u && !on_key()
            && (same_name("IMAGES", entry->name) || same_name("MUSIQUE", entry->name) || same_name("VIDEOS", entry->name)
                || same_name("TEXTES", entry->name));
 }
 
 static void draw_rename(const struct xo_fat_entry *entry) {
-    heading("ECRIRE SUR LE DISQUE DUR ?");
+    target_key = on_key();
+    heading(ask_title());
     xo_console_puts(entry->directory ? "XENONOS VA RENOMMER CE DOSSIER :\n\nNOM : " : "XENONOS VA RENOMMER CE FICHIER :\n\nNOM : ");
     xo_console_puts(entry->name);
     xo_console_puts("\nNOUVEAU NOM : ");
@@ -1237,10 +1372,11 @@ static void draw_rename(const struct xo_fat_entry *entry) {
         xo_console_puts("X DANS XENONOS EN RECREERA UN VIDE A SON ANCIEN NOM.\n\n");
     }
     xo_console_color(XO_GREY);
-    xo_console_puts("SEUL SON NOM CHANGE, DANS SA FICHE : UN SECTEUR, RELU.\n");
+    xo_console_puts(target_key ? "SA NOUVELLE FICHE ECRITE, PUIS L'ANCIENNE MARQUEE EFFACEE.\n"
+                               : "SEUL SON NOM CHANGE, DANS SA FICHE : UN SECTEUR, RELU.\n");
     xo_console_puts(entry->directory ? "CE QU'IL CONTIENT NE BOUGE PAS. RIEN D'AUTRE NE CHANGE :\n"
                                      : "SON CONTENU NE BOUGE PAS. RIEN D'AUTRE NE CHANGE :\n");
-    xo_console_puts("NI CONTENT, NI TES PROFILS, NI TES SAUVEGARDES.\n\n");
+    xo_console_puts(spared());
     xo_console_color(XO_AMBER);
     xo_console_puts("APRES : ATTENDS 30 SECONDES AVANT D'ETEINDRE.\n");
     footer("A : RENOMMER     B : ANNULER");
@@ -1250,7 +1386,8 @@ void xo_files_named(u32 done) {
     u32 n = done ? xo_keyboard_text((u8 *)pick.typed, XO_KEYBOARD_MAX) : 0;
     xo_keyboard_close();                            /* The keyboard forgets it, whatever happened. */
     pick.typed[n] = 0;
-    if (!done || files.viewing != NAMING || (!pick.making && files.cursor >= files.count) || !pick.path[0]) {
+    if (!done || files.viewing != NAMING || (!pick.making && files.cursor >= files.count)
+        || (!pick.path[0] && !(pick.making && on_key()))) {      /* V1.31.0: the key's root is "". */
         back_to_list();
         return;
     }
@@ -1263,7 +1400,7 @@ void xo_files_named(u32 done) {
             return;
         }
         u32 m = append(pick.to, 0, pick.path);
-        m = append(pick.to, m, "/");
+        if (m) m = append(pick.to, m, "/");         /* V1.31.0: at the key's root, the name alone. */
         append(pick.to, m, pick.typed);
         files.viewing = NEW_FOLDER;
         draw_new_folder();
@@ -1293,7 +1430,7 @@ u32 xo_files_erase_total(void) {
 
 void xo_files_after_delete_all(u32 code, u32 written, u32 deleted) {
     u32 total = pick.in_files + pick.in_folders + 1u;
-    heading("ECRIRE SUR LE DISQUE DUR");
+    heading(done_title());
     xo_console_color(code == XO_FATXW_STOPPED ? XO_WHITE : code ? XO_AMBER : XO_GREEN);
     if (code == XO_FATXW_STOPPED) {
         xo_console_puts("EFFACEMENT ARRETE PAR B : ");
@@ -1326,7 +1463,7 @@ void xo_files_after_delete_all(u32 code, u32 written, u32 deleted) {
 }
 
 void xo_files_after_delete(u32 code, u32 written) {
-    after_write("EFFACE DU DISQUE DUR.", code, written, change_problem(code));
+    after_write(target_key ? "EFFACE DE LA CLE USB." : "EFFACE DU DISQUE DUR.", code, written, change_problem(code));
 }
 
 void xo_files_after_move(u32 code, u32 written) {
@@ -1387,7 +1524,9 @@ static u32 folder_empty(const struct xo_fat_entry *entry) {
  * folder the file is in. */
 static void open_folders(u32 for_copy) {
     pick.for_copy = for_copy;
-    pick.count = xo_disk_home_folders(pick.folder, XO_DISK_FOLDERS_MOST);
+    u32 key = for_copy ? xo_disk_source() == XO_DISK_HARD : on_key();     /* V1.31.0: the key's root and folders. */
+    pick.count = key ? xo_disk_key_folders(pick.folder, XO_DISK_FOLDERS_MOST)
+                     : xo_disk_home_folders(pick.folder, XO_DISK_FOLDERS_MOST);
     pick.home = pick.count ? pick.folder[0].cluster : 0;
     pick.row = 0;
     if (!for_copy) {
@@ -1426,18 +1565,19 @@ static u32 actions_input(u32 keys) {
     } else if ((keys & XO_KEY_OK) && act == DO_RENAME) {
         pick.making = 0;
         u32 n = here(pick.path);
-        n = append(pick.path, n, "/");
+        if (n) n = append(pick.path, n, "/");
         append(pick.path, n, entry->name);
         return ask_name(entry->name);
     } else if ((keys & XO_KEY_OK) && act == DO_ERASE && entry->directory && !folder_empty(entry)) {
         u32 n = here(pick.path);                    /* M110: it and everything in it, counted first. */
-        n = append(pick.path, n, "/");
+        if (n) n = append(pick.path, n, "/");
         append(pick.path, n, entry->name);
         u32 code = xo_disk_survey(pick.path, &pick.in_files, &pick.in_folders, &pick.in_kilobytes);
         if (code) {
             const char *problem = change_problem(code);
             pick.path[0] = 0;
-            heading("ECRIRE SUR LE DISQUE DUR");
+            target_key = on_key();
+            heading(done_title());
             xo_console_color(XO_AMBER);
             xo_console_puts(problem ? problem : write_problem(code));
             xo_console_puts(" (CODE ");
@@ -1451,7 +1591,7 @@ static u32 actions_input(u32 keys) {
         }
     } else if ((keys & XO_KEY_OK) && act == DO_ERASE) {
         u32 n = here(pick.path);
-        n = append(pick.path, n, "/");
+        if (n) n = append(pick.path, n, "/");
         append(pick.path, n, entry->name);
         files.viewing = ERASE;
         draw_erase(entry);
@@ -1485,13 +1625,14 @@ static u32 folders_input(u32 keys) {
         draw_copy_any();
     } else if (keys & XO_KEY_OK) {
         const struct xo_fat_entry *entry = &files.page[files.cursor];
-        u32 n = append(pick.to, 0, "XENONOS");
+        u32 n = on_key() ? 0u : append(pick.to, 0, "XENONOS");    /* V1.31.0: the key from its root. */
+        pick.to[n] = 0;
         if (!is_home(pick.row)) {
-            n = append(pick.to, n, "/");
+            if (n) n = append(pick.to, n, "/");
             append(pick.to, n, pick.folder[pick.row].name);
         }
         n = here(pick.path);
-        n = append(pick.path, n, "/");
+        if (n) n = append(pick.path, n, "/");
         append(pick.path, n, entry->name);
         files.viewing = MOVE;
         draw_move(entry);
@@ -1506,6 +1647,7 @@ const struct xo_fat_entry *xo_files_selected(void) {
 }
 
 u32 xo_files_directory(void) { return files.cluster[files.depth]; }
+u32 xo_files_direct(void) { return files.direct; }
 
 void xo_files_resume(const char *name, u32 failed, u32 code) {
     static const char *const problems[] = {
@@ -1563,7 +1705,9 @@ void xo_files_after_picture(u32 problem) {
         "SON NON PRIS EN CHARGE.\nSEULS LES WAV NON COMPRESSES (PCM) SONT LUS.",
         "FICHIER TROP GROS (32 MO AU PLUS)",
         "PAS ASSEZ DE MEMOIRE LIBRE POUR CETTE IMAGE :\nDES PROGRAMMES EN TIENNENT : FERME-LES, PUIS REESSAIE.",
-        "CE SON SE LIT AVEC LECTEUR.XOA,\nA COPIER A LA RACINE DE LA CLE USB."
+        "CE SON SE LIT AVEC PULSAR.XOA,\nA COPIER DANS LE DOSSIER APP DE LA CLE USB.",
+        "CETTE VIDEO SE LIT AVEC CINEMA.XOA,\nA COPIER DANS LE DOSSIER APP DE LA CLE USB.",
+        "UN AUTRE LECTEUR ATTEND DERRIERE LE MENU :\nARRETEZ-LE D'ABORD (BOUTON GUIDE)."
     };
     if (!problem || problem >= sizeof(problems) / sizeof(problems[0])) {
         files.viewing = LIST;                   /* Shown, or stopped with B. */
@@ -1627,6 +1771,7 @@ static void open(u32 disc) {
 void xo_files_open(void) { open(XO_DISK_KEY); }
 void xo_files_open_disc(void) { open(XO_DISK_DISC); }
 void xo_files_open_hard(void) { open(XO_DISK_HARD); }
+void xo_files_open_nas(void) { open(XO_DISK_NAS); }
 
 static u32 same_any_case(const char *a, const char *b) {
     for (u32 i = 0; i < XO_FAT_NAME_BYTES; ++i) {
@@ -1638,31 +1783,83 @@ static u32 same_any_case(const char *a, const char *b) {
     return 1;
 }
 
+static u32 enter_named(const char *name);
+
 /* M124: the browser on the key, at the program `name` of its root, its
  * question already asked (A launches it, B goes back to the list), as when
- * it is chosen there. 1 when found; else 0 and the root's list. */
+ * it is chosen there. 1 when found; else 0 and the root's list. V1.22.0:
+ * in the folder APP first (the user's), then at the root. */
 u32 xo_files_open_program(const char *name) {
-    open(XO_DISK_KEY);
-    for (u32 pages = 0; name && pages < 64u; ++pages) {
-        for (u32 i = 0; i < files.count; ++i) {
-            const struct xo_fat_entry *entry = &files.page[i];
-            if (!entry->directory && xo_app_is_program(entry->name) && same_any_case(entry->name, name)) {
-                files.cursor = i;
-                files.viewing = CONFIRM;
-                files.direct = 1;                   /* M125: B goes back to the section. */
-                draw_confirm(entry);
-                return 1;
+    for (u32 where = 0; name && where < 2u; ++where) {
+        open_quietly(XO_DISK_KEY);
+        if (where == 0 && (files.problem || !enter_named(XO_APP_FOLDER))) continue;
+        for (u32 pages = 0; pages < 64u; ++pages) {
+            for (u32 i = 0; i < files.count; ++i) {
+                const struct xo_fat_entry *entry = &files.page[i];
+                if (!entry->directory && xo_app_is_program(entry->name) && same_any_case(entry->name, name)) {
+                    files.cursor = i;
+                    files.viewing = CONFIRM;
+                    files.direct = 1;               /* M125: B goes back to the section. */
+                    draw_confirm(entry);
+                    return 1;
+                }
             }
+            if (!files.more) break;
+            files.top += PAGE;
+            files.cursor = 0;
+            load();
         }
-        if (!files.more) break;
-        files.top += PAGE;
-        files.cursor = 0;
-        load();
     }
+    open_quietly(XO_DISK_KEY);
     if (files.top) {
         files.top = files.cursor = 0;
         load();
     }
+    draw_list();
+    return 0;
+}
+
+/* V1.26.0 (the user's "il faudra un nouvel onglet Jeux"): the browser on the key, in the folder `folder`
+ * of its folder Games, at the program `name`, its question already asked, as xo_files_open_program. 1
+ * when found; else 0 and the root's list. */
+/* V1.33.0: a game's folder may be "HomeBrew/<its folder>": each piece entered in turn. */
+static u32 enter_path(const char *path) {
+    char piece[XO_FAT_NAME_BYTES];
+    u32 i = 0;
+    while (path[i]) {
+        u32 n = 0;
+        while (path[i] && path[i] != '/') {
+            if (n + 1u >= sizeof(piece)) return 0;
+            piece[n++] = path[i++];
+        }
+        piece[n] = 0;
+        if (path[i] == '/') ++i;
+        if (!n || !enter_named(piece)) return 0;
+    }
+    return 1;
+}
+
+u32 xo_files_open_game(const char *folder, const char *name) {
+    open_quietly(XO_DISK_KEY);
+    if (folder && name && !files.problem && enter_named(XO_GAMES_FOLDER) && enter_path(folder)) {
+        for (u32 pages = 0; pages < 64u; ++pages) {
+            for (u32 i = 0; i < files.count; ++i) {
+                const struct xo_fat_entry *entry = &files.page[i];
+                if (!entry->directory && xo_app_is_program(entry->name) && same_any_case(entry->name, name)) {
+                    files.cursor = i;
+                    files.viewing = CONFIRM;
+                    files.direct = 1;               /* B goes back to the section. */
+                    draw_confirm(entry);
+                    return 1;
+                }
+            }
+            if (!files.more) break;
+            files.top += PAGE;
+            files.cursor = 0;
+            load();
+        }
+    }
+    open_quietly(XO_DISK_KEY);
     draw_list();
     return 0;
 }
@@ -1693,11 +1890,17 @@ static u32 enter_named(const char *name) {
     return 0;
 }
 
-static void draw_missing(const char *name) {
+static void draw_missing(const char *name, const char *on_key) {
     heading("DOSSIER INTROUVABLE");
     xo_console_puts("LE DOSSIER XENONOS/");
     xo_console_puts(name);
-    xo_console_puts(" N'EXISTE PAS ENCORE SUR LE DISQUE DUR.\n\n");
+    xo_console_puts(" N'EXISTE PAS ENCORE SUR LE DISQUE DUR.\n");
+    if (on_key) {                                   /* V1.28.0: nor on the key. */
+        xo_console_puts("NI SUR LA CLE USB : ");
+        xo_console_puts(on_key);
+        xo_console_putc('\n');
+    }
+    xo_console_putc('\n');
     xo_console_color(XO_GREY);
     xo_console_puts("POUR LE CREER : FICHIERS, DISQUE DUR, Y A LA RACINE (LE\n");
     xo_console_puts("DOSSIER XENONOS), PUIS X DANS XENONOS (SES QUATRE DOSSIERS).\n");
@@ -1709,6 +1912,11 @@ static void draw_missing(const char *name) {
     put_words(line, sizeof(line), n, " n'existe pas encore sur le disque dur.");
     xo_view_begin(XO_VIEW_DIALOG, XO_ICON_FOLDER, "Dossier introuvable");
     xo_view_line(line, XO_TONE_NORMAL);
+    if (on_key) {
+        n = put_words(line, sizeof(line), 0, "Ni sur la cl\xe9 USB : ");
+        put_words(line, sizeof(line), n, on_key);
+        xo_view_line(line, XO_TONE_NORMAL);
+    }
     xo_view_line("Pour le cr\xe9" "er : Fichiers, Disque dur, Y \xe0 la racine (le dossier XENONOS), "
                  "puis X dans XENONOS (ses quatre dossiers).", XO_TONE_DIM);
     xo_view_key(XO_BUTTON_B, "Retour");
@@ -1731,7 +1939,47 @@ u32 xo_files_open_hard_folder(const char *name) {
         return 0;
     }
     files.viewing = MISSING;
-    draw_missing(name);
+    draw_missing(name, 0);
+    return 0;
+}
+
+/* ---- V1.28.0 (the user's "en dessous de Images, Musique et Vidéos il faudrait noter Disque dur, ou alors que
+ * ça scanne le hdd et les usb, puis le dossier correspondant") ----
+ * Each kind on the hard disk (XENONOS\IMAGES, MUSIQUE, VIDEOS, as since M90) and on the key (its own names:
+ * the first of these found at its root, any case). Read only. */
+static const char *const hard_media[3] = {"IMAGES", "MUSIQUE", "VIDEOS"};
+static const char *const key_media[3][3] = {{"Pictures", "Images", "Photos"}, {"Audio", "Music", "Musique"},
+                                            {"Video", "Videos", "Films"}};
+static const char *const key_media_text[3] = {"PICTURES, IMAGES OU PHOTOS", "AUDIO, MUSIC OU MUSIQUE", "VIDEO, VIDEOS OU FILMS"};
+
+u32 xo_files_media_places(u32 kind) {
+    u32 places = 0;
+    if (kind >= 3u) return 0;
+    open_quietly(XO_DISK_HARD);
+    if (!files.problem && enter_named("XENONOS") && enter_named(hard_media[kind])) places |= 1u;
+    open_quietly(XO_DISK_KEY);
+    for (u32 i = 0; i < 3u && !files.problem && !(places & 2u); ++i)
+        if (enter_named(key_media[kind][i])) places |= 2u;
+    return places;
+}
+
+u32 xo_files_open_media(u32 kind, u32 place) {
+    if (kind >= 3u) kind = 0;
+    if (place != 2u) {
+        u32 shown = xo_files_open_hard_folder(hard_media[kind]);
+        if (!shown && files.viewing == MISSING) draw_missing(hard_media[kind], key_media_text[kind]);
+        return shown;
+    }
+    open_quietly(XO_DISK_KEY);
+    for (u32 i = 0; i < 3u && !files.problem; ++i)
+        if (enter_named(key_media[kind][i])) {
+            files.floor = files.depth;              /* B there leaves the browser, as from the hard disk's. */
+            draw_list();
+            return 1;
+        }
+    files.depth = files.top = files.cursor = 0;
+    if (!files.problem) load();
+    draw_list();
     return 0;
 }
 
@@ -1750,7 +1998,8 @@ u32 xo_files_input(u32 keys) {
     if (files.viewing == MOVE && (keys & XO_KEY_OK)) return 11;     /* The caller moves (M97). */
     if (files.viewing == RENAME && (keys & XO_KEY_OK)) return 14;   /* The caller renames (M109). */
     if (files.viewing == ERASE_ALL && (keys & XO_KEY_OK)) return 15; /* The caller deletes it all (M110). */
-    if (files.viewing == NAME_BAD && (keys & XO_KEY_OK) && (pick.making || files.cursor < files.count) && pick.path[0])
+    if (files.viewing == NAME_BAD && (keys & XO_KEY_OK) && (pick.making || files.cursor < files.count)
+        && (pick.path[0] || (pick.making && on_key())))
         return ask_name(pick.typed);                                /* Corrected (M109). */
     if (files.viewing == ACTIONS) return actions_input(keys);
     if (files.viewing == DEST) return folders_input(keys);
@@ -1809,6 +2058,9 @@ u32 xo_files_input(u32 keys) {
         } else if (!entry->directory && xo_files_playable(entry->name)) {
             files.viewing = TRACK;              /* V1.15.0: LECTEUR.XOA plays it (V1.17.0: a WAV too). */
             return 18;
+        } else if (!entry->directory && xo_files_watchable(entry->name)) {
+            files.viewing = TRACK;              /* V1.19.0: VIDEO.XOA plays it. */
+            return 19;
         } else if (!entry->directory && xo_app_is_program(entry->name)) {
             files.viewing = CONFIRM;
             draw_confirm(entry);
@@ -1840,8 +2092,8 @@ u32 xo_files_input(u32 keys) {
             load();
         }
         draw_list();
-    } else if ((keys & XO_KEY_MARK_ALL) && (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC)
-               && files.count) {
+    } else if ((keys & XO_KEY_MARK_ALL) && (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC
+               || (xo_disk_source() == XO_DISK_HARD && xo_disk_key_ready())) && files.count) {
         if (marks.count) marks_clear();             /* V1.8.0: all, or none. */
         else mark_all();
         draw_list();
@@ -1856,7 +2108,7 @@ u32 xo_files_input(u32 keys) {
     } else if ((keys & XO_KEY_NEW) && creatable()) {
         pick.making = 1;                            /* V1.8.0: its name first. */
         here(pick.path);
-        here(pick.where);
+        where_shown(pick.where);
         return ask_name("");
     } else if ((keys & XO_KEY_MAKE) && marks.count) {
         pick.chosen_set = 0;                        /* V1.8.0: the files marked, each by its kind. */

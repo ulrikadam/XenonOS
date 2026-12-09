@@ -270,25 +270,6 @@ class WordsTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
-    def test_nothing_switches_the_new_way_on_before_it_was_measured_exact(self):
-        """kernel/main.c is not built for the PC: its form only."""
-        main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
-        trial = main[main.index("static void copies_trial(void) {"):]
-        trial = trial[:trial.index("static void copies_line(")]
-        self.assertLess(trial.index("xo_wide_check("), trial.index("xo_wide_better("))
-        self.assertRegex(trial, r"copies\.good = copies\.wrong \? 0 :")
-        self.assertIn("xo_spread_limit(4);", trial)                 # Every thread again afterwards.
-        # Words found wrong are not forgotten by a trial that could not run.
-        self.assertEqual(trial.count("copies.wrong = 0;"), 1)
-        self.assertLess(trial.index("if (!piece) {"), trial.index("copies.wrong = 0;"))
-        self.assertLess(trial.index("copies.wrong = 0;"), trial.index("copies.wrong = xo_wide_check("))
-        self.assertEqual(trial.count("xo_heap_take("), trial.count("xo_heap_give("))
-        for call in re.findall(r"xo_spread_wide\(([^)]*)\)", main):
-            self.assertIn(call, ("wide, wide", "copies.good & 1u, copies.good >> 1", "0, 0", "exact, exact",
-                                 # V1.9.0: the vector unit's way, only once measured exact and faster (test_v190.py).
-                                 "copies.vector & 1u ? XO_WIDE_VECTOR : XO_WIDE_64, "
-                                 "copies.vector & 2u ? XO_WIDE_VECTOR : XO_WIDE_64"))
-
     def test_the_new_way_comes_on_at_power_on_only_once_checked(self):
         main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
         start = main[main.index("static void copies_start(void) {"):]
@@ -305,15 +286,6 @@ class PageTests(unittest.TestCase):
         order = [boot.index(text) for text in ("vectors_install();", "xo_menu_start(&info);", "reserve_boot();",
                                                "zones_boot();", "copies_start();", "for (;;) {")]
         self.assertEqual(order, sorted(order))
-
-    def test_the_page_s_lines_fit_the_screen(self):
-        """64 columns on the user's screen: M61 cut one of its lines."""
-        main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
-        page = main[main.index("static void copies_line("):main.index("static void sleep_test(void) {\n    sleep_toggle")]
-        texts = re.findall(r'"((?:[^"\\]|\\.)*)"', page)
-        self.assertGreater(len(texts), 20)
-        for text in texts:
-            for line in text.split("\\n"): self.assertLessEqual(len(line), 62, line)
 
 
 if __name__ == "__main__":

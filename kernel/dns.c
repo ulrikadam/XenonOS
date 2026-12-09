@@ -3,7 +3,7 @@
 /* The only names the kernel may ask for (M103, the user's choice of
  * 2026-12-04): the CD titles' service of step M105. Nothing else is ever
  * asked, whoever wants it. */
-static const char *const allowed[] = {"gnudb.gnudb.org"};
+static const char *const allowed[] = {"gnudb.gnudb.org", "pool.ntp.org"};      /* V1.29.0: the time. */
 #define NAME_ROOM 256u                      /* A name read back, with its dots: 255 at most. */
 #define RECORDS_READ 32u
 #define ALIASES_MOST 8u
@@ -25,12 +25,34 @@ u32 xo_dns_allowed(const char *name) {
     return 0;
 }
 
-u32 xo_dns_query(u8 *out, u32 capacity, u32 id, const char *name) {
-    if (!out || !xo_dns_allowed(name)) return 0;
+u32 xo_dns_name_valid(const char *name) {
+    if (!name) return 0;
+    u32 length = 0, label = 0, labels = 0, digits_only = 1;
+    for (;; ++length) {
+        char c = name[length];
+        if (length > 253u) return 0;
+        if (c == '.' || !c) {
+            if (!label || label > 63u || name[length - 1u] == '-') return 0;
+            ++labels;
+            if (!c) break;
+            label = 0;
+            digits_only = 1;
+            continue;
+        }
+        u32 letter = c >= 'a' && c <= 'z', digit = c >= '0' && c <= '9';
+        if (!letter && !digit && c != '-') return 0;
+        if (c == '-' && !label) return 0;
+        if (!digit) digits_only = 0;
+        ++label;
+    }
+    return labels >= 2u && !digits_only;
+}
+
+static u32 question(u8 *out, u32 capacity, u32 id, const char *name, u32 most) {
     u32 length = 0;
-    while (name[length]) ++length;          /* Short: it is one of the list. */
+    while (name[length] && length < 254u) ++length;
     u32 total = 12u + length + 2u + 4u;
-    if (capacity < total || total > XO_DNS_QUERY_MAX) return 0;
+    if (capacity < total || total > most) return 0;
     for (u32 i = 0; i < 12u; ++i) out[i] = 0;
     out[0] = (u8)(id >> 8);
     out[1] = (u8)id;
@@ -51,6 +73,16 @@ u32 xo_dns_query(u8 *out, u32 capacity, u32 id, const char *name) {
     out[at++] = 0;
     out[at++] = 1;                          /* Class IN. */
     return at;
+}
+
+u32 xo_dns_query(u8 *out, u32 capacity, u32 id, const char *name) {
+    if (!out || !xo_dns_allowed(name)) return 0;
+    return question(out, capacity, id, name, XO_DNS_QUERY_MAX);
+}
+
+u32 xo_dns_query_name(u8 *out, u32 capacity, u32 id, const char *name) {
+    if (!out || !xo_dns_name_valid(name)) return 0;
+    return question(out, capacity, id, name, XO_DNS_NAME_QUERY_MAX);
 }
 
 /* The name at `at`, its pointers followed (16 at most), in lower case with

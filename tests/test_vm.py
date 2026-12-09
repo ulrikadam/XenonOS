@@ -191,7 +191,9 @@ class CarriedTextTests(unittest.TestCase):
     # ---- a program without rights
     def test_a_program_starts_in_problem_state_with_translation_and_empty_registers(self):
         call = part("xo_user_call")
-        self.assertRegex(call, r"mfmsr 5\n\s*std 5, 8\(9\)\n\s*ori 5, 5, 0x4030\s*\n\s*lis 6, 0x0200\n\s*andc 5, 5, 6\n\s*mtsrr1 5\n\s*mtsrr0 3")
+        self.assertRegex(call, r"mfmsr 5\n\s*std 5, 8\(9\)\n\s*ori 5, 5, 0x4030\s*\n\s*lis 6, 0x0200\n\s*andc 5, 5, 6\n"
+                               r"\s*cmplwi 10, 0\n\s*beq 1f\n")          # V1.20.0: the vector unit, when asked for.
+        self.assertRegex(call, r"\n1:\n\s*mtsrr1 5\n\s*mtsrr0 3")
         for register in list(range(2, 32)):
             self.assertRegex(call, r"\n\s*li %d, 0\n" % register)
         self.assertLess(call.index("li 31, 0"), call.index("rfid"))

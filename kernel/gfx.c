@@ -14,6 +14,7 @@ static struct {
     u32 tiles_per_row;
     u32 dirty_first, dirty_last;        /* Tile rows; first > last = nothing. */
     unsigned short place[1024];         /* (y & 31) * 32 + (x & 31) -> word in tile. */
+    u32 fours;                          /* V1.23.1: four points from a multiple of four are four words in a row. */
 } g;
 
 static u32 word(u32 rgb) {
@@ -53,6 +54,11 @@ u32 xo_gfx_begin(const struct xo_video_config *c, volatile u32 *pixels, u32 capa
     for (u32 y = 0; y < 32u; ++y)
         for (u32 x = 0; x < 32u; ++x)
             g.place[y * 32u + x] = (unsigned short)(xo_video_offset(x, y, c->pitch) & 1023u);
+    /* V1.23.1 (xo_gfx_blit): checked on the table itself, never taken for granted. */
+    g.fours = 1;
+    for (u32 i = 0; i < 1024u; i += 4u)
+        for (u32 k = 1; k < 4u; ++k)
+            if (g.place[i + k] != g.place[i] + k) g.fours = 0;
     g.dirty_first = 1;
     g.dirty_last = 0;
     g.active = 1;
@@ -93,16 +99,36 @@ void xo_gfx_clear(u32 rgb) {
     g.dirty_last = (g.video.height - 1u) / 32u;
 }
 
+/* V1.23.1 (the user's "les vidéos doivent être très fluides": a film's picture took some 10 ms here, a
+ * point at a time): inside a tile, four points starting at a multiple of four are four words in a row
+ * (g.fours, checked on the table when it is made), so a row goes four points at a time, each word written
+ * with its bytes turned round in one instruction (word() is that, less the unused byte). The points before
+ * and after such groups, and a table that would not hold, go one at a time as before. */
 void xo_gfx_blit(u32 x, u32 y, u32 width, u32 height, const u32 *rgb) {
     u32 source_width = width;
     if (!rgb || !clip(x, y, &width, &height)) return;
     for (u32 row = 0; row < height; ++row) {
-        u32 py = y + row;
+        u32 py = y + row, column = 0;
         volatile u32 *line = g.pixels + (py / 32u) * g.tiles_per_row * 1024u;
+        const unsigned short *place = g.place + (py & 31u) * 32u;
         const u32 *source = rgb + row * source_width;
-        for (u32 column = 0; column < width; ++column) {
+        if (g.fours) {
+            for (; column < width && ((x + column) & 3u); ++column) {
+                u32 px = x + column;
+                line[(px / 32u) * 1024u + place[px & 31u]] = word(source[column]);
+            }
+            for (; column + 4u <= width; column += 4u) {
+                u32 px = x + column;
+                volatile u32 *out = line + (px / 32u) * 1024u + place[px & 31u];
+                out[0] = __builtin_bswap32(source[column] & 0xffffffu);
+                out[1] = __builtin_bswap32(source[column + 1u] & 0xffffffu);
+                out[2] = __builtin_bswap32(source[column + 2u] & 0xffffffu);
+                out[3] = __builtin_bswap32(source[column + 3u] & 0xffffffu);
+            }
+        }
+        for (; column < width; ++column) {
             u32 px = x + column;
-            line[(px / 32u) * 1024u + g.place[(py & 31u) * 32u + (px & 31u)]] = word(source[column]);
+            line[(px / 32u) * 1024u + place[px & 31u]] = word(source[column]);
         }
     }
     touch(y, height);

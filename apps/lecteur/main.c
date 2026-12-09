@@ -1294,7 +1294,7 @@ static void ecran_fixe(const char *name) {
     dessin_fond(FOND_HAUT, FOND_BAS, LUEUR, cx + cover / 2, cy + cover / 2, px(560));
     dessin_picto(picto_set(PICTOS_PETITS), PICTO_NOTE, cx, px(30), VERT, 255);
     char head[48];
-    u32 n = put(head, sizeof(head), 0, "Lecteur");
+    u32 n = put(head, sizeof(head), 0, "Pulsar");       /* V1.22.0: the user's name for it. */
     if (places) {                               /* V1.17.0: "3 / 12", its place in the folder. */
         n = put(head, sizeof(head), n, DOT);
         n = put_number(head, sizeof(head), n, place);
@@ -1441,7 +1441,7 @@ static void ecran_message(const char *title, const char *line, const char *other
     int w = px(820), h = px(250), x = ((int)toile.width - w) / 2, y = px(190);
     dessin_fond(FOND_HAUT, FOND_BAS, LUEUR, (int)toile.width / 2, px(300), px(520));
     dessin_picto(picto_set(PICTOS_PETITS), PICTO_NOTE, px(MARGE), px(30), VERT, 255);
-    dessin_texte(petit, px(MARGE) + px(30), px(30), "Lecteur", TERNE, 255);
+    dessin_texte(petit, px(MARGE) + px(30), px(30), "Pulsar", TERNE, 255);
     dessin_arrondi(x, y, w, h, px(20), 0x1a2242u, 235);
     dessin_texte_coupe(texte, x + px(36), y + px(36), title, (u32)(w - px(72)), BLANC, 255);
     dessin_texte_coupe(petit, x + px(36), y + px(36) + (int)texte->height + px(22), line, (u32)(w - px(72)), AMBRE, 255);
@@ -1467,8 +1467,19 @@ static u32 pressed_now(u32 *held) {
         if (pad.lt > 170u || (pad.lt > 64u && (*held & PAD_LT))) now |= PAD_LT;
         if (pad.rt > 170u || (pad.rt > 64u && (*held & PAD_RT))) now |= PAD_RT;
     }
+    /* V1.22.0 (the user's "la souris fonctionne très bien dans l'OS mais pas dans les app"): the mouse as
+     * the pad, its left button A (pause, play), the right one B (back), the middle one the next sound,
+     * its wheel the volume. */
+    struct xo_app_mouse mouse = {0, 0, 0, 0};
+    if (kernel->mouse(&mouse)) {
+        if (mouse.buttons & 1u) now |= XO_PAD_A;
+        if (mouse.buttons & 2u) now |= XO_PAD_B;
+        if (mouse.buttons & 4u) now |= XO_PAD_RIGHT;
+    }
     u32 pressed = now & ~*held;
     *held = now;
+    if (mouse.wheel > 0) pressed |= XO_PAD_UP;
+    if (mouse.wheel < 0) pressed |= XO_PAD_DOWN;
     return pressed;
 }
 

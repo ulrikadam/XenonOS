@@ -1,5 +1,1677 @@
 # Validation — 29 et 30 novembre 2026
 
+## V1.26.1 (XNES par la puce, le démarrage) : tests PC
+
+**La demande** (8 décembre 2026, après le journal de V1.26.0) : « oui corrige
+les 2 points » : l'affichage de XNES (8,6 ms par image à l'agrandir et le
+copier par le processeur) et le démarrage (le menu à 16,6 s).
+
+**Ce qui est fait** :
+
+- `film_show` (toujours la version 15 des services) : le bit
+  `XO_FILM_SHARP` de la largeur montrée demande un agrandissement **sans
+  lissage** (les gros points d'un jeu restent nets) ; il est retiré avant
+  toute vérification, le reste est inchangé, et le journal dit « NETTE ».
+  XNES 0.3 s'en sert : l'image 256 x 240 rangée là où la puce la lit, deux
+  images en alternance, retour à l'ancienne façon après trois refus ;
+- le démarrage : sous le logo, la traduction d'adresses, le service du
+  contrôleur et l'interface par la puce suivent l'étape d'avant sans
+  attendre 8, 10 et 12 s (ces délais restent quand le menu a déjà
+  l'écran) ; une deuxième ligne au journal donne leurs temps et le tour
+  de boucle le plus long sous le logo, pour trouver une étape qui
+  retiendrait encore la console.
+
+Le petit chargeur (`8dbc7e5a`) et les programmes du noyau sont inchangés.
+XNES 0.3 est à part (`outputs/XNES-v0.3.zip`) : ses essais sur PC vérifient
+chaque point de l'image pour la puce contre la règle de
+`include/xo_app.h`.
+
+**Sur la console, le 8 décembre 2026** (journal `build/journal-v1.26.0.txt`, à
+partir de « XENONOS V1.26.1 ») :
+
+- **XNES 0.3** : « VIDEO PAR LA PUCE : IMAGE 256X240 PAS 256, MISE A
+  768X720, NETTE », puis à chaque ligne de 5 s **300 images montrées sur
+  300**, aucune ou une sautée, le dessin à **0,22 ms** par image (8,6 ms
+  avec la 0.2), le calcul de l'émulation 4,6 ms, « PUCE 1 » ;
+- **le démarrage** : le menu à **14,1 s** au lieu de 16,6 ; la nouvelle
+  ligne dit que le plus long tour de boucle sous le logo dure **7,5 s** et
+  finit à 14,1 s : c'est celui où le Wi-Fi se reconnecte (les lignes du
+  journal, gardées jusque-là, arrivent toutes dès qu'il est relié, et le
+  reste du démarrage tient en moins d'une seconde après). V1.27.0 mesure
+  cette reconnexion à part (« DEMARRAGE : WIFI RETROUVE EN MS »).
+
+## V1.32.0 (M164 : plateformes, favoris, parties gardées, émulateurs) : tests PC
+
+**La demande** (8 décembre 2026) : « fais d'abord les émulateurs avec ce que tu
+peux améliorer ; dans l'onglet Jeux ne mets pas NES et SNES mais d'abord la
+plateforme puis le modèle de console, pareil pour homebrew ; il faut pouvoir
+enregistrer l'état du jeu quand on le quitte et aussi mettre des jeux en
+favoris » ; ses émulateurs rangés dans `APP\Emulator\NES` (XNES 1.0 bêta, un
+nouveau) et `APP\Emulator\SNES` (XSNES 0.5).
+
+**Ce qui est fait** ([JEUX.md](JEUX.md)) : l'émulateur cherché aussi dans
+`APP\Emulator\<console>`, XSNES.XOA donné à la Super Nintendo ; une carte par
+plateforme puis ses consoles, une carte HomeBrew ; Y pour un favori, une carte
+Favoris ; les services de la version 16 (`game_store`, `game_fetch`, l'ordre
+`XO_ORDER_QUIT`) pour garder l'état et la mémoire de cartouche d'un jeu dans
+`Saves` à côté de sa console, A reprend la partie, X recommence ; le noyau
+écrit sur la clé les favoris et les parties gardées, rien d'autre
+(`xo_disk_key_replace`). XNES 1.1 et XSNES 0.6 (programmes à part) : image par
+la puce, état gardé et repris, mémoire de cartouche par jeu, question avant de
+quitter par les boutons, textes en français.
+
+**Tests sur PC** (la suite entière : **1 948 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1320.py` : le fichier des favoris lu et réécrit à
+l'identique, chaque ligne fausse écartée ; les noms des fichiers d'un jeu,
+toujours écrits par l'écrivain de la clé ; plateformes, HomeBrew, favoris, A
+et X sur une partie gardée ; le remplacement d'un fichier de la clé coupé à
+chaque écriture : l'ancien ou le nouveau, jamais aucun ; rien de protégé ; par
+la forme, qui peut garder les fichiers d'un jeu et quand l'état est rendu.
+Les émulateurs sur PC : l'état gardé puis repris redonne la même image après
+60 images (NES : 14 836 octets ; SNES : 395 436), un état d'un autre jeu ou
+tronqué refusé.
+
+**Sur la console, le 8 décembre 2026** (dit par l'utilisateur) : les
+plateformes, l'image par la puce, la partie gardée puis reprise marchent ; les
+favoris s'affichent sans image ni fiche ; pas de carte HomeBrew à côté de
+Nintendo ; certains jeux ne démarrent pas, d'autres restent sur un écran noir
+(voir V1.33.0). Le petit chargeur reste `8dbc7e5a`.
+
+## V1.33.0 (M165 : tuiles, HomeBrew, logos, fiches des favoris) : tests PC
+
+**La demande** (8 décembre 2026) : « une fois entré dans Nintendo je n'aime pas
+le mode liste, je préfère des tuiles », « à côté de Nintendo il n'y a pas
+HomeBrew, [son jeu] doit se trouver dedans », « certains jeux ne démarrent
+pas et d'autres démarrent mais rien à l'écran ? », « dans Favoris pas d'image
+ni de description », « logo.png doit s'afficher sur la tuile ».
+
+**Ce qui est fait** ([JEUX.md](JEUX.md)) : la page d'une plateforme en tuiles ;
+les jeux XenonOS (de `Games` et de `Games\HomeBrew`) dans la carte HomeBrew, en
+premières tuiles ; les `logo.png` de la clé sur les cartes et les tuiles, leur
+transparence gardée ; la fiche et l'image d'un favori lues dans le dossier de
+sa console.
+
+**Tests sur PC** (la suite entière : **1 967 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1330.py` : la transparence d'un PNG (canal alpha, gris et
+alpha, palette et tRNS) gardée seulement quand on la demande, les images
+d'avant inchangées ; un logo réduit, contre un modèle écrit dans le test ; un
+logo posé (ses points invisibles laissent le fond, les autres mélangés), le
+même bande par bande ; HomeBrew et ses jeux, leurs noms ; les logos des
+cartes et des tuiles ; la page en tuiles dessinée par la coquille, chaque
+tuile sa zone pour la souris, le logo entier sur sa tuile ; par la forme, un
+logo seulement lu, la transparence remise à zéro après lui, la fiche d'un
+favori lue dans sa console.
+
+**Les jeux qui ne démarrent pas** (sur PC, dans le cœur des émulateurs) : les
+causes sont dans XNES (des « mappers » qu'il ne connaissait pas, un en-tête
+faux) et dans XSNES (son processeur du son, dans `apu.c`). Le noyau n'y est
+pour rien ; à corriger dans les émulateurs, des programmes à part.
+
+**Sur la console** : rien encore. Le petit chargeur reste `8dbc7e5a` ; la
+réserve du noyau : 1 210 Ko. Le 9 décembre 2026, XNES 1.2 et XSNES 0.7 (faits
+à part, voir leurs README) sont copiés sur la clé avec ce noyau.
+
+## V1.34.0 (M166 : pages et recherche dans une liste, ce qui est branché) : tests PC
+
+**La demande** (9 décembre 2026) : « dans les listes des ROM c'est difficile de
+naviguer : ajoute les boutons RB/LB pour changer de page et une touche pour
+ouvrir le clavier et lancer une recherche (on réutilisera ça pour les
+connexions serveur/réseau) », « en haut près de CPU et RAM, des pictos si un
+clavier ou une souris est connecté, et le nombre de manettes connectées ».
+
+**Ce qui est fait** ([JEUX.md](JEUX.md), [INTERFACE.md](INTERFACE.md)) : LB et
+RB d'une page à l'autre (la dernière ramène à la première) et « page 2 sur
+26 » sous le titre ; X ouvre le clavier de l'écran, START cherche les jeux qui
+contiennent chaque mot tapé (sans majuscules ni accents), B rend toute la
+liste ; la question de texte est générale (`XO_MENU_ASK_TEXT`), pour les
+connexions plus tard ; en haut, une manette et leur nombre, une souris, un
+clavier, quand ils sont branchés (un pictogramme de souris dessiné pour
+cela).
+
+**Tests sur PC** (la suite entière : **1 980 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1340.py` : la comparaison des noms (chaque mot, n'importe
+où, sans majuscules ni accents, 63 lettres regardées) ; les pages dans les
+deux sens et leur ligne ; une recherche, ses jeux, ses pages, le jeu que
+chaque ligne est, les voisins pour les images, B qui rend toute la liste sur
+le même jeu ; rien de trouvé, rien de tapé, abandon, une nouvelle liste ;
+plus de jeux trouvés que de place ; sans place, X ne fait rien ; les touches
+décrites pour le dessin (« LB RB : Page ») ; la barre du haut dessinée avec
+chacun, dans la barre seulement ; avec le simulateur USB, deux manettes, une
+souris et un clavier, puis débranchés ; par la forme, la recherche jamais au
+journal, sa copie effacée, les écrans du clavier dits en un seul endroit.
+
+**Sur la console** : rien encore. Le petit chargeur reste `8dbc7e5a`. La
+réserve du noyau : **1 202 Ko**, à 2 Ko du seuil des essais (1 200 Ko) : la
+prochaine étape devra d'abord faire de la place dans le noyau.
+
+**Sur la console, le 9 décembre 2026** (journal, à partir de 11:10) : XNES 1.3
+à 50 images/s pour un jeu européen, toutes montrées (calcul 9,5 ms, dessin
+0,2 ms) ; XSNES 0.8 garde la vitesse du jeu mais n'en montre que 90 sur 250
+(d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
+journal : l'utilisateur dit seulement que la NES va bien.
+
+## V1.36.0 (M168 : le lecteur réseau, SMB) : tests PC
+
+**La demande** (9 décembre 2026) : « je souhaite que tu crées un module pour
+lire les lecteurs réseau, NAS, etc. », puis les choix « SMB » et « garder sur
+la clé ».
+
+**Ce qui est fait** ([LECTEUR-RESEAU.md](LECTEUR-RESEAU.md)) : un client
+SMB 2.0.2 / 2.1 en **lecture seule** (`kernel/smb.c`), connecté en NTLMv2
+dans SPNEGO, chaque message signé (HMAC-SHA256) et chaque réponse vérifiée ;
+les empreintes MD4, MD5, SHA-256, leurs HMAC et RC4 (`kernel/digest.c`) ; le
+dossier partagé vu comme un volume du navigateur et des documents des
+programmes (`kernel/nas.c`) ; un mode « maison » de la pile TCP (adresses du
+réseau local seulement, jamais un nom) ; Réglages › Réseau › Lecteur réseau
+(adresse, dossier partagé, utilisateur, mot de passe, ouvrir, oublier),
+Fichiers › Lecteur réseau et Multimédia › Lecteur réseau ; `NAS.SAV` (sans le
+mot de passe : son empreinte NTOWFv2, 16 octets ; un fichier vide est fourni).
+Le noyau grandit de 44 Ko : la réserve passe de 1 374 à **1 331 Ko**. Le
+petit chargeur reste `8dbc7e5a`.
+
+**Tests sur PC** (la suite entière : **1 909 tests, aucun échec, 7 sautés**) :
+`tests/test_v1360.py` (23 tests) fait parler les trois modules, compilés pour
+le PC, à un NAS écrit en Python d'après les normes de Microsoft, à part du
+C : il vérifie la preuve NTLMv2, la clé de session sous RC4, la signature de
+chaque demande et qu'aucune demande n'ouvre quoi que ce soit avec un droit
+d'écriture ; il répond par morceaux, avec des promesses (`STATUS_PENDING`),
+avec un avis que personne n'a demandé, en raccrochant au milieu (le module
+se reconnecte et reprend), avec une signature fausse (refusée), en se taisant
+(8 secondes puis abandon). Les empreintes sont comparées à celles de Python
+et aux exemples des RFC ; NTOWFv2 à l'exemple de MS-NLMP. Quatre fautes
+glissées exprès dans le client (signature, promesses, preuve, numéro de
+message) font toutes échouer ces essais. Le menu (ouverture depuis Réseau et
+retour, saisie rendue une seule fois, écran privé, mot de passe jamais
+montré) et le mode maison de la pile TCP sont essayés aussi.
+
+**Pas vérifié sur PC** : un vrai NAS (Synology, QNAP, Windows), le Wi-Fi de
+la console vers le NAS, la vitesse de lecture d'une musique ou d'un film.
+
+**Sur la console** : rien encore.
+
+## V1.35.0 (M167 : l'Atelier retiré, de la place dans le noyau) : tests PC
+
+**La demande** (9 décembre 2026) : « a-t-on encore besoin dans l'Atelier de
+tous les tests ? dans Son (essai du son et son sans XeLL), encore utile ? »,
+puis « Tout l'Atelier », pour faire de la place avant le Wi-Fi au démarrage.
+
+**Ce qui est fait** ([INTERFACE.md](INTERFACE.md), AGENTS.md « The Workshop
+removed ») : la carte Atelier, le sous-menu Son et l'essai du module Wi-Fi
+sont retirés du menu, avec le code de toutes leurs pages et de tous leurs
+essais (pages d'information et de matériel, essais du signal, de l'horloge,
+du contrôleur, du pont, du disque et du lecteur par interruption, préparation
+de l'écran, des disques et du son à la main, puce pour l'interface et pour la
+vidéo, page des essais du 1080, cœurs, écran d'erreur, mémoire, clé rapide à
+la main) ; le cube qui tourne (600 poses) n'est plus compilé que pour les
+essais PC. Ce que ces essais mettaient au point se fait toujours au démarrage
+ou par l'usage normal : rien n'en dépendait (vérifié par le compilateur, puis
+par la comparaison des noms partis avec la copie d'avant). Les écrans et
+actions de `include/menu.h` gardent leurs numéros. **152 Ko de moins** dans
+le noyau (961 848 octets au lieu de 1 117 860 en V1.33.0), la réserve passe
+de 1 202 à **1 374 Ko**. Le petit chargeur reste `8dbc7e5a`.
+
+**Tests sur PC** (la suite entière : **1 886 tests, aucun échec, 7 sautés**) :
+les essais qui ne visaient que des essais retirés sont sortis (huit fichiers
+gardés dans `work/essais-retires-v1350/`, et des méthodes ou classes dans une
+quinzaine d'autres) ; ceux du service du contrôleur, de la mise en route de
+l'écran, des disques et du son, de la traduction d'adresses, du menu et de
+Réglages vérifient maintenant le seul chemin du démarrage ou des réglages.
+
+**Sur la console** : rien encore.
+
+## V1.31.1 (M163 : la copie vers la clé plus rapide) : tests PC
+
+**Sur la console, V1.31.0, le 8 décembre 2026** (journal
+`build/journal-v1.26.0.txt`, à partir de « XENONOS V1.31.0 ») : démarrage sans
+faute (le menu à 16,1 s), un film 720p par la puce (124 images sur 124) ;
+« CLE USB : DEPLACEMENT FAIT, 10 SECTEURS ECRITS », « CLE USB : EFFACEMENT
+FAIT, 614 SECTEURS ECRITS » ; une copie de 82 Mo du disque dur vers la clé :
+« COPIE FAITE ... EN 371 S », 243 Ko/s écrits. Lent : pour chaque grappe de
+16 Ko, une vingtaine de commandes, dont quatre réécritures du même secteur de
+la table, et un SYNCHRONIZE CACHE après chaque écriture.
+
+**La demande** : « Oui, accélère ».
+
+**Ce qui est fait** : les grappes d'un morceau prises ensemble, chaque secteur
+de la table écrit une fois pour elles (entrée par entrée derrière la
+clôture), les séries de secteurs d'une grappe à la suivante, les écritures
+d'un morceau laissées dans le cache de la clé (`xo_usb_storage_write_cached`,
+la même commande WRITE (10) sans son SYNCHRONIZE CACHE) et vidées une seule
+fois avant la fiche (`xo_usb_storage_commit`) ; une grappe prise entre-temps
+est refusée et le morceau remis comme avant. Le journal compte ce que la clé
+reçoit.
+
+**Tests sur PC** (la suite entière : **1 934 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1310.py` : la clé simulée garde en cache ce qui est écrit en
+série et le perd à la coupure tant qu'il n'est pas vidé (le pire qu'une clé
+puisse faire) ; une grappe volée entre la recherche et l'écriture de la
+table, au milieu d'un lot à cheval sur deux secteurs ; FSInfo qui indique des
+grappes prises ; le compte des commandes (256 Ko sur des grappes de 4 Ko :
+56 écritures et 5 vidages au plus) ; **36 règles retirées, chacune
+remarquée**.
+
+**Sur la console** : rien encore. Le petit chargeur reste `8dbc7e5a`.
+
+## V1.31.0 (M163 : les commandes du disque dur sur la clé USB) : tests PC
+
+**La demande** (8 décembre 2026, « Oui, continue ») : sur la clé, les mêmes
+commandes que sur le disque dur (copier, effacer, déplacer, renommer, nouveau
+dossier), sauf toucher au noyau et à ce qui fait démarrer la console.
+
+**Ce qui est fait** ([FICHIERS.md](FICHIERS.md), « Écrire sur la clé USB ») :
+`kernel/fat_write.c`, l'écrivain FAT32 de la clé, appelé par `kernel/disk.c`
+seulement ; START (effacer, déplacer, renommer), BACK (nouveau dossier) sur
+la clé ; Y sur un fichier du disque dur le copie sur la clé quand elle est
+branchée. Jamais touchés : `xenon.elf`, `NOYAU.ELF`, `FreeMyXe.ini`,
+`BadUpdatePayload`, `Content`, `System Volume Information` et leur contenu,
+tout `.SAV`, un fichier en lecture seule. La règle « Storage » d'AGENTS.md est
+réécrite en conséquence. Pour la place, l'image et la rangée de points du
+décodeur d'images partagent maintenant un seul tampon ; la réserve du noyau
+passe de 1 274,5 à 1 244,2 Kio (le seuil de l'essai descend à 1 200 Kio).
+
+**Tests sur PC** (la suite entière : **1 931 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1310.py` : un vérificateur FAT32 écrit à part (tables
+égales et leurs 4 bits du haut, chaînes entières, aucune grappe prise deux
+fois ni perdue, noms longs et leur somme, noms courts uniques, « . » et
+« .. », FSInfo) après chaque commande, sur des grappes de 1, 8 et 64
+secteurs ; chaque protection essayée avec chaque commande, la clé comparée
+entière avant et après ; une clé abîmée (chaîne trop courte, boucle, dossier
+dans lui-même, tables non doublées, volume trop petit), une clé partitionnée,
+un secteur changé entre-temps, une clé qui ne garde rien, une série mal
+gardée, la coupure de courant à chaque écriture de cinq commandes ; puis
+**28 règles retirées une à une, chacune remarquée**. Quatre essais anciens du
+disque dur suivent le nouveau bas d'écran (Y copie sur la clé), et les essais
+à distance s'interdisent BACK sur les pages de fichiers et tout sauf B sur
+« ECRIRE SUR LA CLE USB ? ».
+
+**Sur la console** : rien encore. Le petit chargeur reste `8dbc7e5a`.
+
+## V1.30.0 (M162 : Langue et région, la souris) : tests PC
+
+**La demande** (8 décembre 2026) : « dans Réglages il faut changer Langue en
+Langue et région, avec dans ce menu langue de l'interface, fuseau horaire,
+langue du clavier ; et pour Manette changer en Manette/clavier/souris ; et
+pour la souris pouvoir changer la vitesse de déplacement et si clic droit
+ou gauche ».
+
+**Ce qui est fait** ([INTERFACE.md](INTERFACE.md)) : les deux sous-menus, onze
+fuseaux horaires et leurs heures d'été, la disposition du clavier gardée, la
+vitesse de la souris (quatre) et son bouton principal (les boutons échangés
+pour les gauchers, dans le menu et pour les programmes) ; gauche et droite
+changent un réglage dans un sous-menu ; `REGLAGES.SAV` version 7 (17 octets,
+les versions 1 à 6 toujours lues). Les essais à distance n'appuient jamais
+sur A sur ces lignes.
+
+**Tests sur PC** (la suite entière : **1 903 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1300.py` : le code de `kernel/main.c` (la date) et de
+`kernel/smc.c` compilé avec la table de `kernel/menu.c`, contre les
+changements d'heure de 2026 (Europe le 29 mars et le 25 octobre à 1 h
+universelle, Amérique le 8 mars et le 1er novembre) et contre un modèle
+écrit dans l'essai pour 3 300 instants de 2002 à 2099 dans les onze fuseaux ;
+les deux sous-menus, la croix, gauche et droite ; par la forme, la version 7
+et la souris. Un premier passage de la suite a perdu six modules (un
+processus d'essai arrêté seul, déjà vu en V1.25.1) : chacun passe seul, et le
+passage suivant est entièrement bon.
+
+En passant (le journal de V1.29.0) : l'heure prise sur Internet s'écrit
+« 19:07 » et non plus « 19:7 », et la ligne de l'horloge de la console dit
+« HORLOGE DE LA CONSOLE » pour qu'on ne la confonde plus avec celle d'Internet.
+
+Le petit chargeur (`8dbc7e5a`) et les programmes sont inchangés.
+
+**Sur la console** : pas encore essayé.
+
+## V1.29.0 (M161 : Internet ouvert au démarrage, l'heure prise sur Internet) : tests PC
+
+**La demande** (7 décembre 2026) : « si tu me garantis que l'on ne craint pas
+de piratage, il faut ouvrir de base Internet et synchroniser l'horloge » ; à
+la question posée, son choix « Ouvert, réglable », après avoir lu qu'aucun
+risque ne peut être exclu. Puis « continue avec les autres demandes ».
+
+**Ce qui est fait** ([RESEAU.md](RESEAU.md)) :
+
+- Réglages › Réseau › **Internet au démarrage** (oui au départ, gardé dans
+  `REGLAGES.SAV`, version 6) : la sortie vers Internet s'ouvre seule au
+  démarrage dès que le câble ou le Wi-Fi a son adresse ; non, elle reste fermée
+  comme avant. Un appui venu du PC ne change jamais ce réglage ;
+- **l'heure par Internet** : le noyau demande l'heure à `pool.ntp.org` (NTP,
+  48 octets ; rien sur la console ni sur l'utilisateur : la question ne porte
+  qu'un nombre au hasard que le serveur doit rendre), trois fois au plus ; la
+  réponse n'est prise que de cette adresse, avec ce nombre, d'un serveur à
+  l'heure. L'heure est **gardée en mémoire** : l'horloge de la console n'est
+  jamais écrite. L'heure de la barre du haut et celle que les programmes
+  demandent (Boussole s'en sert pour vérifier les certificats) viennent
+  d'elle ; à l'heure de Paris pour l'affichage. Le journal dit « HORLOGE :
+  PRISE SUR INTERNET, ... TEMPS UNIVERSEL, EN .. MS » ;
+- la page État du réseau dit les deux seuls noms que le noyau demande
+  (gnudb.gnudb.org, pool.ntp.org) et d'où vient l'heure.
+
+**Ce qu'Internet ouvert permet, honnêtement** : le noyau ne demande que ces
+deux noms ; les programmes, eux, peuvent ouvrir des connexions vers
+n'importe quelle adresse publique (V1.21.0), sans que l'utilisateur ait à
+ouvrir Internet à la main chaque fois. Rien n'écoute : la console n'accepte
+aucune connexion venue de l'extérieur (`kernel/tcp.c` ignore toute ouverture
+vers elle), et la box reste entre elle et Internet. Un programme lancé
+depuis la clé peut donc parler à Internet dès le démarrage : n'y mettre que
+des programmes de confiance.
+
+**Tests sur PC** (la suite entière : **1 897 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1290.py` : la question d'heure octet par octet, douze
+réponses fausses ignorées (autre adresse, autre port, autre nombre, un client,
+version 2, serveur pas à l'heure, « kiss of death », strate 16, pas d'heure,
+trop courte), la bonne prise, trois questions puis abandon ; chacune des neuf
+règles retirée est vue ; par la forme, l'ouverture au démarrage seulement si
+le réglage le dit, jamais depuis le PC, l'horloge de la console jamais écrite.
+
+Le petit chargeur (`8dbc7e5a`) et les programmes sont inchangés.
+
+**Sur la console, le 8 décembre 2026 à 20 h 07** (journal `build/journal-v1.26.0.txt`) :
+« INTERNET : OUVERT AU DEMARRAGE (REGLAGES, RESEAU) » juste après le Wi-Fi
+(retrouvé en 3,7 s), puis « HORLOGE : PRISE SUR INTERNET, 8/12/2026 19:7 TEMPS
+UNIVERSEL, EN 3746 MS » ; le menu à 15,7 s avec le 1080p ; les jeux, leurs
+images et les deux consoles comme avant ; aucune faute.
+
+## V1.28.0 (M160 : Réglages en sous-menus, Multimédia sur le disque dur et la clé) : tests PC
+
+**Les demandes** (8 décembre 2026, de la liste « oui corrige les 2 points et
+aussi ») : Réseau dans Réglages ; Réglages en sous-menus (Réseau, Affichage,
+Son, Paramètres linguistiques, Personnalisation…) ; Multimédia qui dit
+« Disque dur » ou cherche sur le disque dur et les clés. Puis « continue avec
+les autres demandes ».
+
+**Ce qui est fait** ([INTERFACE.md](INTERFACE.md)) :
+
+- sept sections au lieu de huit : Réseau est dans Réglages ; Réglages ouvre
+  six sous-menus (Réseau, Affichage, Personnalisation, Son, Langue, Manettes
+  et clavier), puis l'Atelier et Avancé ; chaque page ouverte depuis un
+  sous-menu y revient ;
+- Multimédia : Images, Musique, Vidéos cherchés sur le disque dur et sur la
+  clé (ses noms à elle : Pictures, Audio, Video…), un choix quand les deux
+  les ont ; « Disque dur et clé » sous chaque carte ;
+- de la place dans le noyau : la description du fond animé (23 Ko) empruntée
+  à la mémoire libre quand l'interface démarre, comme la liste de ses ordres
+  depuis V1.10.0 : réserve **1 266,5 Kio** (16 Kio de plus qu'en V1.27.1,
+  malgré ce qui est ajouté).
+
+**Tests sur PC** (la suite entière : **1 891 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1280.py` : les sept sections, chaque sous-menu (ses lignes,
+ses valeurs, la croix en boucle, B vers sa carte), un réglage changé qui reste
+dans son sous-menu, les pages ouvertes qui y reviennent, la langue, la carte
+Wi-Fi de l'Accueil ; sur une clé simulée, les dossiers trouvés sous ses noms,
+ouverts, sans rien y écrire. Les essais qui allaient à un réglage par son nom
+passent maintenant par son sous-menu (`menu_goto`).
+
+Le petit chargeur (`8dbc7e5a`) et les programmes sont inchangés.
+
+**Sur la console** : pas encore essayé.
+
+## V1.27.1 (les images des jeux plus vite) : tests PC
+
+**La demande** (8 décembre 2026, après l'essai de V1.27.0) : « elle s'affiche
+mais pas rapide ; il ne faudrait pas revoir dans le noyau notre méthode
+d'affichage des images ? ».
+
+**Ce qui était lent** : pas le dessin, ni surtout le décodage (sur le PC, un
+PNG 800 x 600 se décode en 9 ms et se réduit en 1,3 ms ; la console est plus
+lente, mais pas de cet ordre) : **la lecture des dossiers de la clé**. Le
+lecteur FAT relisait le dossier depuis son début à chaque morceau de 16 noms :
+pour un dossier de 376 images, **1 895 lectures** de secteurs au lieu d'environ
+146 ; et V1.27.0 cherchait le dossier `images` de cette façon à chaque image.
+
+**Ce qui est fait** :
+
+- `kernel/fat.c` reprend une liste là où la précédente s'est arrêtée (le même
+  dossier, à partir de là ou plus loin), son nom long compris ; oubliée au
+  montage et par `xo_fat_forget`. Hors du petit chargeur (`XO_IN_LOADER`),
+  qui reste `8dbc7e5a`. Fichiers, Programmes et l'ouverture d'une liste de jeux
+  en profitent aussi ;
+- l'image d'un jeu : le dossier des images trouvé une fois par liste, ses noms
+  lus d'un coup ; le fichier lu par morceaux de 1 Mo ; 90 ms d'arrêt du
+  curseur au lieu de 150 ;
+- **les six dernières images gardées** : revenir sur un jeu la redonne tout de
+  suite ; et **pendant que le curseur reste sur un jeu, les images du jeu
+  d'en dessous, d'au-dessus et de deux en dessous sont préparées** (lues par
+  morceaux de 256 Ko pour que le menu reste vif) : descendre la liste un jeu
+  à la fois les trouve prêtes ;
+- au journal, pour les huit premières images : « JEUX : IMAGE LUE EN .. MS,
+  PREPAREE EN .. MS, .. KO ».
+
+**Tests sur PC** (la suite entière : **1 880 tests, aucun échec, 7 sautés**),
+dont, dans `tests/test_v1270.py` : un dossier de 406 noms lus 16 par 16 donne
+exactement ce qu'une seule liste donne, en moins de deux fois le nombre de ses
+secteurs, quoi qu'on demande entre-temps (300 essais au hasard, un autre
+dossier, des oublis) ; le code de `kernel/main.c` pour les images, compilé
+contre un modèle du menu, de la clé et du fil d'aide, 20 000 tours où le
+curseur va au hasard : jamais l'image d'un autre jeu, jamais l'image montrée
+réécrite, la mémoire jamais rendue pendant que le fil d'aide travaille, les
+voisines prêtes et données tout de suite ; chacune de ces règles retirée est
+vue.
+
+**Sur la console** : pas encore essayé.
+
+## V1.27.0 (M159 : l'image des jeux, la question avant de quitter) : tests PC
+
+**Les demandes** (8 décembre 2026) : « revoir l'affichage des rom ce n'est
+pas beau et pas de photo du jeux ? », puis, photos à l'appui, « la fenêtre
+de fermeture d'une app ne me plaît pas, il faudrait plutôt une fenêtre
+style popup avec souhaitez-vous vraiment quitter cette application,
+jeux, etc. » ; « oui continue ».
+
+**Ce qui est fait** ([JEUX.md](JEUX.md), [LANCEUR.md](LANCEUR.md)) :
+
+- la liste des jeux d'une console à gauche, l'image du jeu choisi à droite
+  (celle de sa fiche), l'année, le genre, les joueurs et le studio dessous ;
+  la fiche avec l'image à gauche et son texte à droite ; « Image en
+  chargement... » et « Pas d'image » ;
+- la carte d'une console : son nom, et « 12 jeux » dessous ;
+- « Arrêter » dans le panneau du bouton guide pose la question
+  (« Souhaitez-vous vraiment quitter cette application ? », « ce jeu ? »),
+  « Non » choisi d'abord ; un programme fini ou arrêté ramène tout de suite
+  où il avait été lancé, avec une petite note, sans la page « Programme
+  terminé, résultat N » ;
+- en passant : trois notes de Réglages (« Réglages gardés sur la clé »…)
+  étaient écrites en UTF-8 dans le code et s'affichaient avec des lettres
+  doubles ; corrigées, et un essai vérifie désormais tous les textes de
+  `kernel/main.c`.
+
+**Nouveau** : `xo_paint_picture` (`kernel/paint.c`, aussi dans les ordres de
+dessin gardés), la place d'une image dans une page (`xo_view_picture`,
+`include/view.h`), `list_beside` et `text_beside` (`kernel/shell.c`),
+`xo_cards_image`, `xo_games_fit`, `xo_games_scale` (`kernel/games.c`),
+`game_picture_*` et `quit_confirmed` (`kernel/main.c`).
+
+**Tests sur PC** (la suite entière : **1 877 tests, aucun échec, 7 sautés**),
+dont `tests/test_v1270.py` : le chemin de l'image (dossiers, noms longs,
+« .. » refusé, 1 500 fiches abîmées), la taille et la réduction contre un
+modèle écrit dans l'essai, le dessin de l'image tout de suite et par bandes
+depuis les ordres gardés (au point près, coupée par les bords, en fondu),
+le menu (l'image et les lignes du seul jeu choisi, la fiche, l'image
+oubliée qui quitte la page), et par la forme ce que fait `kernel/main.c`.
+`tests/test_kept.py` répond à la nouvelle question au hasard (« Oui » trois
+fois sur quatre) et ses règles tiennent.
+
+Rendus sur PC (pas des photos de la console) : `build/apercu-jeux-*.png`,
+`build/apercu-quitter-*.png`.
+
+La réserve du noyau est de **1 250,5 Kio** (16 Ko de moins), juste au-dessus du
+seuil de `tests/test_v1236.py` (1 250 Kio) : la prochaine étape devra faire de la place.
+Le petit chargeur (`8dbc7e5a`) et les programmes sont inchangés. Ni le
+décodage d'une vraie image de scrap sur la console, ni sa durée, ne sont
+encore connus.
+
+**Sur la console, le 8 décembre 2026 à 19 h 12** (journal `build/journal-v1.26.0.txt`,
+à partir de « XENONOS V1.27.0 ») : démarré sans faute ; la reconnexion du Wi-Fi
+mesurée seule, **7 584 ms** ; avec le 1080p gardé dans Réglages (passé, son HDMI
+refait), le plus long tour sous le logo dure 13,1 s et le menu arrive à **19,7 s**
+(le 1080p, que l'essai de V1.26.1 n'avait pas, compte pour environ 5 s) ; trois
+programmes finis ou arrêtés (« PROGRAMME FINI, RESULTAT 00000000 » et
+« FFFFFFFF » : la question posée, puis le retour direct) ; la liste NES ouverte
+puis un jeu joué dans XNES 0.3 (300 images sur 300, dessin 0,22 ms) et quitté par
+le panneau ; aucune image de fiche refusée au journal. Que les images se soient
+affichées, et en combien de temps, le journal ne le dit pas : à demander à
+l'utilisateur, une mesure à ajouter.
+
+## V1.26.0 (M158 : l'onglet Jeux, étape 1) : tests PC
+
+**La demande** (8 décembre 2026) : « si dans un dossier Games\Emulator il y
+a des ROM, elles s'affichent dans le nouvel onglet Jeux, à côté
+d'Applications », les logos, les scraps ; puis, au plan proposé, « Oui,
+commence ». Le détail : [JEUX.md](JEUX.md).
+
+**Ce qui est fait** :
+
+- l'onglet **Jeux**, après Programmes : les consoles de
+  `Games\Emulator\<marque>\<console>` qui ont des jeux, puis les jeux
+  XenonOS du dossier `Games`, puis les fichiers de la clé ;
+- la liste des jeux d'une console, triée, sous le nom de leur fiche
+  (`gamelist.xml`) ou de leur fichier ; la fiche (année, joueurs, genre,
+  studios, résumé) ;
+- le jeu donné à l'émulateur de sa console (XNES.XOA, cherché dans
+  `APP\Emulator`) comme son document ; un `.zip` ouvert par le noyau,
+  décompressé avec le décompresseur des PNG, son CRC-32 vérifié ; retour à
+  la liste à la fin du jeu.
+
+**Nouveau** : `kernel/games.c` et `include/games.h` (pur : les consoles,
+les listes, les fiches, les noms, l'ordre, les archives) ; dans
+`kernel/main.c` `consoles_scan`, `games_open`, `game_card`, `game_play`, le
+document en mémoire (`document.memory`, `document.game`,
+`document_forget`) ; dans `kernel/menu.c` les deux pages (`XO_MENU_GAME_LIST`,
+`XO_MENU_GAME_CARD`). Le travail commencé le 8 décembre puis remis à plus
+tard (l'onglet et les jeux XenonOS de `Games`) est repris tel quel.
+
+**Un émulateur n'est pas un lecteur** : il n'a ni le panneau de Pulsar et
+Cinéma (pause, suivant) ni leur service derrière le menu ; un son ou un film
+ouvert pendant qu'un jeu attend derrière le menu lui retire son document
+(il l'a déjà lu) ; un jeu n'est pas lancé pendant qu'un lecteur attend avec
+le sien.
+
+Le noyau change : la réserve est de **1 266,9 Kio** (30 Ko de moins). Le
+petit chargeur (`8dbc7e5a`) et les programmes sont inchangés.
+
+Tests sur PC (la suite entière : **1 859 tests, aucun échec, 7 sautés**) :
+`tests/test_v1260.py` (nouveau, 11 tests : les consoles d'une clé FAT32
+simulée, les fiches et leurs textes, 1 500 fiches abîmées, les noms longs
+reliés, l'ordre, les lignes, les archives faites par Python avec et sans
+compression, dans un dossier, à taille écrite après les données, 1 500
+archives abîmées) ; `tests/test_v1260_menu.py` (nouveau, 11 tests : l'onglet,
+la liste, la fiche dans le vrai menu, la lecture du jeu en mémoire par le
+vrai `api_doc_read` et trois fautes mises exprès, l'ordre de `game_play`) ;
+les numéros des onglets décalés dans `tests/test_menu.py`,
+`tests/test_v1140.py`, `tests/test_hdd_write.py`, `tests/native_video.py`.
+
+**Sur la console : rien encore.** À regarder : l'onglet Jeux, la NES et
+ses jeux, une fiche, un jeu lancé depuis un `.zip` (beaucoup de jeux NES
+ne démarreront pas encore : XNES ne lit ni MMC1 ni MMC3).
+
+## V1.25.1 (le début d'un film, la reprise, le compteur ; le démarrage mesuré) : tests PC
+
+**Ce que la console a montré avec V1.25.0** (8 décembre 2026, 16 h 52,
+`build/journal-v1.25.0.txt`) : **la vidéo par la puce marche.** Un film
+H.264 720p pendant trois minutes : 123 à 125 images montrées sur 125 à
+chaque relevé, toutes par la puce (« PAR LA PUCE 123 SUR 123 »), « COPIE 0
+MS/IMAGE », le processeur occupé à 41 à 47 % (86 à 100 % avant), le retard
+de 4 à 30 ms (120 avant). La puce rendue derrière le menu et reprise au
+retour sans erreur. La mise en route de la puce se fait bien sous le logo
+(V1.24.1) ; le menu arrive à 16,1 s.
+
+Restaient : les cinq premières secondes d'un film (48 images sur 116) et la
+dizaine de secondes après un retour du menu, pendant lesquelles l'interface
+de Cinéma est affichée et le film passe par le processeur ; un compteur
+faux (« PAR LA PUCE 119 SUR 74 ») ; le démarrage à 16 s.
+
+**La demande** : « fais les 3 d'un coup ».
+
+1. **Le début d'un film** (`apps/video/main.c`) : l'interface reste une
+   seconde au départ, au lieu de quatre (on voit toujours où le film est
+   repris). Sans elle, la puce montre les images.
+2. **La reprise** : quand le film repart après une pause (et donc après un
+   retour du menu), l'interface s'en va tout de suite. Un bouton la ramène
+   quatre secondes, comme avant.
+3. **Le compteur** : seules les images nouvelles sont comptées, comme les
+   images montrées.
+4. **Le démarrage : mesuré, pas encore raccourci.** Le journal écrit
+   maintenant le moment où chaque étape est faite (« DEMARRAGE : CLE ...
+   REGLAGES ... WIFI ... 1080P ... PUCE ... MS »). Je n'ai rien raccourci à
+   l'aveugle : les attentes de la clé et la recherche du Wi-Fi ont été
+   réglées sur la console, à la main, après des pannes ; les couper sans
+   savoir laquelle pèse risquait de les ramener. Avec ces nombres, la
+   prochaine étape coupera au bon endroit.
+
+Le noyau change : `xenon.elf` (voir l'archive) ; `CINEMA.XOA` aussi. Le
+petit chargeur (`8dbc7e5a`) est inchangé.
+
+Tests sur PC : la suite entière, **1 837 tests, aucun échec, 7 sautés** ;
+`tests/test_v1239.py` (la ligne des étapes), `tests/test_v1190.py` et
+`tests/test_v1200.py` (la reprise d'un film là où il était, toujours lue à
+l'écran pendant la première seconde).
+
+**Sur la console : rien encore.**
+
+## V1.25.0 (M157 : la vidéo par la puce graphique, étape 2, Cinéma) : tests PC et console
+
+**La demande** (8 décembre 2026, au compte rendu de l'essai réussi : la puce
+met une image de film à l'écran en 1,06 ms) : « L'étape 2 peut donc se
+faire : Cinéma écrira ses images directement là où la puce les lit. Fais ça
+en même temps. »
+
+**Le noyau : un service de plus pour les programmes** (version 15,
+`film_show`, `include/xo_app.h`, `kernel/main.c`, `kernel/user.c`). Un
+programme donne une image à lui (prise par `memory_take`, dans la
+disposition de l'écran : tuiles de 32 x 32 points), sa taille, et la taille
+où la montrer ; la puce la met à l'écran, centrée, du noir autour. Le
+processeur ne recopie plus rien.
+
+- Ce qui part vers la puce est ce que l'essai de V1.24.0 envoyait
+  (`xo_xe_scene_picture`, `xo_xe_scene_draw`, `xo_xe_scene_show_into`) :
+  aucune écriture de registre nouvelle.
+- La puce ne lit que la mémoire du programme lui-même : l'image entière
+  (ses rangées jusqu'au multiple de 32 comprises) doit tenir d'un seul
+  morceau dans ce qui lui a été donné, son début sur une page de la puce ;
+  sinon la demande n'est pas faite du tout.
+- Seulement sur une console où la vérification de l'interface par la puce a
+  réussi à cet allumage (son demi-point est connu) ; un refus de la puce
+  arrête le service pour ce programme, qui dessine comme avant.
+- Une image montrée à sa taille n'est pas lissée (vu sur la console avec
+  V1.24.0) ; le cache du processeur est vidé avant que la puce lise.
+- La réponse « prise » part avant que l'image soit montrée, comme pour
+  `gfx_present` depuis V1.23.2 : le programme prépare la suivante pendant ce
+  temps, dans une autre image (deux images, chacune à son tour).
+- La puce est rendue quand le programme passe derrière le menu, demande la
+  3D, rend l'image ou finit ; derrière le menu la demande reçoit « non »
+  sans attendre. Le panneau du bouton Guide reprend d'abord l'image que la
+  puce a écrite.
+
+**Cinéma** (`apps/video/main.c`, `apps/video/image.c`) : l'image du film est
+convertie à sa propre taille, droit dans l'image que la puce lit (deux
+rangées à la fois, par ses tâches), et la puce la met à la taille de
+l'écran. Le processeur ne l'agrandit plus, et le noyau ne la recopie plus
+(9 à 10 ms par image sur le fil 0 jusqu'ici).
+
+- Seulement les images que presque tous les films ont (4:2:0, 8 bits, le
+  chemin rapide), pas plus grandes que l'écran, **et sans l'interface
+  par-dessus** : avec elle (les quatre premières secondes d'un film, une
+  pause, un saut), c'est le chemin du processeur, comme avant.
+- Refusée trois fois, la puce n'est plus demandée ; sur un noyau plus
+  ancien elle ne l'est jamais (Cinéma demande toujours la version 13).
+- Le journal de Cinéma dit combien d'images sont passées par la puce :
+  « VIDEO : PAR LA PUCE 118 SUR 125 ».
+
+Le noyau change : `xenon.elf` `9c38d911` ; la réserve est de
+**1 307,9 Kio**. `CINEMA.XOA` change (`8fedf843`), et les autres programmes
+aussi, reconstruits pour la version 15 : **ils sont à recopier sur la clé
+avec le noyau**. Le petit chargeur (`8dbc7e5a`) est inchangé.
+
+Tests sur PC (la suite entière : **1 837 tests, aucun échec, 7 sautés**) :
+`tests/test_v1250.py` (nouveau, 12 tests : le convertisseur de Cinéma
+compilé pour le PC, la même image écrite de la façon ordinaire et dans la
+disposition de l'écran, comparée point par point par un modèle écrit à
+part, pour cinq tailles ; Cinéma entier contre un faux noyau de version 15
+qui prend les images, les refuse, ou cesse de les prendre : deux images
+chacune à son tour, des demandes toujours justes, un film qui va toujours
+au bout ; les vérifications du noyau sur ce qu'un programme demande ; par
+la forme, ce qui part vers la puce et dans quel ordre). **La puce
+elle-même, et le gain de temps, ne se voient que sur la console.**
+
+**Sur la console : rien encore.** À regarder : un film 720p après ses
+quatre premières secondes (« PAR LA PUCE n SUR m », les images montrées sur
+125, « COPIE 0 MS/IMAGE »), un film plus petit (lissé), le bouton Guide
+pendant le film, la pause, le passage derrière le menu et le retour.
+
+## V1.24.1 (la puce mise en route sous le logo) : tests PC
+
+**Ce que la console a montré avec V1.24.0** (8 décembre 2026, 16 h 05,
+`build/journal-v1.24.0.txt`) : le logo tient jusqu'au menu, mais **l'écran
+devient encore noir un instant juste après l'arrivée du menu**. Le journal
+dit pourquoi : ce n'était pas le 1080p (cette console démarre en 720p,
+aucune ligne « 1080P » au démarrage) mais la mise en route de la puce pour
+l'interface, dont le départ vide l'image affichée (`xo_xe_clear` : deux
+images vides). En V1.23.9 je l'avais écartée du logo : elle tombait donc
+juste après lui.
+
+**Maintenant** elle est la cinquième étape sous le logo (`chip_ui_boot`,
+`boot_screen_turn`) :
+
+- la puce est mise en route pendant que le logo est là, le mot « PUCE
+  GRAPHIQUE » sous la barre ; son départ vide l'image dans la couleur du
+  fond du logo, pas en noir, puis le logo est redessiné en entier
+  (`boot_screen_again`) ;
+- la première image du menu est déjà celle de la puce : plus de passage du
+  processeur à la puce une fois le menu affiché ;
+- arrêtée dans Réglages › Avancé, elle n'est pas attendue ;
+- la barre a onze pas ; les mêmes moments qu'avant (la puce à partir de
+  12 s, après la traduction et le contrôleur).
+
+**La durée, mesurée** : le menu a pris l'écran à 14,1 s (« DEMARRAGE : LE
+MENU PREND L'ECRAN A 14065 MS, ETAPES FAITES 4 SUR 4 »). J'avais annoncé 8
+à 10 s : c'est le Wi-Fi qui prend le plus (environ six secondes). Le temps
+jusqu'à une console prête est le même qu'avant ; avec la puce sous le logo
+il faut compter une demi-seconde de plus.
+
+Le noyau change : `xenon.elf` `14775d82`. Le petit chargeur (`8dbc7e5a`)
+et tous les programmes sont inchangés.
+
+Tests sur PC : `tests/test_v1239.py` (7 tests : la puce attendue sous le
+logo, pas attendue si elle est arrêtée, le logo redessiné après elle ;
+treize règles retirées exprès, toutes vues), `tests/test_logo.py`,
+`tests/test_v180.py` (sa ligne d'avant V1.23.9).
+
+**Sur la console : rien encore.**
+
+## V1.24.0 (M156 : la vidéo par la puce graphique, étape 1, un essai) : tests PC et console
+
+**La demande** (8 décembre 2026) : « regarde le cpu et gpu s'ils sont
+exploités à 100 % », puis, au compte rendu (la puce graphique ne touche
+pas à la vidéo : le processeur convertit, agrandit et recopie chaque
+image), « Oui commence ».
+
+**Le constat qui change tout.** Depuis V1.8.0 la puce agrandit et lisse
+déjà une image à chaque image de l'interface (le fond en demi-taille), et
+écrit l'image finie droit dans l'image affichée. Ce chemin est éprouvé sur
+la console. Une image de film peut le prendre tel quel : ce qui est nouveau
+n'est que l'image elle-même (sa taille, une rangée plus longue qu'elle).
+
+**L'étape 1 est un essai de l'Atelier** (Réglages › Atelier › « La puce
+pour la vidéo (essai) », puis A sur sa question), avant que Cinéma demande
+quoi que ce soit à la puce. Jamais au démarrage, jamais sur un appui venu
+du PC, jamais avec un programme ouvert ; le journal parle avant que la puce
+soit touchée. Pour une image de la taille de l'écran (un film 720p : rien à
+agrandir), puis une de 720 x 576 (rangée de 736 points, bandes noires sur
+les côtés, agrandie à 900 x 720) :
+
+1. le processeur prépare une mire dans la disposition de l'écran : un
+   filet blanc tout autour, un dégradé, trois carrés pleins (rouge, vert,
+   bleu) et trois points blancs seuls ;
+2. la puce la dessine dans **l'image cachée** ; le noyau relit le milieu
+   des trois carrés, les bandes noires et les trois points ;
+3. si c'est juste à 3 niveaux près, elle est montrée 250 fois, une barre
+   blanche avançant de 4 points à chaque image, chaque image au retour de
+   balayage ; le journal dit le temps du processeur pour dessiner, pour
+   vider son cache, et celui de la puce pour montrer.
+
+**Ce qui part vers la puce** : uniquement ce que l'interface envoie déjà à
+chaque image (`xo_xe_scene_picture`, `xo_xe_scene_draw`,
+`xo_xe_scene_show_into` : le code de libxenon). Aucune écriture de registre
+nouvelle.
+
+```text
+PUCE POUR LA VIDEO : DEPART 00 LIGNE 00000000
+PUCE POUR LA VIDEO : IMAGE 1280X720 PAS 1280, MISE A 1280X720, DEMI-POINT 1
+PUCE POUR LA VIDEO : IMAGE 1280X720, VERIFICATION BONNE, ECART AU PLUS 0, NETTE AU POINT PRES
+PUCE POUR LA VIDEO : IMAGE 1280X720, 250 IMAGES EN 4170 MS, DESSIN 30 VIDAGE 120 PUCE 100 CENTIEMES DE MS
+PUCE POUR LA VIDEO : IMAGE 720X576 PAS 736, MISE A 900X720, DEMI-POINT 1
+PUCE POUR LA VIDEO : IMAGE 720X576, VERIFICATION BONNE, ECART AU PLUS 1
+PUCE POUR LA VIDEO : IMAGE 720X576, 250 IMAGES EN 4170 MS, DESSIN 20 VIDAGE 50 PUCE 100 CENTIEMES DE MS
+PUCE POUR LA VIDEO : FIN, CODE 00
+```
+
+(Des nombres inventés pour l'exemple.) Ce que la console dira : si la puce
+rend fidèlement une image de film de sa propre taille, si une image montrée
+à sa taille reste nette au point près, et ce que coûte une image (à
+comparer aux 9 à 10 ms de recopie par image mesurées dans Cinéma). **La
+suite en dépend** : Cinéma écrivant ses images droit dans une telle image,
+que la puce met à l'écran (étape 2).
+
+Le noyau change : `xenon.elf` `227aefbe` ; la réserve est de
+**1 311,9 Kio**. Le petit chargeur (`8dbc7e5a`) et tous les programmes
+sont inchangés. Nouveau fichier : `kernel/film.c` (pur : des nombres et une
+image en mémoire).
+
+Tests sur PC (la suite entière : **1 824 tests, aucun échec, 7 sautés**) :
+`tests/test_v1240.py` (nouveau, 10 tests : la part de l'écran que prend une
+image, les coins du carré, les mêmes que ceux de l'interface quand l'image
+couvre l'écran, l'endroit où tombe un point, la mire et sa barre dans la
+disposition de l'écran contre un modèle écrit à part ; la dixième ligne de
+l'Atelier et sa question, contre le vrai menu ; par la forme, ce que l'essai
+envoie à la puce et dans quel ordre). **La puce elle-même n'est vue que sur
+la console.**
+
+**Sur la console** (8 décembre 2026, 16 h 09, `build/journal-v1.24.0.txt`) :
+**l'essai a réussi.**
+
+```text
+PUCE POUR LA VIDEO : LA PUCE EST DEJA EN ROUTE
+PUCE POUR LA VIDEO : DEPART 00 LIGNE 00000000
+PUCE POUR LA VIDEO : IMAGE 1280X720 PAS 1280, MISE A 1280X720, DEMI-POINT 1
+PUCE POUR LA VIDEO : IMAGE 1280X720, VERIFICATION BONNE, ECART AU PLUS 0, PAS NETTE AU POINT PRES
+PUCE POUR LA VIDEO : IMAGE 1280X720, 250 IMAGES EN 4155 MS, DESSIN 10 VIDAGE 12 PUCE 106 CENTIEMES
+PUCE POUR LA VIDEO : IMAGE 720X576 PAS 736, MISE A 900X720, DEMI-POINT 1
+PUCE POUR LA VIDEO : IMAGE 720X576, VERIFICATION BONNE, ECART AU PLUS 0
+PUCE POUR LA VIDEO : IMAGE 720X576, 250 IMAGES EN 4159 MS, DESSIN 8 VIDAGE 5 PUCE 106 CENTIEMES
+PUCE POUR LA VIDEO : FIN, CODE 00
+```
+
+- la puce rend une image de film de sa propre taille sans aucun écart, y
+  compris celle dont la rangée (736) est plus longue que l'image (720) ;
+- elle la met à l'écran en **1,06 ms** (9 à 10 ms de recopie par le
+  processeur dans Cinéma aujourd'hui), 60 images par seconde tenues ;
+- **une image montrée à sa taille n'est pas nette au point près avec le
+  lissage** : un film 720p devra être donné sans lissage (comme le calque
+  de l'interface, qui l'est) ;
+- le vidage du cache mesuré ici (0,05 à 0,12 ms) ne vaut que pour une barre
+  qui bouge : pour un film dont tous les points changent il reste à mesurer.
+
+Après l'essai l'interface est dessinée par le processeur (20 ms par image)
+tant qu'on reste dans l'Atelier ; la puce la reprend au retour au menu
+principal, comme après les autres essais.
+
+## V1.23.9 (le Wi-Fi et le 1080p sous l'écran de démarrage) : tests PC et console
+
+**La demande** (8 décembre 2026) : « Au démarrage à la connexion du wifi
+le système ne répond pas quelques secondes, ce qui peut faire peur à un
+utilisateur, et juste après l'écran a un petit flash au passage à la 1080.
+On pourrait pas englober tout ça pendant l'écran de démarrage, même s'il
+prend 2-3 secondes de plus ? »
+
+**Ce qui se passait** (`kernel/main.c`). Le logo partait dès que le noyau
+avait fini son propre démarrage, deux secondes après l'allumage. Le reste
+se faisait ensuite sous le menu, déjà affiché : la clé prise par le
+contrôleur rapide (trois secondes pendant lesquelles la manette est
+rendue puis retrouvée), les réglages lus, le Wi-Fi rejoint (le noyau ne
+répond à rien pendant ce temps), puis le 1080p (l'écran noir un instant).
+
+**Maintenant** le logo reste jusqu'à ce que ces quatre étapes soient
+faites, et le menu arrive une fois, prêt :
+
+- ce sont les mêmes étapes, par les mêmes fonctions, dans le même ordre et
+  aux mêmes moments : seul change ce que l'écran montre pendant ce temps
+  (`boot_screen_wait`, `boot_screen_turn`) ; aucune écriture nouvelle vers
+  le matériel ;
+- la barre a dix pas au lieu de six et avance à chaque étape ; le mot sous
+  la barre dit ce qui se fait : « DEMARRAGE », « CLE USB », « CONNEXION AU
+  WIFI », « ECRAN EN 1080P » (`boot_screen_say`) ;
+- le menu est sourd tant que le logo est là (`xo_menu_deaf`,
+  `kernel/menu.c`) : aucun bouton, aucune touche, aucun clic ne déplace un
+  menu qu'on ne voit pas ; à son arrivée, un bouton n'agit qu'une fois
+  relâché puis appuyé ;
+- le secours du 1080p (LB + RB + B tenus 3 s) reste lu sur la manette
+  elle-même, logo ou pas ;
+- l'interface par la puce ne se met jamais en route sous le logo ;
+- sans clé vue au bout de 6 s (rien à lire, rien à rejoindre), ou à 20 s
+  quoi qu'il arrive, le logo s'en va ; le journal dit quand et combien
+  d'étapes étaient faites (« DEMARRAGE : LE MENU PREND L'ECRAN A ... MS,
+  ETAPES FAITES ... SUR 4 »).
+
+**La durée, dite franchement** : le logo ne reste pas 2 à 3 secondes de
+plus mais le temps de ces étapes, sans doute 6 à 8 secondes de plus sur la
+console de l'utilisateur. Le temps total jusqu'à une console prête, lui, ne
+change pas : ce qui se faisait sous un menu figé se fait sous le logo. La
+ligne du journal donnera la mesure au premier essai ; les attentes fixes du
+passage de la clé (2,8 s) pourront être raccourcies ensuite, avec la
+console.
+
+Le noyau change : `xenon.elf` `3a881493` ; la réserve reste de
+**1 319,9 Kio**. Le petit chargeur (`8dbc7e5a`) et tous les programmes
+sont inchangés.
+
+Tests sur PC (la suite entière : **1 814 tests, aucun échec, 7 sautés**) :
+`tests/test_v1239.py` (nouveau, 6 tests : les vraies fonctions de l'écran
+de démarrage contre des étapes simulées : le logo jusqu'à la dernière
+étape, la barre, les mots, le menu une seule fois ; sans clé ; une étape
+qui ne finit jamais ; sans USB ; sans écran ; dix règles retirées exprès,
+toutes vues ; le vrai menu, sourd puis entendant) ; `tests/test_logo.py`
+et `tests/test_v180.py` mis à jour (la barre de dix pas, la puce jamais
+sous le logo).
+
+**Sur la console** (8 décembre 2026, avec V1.24.0 qui la contient) : le
+logo tient jusqu'au menu, les quatre étapes faites, le menu à 14,1 s ; le
+Wi-Fi rejoint, la clé en haute vitesse. **L'écran noir un instant est
+resté**, juste après l'arrivée du menu : ce n'était pas le 1080p mais la
+mise en route de la puce (corrigé en V1.24.1, plus haut).
+
+## V1.23.8 (la relecture du noyau : un programme fini derrière le menu) : tests PC
+
+**La demande** (8 décembre 2026, après V1.23.7) : « Ok continue ».
+
+**Un programme fini derrière le menu** (`kernel/smp.c`, `kernel/main.c` ;
+le point 2 du compte rendu, gravité moyenne). La fin d'un programme qui
+attend derrière le menu n'est lue qu'au bouton Guide. D'ici là son fil
+était libre : la bande suivante de l'interface, ou une part de copie, y
+tournait, et le résultat de ce travail prenait la place de celui du
+programme. Une faute passait alors pour une fin normale. Maintenant le fil
+d'un programme lui est réservé de son lancement jusqu'à la lecture de sa
+fin (`xo_smp_hold`) : il ne prend aucun travail (`xo_smp_run` le passe,
+`xo_smp_run_on` le refuse), compte comme occupé pour ceux qui demandent
+d'abord (`kernel/spread.c`, les tâches d'un programme), et son dernier
+résultat reste lisible.
+
+Le noyau change : `xenon.elf` `ebc623a5` ; la réserve reste de
+**1 319,9 Kio**. Le petit chargeur (`8dbc7e5a`) et tous les programmes
+sont inchangés.
+
+**Pas fait, et pourquoi** :
+
+- la mémoire d'un programme fini derrière le menu reste prise jusqu'au
+  bouton Guide : la rendre plus tôt demanderait de changer de page toute
+  seule sous la main de l'utilisateur ;
+- les tampons fixes à emprunter à la demande (le point G) : la réserve est
+  déjà de 1 320 Kio pour un minimum de 860 ; chaque tampon emprunté ajoute
+  un chemin d'échec là où il n'y en a pas (la reconnaissance d'un disque,
+  par exemple) : le gain ne vaut plus le risque.
+
+**Ce qui reste du compte rendu demande la console ou une décision** : la
+clé en haute vitesse toute seule au rebranchement, les adresses USB
+réutilisées, les registres du disque et du lecteur lus par mots, les
+attentes du démarrage, la recherche d'une grappe libre à l'écriture, le
+Wi-Fi à une trame tous les deux tours, les 16 places de la carte réseau,
+les copies d'images.
+
+Tests sur PC (la suite entière : **1 808 tests, aucun échec, 7 sautés**) :
+`tests/test_v1238.py` (nouveau, 5 tests, contre le vrai `smp.c` : ce qui
+arrivait avant, le fil donné à une bande et la faute lue comme une fin
+normale ; le fil réservé qui garde son résultat pendant vingt images de
+bandes, puis rendu) ; `tests/test_kept.py` (le modèle refuse maintenant
+toute fin lue sur un fil que n'importe qui aurait pu prendre ; deux fautes
+de plus mises exprès, vues) ; `tests/test_smp.py`.
+
+**Sur la console : rien encore** pour V1.23.8.
+
+## V1.23.7 (la relecture du noyau : le réseau des programmes, un fil en retard) : tests PC
+
+**La demande** (8 décembre 2026, après V1.23.6, « Non pas maintenant »
+pour la copie sur la clé) : « Continue l'amélioration du noyau ».
+
+**Le réseau des programmes** (`kernel/sock.c`, `include/sock.h` ; le point
+« f » du compte rendu, le plus gros gain attendu pour Boussole). Un paquet
+arrivé après un paquet perdu était jeté : il devait revenir, avec tout ce
+qui le suivait. Maintenant :
+
+- un paquet en avance est gardé là où il sera lu, dans l'anneau de
+  réception, après ce qui manque et jamais sur ce que le programme n'a pas
+  encore lu ; quatre morceaux au plus sont notés (`XO_SOCK_AHEAD`), ceux
+  qui se touchent n'en font qu'un ; quand le paquet manquant arrive, ils le
+  suivent d'un coup ;
+- ce que le noyau attend est redit une fois pour chaque paquet en avance
+  (trois fois au plus par tour, `XO_SOCK_AGAIN`) : le serveur renvoie alors
+  le paquet manquant sans attendre son délai ; un vieux paquet déjà reçu
+  n'est redit qu'une fois ;
+- la fin du serveur vue en avance est retenue, et prise seulement quand
+  tout ce qui la précède est arrivé ; un serveur qui en dit plus après
+  « sa fin » voit cette fin oubliée.
+
+Tout cela reste la parole de l'autre côté, sans confiance : chaque place
+est comptée depuis ce qui est attendu et tenue sous la place libre de
+l'anneau. Aucune trame nouvelle n'est envoyée ailleurs qu'avant, rien de
+plus n'est ouvert.
+
+Mesuré sur PC contre un serveur simulé qui renvoie comme un vrai (RFC 5681
+et 6582), une page de 300 Ko avec un paquet perdu sur vingt-cinq : **56 ms
+au lieu de 10 181 ms**, et 312 Ko envoyés par le serveur au lieu de
+1 041 Ko. C'est une mesure simulée : sur la console le gain dépendra de la
+ligne et du Wi-Fi, il reste à voir dans Boussole.
+
+**Un fil de dessin en retard** (`bands_run`, `bands_late`, `ui_draw` dans
+`kernel/main.c` ; le point 10). Un fil laissé après 200 ms pouvait encore
+dessiner pendant que l'image suivante réécrivait ce qu'il lit (les ordres,
+le fond, la place de sa bande). Le noyau note maintenant quel fil est en
+retard et ne dessine aucune image tant qu'il n'a pas rendu ; après 5 s il
+est tenu pour perdu et l'interface continue seule.
+
+Le noyau change : `xenon.elf` `92614ba9` ; la réserve est de
+**1 319,9 Kio** (4 Kio de moins qu'en V1.23.6). Le petit chargeur
+(`8dbc7e5a`) et tous les programmes sont inchangés.
+
+**Laissé** : la liste d'un gros dossier relue depuis le début à chaque
+page (le code est partagé avec le petit chargeur), le Wi-Fi à une trame
+tous les deux tours et les 16 places de la carte réseau (essai console
+nécessaire).
+
+Tests sur PC (la suite entière : **1 803 tests, aucun échec, 7 sautés**) :
+`tests/test_v1237.py` (nouveau, 13 tests : l'essai est le serveur d'une
+connexion, contre le vrai `sock.c` ; des paquets dans n'importe quel ordre,
+en double, à cheval, vieux, au-delà de la place de l'anneau, sur douze
+tirages de 150 Ko ; plus de morceaux que de places ; ce qui n'est pas lu
+jamais écrasé ; la fin vue en avance ; douze règles retirées exprès, chacune
+dans son propre processus, toutes vues ; la page avec des paquets perdus ;
+le fil en retard, cinq règles retirées toutes vues) ; `tests/test_v1210.py`,
+`tests/test_http.py`, `tests/test_navigue.py`.
+
+**Sur la console : rien encore** pour V1.23.7.
+
+## V1.23.6 (la relecture du noyau : dessins au plus juste, clavier) : tests PC
+
+**La demande** (8 décembre 2026) : « continue le noyau : allègement et
+amélioration, rapidité, et maîtrise du matériel ».
+
+**Les dessins de l'interface** (`scripts/make_ui_assets.py`,
+`kernel/paint.c`, `kernel/ui_assets.c` refait par le script) :
+
+- chaque lettre n'est plus gardée dans toute sa case mais réduite à son
+  encre (neuf points sur dix d'une case étaient vides) : pour chaque dessin,
+  où l'encre commence dans la case et sa taille (`box_*`), et où sont ses
+  rangées (`offset_*`) ; les lettres passent de 257 à 69 Ko ;
+- les pictogrammes de même (`icon_box_*`, `icon_offset_*`) : de 145 à
+  82 Ko ;
+- le noyau ne parcourt plus que l'encre quand il écrit un texte ou pose un
+  pictogramme : moins de points regardés à chaque image.
+
+Chaque dessin est remis dans sa case et comparé point par point à ce que le
+script dessine : les 573 signes des trois polices et les 97 pictogrammes
+des trois tailles sont les mêmes qu'avant.
+
+**L'attente des bandes de l'interface** (`bands_run`, `kernel/main.c`) :
+la fin d'une bande est guettée d'abord sans les pas d'une milliseconde de
+`xo_smp_wait` (comme `kernel/spread.c` le fait depuis longtemps) ; jusqu'à
+une milliseconde par image n'est plus perdue. L'attente de 200 ms reste
+derrière pour la bande qui ne vient pas.
+
+**Le clavier et la télécommande** (`press_for`, `effective_pad`) : une
+touche passait par le même chemin qu'un appui envoyé par le PC
+(`loop.remote_until`). Entrée au clavier était donc refusée « APPUI VENU DU
+PC » partout où le PC ne doit pas agir : ouvrir Internet, garder un
+réglage, un essai de l'Atelier. Une touche a maintenant son propre chemin
+(`loop.near_buttons`, `loop.near_until`) ; seule la commande du PC écrit
+`remote_until`, et tous les refus d'un appui venu du PC restent.
+
+Le noyau change : `xenon.elf` `a615bf00`, **240 Ko de moins** ; la réserve
+passe de 1 083,9 à **1 323,9 Kio**. Le petit chargeur (`8dbc7e5a`) et tous
+les programmes sont inchangés.
+
+**Remis à plus tard à la demande** (« on fera ça plus tard ») : l'onglet
+Jeux du dossier `Games` de la clé.
+
+**Ce qui attend une décision ou un essai sur la console** (rien n'en est
+fait ici) : la clé remise en haute vitesse toute seule quand on la
+rebranche (la règle dit « sur demande ») ; les adresses USB réutilisées
+(code partagé avec le petit chargeur) ; les registres du disque et du
+lecteur lus par mots ; les attentes du démarrage ; la recherche d'une
+grappe libre à l'écriture sur le disque dur.
+
+Tests sur PC (la suite entière : **1 790 tests, aucun échec, 7 sautés**) :
+`tests/test_v1236.py` (nouveau, 8 tests : chaque lettre et chaque
+pictogramme remis dans sa case et comparé au script ; la bande guettée
+avant l'attente par pas, sur la console seulement ; une touche qui n'est
+jamais un appui du PC, la manette, le PC et le deuxième joueur ensemble,
+quatre fautes mises exprès toutes vues ; la réserve au-dessus de
+1 300 Kio) ; `tests/test_v1235.py`, `tests/test_interface.py`.
+
+**Sur la console : rien encore** pour V1.23.6.
+
+## V1.23.5 (la relecture du noyau : le disque dur et le poids) : tests PC
+
+**La demande** (8 décembre 2026, après le journal de V1.23.4) : « les 2 d'un
+coup » (le lot « disque dur » et le lot « poids facile » du compte rendu).
+
+**Les fichiers du disque dur** (`kernel/fatx.c`, `kernel/disk.c`). Sur la
+console un film lu sur le disque dur prenait 6 à 11 ms de lecture par image
+(moins de 1 ms sur la clé), 27 273 commandes en une minute : un secteur par
+commande, et la chaîne du fichier reparcourue depuis sa première grappe à
+chaque lecture. Maintenant :
+
+- les secteurs entiers d'un fichier partent par séries de 32 au plus, une
+  commande, droit dans la mémoire de qui les demande (`xo_fatx_runs`, par
+  `xo_hdd_read_many` : READ SECTORS EXT, permis depuis M94 ; aucune
+  commande nouvelle) ; chaque série est vérifiée contre la fin de la
+  partition avant d'être demandée ;
+- l'endroit où la dernière lecture d'un fichier s'est arrêtée est retenu
+  (sa première grappe, combien de grappes plus loin, laquelle) ; oublié à
+  chaque montage et à chaque écriture sur le disque (`xo_fatx_forget`,
+  appelé par les deux seules portes d'écriture de `disk.c`).
+
+**Le poids** :
+
+- les quatre fonctions de texte de `main.c` et le relais des demandes ne
+  sont plus recopiés dans leurs quelque 700 appelants (`ONE_COPY`) :
+  124 Ko ;
+- une seule table des tuiles pour toutes les toiles (`include/paint.h`) au
+  lieu d'une de 2 Ko dans chacune : 26 Ko, et plus de recopie à chaque
+  bande de chaque image ;
+- chaque dessin de signe gardé une fois dans les polices (155 dessins pour
+  191 signes : trente-cinq étaient le « ? » d'un signe que la police n'a
+  pas) : 60 Ko, par `scripts/make_ui_assets.py` ; chaque signe se redessine
+  exactement comme avant (vérifié octet pour octet contre l'ancien fichier).
+
+Le noyau change : `xenon.elf` `6d9e83cc`, **188 Ko de moins** ; la réserve
+passe de 874,0 à **1 083,9 Kio**. Le petit chargeur (`8dbc7e5a`) et tous les
+programmes sont inchangés.
+
+**Laissé pour une étape à part** : la recherche d'une grappe libre et la
+liste des gros dossiers (la première touche à ce que le noyau écrit sur le
+disque dur : je ne la mêle pas à autre chose) ; la liste des grappes prises
+(`OWN_MOST`), dont la taille sert de limite à une prise.
+
+Tests sur PC (la suite entière : **1 782 tests, aucun échec, 7 sautés**) :
+`tests/test_v1235.py` (nouveau, 8 tests : les mêmes octets par séries et un
+à un, sur trois partitions, à 70 endroits ; un film lu comme Cinéma le lit :
+une commande par grappe au lieu d'une par secteur ; la chaîne qui n'est pas
+reparcourue ; l'oubli à l'écriture ; la table des tuiles la même pour
+quatre largeurs d'image ; les signes et leurs dessins ; la réserve au-dessus
+de 1 060 Kio) ; `tests/test_hdd.py`, `tests/test_interface.py`.
+
+**Sur la console** (8 décembre 2026, 12 h 29, `build/journal-v1.23.5.txt`) :
+V1.23.5 démarre sans faute, la clé en haute vitesse, le Wi-Fi reconnecté
+seul, l'interface à 15 à 22 images par seconde par la puce ; un film 720p
+H.264 lu 35 secondes **sur la clé**, sans faute (123 à 125 images montrées
+sur 125 après les vingt premières secondes). **Le disque dur n'a reçu
+aucune commande pendant cet essai** : la vitesse de lecture d'un film sur
+le disque dur, l'objet de cette version, y reste à mesurer.
+
+## V1.23.4 (la relecture du noyau : le lot sécurité) : tests PC
+
+**La demande** (7 décembre 2026) : « je souhaite que tu fasses une
+relecture du noyau pour voir ce que tu peux améliorer ou alléger », puis, au
+compte rendu, « Oui, la sécurité ».
+
+**Une faute de V1.23.0, corrigée.** Depuis V1.23.0 un programme peut écrire
+du texte pendant que ses tâches tournent. Le noyau vérifiait que ce texte
+finit dans ses 4 096 octets, puis le relisait jusqu'à son zéro : une tâche
+qui ôtait ce zéro entre les deux faisait afficher, et envoyer au journal,
+ce qui suit la mémoire du programme. Le contrôle rend maintenant la
+longueur trouvée (`xo_user_text_long`, `kernel/user.c`) et le fil 0 n'en
+montre pas plus (`xo_console_puts_most`, `kernel/console.c`). Les autres
+textes d'un programme (un nom de fichier, un site, un texte dessiné)
+restent refusés pendant une tâche.
+
+**Le reste du lot** :
+
+- le passage de la clé à haute vitesse fait à la main est refusé quand un
+  programme est ouvert (celui qui attend derrière le menu y perdait ses
+  fichiers, sa sauvegarde et son document) ;
+- les clics de souris faits pendant une longue opération ne sont plus
+  rejoués après elle ;
+- un seul générateur de hasard : les nombres de la poignée de main Wi-Fi,
+  de la question DNS, des ports et du premier numéro TCP de la page de
+  gnudb, et celui du DHCP, ne sortent plus d'un état donné tel quel ;
+- une commande par le réseau n'est prise que du réseau de la maison (le
+  verrou ouvert à la manette reste la première garde) ;
+- un bail DHCP : l'accusé du serveur dont l'offre a été prise ; un masque
+  qui n'est pas une suite de uns, ou trop court, devient celui d'usage de
+  la plage ; un routeur hors du réseau est oublié ;
+- un dossier UDF de 1 Mio de fiches au plus, comme un dossier ISO 9660.
+
+**Laissé pour une étape à part**, dit franchement : un programme fini
+derrière le menu qui n'est ramassé qu'au bouton Guide (il faut toucher au
+modèle des programmes devant et derrière, et à ses 35 règles), et les
+adresses USB jamais réutilisées (le code est partagé avec le petit
+chargeur, qui doit rester identique, et demande un essai sur la console).
+
+Le noyau change : `xenon.elf` `f2cc2017` ; la réserve reste à **874,0 Kio**.
+Le petit chargeur (`8dbc7e5a`) et tous les programmes sont inchangés.
+
+Tests sur PC (la suite entière : **1 774 tests, aucun échec, 7 sautés**) :
+`tests/test_v1234.py` (nouveau, 10 tests : la vraie fonction d'affichage
+face à un texte dont la fin a été ôtée après le contrôle, deux règles
+retirées et remarquées ; le masque et le routeur d'un bail ; l'accusé d'un
+autre serveur refusé ; une commande venue de dehors ignorée ; le refus de
+la clé rapide, les clics, le générateur et le plafond UDF lus dans le
+source) ; `tests/test_user.py` (le contrôle rend la longueur) ;
+`tests/test_net.py`.
+
+**Sur la console** (7 décembre 2026, 22 h 54, le journal) : démarré sans
+faute ; la clé à haute vitesse ; **le Wi-Fi reconnecté seul au démarrage**
+(le bail DHCP et le hasard de la poignée de main, touchés ici, font leur
+travail) ; un film et un programme en 3D lancés cinq fois, sans faute. Le
+film, lu cette fois **sur le disque dur**, perd des images (86 à 113
+montrées sur 120) : la lecture y prend 6 à 11 ms par image contre moins de
+1 ms sur la clé (27 273 commandes au disque en une minute : un secteur par
+commande, le premier point du lot « disque dur » de la relecture). Rien de
+cela ne vient de V1.23.4 : Cinéma n'y change pas.
+
+## V1.23.3 (Cinéma : l'allègement décidé sur le temps passé dans le décodeur) : tests PC
+
+**Ce que disait la console avec V1.23.2** (7 décembre 2026, 21 h 32) : les
+deux AVI sont **montrés à 125 images sur 125** toutes les cinq secondes,
+avec 8 à 33 ms de retard au plus (120 avant) : la réponse en avance du
+noyau et l'image préparée d'avance font ce qui était attendu. Mais le MKV
+720p a **reculé** (37 à 107 images montrées sur 125, contre 100 à 123 avec
+V1.23.1) : une erreur de V1.23.2. Elle tenait pour « la faute de l'écran »
+tout retard d'une image derrière laquelle une autre attendait ; or c'était
+le fil du programme qui était en retard, retenu une vingtaine de
+millisecondes par image par les fils du décodeur. L'allègement est donc
+redescendu de 2 à 0, le filtre de boucle est revenu, et le décodage n'a
+plus suivi.
+
+**La correction** (`apps/video/main.c`) : toutes les deux secondes, Cinéma
+regarde quelle part de son temps son fil a passée dans le décodeur
+(`media_tics_decodage`). Plus d'un tiers, et les images en retard sont la
+faute du décodage : un niveau d'allègement de plus. Moins d'un sixième
+pendant huit secondes : il y a de la place, un niveau est rendu (et s'il
+faut le reprendre dans les vingt secondes, il n'est plus rendu pour ce
+film, comme avant). Une image déjà en retard n'est plus préparée d'avance
+(elle risque d'être laissée). Le journal dit aussi le temps passé à
+dessiner l'interface : `INTERFACE n` (ms en 5 s).
+
+Le noyau ne change que par son numéro : `xenon.elf` `45bb7c78`, la réserve
+à **874,0 Kio**, le petit chargeur `8dbc7e5a`. `CINEMA.XOA` `b8252005`.
+
+Tests sur PC : **1 764 tests, aucun échec, 7 sautés** ; les règles de
+l'allègement sont lues dans le source (`tests/test_v1232.py`) : le PC ne
+peut pas jouer la lenteur du Xenon.
+
+**Sur la console** (7 décembre 2026, 22 h, le journal) : démarré sans
+faute. Un AVI : 125 images montrées sur 125 toutes les cinq secondes, 4 à
+16 ms de retard, le fil du programme occupé à 82 %. Le MKV 720p en H.264 :
+après une quinzaine de secondes, **120 à 125 images montrées sur 122 à
+125** (toutes, dans six fenêtres sur sept), l'allègement à 3 puis 2 (sans
+filtre de boucle). Reste : les dix à quinze premières secondes d'un film
+perdent des images (67 puis 92 montrées ; l'interface y coûte 0,8 s en
+5 s), et le filtre de boucle du H.264 n'est pas rendu.
+
+## V1.23.2 (l'image montrée pendant que Cinéma prépare la suivante) : tests PC
+
+**Ce que disait la console avec V1.23.1** (7 décembre 2026, 21 h 09, la clé
+à haute vitesse) : la vérification du démarrage passe sur le Xenon
+(`VECTEURS OUI`) ; les couleurs prennent **6 ms par image au lieu de 15 à
+22** ; le MKV 720p en H.264 est montré à **20 à 25 images par seconde**
+(7 à 11 avant), un AVI à 23 à 25. Mais le fil du programme reste occupé à
+100 % : par image, 6 ms de couleurs, 9 ms de copie vers l'image du noyau,
+puis 16 ms à attendre le retour d'image et la copie vers l'écran ; il lui
+reste trop peu pour ne jamais être en retard. Deux défauts de V1.23.1 vus
+aussi : les retards dus à l'écran faisaient monter l'allègement jusqu'à
+sauter des images (un AVI tombé à 9 images par seconde après une minute) ;
+et la copie du noyau n'a presque rien gagné (9 ms : c'est la mémoire qui
+la limite, pas le calcul).
+
+**Le noyau** (`attend_program`, `kernel/main.c`) : `gfx_present` est
+répondu **avant** d'être fait. Montrer l'image ne prend rien au programme et
+ne lui rend rien (seules les deux images du noyau sont lues et écrites) ;
+ce qu'il demande ensuite attend, comme avant, que l'image soit montrée :
+l'ordre de ses demandes et le rythme qu'un jeu prend de l'écran ne changent
+pas. Répondu une seule fois.
+
+**Cinéma** : pendant que le noyau montre une image, il fait les points de
+la suivante (`prepare_la_suivante`, sans aucune demande au noyau entre les
+deux) ; à son heure, elle n'a plus qu'à être copiée et montrée. Pas de
+repos dans un tour qui a montré une image. Un retard ne compte pour
+l'allègement que si aucune autre image n'attend derrière (sinon c'est
+l'écran qui était lent, pas le décodage).
+
+Le noyau change : `xenon.elf` `565be8e1` ; la réserve reste à **874,0 Kio**.
+Le petit chargeur ne change pas (`8dbc7e5a`). `CINEMA.XOA` `14f2f563` ;
+`PULSAR.XOA`, `BOUSSOLE.XOA` et `COMETE.XOA` ne changent pas.
+
+Tests sur PC (la suite entière : **1 764 tests, aucun échec, 7 sautés**) :
+`tests/test_v1232.py` (nouveau, 4 tests : le vrai `attend_program` face à un
+programme qui écrit sa demande suivante dès qu'on lui répond : chaque
+demande servie une fois et répondue une fois, l'image répondue d'abord,
+tout le reste après ; quatre règles retirées, toutes remarquées) ;
+`tests/test_kept.py` (son modèle suit la réponse en avance ; trois règles
+retirées de plus, 35 en tout, toutes remarquées) ; `tests/test_team.py`,
+`tests/test_stop.py` ; les essais de Cinéma donnent les mêmes images.
+
+**Sur la console** (7 décembre 2026, le journal) : démarré sans faute ; les
+AVI montrés à 125 images sur 125 ; le 720p en recul (l'allègement redescendu
+à tort) : la suite en V1.23.3.
+
+## V1.23.1 (Cinéma : l'image jusqu'à l'écran par l'unité vectorielle, sans multiplication) : tests PC
+
+**La demande** (7 décembre 2026, après l'essai de V1.23.0 sur la console,
+« c'est encore pire qu'avant ») : « là je te mets au défi de me trouver une
+solution, les vidéos doivent être très fluides ».
+
+**Ce que disait la console avec V1.23.0** (le journal, la clé repassée à
+haute vitesse) : le MKV 720p en H.264 est maintenant **décodé à 25 images
+par seconde** (8 à 11 avant), mais **montré à 7 à 11** : le programme
+lui-même n'avait plus le temps. Par image : environ 20 ms à attendre les
+fils du décodeur, 15 ms pour les couleurs, 27 ms pour l'écran. Et le film
+partait avec 1,5 s de retard sur son son, puis jetait ses images pendant
+vingt secondes pour le rattraper. (Le premier essai, pire encore, n'était
+pas comparable : la clé, débranchée puis rebranchée, était restée à vitesse
+ordinaire ; le noyau ne la repasse à haute vitesse qu'au démarrage.)
+
+**Les couleurs par l'unité vectorielle** (`apps/video/couleur.c`, nouveau ;
+[LECTEUR-VIDEO.md](LECTEUR-VIDEO.md)) : deux rangées d'une image 4:2:0 de
+8 bits deviennent des points de l'écran trente-deux points à la fois. Les
+tables de V1.19.0 prenaient une centaine de cycles du processeur par point.
+**Aucune multiplication** : l'unité vectorielle du Xenon n'en a pas pour
+les entiers (c'est pour cela que huit familles de fonctions de FFmpeg n'y
+sont pas compilées) ; chaque facteur est écrit en binaire et la valeur
+ajoutée une fois par chiffre, décalée. Écrit avec les vecteurs du
+compilateur, jamais avec les instructions d'un processeur : **les mêmes
+lignes tournent sur le PC**, où les essais les comparent, point pour point,
+aux mêmes sommes en entiers ordinaires. Le programme refait cette
+comparaison sur la console à chaque démarrage : si elle échouait, il
+garderait ses tables (le journal le dit : `VECTEURS NON`). Une image
+montrée à une autre taille est d'abord faite 4:2:0 à la taille montrée,
+rangée par rangée.
+
+**La copie du noyau** (`kernel/gfx.c`, `xo_gfx_blit`) : quatre points à la
+fois là où ils sont quatre mots de suite dans la tuile (vérifié sur la
+table quand elle est faite, jamais supposé), chaque mot écrit retourné en
+une instruction ; un point à la fois avant, environ 10 ms par image de
+film. Tous les programmes en profitent.
+
+**Le décodage et le départ** : un film lourd (dès 960 × 540) est décodé sur
+**toutes** les tâches du programme (trois ; deux avant, la troisième
+aidait aux couleurs) ; le son n'est donné qu'une fois la file d'images
+pleine, au départ et après chaque saut (plus de retard à rattraper) ; une
+image en retard n'est laissée que si une plus récente attend déjà ;
+l'allègement a quatre niveaux (le filtre de boucle des images que rien ne
+référence, de toutes, puis ces images sautées : les deux derniers étaient
+confondus), un H.264 lourd commence sans son filtre de boucle (un tiers de
+son décodage sur la console), et un niveau rendu puis repris dans les vingt
+secondes n'est plus rendu pour ce film. Le journal dit en plus, toutes les
+5 s : `VIDEO : FILS n, VECTEURS OUI, COPIE k MS/IMAGE`.
+
+Le noyau change : `xenon.elf` `b73ac2fe` ; la réserve reste à **874,0 Kio**.
+Le petit chargeur ne change pas (`8dbc7e5a`). `CINEMA.XOA` `a20508c9`
+(2,78 Mo) ; `PULSAR.XOA`, `BOUSSOLE.XOA` et `COMETE.XOA` ne changent pas.
+
+Tests sur PC (la suite entière : **1 760 tests, aucun échec, 7 sautés**) :
+`tests/test_v1231.py` (nouveau, 12 tests : les vecteurs et les entiers
+d'accord sur des rangées de 1 280 points, les quatre sortes de couleurs à
+2 niveaux au plus des vraies, le gris resté gris ; le code de la console
+sans une instruction que le Xenon n'a pas, et une multiplication qu'on y
+écrit trouvée ; **treize règles retirées une à une, chacune remarquée par
+la vérification du démarrage** ; les images d'un film 720p et de quatre
+films d'autres tailles comparées à celles des tables ; les bandes des
+tâches ; les 10 bits restés aux tables ; les trois fils ; le son qui attend
+les images) ; `tests/test_gfx.py` (3 de plus : chaque départ et chaque
+largeur, une image entière, l'octet inutilisé d'un mot laissé de côté).
+
+**Ce qui reste, dit franchement.** Rien de cela n'est mesuré sur la console :
+le PC ne dit rien de la vitesse du Xenon. Le décodage du H.264 lui-même
+reste en C ordinaire sur la console (FFmpeg n'a pas de fonctions
+vectorielles sans multiplication) : s'il limite encore, ce sera l'étape
+suivante. L'attente du retour d'image et la copie vers l'écran (environ
+16 ms par image, le programme attend) ne changent pas.
+
+**Sur la console** (7 décembre 2026, le journal) : démarré sans faute ;
+`VECTEURS OUI` (la vérification du démarrage passe sur le Xenon) ; les
+couleurs à 6 ms par image ; le 720p H.264 décodé à 25 images par seconde et
+montré à 20 à 25 ; la suite en V1.23.2.
+
+## Jalon M155, version V1.23.0 (Cinéma : le volume, le décodage sur plusieurs fils ; la règle des tâches assouplie) : tests PC
+
+**La demande** (7 décembre 2026, après les mesures de V1.21.1 lues dans le
+journal de la console) : « oui pour les deux corrections vidéo » (le
+décodage sur plusieurs fils, la mise à la taille de l'écran par la puce
+graphique) ; « pas de contrôle du volume sur le lecteur vidéo » ; puis
+« Oui, sans les noms » (à la question : laisser un programme demander, pendant
+que ses tâches tournent, les services qui ne prennent que des données).
+
+**Ce que disaient les mesures** (V1.22.0 sur la console) : un AVI 624×352
+en MPEG-4 se décode en 2 à 9 ms par image, et c'est l'envoi à l'écran
+(26 à 30 ms) qui le limite ; un MKV 720p en H.264 demande 48 à 82 ms par
+image au décodage : 7 à 10 images par seconde, c'est le décodage qui le
+limite.
+
+**Le volume** ([LECTEUR-VIDEO.md](LECTEUR-VIDEO.md)) : la croix haut et bas,
+ou la molette de la souris, dix crans (au carré, pour que l'oreille les
+entende égaux) ; appliqué au son au moment où il part vers le noyau (pas au
+décodage : il s'entendait 1,7 s plus tard) ; « Volume 7 » et dix barres en
+bas à droite ; retenu dans `CINEMA.SAV` (les bits 8 à 11 des réglages, les
+anciennes sauvegardes gardées).
+
+**Le décodage sur plusieurs fils** : pour un film d'au moins 1280×720 × 3/4
+points, FFmpeg décode plusieurs images à la fois (`FF_THREAD_FRAME`) sur
+toutes les tâches du programme sauf une (deux sur trois), la dernière aidant
+à mettre l'image à la taille de l'écran ; les films plus petits gardent les
+trois tâches pour cette mise à la taille. Les fils sont des tâches
+(`apps/video/fils.c`, nouveau : `pthread_create`, verrous et conditions par
+mots atomiques, chaque fil sur une pile de 1 Mio à lui) ; la mémoire du
+programme est prise sous un verrou. Trois fichiers de FFmpeg 9.1 de plus,
+inchangés (`libavcodec/pthread.c`, `pthread_frame.c`, `pthread_slice.c` :
+758 en tout). `HAVE_THREADS 1`.
+
+**Le noyau** : pendant que ses tâches tournent, un programme peut maintenant
+demander ce qui ne prend que des données (le son, ce qui reste à jouer,
+l'image à montrer, les objets 3D, les octets du document, les ordres du
+panneau, le texte de la console) ; **jamais un nom** (fichier, sauvegarde,
+site), qui attend toujours la fin des tâches ([PROTECTION.md](PROTECTION.md)).
+Un programme envoyé derrière le menu lâche d'abord la 3D de la puce, comme
+son `g3d_end` (le prochain lecteur qui s'en sert, avant de passer derrière,
+ne la garde pas).
+
+**Ce qui n'est pas fait : la mise à la taille de l'écran par la puce.**
+Le PC ne dessine pas la 3D (les essais vérifient les commandes envoyées, pas
+l'image), le noyau ne lit ses textures qu'au point le plus proche (pas de
+filtrage), et les conventions de libxenon pour ces textures ne se vérifient
+que sur la console : elle viendra après un essai sur la console. Le noyau y
+est prêt (la règle des tâches, la 3D lâchée derrière le menu).
+
+Le noyau change : `xenon.elf` `e1a40736`. La réserve passe de 861,9 à
+**874,0 Kio** (quinze fichiers de plus du noyau compilés pour la taille,
+qui n'ont que de la logique : `net.c`, `dns.c`, `tcp.c`, `http.c`,
+`inet.c`, `wpa.c`, `user.c`, `app.c`, `keyboard.c`, `edid.c`, `view.c`,
+`french.c`, `cdaudio.c`, `iso.c`, `zones.c`). Le petit chargeur ne change pas
+(`8dbc7e5a`). Programmes : `CINEMA.XOA` `9ff10711` (2,77 Mo),
+`BOUSSOLE.XOA` `bbcad334` (il partage la bibliothèque C de Cinéma, donc son
+verrou), `PULSAR.XOA` `fa11376d` et `COMETE.XOA` `60ebf335` inchangés.
+
+Tests sur PC (la suite entière : **1 745 tests, aucun échec, 7 sautés**) :
+`tests/test_v1190.py` (le volume : les crans, le moment où il s'entend, la
+sauvegarde ; un film 720p décodé sur un, deux puis trois fils : les mêmes
+images, au point près, et jusqu'à trois tâches en même temps) ;
+`tests/test_team.py` et `tests/test_team_threads.py` (la nouvelle liste,
+sur de vrais fils ; deux règles retirées de plus : une sauvegarde et une
+image demandées pendant une tâche) ; `tests/test_kept.py` (la 3D gardée
+derrière le menu, deux règles de plus) ; les autres suivent la nouvelle
+liste.
+
+**Sur la console** (7 décembre 2026, le journal depuis le PC) : démarré
+sans faute ; le MKV 720p en H.264 décodé à 25 images par
+seconde sur deux fils (8 à 11 sur un), mais montré à 7 à 11 seulement et
+1,5 s en retard au départ : « c'est encore pire qu'avant » (la suite en
+V1.23.1). La clé rebranchée reste à vitesse ordinaire jusqu'au passage
+demandé à la main (Atelier) : à corriger.
+
+## Jalon M154, version V1.22.0 (Boussole mis en page ; les noms, le dossier APP, les icônes, la souris) : tests PC
+
+**La demande** (7 décembre 2026) : « j'arrive bien sur Google mais pas de
+mise en page », puis « oui avec les images » ; « les app que l'on crée
+comme le lecteur audio, vidéo et internet il faut leur trouver un nom » (à
+la question posée : **Pulsar**, **Cinéma**, **Boussole**) ; « la souris
+fonctionne très bien dans l'OS mais pas dans les app » ; « pour la
+hiérarchie dans la clé il faut un dossier APP (tous les .XOA) et l'onglet
+programme les voit tout seul » ; « si possible un picto (icon) des
+programmes ».
+
+**Boussole** ([NAVIGATEUR.md](NAVIGATEUR.md)) : le texte centré ou mis à
+droite où la page le dit, ce qu'elle cache laissé de côté, deux liens
+collés espacés, une seule ligne vide pour une suite de `<br>`, les
+attributs lus comme le texte ; les images PNG et JPEG (les décodeurs du
+noyau, compilés avec lui), une par une après le texte ; les formulaires
+(champs au clavier, cases, boutons ; GET et POST) ; les liens vers un
+endroit de la page ; la souris (montrer, gauche, droit, molette). Sur le
+PC, avec de vrais sites : Google s'affiche avec son logo, centré, son champ
+et ses boutons (sa recherche demande JavaScript : la page le dit) ;
+l'article « Xbox 360 » de Wikipédia avec 39 de ses 40 images ; DuckDuckGo
+Lite, CNN Lite, Hacker News. `BOUSSOLE.XOA` : 428 Ko.
+
+**Les noms, le dossier APP, les icônes** ([PROGRAMMES.md](PROGRAMMES.md)) :
+`PULSAR.XOA`, `CINEMA.XOA`, `BOUSSOLE.XOA` (la ligne `nom` de leur
+`sources.txt`) ; l'onglet Programmes lit le dossier `APP` puis la racine
+(dix programmes au plus) ; le noyau y cherche aussi Pulsar et Cinéma ; une
+sauvegarde est cherchée à côté du programme, puis à la racine de la clé ;
+chaque programme porte son icône et son nom (« Cinéma ») dans une section
+jamais chargée, que le noyau lit (`xo_app_icon`) dans 54 Ko empruntés au
+distributeur. **La souris dans Pulsar et Cinéma** : leurs boutons et la
+molette ; derrière le menu, le noyau répond à la souris du lecteur « rien »,
+comme à sa manette (sinon le lecteur attendrait et la musique
+s'arrêterait).
+
+Le noyau change : `xenon.elf` `0acb1711`. La réserve passe de 865,9 à
+**861,9 Kio** (le seuil reste à 860 : la prochaine addition devra faire de
+la place). Le petit chargeur ne change pas (`8dbc7e5a`). Programmes :
+`PULSAR.XOA` `fa11376d`, `CINEMA.XOA` `55b58158`, `BOUSSOLE.XOA`
+`9253e781`, `COMETE.XOA` `60ebf335` (chaque programme change d'octets par
+son icône).
+
+Tests sur PC (la suite entière : **1 743 tests, aucun échec, 7 sautés**) :
+`tests/test_navigue.py` (16 tests : la mise en page, les formulaires GET et
+POST, les endroits, les images, la souris ; 300 pages et 200 images
+abîmées) ; `tests/test_v1220.py` (nouveau, 12 tests : les noms ; les icônes
+du script, celles des fichiers construits, celles relues par le noyau sur
+une clé simulée et 67 programmes abîmés qui n'en donnent jamais une
+fausse ; `APP` d'abord puis la racine, sans `APP`, un fichier nommé `APP` ;
+les étiquettes et icônes des cartes ; la souris des lecteurs) ;
+`tests/test_v1170.py` (la souris du lecteur derrière le menu répondue
+vide, deux règles retirées de plus) ; les autres essais suivent les
+nouveaux noms.
+
+**Sur la console** (7 décembre 2026, le journal depuis le PC) : démarré
+sans faute ; Cinéma trouvé dans le dossier `APP` et vu jouer un AVI et un
+MKV 720p (les mesures ci-dessus, en V1.23.0). Boussole, les icônes et la
+souris ne sont pas encore rapportés.
+
+## V1.21.1 (les mesures du lecteur vidéo ; la construction et les essais plus rapides sur PC) : tests PC
+
+**La demande** (7 décembre 2026) : après les premiers films, « Oui, mesure
+d'abord » ; puis « pour les tests et compilation sur le PC on doit
+absolument trouver une solution pour accélérer, crée un programme ou je ne
+sais quoi pour améliorer ».
+
+**Les mesures** ([LECTEUR-VIDEO.md](LECTEUR-VIDEO.md), « Les mesures dans
+le journal ») : `VIDEO.XOA` écrit toutes les 5 s où passe son temps. Le
+noyau ne change pas (`xenon.elf` `a46e3903`, le petit chargeur
+`8dbc7e5a`) ; `VIDEO.XOA` devient `6e097bbd`.
+
+**La construction plus rapide** : `scripts/cache_compilation.py`, un cache
+des compilations. Une compilation déjà faite avec la même commande, le
+même compilateur, la même source et les mêmes en-têtes (leur SHA-256,
+d'après la liste que le compilateur donne lui-même) rend l'objet gardé,
+octet pour octet, au lieu de compiler de nouveau ; tout le reste (les
+éditions de liens, une compilation qui échoue) s'exécute comme avant. Le
+cache est hors du projet, dans `%LOCALAPPDATA%\XenonOS\cache-compilation`
+(51 Mo après une construction et une suite) ;
+`python scripts/cache_compilation.py` dit sa taille, `--vider` le vide,
+`XENONOS_CACHE=0` s'en passe. Un fichier écrit depuis moins de 3 s est
+toujours relu (l'horloge des fichiers avance par pas). Le noyau, ses
+listings, le chargeur et chaque programme sont compilés côte à côte ; les
+fichiers d'exemple (`make_assets`) ne sont refaits que si leur script ou
+l'un d'eux a changé.
+
+| `python scripts/build.py` | avant | maintenant |
+| --- | --- | --- |
+| rien de changé | 58 à 61 s | **4,4 s** |
+| sans le cache (`XENONOS_CACHE=0`, tout compilé) | 58 à 61 s | 24,6 s |
+
+Les octets sont les mêmes, avec et sans le cache : `xenon.elf` `a46e3903`,
+`xenon-crashtest.elf` `606a2215`, `xenon-loader.elf` `8dbc7e5a`,
+`VIDEO.XOA` `6e097bbd`, `NAVIGUE.XOA` `6415f186`, `LECTEUR.XOA`
+`c5c1af40`, `COMETE.XOA` `599f8bea`, `main.s` `8f4d4197`.
+
+**Les essais plus rapides** : `scripts/tests_paralleles.py`
+- met à jour ses copies du projet au lieu de les refaire (seulement les
+  fichiers changés, toutes les copies en même temps) ;
+- passe toutes les compilations des essais par le même cache ;
+- coupe un module plus long que la moitié de la part d'un processus, d'après
+  le temps de chacun de ses essais à la dernière fois
+  (`build/test-durations-essais.json`) ; la première partie prend tous les
+  essais que les autres ne nomment pas, si bien qu'un essai nouveau n'est
+  jamais oublié ;
+- lance 16 processus par défaut (deux tiers des fils du processeur, 16 au
+  plus ; 12 et 22 ont été plus lents ici).
+
+Les cinq plus longs essais sont coupés en parties, chacune un essai à elle
+(`tests/parties.py`) : les règles retirées de `test_smcserve` et
+`test_fatx_write` (4 parties), de `test_backup` (3) et de `test_logo` (2),
+et les AAC abîmés de `test_v1160` (un essai par son, les mêmes copies
+abîmées, du même hasard). Chaque règle est toujours retirée une fois et
+doit toujours être remarquée.
+
+| `python scripts/tests_paralleles.py` | avant | maintenant |
+| --- | --- | --- |
+| la suite entière | 100 à 113 s (8 processus) | **49 à 53 s** (16 processus) |
+
+Tests sur PC (la suite entière : **1724 tests, aucun échec, 7 sautés**,
+comme avant) : `tests/test_cache_compilation.py` (nouveau, 12 tests :
+le même objet rendu ; recompilé quand un en-tête ou la source change, même
+de la même taille et à l'instant ; le nom de l'objet hors de la clé ; une
+compilation qui échoue jamais gardée ; les listings ; ce que le compilateur
+a dit rendu tel quel ; le reste exécuté tel quel ; le cache éteint ; le
+dossier du projet écrit pareil partout ; le plus ancien retiré d'abord).
+Une limite connue, comme pour les autres caches de compilation : un
+en-tête **nouveau** placé plus tôt dans les chemins de recherche ne serait
+pas vu ; `XENONOS_CACHE=0` construit alors sans le cache.
+
+Rien de nouveau sur la console : le noyau est le même.
+
+## Jalon M153, version V1.21.0 (Internet pour les programmes, le navigateur) : tests PC
+
+**La demande** (6 décembre 2026 au soir) : « ensuite tu vas travailler sur
+le https pour ouvrir XenonOS au web et avoir un navigateur web léger » ; à
+la question posée, « Oui, après la vidéo (Recommandé) » : le réseau ouvert
+aux programmes, vers n'importe quel site, seulement quand Internet est
+ouvert à la manette ; BearSSL téléchargé (`bearssl-0.6.tar.gz`,
+bearssl.org, 765 094 octets, MIT).
+
+**Le noyau** ([RESEAU.md](RESEAU.md)) : `kernel/sock.c` (pur, compilé pour
+la taille), quatre connexions TCP pour les programmes, ouvertes par la
+console seulement, vers une adresse publique seulement, Internet ouvert
+seulement ; leur mémoire (320 Kio) empruntée au distributeur et rendue ;
+n'importe quel nom valide demandé au serveur de noms de la box ; la
+version 14 des services (`net_open`, `net_state`, `net_send`,
+`net_receive`, `net_close`, `net_random`, `clock_utc`), vérifiés dans
+`kernel/user.c`, relayés au fil 0 ; les connexions d'un programme coupées
+à sa fin, toutes quand Internet se ferme. La réserve passe de 877,9 à
+865,9 Kio. `COMETE.XOA` change d'octets (sa table des services grandit),
+rien d'autre ; `VIDEO.XOA` demande toujours la version 13.
+
+**Le navigateur** ([NAVIGATEUR.md](NAVIGATEUR.md)) : `NAVIGUE.XOA`, 391 Ko,
+540 Kio sur 4 032 : HTTP/1.1, TLS par BearSSL 0.6 (inchangé, 294 fichiers
+à leur empreinte), les certificats vérifiés contre `CACERT.PEM` (absent de
+l'archive : à copier), le HTML mis en lignes, un clavier à l'écran, un
+historique, la page d'accueil.
+
+Tests sur PC (la suite entière : 1700 tests, aucun échec) :
+`tests/test_v1210.py` (les connexions face à une box, un serveur de noms
+et des serveurs écrits d'après les normes : une page dans chaque sens, la
+fenêtre, des morceaux perdus et dans le désordre, la fin comprise, des
+trames d'ailleurs et abîmées, une réinitialisation à l'aveugle, chaque
+façon de finir, l'interrupteur, le chemin, les propriétaires ; le côté du
+noyau) ; `tests/test_navigue.py` (le navigateur entier face à de vrais
+serveurs sur 127.0.0.1, en HTTP et en TLS avec des autorités d'essai : une
+adresse tapée au clavier, des liens, le retour, des morceaux, des
+redirections, Latin-1, texte brut, 404, une image refusée, les
+certificats refusés, Internet fermé, une recherche, une longue page). Deux
+défauts trouvés par ces essais et corrigés : une fin (FIN) prise hors de
+son rang perdait le dernier octet ; une ouverture refusée tout de suite
+n'était pas montrée.
+
+**Pas essayé** : rien n'a tourné sur la console, ni le TCP du noyau sur un
+vrai réseau, ni BearSSL sur le Xenon. L'aléa n'a pas de source matérielle.
+**Console : pas encore essayé.**
+
+## Jalon M152, version V1.20.0 (l'unité vectorielle pour les programmes) : tests PC
+
+**La demande** (6 décembre 2026) : « prendre l'accélération CPU et GPU pour
+le décodage » ; à la question posée, « Oui, VMX permis (Recommandé) » : le
+noyau vide les registres vectoriels au départ d'un programme et les garde
+à part pour chacun.
+
+**Le noyau** (`arch/powerpc/vm_entry.S`, `docs/PROTECTION.md`) : un
+programme sans droits qui demande la version 13 des services a l'unité
+vectorielle sur son fil et ceux de ses tâches ; avant sa première
+instruction, ses 128 registres sont vidés (32 par `vxor`, 96 par
+`vxor128`, que seul le Xenon a) et VSCR mis en mode non-Java ; au retour
+de chaque demande, v0 à v7 (ceux des copies du noyau) sont vidés. Les
+programmes plus anciens restent sans elle (`GARDE.XOA` le vérifie). La
+réserve reste de 877,9 Kio.
+
+**Ce que le Xenon n'a pas.** Son unité (VMX128) n'a pas les
+multiplications entières ni les sommes en travers d'AltiVec (le correctif
+de GCC de libxenon les retire du compilateur ; leurs codes servent à
+VMX128). `scripts/build.py` et `sdk/xoa.py` refusent un programme
+vectoriel qui en contient une, et le disent. Les fichiers PowerPC de
+FFmpeg ont été compilés pour la console et lus : huit en contiennent
+(les filtres du H.264, l'IDCT, VP8...), laissés en C ; les neuf autres
+(demi-pixels du MPEG, son, calcul à virgule) sont dans `VIDEO.XOA`, qui
+demande la version 13 et garde 3 750 Kio. Y puis X (ou X tenu au
+lancement) coupe le calcul vectoriel ; c'est gardé dans `VIDEO.SAV`.
+
+Tests sur PC (`tests/test_v1200.py` ; la suite entière : 1676
+tests, aucun échec) : vm_entry.S assemblé comme la construction l'assemble,
+ses mots décodés avec l'arithmétique du correctif de binutils de libxenon
+(chaque registre de 32 à 127 vidé une fois, les autres comptés, VSCR) ;
+le chargement réel donne la version de chaque programme ; la vérification
+des instructions (chacune des absentes reconnue, les autres non, seul le
+code lu) ; des programmes construits par le kit (vectoriel accepté, un
+`vec_mladd` refusé en nommant sa fonction, une boucle ordinaire jamais
+vectorisée par le compilateur, la version 12 refusée) ; le lecteur joué
+sur PC avec l'interrupteur (rouvert au même endroit, sans la question),
+une sauvegarde de V1.19.0 relue.
+
+**Pas essayé** : rien de vectoriel n'a tourné (pas d'émulateur PowerPC
+sur ce PC) ; l'encodage de `vxor128` vient du correctif de binutils de
+libxenon, le seul écrit public. **Console : pas encore essayé.** Si une
+faute apparaît au premier film, tenir X en le choisissant coupe le calcul
+vectoriel.
+
+## Jalon M151, version V1.19.0 (le lecteur vidéo) : tests PC
+
+**La demande** (6 décembre 2026 au soir) : « crée un lecteur vidéo avec la
+plupart des formats communs, prendre l'accélération CPU et GPU pour le
+décodage, une interface simple mais belle et adaptée, et si on quitte un
+film au milieu, quand on relance le film, demander de reprendre la
+lecture ». Les réponses aux questions posées : « FFmpeg 9.1 (Recommandé) »
+(`ffmpeg-9.1.tar.xz`, ffmpeg.org, 12 557 532 octets, LGPL 2.1 ou plus) et
+« Oui, VMX permis (Recommandé) » (étape suivante, V1.20.0).
+
+**Le lecteur** ([LECTEUR-VIDEO.md](LECTEUR-VIDEO.md)) : `apps/video`,
+754 fichiers de FFmpeg 9.1 inchangés (leurs empreintes dans
+`third_party/FFMPEG-9.1-SHA256.txt`), les réglages de son `configure` pour
+la console, une petite bibliothèque C (mémoire, textes, nombres,
+mathématiques), la lecture du document par morceaux, deux files de
+paquets, l'image mise à la taille de l'écran en bandes par le programme et
+ses trois tâches, le son en stéréo comme horloge, l'interface et
+`VIDEO.SAV`. `VIDEO.XOA` : 2 726 600 octets, 3 750 Kio sur les 4 032 d'un
+programme. Le noyau : les films de l'explorateur vont à `VIDEO.XOA`, un seul
+lecteur à la fois, « Vidéo suivante / précédente » au bouton guide ; la
+réserve reste de 877,9 Kio, le petit chargeur `8dbc7e5a`, les autres
+programmes aux mêmes octets. Les noms de fichiers que FFmpeg garde dans
+le programme commencent au dossier du programme (`-ffile-prefix-map`) :
+aucun dossier du PC dedans, et les mêmes octets par le kit.
+
+Tests sur PC (`tests/test_v1190.py`, 22 tests ; la suite entière : 1655
+tests, aucun échec, 7 sautés comme avant) : le programme entier compilé
+pour le PC contre le faux noyau ; chaque échantillon (H.264 en MP4, MKV,
+TS et en 10 bits, MPEG-4 et MP3 en AVI, VP8 et Vorbis en WebM, MPEG-2 et
+AC-3 5.1, MPEG-1 et MP2, Motion JPEG et PCM en MOV, anamorphique, sans son,
+720p) joué jusqu'au bout, toutes ses images montrées, la durée exacte du
+son ; les images à moins de 9 sur 255 de celles d'un FFmpeg ordinaire ; le
+5.1 ramené en stéréo sans écrêter ; la pause, les sauts, la reprise (A et
+B), les ordres du bouton guide ; les refus (VP9, HEVC, un texte, pas de
+mémoire), la clé retirée, des films abîmés et coupés : jamais de faute ;
+1080p et les trois tâches (la même image) ; la bibliothèque C contre
+Python.
+
+**Pas essayé** : l'accélération par la puce graphique (elle n'a pas de
+décodeur vidéo ; elle n'intervient pas dans cette version) et le calcul
+vectoriel (V1.20.0). **Console : pas encore essayé** : la vitesse du
+décodage sur le Xenon n'est pas connue ; la SD devrait passer, le 720p
+H.264 est incertain, le 1080p H.264 sans doute trop lent.
+
 ## Le kit des développeurs (avec V1.18.0, le noyau inchangé) : tests PC
 
 **La demande** (6 décembre 2026) : « si quelqu'un veut développer un
@@ -539,7 +2211,7 @@ Ce que le PC ne dit pas : ce que le tableau de bord laisse vraiment, et si
 les lectures de la puce vidéo répondent toutes sur la console.
 
 **V1.11.0 sur la console (le 6 décembre 2026, 1 h 24, sur la clé
-941B-222B, le tableau de bord réglé en 1080p)** : le nouveau petit chargeur
+de l'utilisateur, le tableau de bord réglé en 1080p)** : le nouveau petit chargeur
 démarre XenonOS comme avant ; le relevé est complet (98 lectures de la puce
 vidéo, aucune ratée). Ce que le tableau de bord laisse :
 

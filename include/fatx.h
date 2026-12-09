@@ -16,6 +16,11 @@
  * xo_fat_read. Other codes: XO_FAT_READ_ERROR, XO_FAT_NO_PARTITION (the
  * letters are not there), XO_FAT_BAD_GEOMETRY. */
 u32 xo_fatx_mount(struct xo_fat *volume, xo_sector_read read, u32 first, u32 sectors);
+/* V1.23.5: `count` sectors (32 at most) from `sector` of the disk by one command; 0 when read. Given after
+ * a mount, a file's whole sectors are read that way; xo_fatx_forget when the disk has been written. */
+typedef u32 (*xo_fatx_read_many)(u32 sector, u32 count, u8 *out);
+void xo_fatx_runs(xo_fatx_read_many many);
+void xo_fatx_forget(void);
 u32 xo_fatx_clusters(void);
 /* The four bytes found where the letters were expected, for the log. */
 u32 xo_fatx_found(u32 index);

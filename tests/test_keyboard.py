@@ -12,6 +12,7 @@ TYPING, FINISHED, CANCELLED = range(3)
 PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_START, PAD_A, PAD_B, PAD_X, PAD_Y = (
     0x0001, 0x0002, 0x0004, 0x0008, 0x0010, 0x1000, 0x2000, 0x4000, 0x8000)
 MENU_MAIN, MENU_KEYBOARD = 0, 9
+MENU_GROUP = 45                 # V1.28.0: XO_MENU_GROUP.
 LAYOUT = (("abcdefghijklm", "nopqrstuvwxyz", "0123456789 .-"),
           ("ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789 .-"),
           ("!\"#$%&'()*+,/", ":;<=>?@[\\]^_`", "{|}~"))
@@ -212,7 +213,7 @@ class KeyboardTests(unittest.TestCase):
         for _ in range(5):
             self.press(PAD_A)
         self.assertEqual(self.press(PAD_START), 0)
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_private()), (MENU_MAIN, 0))
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_private()), (MENU_GROUP, 0))      # V1.28.0.
         self.assertEqual(self.lines()[-1], "CLAVIER : 9 CARACTERES SAISIS, TEXTE EFFACE")
         self.assertEqual((self.text(), self.lib.xo_keyboard_length()), (b"", 0))
         self.assertEqual(self.log(), ["CLAVIER : 9 CARACTERES SAISIS, TEXTE EFFACE"])    # The length, nothing else.
@@ -223,7 +224,9 @@ class KeyboardTests(unittest.TestCase):
         for _ in range(10):
             self.press(PAD_A)
         self.assertEqual(self.press(PAD_B), 0)
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (MENU_MAIN, 6))     # M125: Clavier in Réglages (V1.14.0: Résolution comes before).
+        # V1.28.0: back to Réglages › Manettes et clavier, on its row.
+        self.assertEqual(self.lib.xo_menu_screen(), MENU_GROUP)
+        self.assertIn("> ESSAI DU CLAVIER", self.lines())
         self.assertEqual(self.lines()[-1], "CLAVIER : SAISIE ANNULEE, TEXTE EFFACE")
         self.assertEqual(self.text(), b"")
 

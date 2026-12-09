@@ -118,29 +118,21 @@ class FormTests(unittest.TestCase):
         self.main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
         self.menu = (ROOT / "kernel/menu.c").read_text(encoding="utf-8")
 
-    def test_after_the_question_or_at_power_on(self):
+    def test_at_power_on_and_after_a_new_screen(self):
+        # V1.35.0 (the Workshop gone): at power-on, and again after each new preparation of the screen.
         self.assertEqual(self.main.count("xo_hdmi_sound_trial("), 1)
         prepare = self.main[self.main.index("static u32 hdmi_prepare(void) {"):]
         self.assertIn("xo_hdmi_sound_trial(", prepare[:prepare.index("\n}\n")])
-        self.assertEqual(self.main.count("hdmi_prepare();"), 3)            # M119: the trial and power-on;
+        self.assertEqual(self.main.count("hdmi_prepare();"), 2)            # Power-on, hd_sound_again.
         self.assertEqual(self.main.count("hd_sound_again();"), 3)          # V1.13.0: after a new screen.
-        body = self.main[self.main.index("static void hdmi_sound_trial(void) {"):]
-        body = body[:body.index("\n}\n")]
-        self.assertLess(body.index("    if (programs_open() || loop.remote_until) {"), body.index("hdmi_prepare();"))
         boot = self.main[self.main.index("void kernel_main(u32 dtb, u32 entry, u32 pir) {"):]
         self.assertEqual(boot.count("hdmi_prepare();"), 1)
-        self.assertEqual(self.main.count("hdmi_sound_trial();"), 1)
-        # M124: X on the sound's card, or the Workshop's entry; the question either way.
-        self.assertIn("                if (e->what == DO_SOUND) show(XO_MENU_ASK_SOUND);", self.menu)
-        self.assertIn("    case DO_SOUND_ASK:\n        show(XO_MENU_ASK_SOUND);", self.menu)
-        self.assertEqual(self.menu.count("show(XO_MENU_ASK_SOUND)"), 2)
-        ask = self.menu[self.menu.index("    case XO_MENU_ASK_SOUND:\n        if"):]
-        self.assertIn("            return XO_ACTION_SOUND_TRIAL;", ask[:300])
+        self.assertNotIn("static void hdmi_sound_trial(", self.main)
+        self.assertNotIn("XO_MENU_ASK_SOUND", self.menu.replace("XO_MENU_ASK_SOUND,", ""))
         smc = (ROOT / "kernel/smc.c").read_text(encoding="utf-8")
         self.assertEqual([p.name for p in (ROOT / "kernel").glob("*.c")
                           if "xo_smc_sound_on(" in p.read_text(encoding="utf-8") and p.name != "smc.c"], ["xenos_init.c"])
         self.assertIn("static const u8 message[16] = {0x8d, 0x01, 0x01};", smc)
-
     def test_never_the_general_outputs(self):
         sound = (ROOT / "kernel/xenos_init.c").read_text(encoding="utf-8")
         sound = sound[sound.index("/* ---- M116"):]

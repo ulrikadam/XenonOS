@@ -269,6 +269,46 @@ xo_vm_drop:
  *  16  the request: its number, then six values (28 bytes)
  *  44  the program's r1, 48 its LR, 52 where it goes on, 56 its machine
  *      state (64 bits), 64 its r2, 68 its r13. */
+/* V1.20.0: vector instructions, written as words (this file is assembled
+ * without the vector unit's names; tests/test_v1200.py decodes each word).
+ * VXOR_SELF reg: "vxor reg, reg, reg", the register made zero (AltiVec,
+ * registers 0 to 31: opcode 4, extended opcode 1220). VXOR128_SELF reg:
+ * the same for the registers 32 to 127 that only the Xenon has, in VMX128's
+ * form: opcode 5, extended opcode 784 in the bits 0x3d0, each register
+ * number split as libxenon's own assembler writes it (its patch to binutils,
+ * toolchain/binutils-2.28-vmx128.diff): VD128's low five bits at 21 and two
+ * high ones at 0x0c, VA128's at 16 and at 0x20 and 0x400, VB128's at 11 and
+ * at 0x03. */
+.macro VXOR_SELF reg
+    .long 0x10000000 | ((\reg) << 21) | ((\reg) << 16) | ((\reg) << 11) | 0x4c4
+.endm
+.macro VXOR128_SELF reg
+    .long 0x14000310 | (((\reg) & 0x1f) << 21) | (((\reg) & 0x60) >> 3) | (((\reg) & 0x1f) << 16) | (((\reg) & 0x40) << 4) | ((\reg) & 0x20) | (((\reg) & 0x1f) << 11) | (((\reg) & 0x60) >> 5)
+.endm
+/* Every vector register empty, and VSCR as Linux starts a thread: non-Java
+ * mode (NJ, 0x00010000: very small numbers made zero, never an assist
+ * interrupt), nothing saturated. The calling thread's vector unit is on. */
+.macro VMX_EMPTY
+    .irp reg, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    VXOR_SELF \reg
+    .endr
+    .irp reg, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63
+    VXOR128_SELF \reg
+    .endr
+    .irp reg, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95
+    VXOR128_SELF \reg
+    .endr
+    .irp reg, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127
+    VXOR128_SELF \reg
+    .endr
+    .long 0x1000038c | (0 << 21) | (1 << 16)                /* vspltisw 0, 1: each word 1 */
+    .long 0x1000038c | (1 << 21) | (16 << 16)               /* vspltisw 1, -16: each word's low five bits 16 */
+    .long 0x10000184 | (0 << 21) | (0 << 16) | (1 << 11)    /* vslw 0, 0, 1: each word 0x00010000 */
+    .long 0x10000644 | (0 << 11)                            /* mtvscr 0: its last word */
+    VXOR_SELF 0
+    VXOR_SELF 1
+.endm
+
 .macro USER_FRAME register
     mfspr \register, 1023
     rldicl \register, \register, 0, 61
@@ -277,7 +317,7 @@ xo_vm_drop:
     addi \register, \register, xo_user_frames@l
 .endm
 
-/* u32 xo_user_call(u32 entry, u32 stack_top): runs the program at `entry`
+/* u32 xo_user_call(u32 entry, u32 stack_top, u32 vector): runs the program at `entry`
  * without rights, on the stack that ends at `stack_top` (both addresses of
  * its user pages; the caller has cleared the sixteen bytes below the top).
  * Called without translation, after xo_vm_setup, interrupts masked: that
@@ -285,7 +325,10 @@ xo_vm_drop:
  * with interrupts masked there too. In problem state they are allowed,
  * whatever the state asked for: rfid sets that bit along with it. The
  * timer's entry (cpu.S) puts everything back, problem state included.
- * Returns what the program gave to xo_user_exit through the kernel. */
+ * Returns what the program gave to xo_user_exit through the kernel.
+ * V1.20.0: `vector` not 0, for a program that needs version 13 or more
+ * (include/xo_app.h): the vector unit is its own, every register of it
+ * empty when it starts. */
 .globl xo_user_call
 .type xo_user_call,@function
 xo_user_call:
@@ -295,6 +338,7 @@ xo_user_call:
     stmw 14, 16(1)              /* r14..r31 at 16..87 */
     mfcr 0
     stw 0, 88(1)
+    mr 10, 5                    /* `vector`: r5 is used below. */
     USER_FRAME 9
     stw 1, 0(9)
     mfmsr 5
@@ -305,6 +349,17 @@ xo_user_call:
      * is then a fault of the program's, at vector 0xF20. */
     lis 6, 0x0200
     andc 5, 5, 6
+    cmplwi 10, 0
+    beq 1f
+    /* V1.20.0: but for a program that asked for them, every register
+     * emptied first, the 128 and VSCR, with the vector unit on here. */
+    or 5, 5, 6
+    mfmsr 7
+    or 7, 7, 6
+    mtmsrd 7
+    isync
+    VMX_EMPTY
+1:
     mtsrr1 5
     mtsrr0 3
     addi 1, 4, -16
@@ -459,6 +514,17 @@ xo_user_syscall:
     li 13, 0
     addi 3, 4, 16
     bl xo_user_service      /* u32 xo_user_service(u32 *request) */
+    /* V1.20.0: the kernel's copies (vmx.S) change v0 to v7 on a thread
+     * whose vector unit is on: emptied, so that nothing of what they
+     * copied reaches the program. A call may change them (the vector
+     * ABI's v0 to v19). The answer in r3 is kept. */
+    mfmsr 5
+    andis. 5, 5, 0x0200
+    beq 3f
+    .irp reg, 0, 1, 2, 3, 4, 5, 6, 7
+    VXOR_SELF \reg
+    .endr
+3:
     USER_FRAME 4
     lwz 0, 48(4)
     mtlr 0

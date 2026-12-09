@@ -23,7 +23,12 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   user's decision) READ and WRITE SECTORS EXT carry up to 32 sectors, as
   libxenon's do (`xo_hdd_read_many`, `xo_hdd_write_many`): the whole run
   inside the data partition, a request counted for each sector (M86's
-  guard), an error between two sectors seen at once.
+  guard), an error between two sectors seen at once. Since V1.23.5 a file's
+  whole sectors are read that way too (`xo_fatx_runs`, `kernel/fatx.c`:
+  each run checked against the partition's end first), and the reader
+  keeps where the last read of a file stopped in its chain: both writers'
+  doors in `kernel/disk.c` (`hard_write`, `hard_write_many`) call
+  `xo_fatx_forget` first; any new way to write the disk must too.
   `kernel/fatx_write.c` (M87) writes only inside the folder XENONOS, every
   sector through its fence; `tests/test_fatx_write.py` runs every rule and
   takes each one out (`FAULTS`). Step 2 (M88): its one use in the kernel is
@@ -76,8 +81,9 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   use (other files, other folders, deleting) waits for its own announced
   step. `tests/test_hdd_write.py` checks the
   driver's locks (and takes each one out) and the whole flow byte by byte.
-  Remote trials never press X, Y or START on the hard disk's or the USB
-  key's files and only B on the writing screens: writing is the user's.
+  Remote trials never press X, Y, START or (since V1.31.0) BACK on the hard
+  disk's or the USB key's files and only B on the writing screens ("ECRIRE
+  SUR LE DISQUE DUR ?", "ECRIRE SUR LA CLE USB ?"): writing is the user's.
 - The disk's and the drive's controllers prepared by XenonOS (M114, the
   user's decision, `kernel/atainit.c`): libxenon's xenon_ata_init and
   xenon_atapi_init followed step by step, never copied (GRUB's code, GPL
@@ -122,13 +128,59 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   CD (`xo_disk_copy_many`, a name taken becomes "name (2)", never a
   replacement; a CD goes into a new "CD NN" folder). The keyboard has a
   cursor (LB, RB).
-- Storage: the ONLY permitted write is the one in `docs/SAUVEGARDE.md`:
-  rewriting in place the single 512-byte sector of an existing `*.SAV` file
-  that is blank or already a XenonOS save (`kernel/save.c` ->
-  `xo_disk_write` -> `xo_usb_storage_write`). Never create, delete, rename
-  or resize a file; never write a directory entry, the FAT, the boot sector
-  or the partition table. SCSI opcodes are limited to 00, 03, 12, 25, 28,
-  2A, 35. Tests compare the whole simulated key before and after a save.
+- Storage (the USB key): the permitted writes are these and no others.
+  (1) The one in `docs/SAUVEGARDE.md`: rewriting in place the single
+  512-byte sector of an existing `*.SAV` file that is blank or already a
+  XenonOS save (`kernel/save.c` -> `xo_disk_write` ->
+  `xo_usb_storage_write`); a save never creates, deletes, renames or
+  resizes a file. (2) Since V1.31.0 (M163, the user's decision of 8
+  December 2026, "Oui, continue", after the protections were put to them):
+  the file browser's commands on the key, the hard disk's own, through
+  `kernel/fat_write.c` only, called from `kernel/disk.c` only (`key_change`,
+  `key_copy`, `xo_disk_delete_tree` and `xo_disk_survey` while the key is
+  shown), after the confirmation screen and A, never with a program open: a
+  new folder, a file or an empty folder deleted, a folder deleted with
+  everything in it (read, checked and counted whole first: 8 levels, 256
+  folders, 16384 entries; B between two), a file moved (to the key's root
+  or a folder at its root), a file or a folder renamed, a file of the hard
+  disk copied onto the key (a name taken becomes "name (2)", never a
+  replacement). Never touched, whatever is asked (`xo_fatw_protected`, also
+  asked by the browser before START is offered, `xo_disk_key_changeable`):
+  at the key's root `xenon.elf`, `NOYAU.ELF`, `FreeMyXe.ini`, the folders
+  `BadUpdatePayload`, `Content` and `System Volume Information` and
+  everything in them; any `*.SAV` anywhere (a folder holding one is neither
+  renamed nor deleted); a read-only entry; nothing is created, moved or
+  renamed to such a name or into such a folder. The writer never writes the
+  partition table, the boot sector, its copy or the reserved sectors, but
+  FSInfo's free count and next free cluster (bytes 488 to 495, only when its
+  three signatures are there); every sector goes through its fence (read
+  just before, refused whole if a byte outside the change differs, read
+  back), both tables with their top 4 bits kept, a cluster only when the
+  table says it is free (read again just before), mirrored tables and
+  FAT32-sized volumes only; two entries the reader shows alike are refused;
+  new names are printable ASCII, 63 characters at most. Its doors in
+  `kernel/disk.c` (`key_write`, `key_write_many`) call
+  `xo_fat_forget(&volume)` first, which also drops the reader's sector of
+  the table (outside the loader: the small loader stays `8dbc7e5a`); any new
+  way to write the key must too. Since V1.31.1 (the user's "Oui,
+  accélère", after 82 MB took 371 s on the console) a copy's clusters are
+  taken by batches (`take_many`, `table_batch`: each sector of the table
+  written once a piece, an entry read as expected just before, a batch that
+  fails set back), its sectors go by runs across clusters, and both the runs
+  and the table's sectors of a piece go by `key_write_many` <-
+  `xo_usb_storage_write_cached` (the same WRITE (10) without its
+  SYNCHRONIZE CACHE, the key's writer's only), committed once by
+  `xo_usb_storage_commit` before the entry is written (`flush` in
+  `xo_fatw_end`): never write an entry, nor give clusters back, before what
+  it points at is committed. The journal never names a file or a folder
+  of the key. (3) Since V1.32.0, by the kernel itself through the same
+  writer (`xo_disk_key_replace`): the favourites and a game's kept state
+  and battery memory, as the rule of the section Jeux says. Never format,
+  never write anything else.
+  `tests/test_v1310.py` checks it all with a FAT32 checker of its own and
+  takes each rule out (`FAULTS`); add a fault for each new rule. SCSI
+  opcodes are limited to 00, 03, 12, 25, 28, 2A, 35. Tests compare the
+  whole simulated key before and after a save, and after every refusal.
   Since M124 the kernel keeps its own settings the same way, in
   `REGLAGES.SAV` at the key's root (`settings_load`, `settings_save` in
   `kernel/main.c`, `docs/INTERFACE.md`): read once, rewritten only by A on
@@ -238,16 +290,47 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   port. No TCP. The way out (M103, the user's decision): a switch, closed at
   every power-on, opened only by A on "OUVRIR INTERNET ?" from the real pad
   (refused while a remote press is under way, `loop.remote_until`), closed
-  by START or power-off; while open, `kernel/inet.c` alone sends beyond the
+  by START or power-off. Since V1.29.0 (M161, the user's decision of 7
+  December 2026, "Ouvert, réglable", after being told that no risk can be
+  ruled out) also once at power-on, when Réglages › Réseau › Internet au
+  démarrage says so (yes at first; REGLAGES.SAV version 6, byte 12;
+  `net_time_turn`), once a way out has its lease; that setting changes only
+  from the real pad (a press sent by the PC is undone, `net_boot_kept`) and
+  remote trials never press A on it. Then the time is asked (`xo_inet_time`):
+  the name "pool.ntp.org" of the list, the router's ARP question and one NTP
+  question (RFC 5905, client mode, 48 bytes, only its version and an
+  unpredictable number the answer must give back: never the console's
+  time), to the public address found, port 123, three times at most two
+  seconds apart, three rounds at most a minute apart; the answer kept only
+  from that address and port, with our number, from a synchronised server.
+  The time is kept in memory (`net_time`); the console's clock is never
+  written; the interface's date and the programs' `clock_utc` read it
+  (`tests/test_v1290.py` takes each rule out). While open, `kernel/inet.c` alone sends beyond the
   home network: an ARP question for the first hop, then one DNS question
-  for a name of the list in `kernel/dns.c` (only "gnudb.gnudb.org"), to the
+  for a name of the list in `kernel/dns.c` ("gnudb.gnudb.org", since V1.29.0 "pool.ntp.org"), to the
   name server of the lease; answers checked (source, ports, number,
   question) and only a public address kept. Then (M104) one TCP
   connection opened by the console only (`kernel/tcp.c`; it never listens:
   a segment opening towards it is ignored), to the address found, port 80,
   through the router, for one page of the list in `kernel/http.c` (only
   "/~cddb/cddb.cgi" without any parameter on "gnudb.gnudb.org"); 8 KB kept
-  at most, 10 s at most. Nothing about the user is ever sent. gnudb's CDDB
+  at most, 10 s at most. Since V1.21.0 (M153, the user's "Oui, après la
+  vidéo"), while the switch is on, programs too (services of version
+  14, `kernel/sock.c`, pure, `tests/test_v1210.py`): up to four TCP
+  connections opened by the console only, to a name looked up through
+  the lease's name server (any valid name) or a dotted address, only to
+  a public address (`xo_dns_public`: never the home network); every
+  connection ends when the switch closes, the way out changes or the
+  program ends; one owner per connection; the journal never names
+  where. Since V1.23.7 a segment ahead of a missing one is kept in the
+  ring past what is missing (`keep_ahead`, four stretches, every place
+  counted from what is expected and held under the ring's room: never
+  over what the program has not read), and what is expected is said
+  once for each (three at most); `tests/test_v1237.py` is the server,
+  each rule taken out in a process of its own. What the program sends is its own: the kernel adds nothing
+  about the user. `net_random` hashes a pool stirred by frames and
+  turns, never the pool itself. Nothing about the user is ever sent by
+  the kernel. gnudb's CDDB
   commands require an e-mail address in "hello": the user's decision
   (M105), never in the code, the docs or a test. Anything more needs its
   own announced step. Remote trials never press Y, A or START on the "RESEAU"
@@ -326,6 +409,71 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   starting it. `*.SAV` files are never reached through the file services,
   and `WIFI.SAV` is never a program's save.
 
+## The Workshop removed (V1.35.0, M167)
+
+On 9 December 2026 the user asked whether the Workshop's trials were still
+needed and chose "Tout l'Atelier": the card Atelier, the sub-menu Son (the
+sound's trial, "Son sans XeLL") and the Wi-Fi module's trial (Réseau) are
+gone, with every page and trial they opened: the information and hardware
+pages (processor, memory, power, chip, 3D steps 1 to 6, translation, wide
+copies, bridge), the signal, clock, system controller, bridge, hard disk and
+drive interrupt trials (M71 to M82, M128), the screen's and the disks'
+preparations by hand (M111, M114), the HDMI sound's (M116), the chip for the
+interface (M127) and for the video (V1.24.0), the 1080's trials page
+(V1.10.0; the 1080p stays, from Réglages › Affichage › Résolution only),
+the cores', the fault screen's, the RAM test, the distributor's trial, the
+key at high speed by hand, the threads' rest and sleep switches. What they
+tuned stays and runs as before, at every power-on or by normal use: every
+rule above about a preparation, a service or a device still holds; where a
+rule above names one of those trials, its button or its page, that part is
+history. The turning cube of step 6 (its 600 poses, 75 KB) is built for the
+PC's tests only (`XO_XE_CUBE`, `kernel/xe_draw.c` and
+`scripts/xe_draw_from_libxenon.py`), never in the kernel. The screens and
+actions of `include/menu.h` keep their numbers (unused ones stay). The tests
+of the removed trials were taken out of `tests/` (kept in
+`work/essais-retires-v1350/`). The kernel lost 152 KB; the reserve is
+1 374 KiB. A trial needed again is written anew, with its own decision.
+
+## The network drive (V1.36.0, M168)
+
+On 9 December 2026 the user asked for "un module pour lire les lecteurs
+réseau, NAS, etc.", chose SMB and "garder sur la clé"
+(`docs/LECTEUR-RESEAU.md`). Rules:
+
+- **Read only, always.** `kernel/smb.c` opens folders with
+  `0x00100081` and files with `0x00120089`, disposition FILE_OPEN only; it
+  has no WRITE, SET_INFO, IOCTL or LOCK command. Never add a right or a
+  command that writes, deletes or creates on the drive without the user's
+  express decision. Nothing is copied from the drive either (the browser's
+  copy and mark keys stay off for `XO_DISK_NAS`).
+- **SMB 2.0.2 and 2.1 only**, NTLMv2 inside SPNEGO, no MIC (so no
+  mechListMIC), the random session key under RC4 when the drive offers the
+  key exchange. Once signed in (not as a guest) every request is signed with
+  HMAC-SHA256 and every answer's signature is checked; an unsigned answer
+  that says yes is refused. SMB 3 would need AES-CMAC and its own key
+  derivation: a decision of its own.
+- **The home network only.** The drive has its own `struct xo_socks`
+  (`nas_net` in `kernel/main.c`) in the home mode (`xo_socks_home`): dotted
+  private addresses only, never a public one, never a name; its "router" is
+  the drive itself when on the same network. The programs' set stays
+  Internet-only and keeps its switch; the drive's is not behind the
+  Internet switch (it never leaves the house).
+- **NAS.SAV** holds the address, share, user, domain (empty) and NTOWFv2,
+  never the password (turned into NTOWFv2 at once, then wiped). It is
+  password-equivalent for that drive: like CLES.SAV, NAND.SAV and WIFI.SAV,
+  never read, hashed, copied, archived, shown, logged or sent; written in
+  place only (the package ships a blank one; the key copy may create it
+  blank when absent, never overwrite it). A new user name wipes NTOWFv2.
+- **Privacy.** The journal never names the drive, its address, share, user
+  or files; the NAS settings page and its keyboard are private screens
+  (`xo_menu_private`); presses sent by the PC change nothing there, and
+  `scripts/essai.py` never presses A on those rows.
+- Programs read a drive's document through the main thread (their calls are
+  relayed there): the drive's waits turn `clock()` and `network()` as the
+  Wi-Fi's do. Keep it so: never reach `nas` from another thread.
+- `tests/test_v1360.py` runs the three modules against a drive written in
+  Python from the specifications; keep it independent of the C.
+
 ## Engineering rules
 
 - Read `docs/BOOT.md` before touching the entry ABI, memory map, CPU state
@@ -376,7 +524,8 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   the kernel.
   Version 11 (`doc_name`, `doc_read`, `sound_pcm`, `sound_waiting`): the
   document is the one file the browser gave (`open_media` in
-  `kernel/main.c`, LECTEUR.XOA from the key's root only), read only, for
+  `kernel/main.c`, LECTEUR.XOA from the key's root only; since V1.22.0
+  PULSAR.XOA, in the key's folder APP, else at its root), read only, for
   that program only, forgotten at its end, never named in the journal;
   since V1.17.1 (`document_volume`) a key's document through the key
   itself whatever the browser shows, while the key's generation is the
@@ -402,6 +551,95 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   `sources.txt` names (`app_sources`: "noyau" with every warning, "tiers"
   without, after an "options" line); a program with one file is built as
   before.
+- The video player (V1.19.0, M151, the user's decision the night of 6
+  December 2026: "crée un lecteur vidéo avec la plupart des formats
+  communs", FFmpeg 9.1 chosen and its download approved): `apps/video`, a
+  program without rights like the others (`docs/LECTEUR-VIDEO.md`). FFmpeg
+  9.1 (LGPL 2.1 or later, configured without `--enable-gpl` and
+  `--enable-version3`) is copied unchanged into
+  `apps/video/third_party/ffmpeg/`, each file pinned by
+  `third_party/FFMPEG-9.1-SHA256.txt` (`tests/test_v1190.py`): never edit
+  one, never add one whose licence is not free or is GPL version 3; only
+  the decoders, demuxers and parsers of `docs/LECTEUR-VIDEO.md`. Its
+  settings (`apps/video/ffconfig/`) come from FFmpeg's configure for the
+  console, with the paths of the PC removed, `HAVE_FAST_UNALIGNED` and
+  `HAVE_DCBZL` at 0 until the console has shown them safe, and a PC variant
+  for the tests only. The program brings its own C library (`libc.c`,
+  `libm.c`, `rt.c`) and needs no new service: version 12. Its document is
+  given as LECTEUR.XOA's (`open_video` in `kernel/main.c`, VIDEO.XOA from the
+  key's root only; since V1.22.0 CINEMA.XOA, in APP else at the root,
+  `document.video`), one document at a time: each player
+  refuses the other's kind while the other waits behind; `doc_next` goes
+  through the folder's films (`xo_files_watchable`). `scripts/build.py`
+  also reads "inclure" lines (a folder of headers for every file of a
+  program, as `-isystem`) and "lien" lines (more words for its link:
+  VIDEO.XOA's `--gc-sections`), and compiles a program's files side by side;
+  `sdk/xoa.py` reads them the same way (`tests/test_sdk.py`). The program
+  must fit its 4 MiB: make room (fewer decoders, `-Os` for a file) rather
+  than move the program area. The light browser (V1.21.0, M153, the
+  user's "Oui, après la vidéo", BearSSL's download approved):
+  `apps/navigue` (`docs/NAVIGATEUR.md`), a program without rights,
+  services version 14. BearSSL 0.6 (MIT) is copied unchanged into
+  `apps/navigue/third_party/bearssl/`, each file pinned by
+  `third_party/BEARSSL-0.6-SHA256.txt` (`tests/test_navigue.py`): never
+  edit one. A certificate is always checked (the name asked, the
+  authorities of `CACERT.PEM` beside it, the console's clock, never
+  before 7 December 2026): never add a way around it, never a key taken
+  on trust. `CACERT.PEM` is never downloaded by the browser itself; curl's
+  copy of Mozilla's list (3 December 2026, SHA-256 e356a521...2f12) was
+  downloaded with the user's yes on 7 December 2026 and goes in the key's
+  zip unchanged (THIRD_PARTY.md, MPL 2.0); a newer one needs a new yes.
+  It sends what a browser says and nothing about
+  the user (no cookie, no Referer). It shares VIDEO.XOA's small C
+  library and drawing through its `sources.txt` ("noyau ../video/...").
+  Since V1.22.0 (M154, the user's "oui avec les images"), named
+  Boussole: the page's own alignment and hiding written in its tags (no
+  style sheet), PNG and JPEG pictures through the kernel's decoders built
+  with it (`images.c`; 40 a page, 40 MB), forms sent by GET or POST (only
+  what the user typed and what the page put there), places "#...", the
+  mouse; every page and picture is untrusted: `tests/test_navigue.py`
+  (DamagedTests) lays out damaged pages and reads damaged pictures.
+- The programs' names, folder and pictograms (V1.22.0, M154, the user's
+  decisions of 7 December 2026): the sound player, the video player and
+  the browser are PULSAR.XOA, CINEMA.XOA and BOUSSOLE.XOA (the "nom" line
+  of their `sources.txt`; their folders keep their names). The key's
+  folder APP holds the programs: the section Programmes lists APP, then
+  the root (`programs_scan`, XO_MENU_PROGRAMS_MOST 10), the players are
+  looked for there (`xo_app_locate`), a program's save beside it, else
+  at the key's root (`save_folder`: never moved, never copied; the
+  user's records stay at the root). Each program carries a non-loaded
+  section `.xo_icone` (pictogram 96 and 40 in 16 levels, its own name),
+  written by `scripts/make_icones.py` into `apps/*/icone.c` (never by
+  hand; `tests/test_v1220.py` compares), read by `xo_app_icon`
+  (`kernel/app.c`) into 54 KB borrowed once; every place and length
+  checked first. The players read the mouse as their buttons; behind
+  the menu the kernel answers the player's mouse empty, as its pad
+  (`media_behind_may`, `serve_aside`).
+  Since V1.20.0 it needs version 13 (the
+  vector unit): FFmpeg's AltiVec files the Xenon can run are built with
+  `-maltivec` (`HAVE_ALTIVEC 1`); the eight whose files hold
+  instructions it lacks are not built, their set-up functions empty in
+  `apps/video/ffppc.c` (FFmpeg keeps its C ones): never shim a missing
+  instruction without a way to run it before the console does. Y then X
+  (or X held at launch) switches them off, kept in `VIDEO.SAV` byte 488.
+  Since V1.23.1 (the user's "les vidéos doivent être très fluides") the
+  pictures' colours go through `apps/video/couleur.c`: the compiler's
+  vectors only (never `altivec.h`, never one processor's instructions),
+  no multiplication (shifts and sums; the numbers the compiler must not
+  know are read from `couleur_fond`), every address a multiple of 16; the
+  same lines run on the PC against `couleur_reference`
+  (`tests/test_v1231.py`, whose FAULTS the start's check must each
+  notice), and `couleur_prepare` compares both again on the console at
+  each start: never use the vectors when `couleur_sure` says no. Add a
+  fault for each new rule there. `xo_gfx_blit` (`kernel/gfx.c`) writes
+  four points at a time only when `g.fours`, checked on its table, holds.
+  Since V1.23.2 `attend_program` answers `CALL_GFX_PRESENT` before it is
+  done, once (`early`): only that request, only for the program in front,
+  because showing the image reads and writes nothing of the program's.
+  Never answer early a request that reads the program's memory or gives
+  it anything; `tests/test_v1232.py` and `tests/test_kept.py` take each
+  rule out. The player turns its next picture into points meanwhile
+  (`prepare_la_suivante`), with no request to the kernel in between.
 - High-speed USB (`kernel/ehci.c`, `docs/USB.md`): on request only, for the
   key only. Follow libxenon's tinyehci for every register sequence (start
   order, port reset timings, one queue linked then unlinked). Any failure
@@ -743,7 +981,11 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   `put_dec` and `log_number`: macros that pass the array's size. Never
   call the `_in` functions with a size that is not the array's, never add
   a helper without one, and keep a journal line under 100 characters
-  (what does not fit is cut). The measures of M64 (`user_stage`,
+  (what does not fit is cut). Since V1.23.5 the four `_in` functions and
+  `relay` carry `ONE_COPY` on the line before their definition (never
+  copied into their callers: the compiler had unrolled them into some 700
+  calls, 124 KiB of the kernel's window); keep it, and give it to any new
+  helper called from many places that is in no hurry. The measures of M64 (`user_stage`,
   `user_registers`, `lost_why`, `xo_irq_user`) must never decide anything.
 - Tasks of a program without rights (step 6, `kernel/team.c`,
   `docs/PROTECTION.md`): `xo_team_may` judges every request first. A task
@@ -751,7 +993,17 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   nothing that reads its memory or changes its pages (a name could change
   between the check and its use: that is how `WIFI.SAV` could leak). A
   new service joins the short list of `xo_team_may` only if the kernel
-  reads none of the program's memory for it. The two threads of a core share
+  reads none of the program's memory for it, or (V1.23.0, the user's "Oui,
+  sans les noms") only data it reads once and decides nothing on: sound,
+  pictures, 3D objects, document bytes, the guide's orders, console text.
+  Never a name (file, save, site), never anything that changes a page. A
+  program sent behind the menu lets go of the chip's 3D first
+  (`g3d_let_go`). "Read once" means bounded too: V1.23.0 to V1.23.3 checked
+  a text (it ends within 4096 bytes), then read it again to its zero, which
+  a task could take away meanwhile; since V1.23.4 the check gives the
+  length (`xo_user_text_long`) and thread 0 reads no further
+  (`xo_console_puts_most`). Anything allowed during tasks must carry its
+  length from the check to its use (`tests/test_v1234.py`). The two threads of a core share
   LPCR and HID6 (seen on the console with M64). Members are made ready one at
   a time before the program's first instruction, its own thread last;
   nothing is put back before every task has stopped, then in reverse
@@ -815,7 +1067,8 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   `tests/test_panel.py` runs the real panel.
 - Since V1.14.0 the files of `SIZE_FILES` (`scripts/build.py`: the
   browser, the menu, the HFS and UDF readers, the Wi-Fi's scans and joins;
-  since V1.17.1 the hard disk's writer, `kernel/fatx_write.c`) are built
+  since V1.17.1 the hard disk's writer, `kernel/fatx_write.c`; since
+  V1.31.0 the key's, `kernel/fat_write.c`) are built
   with `-Os`, for the kernel's window: never put a drawing loop or a
   device's timing there.
 - The build refuses a name that hides another one (`-Wshadow`): while M66
@@ -943,8 +1196,22 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   `tests/test_user.py`, each address replaced by bad ones: a new service
   needs both. Memory taken back from a program is unmapped, then
   forgotten by the processor (`xo_vm_drop`), and only then given back.
-  Vector instructions stay off in problem state (their registers are not
-  cleared). `xo_interrupt` may redirect its frame to `xo_user_exit`, only
+  Vector instructions stay off in problem state for a program that needs
+  less than version 13. Since V1.20.0 (M152, the user's "Oui, VMX permis"),
+  one that needs 13 or more has them (`programs[].vector`, from
+  `xo_app_needs`): `xo_user_call` empties all 128 registers (AltiVec's
+  `vxor` for 0 to 31, VMX128's `vxor128` for 32 to 127, the words as
+  libxenon's binutils patch writes them, `tests/test_v1200.py` decodes
+  each) and sets VSCR to non-Java mode before its first instruction, on
+  its thread and each task's; every request comes back with v0 to v7
+  emptied when the thread's unit is on (the kernel's copies, `vmx.S`, use
+  them). A program that asks (`XO_APP_VECTOR`) is built with `-maltivec`,
+  the processor's floating point and no compiler vectorizing for its own
+  files, `-maltivec` for another's file only when its `options` line
+  says so; `scripts/build.py` and `sdk/xoa.py` refuse it when it holds
+  an AltiVec instruction the Xenon lacks (`missing_on_xenon`: the integer
+  multiplications, the sums across, the data streams). The kernel's C
+  stays without vectors. `xo_interrupt` may redirect its frame to `xo_user_exit`, only
   when it interrupted problem state on a thread that runs a program. A
   thread's table (`xo_vm_kernel_table`, `xo_vm_user_table`) is set before
   it translates.
@@ -966,7 +1233,22 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   `xo_boot_screen` draws the logo, a bar of `BOOT_STEPS` and its word
   ("DEMARRAGE"; the loader's "CHARGEMENT" since M123); a failed
   memory self-test shows its text at once, a crash screen starts the
-  console again, and without the launcher the text comes back.
+  console again, and without the launcher the text comes back. Since
+  V1.23.9 (the user's request) the logo stays in the main loop until the
+  fast key, the settings, the 1080p and the Wi-Fi have had their turn
+  (`boot_screen_wait`, `boot_screen_turn`; 6 s without a key, 20 s at
+  most): `ui_draw` draws nothing while `boot_screen_on`, the menu is
+  deaf (`xo_menu_deaf`), and a long step says what it does
+  (`boot_screen_say`, 32 characters). Since V1.24.1 the chip's interface
+  is started under the logo too (its start empties the image shown: in
+  the logo's colour there, and the logo is drawn again,
+  `boot_screen_again`).
+  Since V1.26.1 the translation, the controller's service and the chip's
+  interface follow each other at once under the logo (their floors of 8,
+  10 and 12 s hold only once the menu has the screen), and the journal
+  gives the longest turn of the loop under the logo.
+  Anything new done at power-on that the user would see or wait for goes
+  under the logo, not under the menu (`tests/test_v1239.py`).
 - The interface (M124, the user's decision, `docs/INTERFACE.md`): once the
   menu is up the text console is never shown raw. `ui_draw`
   (`kernel/main.c`) draws every image: the animated background
@@ -994,11 +1276,18 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   rest (Réglages, Veille) only dims the screen and slows the drawing, and a
   press that ends it does nothing else (`xo_menu_hold`). The load shown is
   a measure of time only (`xo_smp_worked`, thread 0's rest and waits). `kernel/ui_assets.c` (letters and pictograms) is made by
-  `scripts/make_ui_assets.py` only, never edited by hand
+  `scripts/make_ui_assets.py` only, never edited by hand (since V1.23.5 each
+  drawing of a sign is kept once, `slot_*` says where each sign's is; and
+  every canvas shares one table of the tiles, `place` of `struct
+  xo_canvas`, made once by thread 0 and only read after; since V1.23.6
+  letters and pictograms are kept cut down to their ink: `box` says where
+  it lies in the sign's box or the pictogram's square, `offset` where its
+  rows start; `tests/test_v1236.py` puts each back and compares)
   (`tests/test_interface.py` compares). The letters come from Aileron
   (public domain, `THIRD_PARTY.md`); never a font whose licence is not
-  free. The trials of the past milestones live in the Workshop
-  (Réglages › Atelier): keep every one. Since V1.18.0 (the user's "il
+  free. Until V1.34.0 the trials of the past milestones lived in the
+  Workshop (Réglages › Atelier); since V1.35.0 (M167, the user's "Tout
+  l'Atelier") they are gone (see "The Workshop removed" below). Since V1.18.0 (the user's "il
   faut refaire tout le menu du bouton guide") the guide button's panel is
   the interface's too (`xo_shell_panel` in `kernel/shell.c`, called by
   `panel` in `kernel/main.c` over the image put back as it was before each
@@ -1011,6 +1300,139 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   is the only place in the code; the journal's first line, the screen and
   the archives' names follow it; the documents keep the milestones' M names
   and say both.
+- A press sent by the PC is `loop.remote_until`, written by
+  `XO_COMMAND_PAD` alone; since V1.23.6 a key of the keyboard or of the
+  remote control goes by `loop.near_until` (`press_for`): never mix the
+  two, every guard against the PC reads `remote_until`
+  (`tests/test_v1236.py`).
+- The video by the chip (V1.24.0, the user's "Oui commence"; step 1 is
+  the Workshop's trial `film_trial`, `kernel/film.c` pure): a film's
+  picture goes to the chip only by what the interface already sends at
+  every image (`xo_xe_scene_picture`, `xo_xe_scene_draw`,
+  `xo_xe_scene_show_into`), is checked in the hidden image before
+  anything is shown, and the processor's cache is emptied before the chip
+  reads it (`tests/test_v1240.py`; succeeded on the console). Step 2
+  (V1.25.0): `film_show`, services of version 15: the chip reads only
+  the asking program's own memory (`xo_user_check`: the whole picture in
+  one piece of it, on a page of the chip), only where the interface's
+  check passed at this power-on (`chip_ui.checked`), never smoothed at
+  its own size; let go behind the menu, at 3D, at `gfx_end`
+  (`film_let_go`); answered before it is shown, once. Cinéma keeps the
+  processor's way for everything else (`tests/test_v1250.py`). Since
+  V1.26.1 (XNES on the console, the user's "corrige les 2 points") the
+  bit `XO_FILM_SHARP` of the shown width asks for an enlargement without
+  smoothing; it is taken off before any check, and nothing else changes
+  (still version 15). A new
+  service means every program is rebuilt: copy them with the kernel.
+- The section Jeux (V1.26.0, the user's decision of 8 December 2026,
+  `docs/JEUX.md`): the consoles of `Games\Emulator\<maker>\<console>`,
+  their games, the cards of `gamelist.xml` and a game out of its `.zip`
+  are read by `kernel/games.c` only (pure, every file untrusted: every
+  span, length and offset bounded before use; `tests/test_v1260.py` reads
+  damaged cards and archives: add one for any new field or format). A
+  game goes to its console's emulator as the document (`document.game`,
+  `document.memory`), read by that program only, given back at its end
+  or when another document is given (`document_forget`); an emulator is
+  never a player (`media_program`). Nothing is written to the key; the
+  journal never names a game. Real logos of consoles are trademarks:
+  never draw or copy one.
+  Since V1.27.0 (the user's "pas de photo du jeux") the chosen game's
+  picture: the path its card names, from the console's folder only
+  (`xo_cards_image`: never "..", four pieces at most), read a piece a
+  turn once the cursor rests, decoded and scaled by a helper
+  (`game_picture_job`) that touches only `gpic`'s own memory; one
+  decoding at a time (`game_picture_settle` before any other); the
+  memory never given back while the helper works (`game_picture_let_go`)
+  and given back before a game starts; nothing written to the key, no
+  name in the journal (`tests/test_v1270.py`). Since V1.27.1 six pictures
+  are kept (`gpic.slot`) and those around the chosen row are made ready
+  while it rests; the slot shown is never given to a job
+  (`game_picture_room_for`); `GalleryTests` runs this code against a model
+  and takes each rule out (`GALLERY_FAULTS`).
+  Since V1.32.0 (M164, the user's "d'abord la plateforme puis le modèle de
+  console, pareil pour homebrew", "enregistrer l'état du jeu quand on le
+  quitte", "mettre des jeux en favoris"): the section shows a card for each
+  platform (a maker's folder), whose page lists its consoles, and one for
+  `Games\HomeBrew` (its platforms, then their consoles); the emulator is
+  looked for in `APP\Emulator\<console>` too, and XSNES.XOA plays the Super
+  Nintendo. The kernel writes on the key, through `xo_disk_key_replace`
+  only (the key's writer, rule (2) of Storage: a new file ".new", the old
+  deleted, the new renamed; nothing protected, checked before anything is
+  written), exactly two kinds of files: `Games\FAVORIS.TXT` (Y on a game;
+  `xo_favorites_read`/`_write` in `kernel/games.c`, every line checked) and
+  a game's `Saves\<name>.sta` / `.srm` beside its console (services of
+  version 16, `game_store`/`game_fetch`: only for the emulator holding the
+  game the section started, `game_files_here`; names made by the kernel,
+  `xo_games_save_name`, never by the program; 1 MiB at most; a state given
+  back only when the user chose to take the game up, `document.resume`;
+  never during tasks). Stopped from the guide's panel, a game that needs 16
+  or more is given `XO_ORDER_QUIT` and 15 s to keep its state and end, then
+  it is stopped as before. The journal names no game, no file, no folder
+  (`tests/test_v1320.py`).
+  Since V1.33.0 (M165, the user's "je préfère des tuiles", "[son jeu] doit
+  se trouver dedans", "logo.png doit s'afficher sur la tuile"): a
+  platform's page is drawn in tiles (`tiles_face` in `kernel/shell.c`, the
+  menu's `xo_menu_page_*`); the XenonOS games of `Games` and of
+  `Games\HomeBrew` are inside HomeBrew's card. A `logo.png` of a platform's,
+  a console's or HomeBrew's folder is the user's own file: read once a key,
+  never written, never drawn or copied by us (`logo_for` in
+  `kernel/main.c`, 1 MiB and 1 024 x 1 024 points at most, after
+  `game_picture_settle`). `xo_png_transparency` (`kernel/png.c`) is set
+  only around that decoding and back to 0 at once: with it a point's top
+  byte holds its transparency (255 invisible), which `xo_paint_picture` and
+  `xo_games_scale_clear` honour; every other picture keeps that byte 0. A
+  favourite's card and picture are read from its own console's
+  `gamelist.xml` and folder (`favorite_cards`); the journal still names
+  nothing (`tests/test_v1330.py`).
+  Since V1.34.0 (M166, the user's "RB/LB pour changer de page", "une touche
+  pour ouvrir le clavier et lancer une recherche, on réutilisera ça pour les
+  connexions"): LB and RB go from page to page in a list of games; X asks a
+  text with the keyboard on the screen through the menu's one general
+  question (`XO_MENU_ASK_TEXT`, `XO_TEXT_*`, `ask_text` in `kernel/menu.c`):
+  a later use (a server's name, an address) adds its `XO_TEXT_*` there and
+  never a keyboard screen of its own; whether the keyboard is shown is said
+  in one place (`xo_menu_typing`, read by the drawing and the USB keyboard).
+  What is typed is wiped once taken; a search is kept by the menu only,
+  never logged, never written; the rows found live in a room borrowed with
+  the list (`search_room` in `kernel/main.c`), not in the kernel's window.
+  The top bar shows the pads (`xo_usb_pads`), a mouse (`xo_usb_mouse_there`)
+  and a keyboard, read only, outside the small loader
+  (`tests/test_v1340.py`). The kernel's window was nearly full then (reserve
+  1 202 KiB against the tests' 1 200); V1.35.0 made room (1 374 KiB).
+- Listing a folder of the key (`xo_fat_list`, `kernel/fat.c`): since
+  V1.27.1 it goes on from where the last listing of the same folder
+  stopped (the entry not given, its long name as read), when it starts
+  there or further; forgotten at the mount and by `xo_fat_forget` (any
+  new writer of a folder must call it). Under `#ifndef XO_IN_LOADER`: the
+  small loader stays `8dbc7e5a`.
+- Stopping a program from the guide's panel asks first since V1.27.0
+  (`quit_confirmed`, "Non" chosen first; the user's "souhaitez-vous
+  vraiment quitter"); one that ended as it should, or was stopped by the
+  user, goes straight back where it was started (`program_ended`: no page
+  but for a fault or a program lost). A letter past ASCII in a text of
+  `kernel/main.c` is written `\xNN`, never as UTF-8 (`tests/test_v1270.py`).
+- The menu since V1.28.0 (the user's "Réglages en sous-menus", "Réseau
+  dans Réglages"): seven sections; Réglages' cards open sub-menus
+  (`groups` in `kernel/menu.c`, `XO_MENU_GROUP`), a page opened from one
+  goes back to it (`home()`). The same pages and settings: a setting's
+  rows of AGENTS.md are now inside its sub-menu (Réglages › Affichage ›
+  Résolution, Réglages › Personnalisation › Fond animé...). Remote trials
+  go there through the sub-menu (`menu_goto` in `tests/native_video.py`).
+  Multimédia looks on the hard disk and on the key, read only
+  (`xo_files_media_places`, `xo_files_open_media`). Since V1.30.0
+  REGLAGES.SAV version 7 (17 bytes) adds the time zone, the keyboard's
+  layout, the mouse's speed and its main button (bytes 13 to 16); left and
+  right change a setting in a sub-menu; remote trials never press A on
+  those rows (`NEVER_A_ON` in `scripts/essai.py`).
+- A program's thread is held from its start until its end is read
+  (`xo_smp_hold` in `run_program` and `program_ended`): never let a
+  thread whose result is still to be read take another job; whoever
+  picks a thread by itself asks `xo_smp_busy` first
+  (`tests/test_v1238.py`, `tests/test_kept.py`).
+- A helper of the interface left after 200 ms is noted (`face.late`);
+  no image is drawn while it is at work (`bands_late`, asked in
+  `ui_draw` before the orders, the background or a band's place are
+  written again), 5 s at most (`tests/test_v1237.py`).
 - What is typed on a USB keyboard is never logged; the last report is
   wiped after reading.
 - Programs draw in a hidden image (`XO_BACK_BASE` in `kernel/main.c`),
@@ -1025,7 +1447,16 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   V1.9.0 `python scripts/tests_paralleles.py` runs the same suite on
   several processes, each in its own copy of the project outside it (the
   tests write into build/host-tests): same verdict, about a third of the
-  time.
+  time. Since V1.21.1 (the user's "on doit absolument trouver une solution
+  pour accélérer") every compile of `scripts/build.py` and of the tests
+  goes through `scripts/cache_compilation.py` (outside the project,
+  `XENONOS_CACHE=0` to go without): an object is given back only for the
+  same command, compiler, source and headers, byte for byte the
+  compiler's own; a failed compile is never kept. Keep the builds the
+  same bytes with and without it. The parallel runner shares out parts of
+  long modules by the last run's times (the first part takes every test
+  the others do not name); a long loop over FAULTS is cut with
+  `tests/parties.py`, every rule still taken out once.
 - Report PC validation and console validation separately
   (`docs/VALIDATION.md`). A PC test never proves PowerPC execution. The
   images in `docs/images/` are PC simulations, not console screenshots.

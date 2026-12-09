@@ -61,7 +61,7 @@ u32 xo_shell_accent(u32 which) { return palettes[which < XO_MENU_ACCENTS ? which
 static struct {
     u32 started, start_ms;                  /* The fade from the dark. */
     u32 section, slide_from, slide_ms, slide_dir;
-    u32 selection, grow_ms;
+    u32 selection, grow_ms, tile;                  /* V1.33.0: tile: the page's tile chosen. */
     u32 face, page_ms, page_title;
     u32 note_ms, note_icon, note_on;        /* The little note at the bottom. */
     char note[80];
@@ -300,6 +300,21 @@ static void status_bar(struct xo_canvas *c, const struct fonts *f, const struct 
         put_text(text, sizeof(text), n, " %");
         item(c, f, &right, y, tile, XO_ICON_MEMORY, text, WHITE, alpha);
     }
+    /* V1.34.0: what is plugged in: the pads (how many), a mouse, a keyboard. */
+    if (s->pads) {
+        put_number(text, sizeof(text), 0, s->pads > 4u ? 4u : s->pads);
+        item(c, f, &right, y, tile, XO_ICON_GAMEPAD, text, WHITE, alpha);
+    }
+    if (s->mouse) {
+        right -= (int)f->tiny->size;
+        xo_paint_icon(c, f->tiny, XO_ICON_MOUSE, right, y + (tile - (int)f->tiny->size) / 2, GREY, alpha);
+        right -= scaled(c, 18);
+    }
+    if (s->keyboard) {
+        right -= (int)f->tiny->size;
+        xo_paint_icon(c, f->tiny, XO_ICON_KEYBOARD, right, y + (tile - (int)f->tiny->size) / 2, GREY, alpha);
+        right -= scaled(c, 18);
+    }
 }
 
 /* ---- the sections ---- */
@@ -350,8 +365,16 @@ static void card(struct xo_canvas *c, const struct fonts *f, int x, int y, int s
     xo_paint_frame(c, x - g, y - g, size + 2 * g, size + 2 * g, r, chosen ? scaled(c, 3) : scaled(c, 2), chosen ? p->accent : EDGE, alpha);
     u32 ink_alpha = xo_menu_entry_ready(section, entry) ? alpha : faded(alpha, 110u);   /* Greyed: not there. */
     int icon = (int)f->icons->size;
+    u32 lw = 0, lh = 0;
+    const u32 *logo = xo_menu_entry_logo(section, entry, &lw, &lh);             /* V1.33.0: a logo.png of the key. */
+    if (logo && (lw > (u32)size || lh > (u32)size)) logo = 0;
+    if (logo) icon = (int)lh;
     int top = y + (size - icon - (int)f->body->height - (int)f->small->height) / 2;
-    xo_paint_icon(c, f->icons, xo_menu_entry_icon(section, entry), x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, ink_alpha);
+    const u8 *own = xo_menu_entry_picture(section, entry, f->icons->size);       /* V1.22.0: a program's own. */
+    if (logo) xo_paint_picture(c, x + (size - (int)lw) / 2, top, lw, lh, logo, ink_alpha);
+    else if (own) xo_paint_mask(c, x + (size - icon) / 2, top, (u32)icon, (u32)icon, own, ((u32)icon + 1u) / 2u,
+                                chosen ? BRIGHT : p->light, ink_alpha);
+    else xo_paint_icon(c, f->icons, xo_menu_entry_icon(section, entry), x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, ink_alpha);
     char text[40];
     const struct xo_font *font = f->body;
     const char *label = xo_menu_entry_label(section, entry);
@@ -364,6 +387,70 @@ static void card(struct xo_canvas *c, const struct fonts *f, int x, int y, int s
         fit(text, sizeof(text), detail, f->small, (u32)(size - scaled(c, 16)));
         xo_paint_text(c, f->small, x + (size - (int)xo_text_width(f->small, text)) / 2, ty + (int)font->height, text, GREY, alpha);
     }
+}
+
+/* V1.33.0 (the user's "je préfère des tuiles"): a tile of a platform's page, as a section's card is drawn: its
+ * logo, else a game's pictogram, else the pad's. */
+static void tile(struct xo_canvas *c, const struct fonts *f, int x, int y, int size, u32 at, u32 chosen, u32 grow, u32 alpha) {
+    const struct palette *p = colours();
+    int g = chosen ? scaled(c, 8) * (int)grow / 256 : 0, r = scaled(c, 18);
+    xo_paint_round(c, x - g, y - g, size + 2 * g, size + 2 * g, r, chosen ? p->card_on : CARD, faded(alpha, chosen ? 235u : 200u));
+    xo_paint_frame(c, x - g, y - g, size + 2 * g, size + 2 * g, r, chosen ? scaled(c, 3) : scaled(c, 2), chosen ? p->accent : EDGE, alpha);
+    int icon = (int)f->icons->size;
+    u32 lw = 0, lh = 0;
+    const u32 *logo = xo_menu_page_logo(at, &lw, &lh);
+    if (logo && (lw > (u32)size || lh > (u32)size)) logo = 0;
+    if (logo) icon = (int)lh;
+    int top = y + (size - icon - (int)f->body->height - (int)f->small->height) / 2;
+    const u8 *own = xo_menu_page_picture(at, f->icons->size);
+    if (logo) xo_paint_picture(c, x + (size - (int)lw) / 2, top, lw, lh, logo, alpha);
+    else if (own) xo_paint_mask(c, x + (size - icon) / 2, top, (u32)icon, (u32)icon, own, ((u32)icon + 1u) / 2u,
+                                chosen ? BRIGHT : p->light, alpha);
+    else xo_paint_icon(c, f->icons, XO_ICON_GAMEPAD, x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, alpha);
+    char text[40];
+    const struct xo_font *font = f->body;
+    const char *label = xo_menu_page_label(at);
+    if (xo_text_width(font, label) > (u32)(size - scaled(c, 16))) font = f->small;
+    fit(text, sizeof(text), label, font, (u32)(size - scaled(c, 16)));
+    int ty = top + icon + scaled(c, 8);
+    xo_paint_text(c, font, x + (size - (int)xo_text_width(font, text)) / 2, ty, text, chosen ? BRIGHT : WHITE, alpha);
+    const char *detail = xo_menu_page_detail(at);
+    if (detail && detail[0]) {
+        fit(text, sizeof(text), detail, f->small, (u32)(size - scaled(c, 16)));
+        xo_paint_text(c, f->small, x + (size - (int)xo_text_width(f->small, text)) / 2, ty + (int)font->height, text, GREY, alpha);
+    }
+}
+
+static void tiles_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 motion, u32 alpha) {
+    u32 count = xo_menu_page_count(), chosen = xo_menu_page_row();
+    if (chosen != shell.tile) {
+        shell.tile = chosen;
+        shell.grow_ms = now;
+    }
+    xo_paint_text(c, f->title, scaled(c, 64), scaled(c, 150), xo_menu_page_heading(), WHITE, alpha);
+    if (!count) {
+        xo_paint_text(c, f->body, scaled(c, 64), scaled(c, 240), "Aucune console avec des jeux.", GREY, alpha);
+    } else {
+        u32 rows = count <= 5u ? 1u : count <= 10u ? 2u : 3u, per_row = (count + rows - 1u) / rows;
+        int size = rows == 1u ? scaled(c, 196) : rows == 2u ? scaled(c, 160) : scaled(c, 120);
+        int gap = rows == 3u ? scaled(c, 18) : scaled(c, 24);
+        int area_top = scaled(c, 226), area_h = (int)c->height - scaled(c, 84) - area_top;
+        int y0 = area_top + (area_h - (int)rows * size - ((int)rows - 1) * gap) / 2;
+        u32 grow = eased(now, shell.grow_ms, XO_SHELL_GROW_MS, motion);
+        for (u32 pass = 0; pass < 2u; ++pass)                  /* The chosen one last: it may grow over the others. */
+            for (u32 i = 0; i < count; ++i) {
+                if ((i == chosen) != (pass == 1u)) continue;
+                u32 row = i / per_row, col = i % per_row;
+                u32 in_row = row + 1u < rows ? per_row : count - row * per_row;
+                int total = (int)in_row * size + ((int)in_row - 1) * gap;
+                int x = ((int)c->width - total) / 2 + (int)col * (size + gap), y = y0 + (int)row * (size + gap);
+                tile(c, f, x, y, size, i, i == chosen, i == chosen ? grow : 0u, alpha);
+                if (!pass || i == chosen) hit_add(x, y, size, size, XO_SHELL_HIT_CARD, i, chosen);
+            }
+    }
+    static const struct key keys[3] = {{1u << XO_BUTTON_CROSS, "Choisir"}, {1u << XO_BUTTON_A, "Ouvrir"},
+                                       {1u << XO_BUTTON_B, "Retour"}};
+    hint_bar(c, f, keys, 3u, alpha);
 }
 
 static void sections_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 motion, u32 alpha) {
@@ -789,6 +876,45 @@ static void list_rows(struct xo_canvas *c, const struct fonts *f, const struct x
     scroll_mark(c, f, v, x, y, w, h, alpha);
 }
 
+/* V1.27.0: a game's picture beside its list or its text. The room, as wide as the list leaves (its share
+ * below), 4 by 3, and never more than at 720 lines the room's own measures. */
+#define SIDE_SHARE 57                           /* The list's part of the panel, in hundredths. */
+static void picture_room(int screen_w, int screen_h, int *w, int *h) {
+    int s = screen_h > 0 ? screen_h : 720, panel = screen_w - 2 * (64 * s / 720);
+    int room = panel - panel * SIDE_SHARE / 100 - 2 * (22 * s / 720);
+    if (room > 452 * s / 720) room = 452 * s / 720;
+    if (room < 16) room = 16;
+    *w = room;
+    *h = room * 3 / 4 > 320 * s / 720 ? 320 * s / 720 : room * 3 / 4;
+}
+
+void xo_shell_picture_room(u32 screen_width, u32 screen_height, u32 *width, u32 *height) {
+    int w = 0, h = 0;
+    picture_room((int)screen_width, (int)screen_height, &w, &h);
+    *width = (u32)w;
+    *height = (u32)h;
+}
+
+/* The picture in its frame at (x, y), the room's size; what is waited for, or that there is none. */
+static void picture_box(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, u32 alpha) {
+    const struct palette *p = colours();
+    int w = 0, h = 0;
+    picture_room((int)c->width, (int)c->height, &w, &h);
+    xo_paint_round(c, x, y, w, h, scaled(c, 14), DARK, faded(alpha, 190u));
+    if (v->picture_state == XO_VIEW_PICTURE_SHOWN && v->picture && (int)v->picture_width <= w && (int)v->picture_height <= h) {
+        int px = x + (w - (int)v->picture_width) / 2, py = y + (h - (int)v->picture_height) / 2;
+        xo_paint_picture(c, px, py, v->picture_width, v->picture_height, v->picture, alpha);
+        xo_paint_frame(c, px, py, (int)v->picture_width, (int)v->picture_height, 0, 1, EDGE, faded(alpha, 200u));
+        return;
+    }
+    xo_paint_frame(c, x, y, w, h, scaled(c, 14), 1, EDGE, alpha);
+    const char *said = v->picture_state == XO_VIEW_PICTURE_WAITING ? "Image en chargement..." : "Pas d'image";
+    int icon = (int)f->icons->size, top = y + (h - icon - (int)f->small->height - scaled(c, 8)) / 2;
+    xo_paint_icon(c, f->icons, XO_ICON_GAMEPAD, x + (w - icon) / 2, top, p->light, faded(alpha, 70u));
+    xo_paint_text(c, f->small, x + (w - (int)xo_text_width(f->small, said)) / 2, top + icon + scaled(c, 8), said, GREY,
+                  faded(alpha, 200u));
+}
+
 /* Words cut into lines `width` points wide; returns how many. */
 #define WRAPPED 20u
 static u32 wrap(const char *text, const struct xo_font *f, int width, char out[][XO_VIEW_LINE_BYTES], u32 most) {
@@ -832,6 +958,43 @@ static void text_lines(struct xo_canvas *c, const struct fonts *f, const struct 
         char text[XO_VIEW_LINE_BYTES];
         fit(text, sizeof(text), v->line[i].text, font, (u32)(w - scaled(c, 48)));
         xo_paint_text(c, font, x + scaled(c, 24), ly, text, tone_ink(v->line[i].tone), alpha);
+    }
+}
+
+/* V1.27.0: a list with its chosen one's picture on the right, and its lines under the picture. */
+static void list_beside(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, int w, int h, u32 alpha) {
+    int lw = w * SIDE_SHARE / 100, pad = scaled(c, 22), pw = 0, ph = 0;
+    picture_room((int)c->width, (int)c->height, &pw, &ph);
+    list_rows(c, f, v, x, y, lw, h, alpha);
+    xo_paint_fill(c, x + lw, y + scaled(c, 16), 1, h - scaled(c, 32), EDGE, alpha);
+    int bx = x + lw + (w - lw - pw) / 2, by = y + pad;
+    picture_box(c, f, v, bx, by, alpha);
+    static char lines[WRAPPED][XO_VIEW_LINE_BYTES];
+    int ly = by + ph + scaled(c, 14), lh = (int)f->small->height + scaled(c, 3);
+    for (u32 i = 0; i < v->lines; ++i) {
+        u32 made = wrap(v->line[i].text, f->small, pw, lines, 3u);
+        for (u32 k = 0; k < made && ly + lh <= y + h - scaled(c, 8); ++k, ly += lh)
+            xo_paint_text(c, f->small, bx, ly, lines[k], tone_ink(v->line[i].tone), alpha);
+    }
+}
+
+/* V1.27.0: a text with its picture on the left, the text wrapped to the room left on the right. */
+static void text_beside(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, int w, int h, u32 alpha) {
+    int pad = scaled(c, 22), pw = 0, ph = 0;
+    picture_room((int)c->width, (int)c->height, &pw, &ph);
+    picture_box(c, f, v, x + pad, y + pad, alpha);
+    int tx = x + pad + pw + scaled(c, 28), tw = x + w - pad - tx, ty = y + pad, bottom = y + h - scaled(c, 12);
+    static char lines[WRAPPED][XO_VIEW_LINE_BYTES];
+    for (u32 i = 0; i < v->lines && ty < bottom; ++i) {
+        const struct xo_font *font = v->line[i].tone == XO_TONE_STRONG || v->line[i].tone == XO_TONE_ALERT ? f->body : f->small;
+        int lh = (int)font->height + scaled(c, 2);
+        if (!v->line[i].text[0]) {
+            ty += lh / 2;
+            continue;
+        }
+        u32 made = wrap(v->line[i].text, font, tw, lines, WRAPPED);
+        for (u32 k = 0; k < made && ty + lh <= bottom; ++k, ty += lh)
+            xo_paint_text(c, font, tx, ty, lines[k], tone_ink(v->line[i].tone), alpha);
     }
 }
 
@@ -1013,8 +1176,12 @@ static void page_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 m
     }
     u32 a = faded(alpha, eased(now, shell.page_ms, 180u, motion));
     u32 screen = xo_menu_screen();
-    if (screen == XO_MENU_KEYBOARD || screen == XO_MENU_WIFI_PASSWORD || screen == XO_MENU_RENAME) {
+    if (xo_menu_typing()) {                             /* V1.34.0: a text asked too. */
         keyboard_face(c, f, a);
+        return;
+    }
+    if (screen == XO_MENU_PLATFORM) {                  /* V1.33.0: in tiles. */
+        tiles_face(c, f, now, motion, a);
         return;
     }
     const struct xo_view *v = xo_view_now();
@@ -1023,7 +1190,8 @@ static void page_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 m
     u32 count = 0;
     if (v) {
         for (u32 i = 0; i < v->keys; ++i) {
-            keys[count].buttons = 1u << v->key[i].button;
+            keys[count].buttons = (v->key[i].button & XO_VIEW_BUTTONS) ? v->key[i].button & ~XO_VIEW_BUTTONS   /* V1.34.0. */
+                                                                       : 1u << v->key[i].button;
             copy(keys[count].label, sizeof(keys[count].label), v->key[i].label);
             count++;
         }
@@ -1044,7 +1212,11 @@ static void page_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 m
     int top = heading(c, f, v ? v->icon : NO_ICON, v ? v->title : page.title, d->place, a);
     int x = scaled(c, 64), w = (int)c->width - 2 * scaled(c, 64), bottom = (int)c->height - scaled(c, 84);
     panel(c, x, top, w, bottom - top, a);
-    if (v && v->kind == XO_VIEW_TEXT) {
+    if (v && v->kind == XO_VIEW_TEXT && v->picture_state) {      /* V1.27.0. */
+        text_beside(c, f, v, x, top, w, bottom - top, a);
+    } else if (v && v->kind == XO_VIEW_LIST && v->picture_state) {
+        list_beside(c, f, v, x, top, w, bottom - top, a);
+    } else if (v && v->kind == XO_VIEW_TEXT) {
         text_lines(c, f, v, x, top, w, bottom - top, a);
     } else if (v && v->kind == XO_VIEW_INFO) {
         info(c, f, v, x, top, w, bottom - top, a);

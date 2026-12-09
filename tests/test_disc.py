@@ -1076,12 +1076,9 @@ class FormTests(unittest.TestCase):
         for line in ("if (idle_inside || loop.app_running || programs_open()) return 0;", "loop.working++;",
                      "loop.working--;", "return (pressed & XO_PAD_B) != 0;"):
             self.assertIn(line, idle)
-        # At power-on, and given back by the drive's interrupt trial (M128), which takes it away meanwhile.
-        self.assertEqual(main.count("xo_dvd_on_idle(disc_idle);"), 2)
-        self.assertEqual(main.count("xo_dvd_on_idle(0);"), 1)
-        run = main[main.index("static void disc_trial_run(void) {"):]
-        run = run[:run.index("\n}\n")]
-        self.assertLess(run.index("xo_dvd_on_idle(0);"), run.index("xo_dvd_on_idle(disc_idle);"))
+        # At power-on (V1.35.0: the drive's interrupt trial, which took it away meanwhile, is gone).
+        self.assertEqual(main.count("xo_dvd_on_idle(disc_idle);"), 1)
+        self.assertEqual(main.count("xo_dvd_on_idle(0);"), 0)
         self.assertIn("        if (event.kind == XO_SMC_TRAY) {\n            xo_disk_tray(loop.uptime_ms);", main)
         self.assertNotIn("xo_disk_tray_code", main)                    # V1.9.0: the tray's button is gone.
         self.assertEqual(main.count("xo_files_watch(loop.uptime_ms)"), 1)

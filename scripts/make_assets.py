@@ -159,5 +159,35 @@ def main():
     (out / "REGLAGES.SAV").write_bytes(bytes(512))  # Blank: the interface's settings (M124, docs/INTERFACE.md).
 
 
+NAMES = ("MIRE.BMP", "ETOILE.BMP", "TETE.BMP", "MIRE.PNG", "GAMME.WAV", "GAMME44.WAV", "LIVRE.TXT",
+         "COMETE.SAV", "WIFI.SAV", "REGLAGES.SAV")
+
+
+def made_if_needed():
+    """main(), unless the files are there as this script made them (V1.21.1: 1.6 s saved a build). The
+    mark holds the script's own SHA-256, whether Pillow made the JPEG, and each file's SHA-256."""
+    import hashlib
+    import json
+    out = ROOT / "build"
+    mark = out / "assets-faits.json"
+    try:
+        from PIL import Image  # noqa: F401
+        names = NAMES + ("MIRE.JPG",)
+    except ImportError:
+        names = NAMES
+
+    def state():
+        return {"script": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                "files": {n: hashlib.sha256((out / n).read_bytes()).hexdigest() for n in names}}
+    try:
+        if json.loads(mark.read_text(encoding="utf-8")) == state():
+            return False
+    except (OSError, ValueError):
+        pass
+    main()
+    mark.write_text(json.dumps(state(), indent=1), encoding="utf-8")
+    return True
+
+
 if __name__ == "__main__":
     main()

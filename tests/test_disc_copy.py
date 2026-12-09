@@ -423,8 +423,8 @@ FAULTS = [
      "        return XO_DISK_DISC_CHANGED;                                    /* Said as it is (M106). */",
      "        return XO_DISK_COPY_REFUSED;"),
     ("kernel/files.c", "a track not offered for copying",
-     "    return (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC) && !files.problem",
-     "    return xo_disk_source() == XO_DISK_KEY && !files.problem"),
+     "    return (xo_disk_source() == XO_DISK_KEY || xo_disk_source() == XO_DISK_DISC || hard) && !files.problem",
+     "    return (xo_disk_source() == XO_DISK_KEY || hard) && !files.problem"),
 ]
 
 

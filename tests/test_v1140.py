@@ -296,11 +296,11 @@ class ResolutionMenuTests(unittest.TestCase):
         return action
 
     def test_its_card_its_page_its_choice(self):
-        settings = 5                                                              # Réglages.
-        self.assertEqual(self.lib.xo_menu_entries(settings), 9)
-        self.assertEqual(self.lib.xo_menu_entry_label(settings, 4), "R\xe9solution".encode("latin-1"))
-        self.assertEqual(self.lib.xo_menu_entry_detail(settings, 4), b"720p")
+        settings = 5                                                              # Réglages (V1.28.0: Réseau inside).
+        self.assertEqual(self.lib.xo_menu_entries(settings), 6)                  # V1.35.0: no Workshop, no Son.
+        self.assertEqual(self.lib.xo_menu_entry_label(settings, 1), b"Affichage")    # V1.28.0: its sub-menu.
         menu_goto(self.press, self.lines, "RESOLUTION")
+        self.assertIn("> RESOLUTION : 720P", self.lines())
         self.press(A)
         text = "\n".join(self.lines())
         self.assertIn("> 720P : LE MODE DE LIBXENON (ACTUEL, AU DEMARRAGE)", text)
@@ -311,9 +311,11 @@ class ResolutionMenuTests(unittest.TestCase):
         action = self.press(A)
         self.assertEqual(action, self.action_number("XO_ACTION_RESOLUTION"))
         self.press(B)
-        self.assertEqual(self.lib.xo_menu_screen(), MENU_MAIN)
+        self.assertEqual(self.lib.xo_menu_screen(), 45)                         # V1.28.0: XO_MENU_GROUP, Affichage.
         self.lib.xo_menu_set_resolution(1, 1)
-        self.assertEqual(self.lib.xo_menu_entry_detail(settings, 4), b"1080p")
+        self.press(DOWN)
+        self.press(DOWN)
+        self.assertIn("> RESOLUTION : 1080P", self.lines())
         self.lib.xo_menu_resolution_page()
         self.assertIn("1080P : LE MODE DU TABLEAU DE BORD (ACTUEL, AU DEMARRAGE)", "\n".join(self.lines()))
 
@@ -358,7 +360,7 @@ class HitTests(unittest.TestCase):
     def test_the_sections_cards_and_buttons(self):
         self.face()
         found = self.hits()
-        self.assertEqual(sorted(i for k, i in found if k == HIT_TAB), list(range(7)))
+        self.assertEqual(sorted(i for k, i in found if k == HIT_TAB), list(range(7)))   # V1.26.0: Jeux; V1.28.0: Réseau in Réglages.
         self.assertEqual(sorted(i for k, i in found if k == HIT_CARD), list(range(self.lib.xo_menu_entries(0))))
         self.assertIn((HIT_KEY, 0), found)                                        # "A : Ouvrir".
         self.assertTrue(all(found[(HIT_CARD, i)][2] == self.lib.xo_menu_selection() for k, i in found if k == HIT_CARD))
@@ -480,7 +482,7 @@ class FormTests(unittest.TestCase):
         self.assertLess(loop.index("hd_boot();"), loop.index("chip_ui_boot();"))
         choose = function(MAIN, "static void resolution_choose(void) {")
         self.assertLess(choose.index("if (loop.remote_until) {"), choose.index("hd_set();"))
-        self.assertIn("hd_try.from_settings = 0;           /* V1.14.0: the Workshop's trial is never kept", MAIN)
+        self.assertNotIn("hd_try.from_settings = 0;", MAIN)                       # V1.35.0: the Workshop is gone.
         keep = function(MAIN, "static void hd_keep(void) {")
         self.assertLess(keep.index("if (loop.remote_until) {"), keep.index("hd_wanted = 1;"))
 

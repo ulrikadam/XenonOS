@@ -87,6 +87,12 @@ static struct slot slots[XO_SMP_THREADS];
 #define SLEEP_AFTER (XO_TIMEBASE_HZ / 2u)       /* Idle time before a thread sleeps. */
 #define LOST_AFTER (XO_TIMEBASE_HZ / 10u)       /* A sleep is a millisecond: this long means gone. */
 static volatile u32 deep, lost;
+/* V1.23.8 (the review of 7 December 2026): the threads kept for their owner. A program's thread, once
+ * the program had ended behind the menu, was free for any other job (a band of the interface, a share
+ * of a copy), whose result then took the place of the program's: a fault went for a plain end. Held, a
+ * thread takes no job and counts as busy until its owner lets it go; its last result stays to be read
+ * (xo_smp_done). Written by thread 0 only. */
+static volatile u32 held;
 static xo_smp_sleeper volatile sleeper;
 static xo_smp_guard volatile guard;
 #ifndef __powerpc__
@@ -94,7 +100,7 @@ static u32 test_time;
 void xo_smp_test_clock(u32 ticks) { test_time = ticks; }
 /* Everything about sleep back to its first state, lost threads included. */
 void xo_smp_test_awake(void) {
-    deep = lost = 0;
+    deep = lost = held = 0;
     sleeper = 0;
     guard = 0;
     for (u32 t = 0; t < XO_SMP_THREADS; ++t)
@@ -234,8 +240,15 @@ u32 xo_smp_alive(void) {
 u32 xo_smp_busy(void) {
     u32 mask = 0;
     for (u32 t = 1; t < XO_SMP_THREADS; ++t)
-        if (present(t) && !idle(t)) mask |= 1u << t;
+        if (present(t) && (!idle(t) || ((held >> t) & 1u))) mask |= 1u << t;
     return mask;
+}
+
+void xo_smp_hold(u32 thread, u32 on) {
+    if (!thread || thread >= XO_SMP_THREADS) return;
+    barrier();
+    held = on ? held | (1u << thread) : held & ~(1u << thread);
+    barrier();
 }
 
 u32 xo_smp_beats(u32 thread) {
@@ -253,7 +266,7 @@ u32 xo_smp_last_ms(u32 thread) {
 }
 
 u32 xo_smp_run_on(u32 thread, xo_smp_job job, void *argument) {
-    if (!job || !idle(thread)) return 0;
+    if (!job || !idle(thread) || ((held >> thread) & 1u)) return 0;
     struct slot *slot = &slots[thread];
     slot->job = job;
     slot->argument = argument;
@@ -270,7 +283,7 @@ u32 xo_smp_run_on(u32 thread, xo_smp_job job, void *argument) {
 u32 xo_smp_run(xo_smp_job job, void *argument) {
     u32 best = 0, best_cost = 0xffffffffu;
     for (u32 t = 1; t < XO_SMP_THREADS; ++t) {
-        if (!idle(t)) continue;
+        if (!idle(t) || ((held >> t) & 1u)) continue;
         u32 neighbour = t ^ 1u;
         u32 cost = neighbour == 0 ? 2u : (present(neighbour) && !idle(neighbour)) ? 1u : 0u;
         /* A sleeping thread starts a millisecond late: an awake one first. */

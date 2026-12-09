@@ -63,13 +63,24 @@ void xo_view_gauge(const char *label, u32 value, u32 most, const char *text, u32
 }
 
 void xo_view_key(u32 button, const char *label) {
-    if (view.keys >= XO_VIEW_KEYS || button >= XO_BUTTONS) return;
+    u32 several = (button & XO_VIEW_BUTTONS) != 0;     /* V1.34.0: a mask of buttons. */
+    if (view.keys >= XO_VIEW_KEYS || (several ? !(button & ((1u << XO_BUTTONS) - 1u))
+                                              || (button & ~XO_VIEW_BUTTONS) >> XO_BUTTONS : button >= XO_BUTTONS)) return;
     view.key[view.keys].button = button;
     copy(view.key[view.keys].label, sizeof(view.key[view.keys].label), label);
     view.keys++;
 }
 
 void xo_view_empty(const char *text) { copy(view.empty, sizeof(view.empty), text); }
+
+void xo_view_picture(const u32 *points, u32 width, u32 height, u32 state) {
+    u32 shown = state == XO_VIEW_PICTURE_SHOWN && points && width && height;
+    view.picture = shown ? points : 0;
+    view.picture_width = shown ? width : 0u;
+    view.picture_height = shown ? height : 0u;
+    view.picture_state = state == XO_VIEW_PICTURE_SHOWN && !shown ? XO_VIEW_PICTURE_MISSING
+                         : state <= XO_VIEW_PICTURE_MISSING ? state : XO_VIEW_PICTURE_NONE;
+}
 
 static u32 button_of(const char *w, u32 n) {
     static const struct { const char *word; u32 button; } names[] = {

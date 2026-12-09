@@ -14,11 +14,16 @@
 #define XO_APP_END 0x00800000u          /* End of the 4 MiB program area. */
 #define XO_APP_STACK_BYTES 0x00010000u  /* Top of the area: program stack. */
 #define XO_APP_MAGIC 0x584f4150u        /* "XOAP" */
-#define XO_API_VERSION 12u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
+#define XO_FILM_SHARP 0x80000000u       /* V1.26.1: film_show's shown width, not smoothed. */
+#define XO_API_VERSION 16u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
                                          * 8 all of them for programs without rights, 9 tasks,
                                          * 10 the other players' pads and the mouse, 11 the
                                          * document opened and sound made by the program, 12 the
-                                         * guide button's orders and the folder's other sounds. */
+                                         * guide button's orders and the folder's other sounds,
+                                         * 13 the vector unit (V1.20.0), 14 the Internet (V1.21.0),
+                                         * 15 a film's picture shown by the chip (V1.25.0), 16 a
+                                         * game's state and battery memory, and the order to
+                                         * keep them and end (V1.32.0). */
 
 /* A program without rights (docs/PROTECTION.md): what scripts/build.py
  * makes of every program that does not ask for all rights. It is linked
@@ -31,8 +36,8 @@
  * services of version 8. What differs: a text may be 4095 characters long
  * at most, a file whose name ends with .SAV is reached through the save
  * services only, 64 pieces of memory may be held at once, no vector
- * instruction is allowed, and a result of 0xfffffff0 or more becomes
- * 0xffffffef. */
+ * instruction is allowed before version 13 (below), and a result of
+ * 0xfffffff0 or more becomes 0xffffffef. */
 #if defined(XO_APP_BUILD) && !defined(XO_APP_ALL_RIGHTS) && !defined(XO_APP_PROTECTED)
 #define XO_APP_PROTECTED 1
 #endif
@@ -65,12 +70,57 @@ enum {
     /* Version 12: the orders of the guide button; the folder's next or
      * previous sound (the step, where to copy its name, how many bytes at
      * most, where to write its place and how many there are). */
-    XO_REQUEST_ORDERS, XO_REQUEST_DOC_NEXT
+    XO_REQUEST_ORDERS, XO_REQUEST_DOC_NEXT,
+    /* Version 14: a connection opened (the name, the port), its state,
+     * bytes sent and received (the connection, where, how many), closed;
+     * unpredictable bytes (where, how many); the time of day. */
+    XO_REQUEST_NET_OPEN, XO_REQUEST_NET_STATE, XO_REQUEST_NET_SEND, XO_REQUEST_NET_RECEIVE,
+    XO_REQUEST_NET_CLOSE, XO_REQUEST_NET_RANDOM, XO_REQUEST_CLOCK,
+    /* Version 15: a picture of the program's, shown by the graphics chip (the picture, its width,
+     * its height, the points of a row, the width and height it is shown at). */
+    XO_REQUEST_FILM_SHOW,
+    /* Version 16: a game's file kept (its kind, the bytes, how many), given back (its kind, where, room). */
+    XO_REQUEST_GAME_STORE, XO_REQUEST_GAME_FETCH
 };
+/* Version 13 (V1.20.0): the processor's vector unit (VMX) for a program
+ * without rights that needs version 13 or more: AltiVec's 32 registers
+ * and the 96 more of the Xenon's VMX128, all of them empty and VSCR in
+ * non-Java mode when it starts, on its own thread and its tasks'. Its
+ * source says "#define XO_APP_VECTOR 1" before including this header:
+ * scripts/build.py (and sdk/xoa.py) then build its own files with
+ * -maltivec and the processor's floating point (as XO_APP_FLOAT), without
+ * the compiler's own vectorizing, those of others when their options say
+ * -maltivec, and
+ * refuse it when it holds an AltiVec instruction the Xenon does not have:
+ * the integer multiplications (vmladduhm, vmhaddshs, vmhraddshs, vmsum*,
+ * vmule*, vmulo*), the sums across (vsum*) and the data streams (dst,
+ * dstst, dss). A call to a service may change v0 to v19, as any call. */
+#define XO_API_VECTOR 13u
+#if defined(XO_APP_VECTOR) && defined(XO_APP_NEEDS) && (XO_APP_NEEDS) < 13
+#error "XO_APP_VECTOR: the vector unit needs XO_APP_NEEDS 13 or more"
+#endif
+/* Version 14 (V1.21.0): what net_state says of a connection. While it is
+ * looked up and opened, then open (ENDED: the other side has sent all it
+ * will; what came can still be read). From XO_NET_CLOSED on, it is over,
+ * and says why: the Internet's switch is off (or went off), no way out
+ * (no address from the home router, no answer from it), a name that
+ * cannot be one, one that does not exist, one without a public IPv4
+ * address, a name server that failed, refused, never answered, cut. */
+enum { XO_NET_NONE, XO_NET_FINDING, XO_NET_CONNECTING, XO_NET_OPEN, XO_NET_ENDED,
+       XO_NET_CLOSED = 16, XO_NET_NO_WAY, XO_NET_BAD_NAME, XO_NET_NO_SUCH_NAME, XO_NET_NO_ADDRESS,
+       XO_NET_NAME_FAILED, XO_NET_REFUSED, XO_NET_NO_ANSWER, XO_NET_CUT };
+#define XO_NET_CONNECTIONS 4u            /* At once, for all programs. */
+#define XO_NET_MOST 65536u                /* Bytes sent or received in one call, at most. */
+#define XO_NET_RANDOM_MOST 256u          /* Unpredictable bytes in one call, at most. */
 /* Version 12: what `orders` returns: this bit while the program waits
  * behind the menu, and the last order the guide button gave it. */
 #define XO_ORDER_BEHIND 0x80000000u
-enum { XO_ORDER_NONE, XO_ORDER_PAUSE, XO_ORDER_NEXT, XO_ORDER_PREVIOUS, XO_ORDER_NEW };
+enum { XO_ORDER_NONE, XO_ORDER_PAUSE, XO_ORDER_NEXT, XO_ORDER_PREVIOUS, XO_ORDER_NEW,
+       XO_ORDER_QUIT };         /* Version 16: the user stops the game: keep its state (game_store), then end. */
+/* Version 16: what game_store and game_fetch keep, and how much at most. */
+#define XO_GAME_STATE 0u
+#define XO_GAME_BATTERY 1u
+#define XO_GAME_STORE_MOST (1u << 20)
 /* Version 11: frames given to sound_pcm at once, at most; frames a second. */
 #define XO_PCM_MOST 4096u
 #define XO_PCM_RATE_LEAST 4000u
@@ -267,6 +317,70 @@ struct xo_api {
      * sounds the folder holds. Returns its size, 0 when there is no such
      * sound (the document is then unchanged). */
     u32 (*doc_next)(int step, char *name, u32 capacity, u32 *where);
+
+    /* ---- Version 14 (V1.21.0): the Internet (docs/RESEAU.md). ---- */
+    /* Only while the user has opened the Internet from the pad (Réseau,
+     * "Ouvrir Internet"; closed at every power-on), and only to a public
+     * address: never the home network. TCP only; XenonOS carries the
+     * bytes and sends nothing about the user: what goes out is what the
+     * program gives. Nothing here waits: call pad or sleep_ms meanwhile.
+     *
+     * net_open looks `host` up (a name, or a dotted address) and opens a
+     * connection to it on `port`: its number, 1 to XO_NET_CONNECTIONS,
+     * whose net_state tells how it goes (XO_NET_FINDING, _CONNECTING,
+     * _OPEN...); 0 when all are in use. net_send takes up to `bytes` of
+     * them (XO_NET_MOST at most) and returns how many it took: give the
+     * rest again later. net_receive copies what came, up to `capacity`,
+     * and returns how many; 0 when nothing waits now (net_state says
+     * whether more will come). net_close lets it go: gently once the
+     * other side has ended and everything was read, else at once (a
+     * reset); every connection is let go when the program ends. */
+    u32 (*net_open)(const char *host, u32 port);
+    u32 (*net_state)(u32 connection);
+    u32 (*net_send)(u32 connection, const void *data, u32 bytes);
+    u32 (*net_receive)(u32 connection, void *out, u32 capacity);
+    void (*net_close)(u32 connection);
+    /* `bytes` unpredictable bytes (XO_NET_RANDOM_MOST at most), for keys:
+     * the console has no hardware for it, so they come from the moments
+     * things happen (frames, pads, the clock), stirred by SHA-1 with
+     * everything before. Returns how many were written. */
+    u32 (*net_random)(void *out, u32 bytes);
+    /* Seconds since 1 January 1970, universal time, from the system
+     * controller's clock (set by the console's dashboard); 0 unknown. */
+    u32 (*clock_utc)(void);
+    /* Version 15 (V1.25.0, the video by the graphics chip): a picture of
+     * the program's own is put on the screen by the chip, centred, at the
+     * size asked (`shown_width` x `shown_height`, within the screen), black
+     * around; enlarged or reduced, it is smoothed. Nothing is copied by the
+     * processor: the chip reads the program's memory, so the picture must
+     * stay as it is until the next film_show has returned (two pictures,
+     * each in its turn). After gfx_start, instead of gfx_blit and
+     * gfx_present for that image; both may still be used for another image.
+     * `picture`: memory from memory_take (its start a multiple of 4096), in
+     * the screen's layout: `pitch` points a row (a multiple of 32, at least
+     * `width`), rows up to the next multiple of 32 (those past `height`
+     * black), in tiles of 32 x 32 points; a point (x, y) is the word
+     *   (y / 32) * pitch * 32 + (x / 32) * 1024
+     *   + (((x & 3) + (y & 1) * 4 + ((x & 31) / 4) * 8 + ((y & 31) / 2) * 64) ^ ((y & 8) * 4))
+     * holding blue, green, red and zero, from its first byte to its last.
+     * `width` 16 to 1920, `height` 16 to 1088. Returns 1 when taken; 0 when
+     * the chip cannot be used (now, or on this console): draw the image
+     * with gfx_blit instead. The first call takes about half a second.
+     * Since V1.26.1, `shown_width | XO_FILM_SHARP`: enlarged without being
+     * smoothed, each point repeated (a game's pixels); a kernel before that
+     * refuses it (0). */
+    u32 (*film_show)(const u32 *picture, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height);
+    /* Version 16 (V1.32.0, the user's "il faut pouvoir enregistrer l'état du jeu quand on le quitte"): for
+     * the emulator given a game by the section Jeux (doc_name names it), and no other program. game_store
+     * keeps `bytes` (XO_GAME_STORE_MOST at most) as the game's state (XO_GAME_STATE: the whole machine, to
+     * take the game up where it was left) or its battery memory (XO_GAME_BATTERY: what the cartridge keeps),
+     * on the key beside the game's console, in place of what was kept before; the kernel names the file,
+     * the program never does. Returns 0 when kept. game_fetch copies what was kept into `out` (`room` bytes)
+     * and returns how many bytes, 0 when there is none, it does not fit, or (the state) the user asked for a
+     * new game. When the user stops the game from the guide button, `orders` gives XO_ORDER_QUIT: keep the
+     * state, then end; after 15 s the kernel stops it. */
+    u32 (*game_store)(u32 kind, const void *data, u32 bytes);
+    u32 (*game_fetch)(u32 kind, void *out, u32 room);
 };
 
 typedef u32 (*xo_app_main)(const struct xo_api *api);
@@ -368,6 +482,30 @@ XO_USER_UNUSED u32 xo_user_orders(void) { return xo_request(XO_REQUEST_ORDERS, 0
 XO_USER_UNUSED u32 xo_user_doc_next(int step, char *name, u32 capacity, u32 *where) {
     return xo_request(XO_REQUEST_DOC_NEXT, (u32)step, (u32)name, capacity, (u32)where, 0, 0);
 }
+XO_USER_UNUSED u32 xo_user_net_open(const char *host, u32 port) {
+    return xo_request(XO_REQUEST_NET_OPEN, (u32)host, port, 0, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_net_state(u32 c) { return xo_request(XO_REQUEST_NET_STATE, c, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_net_send(u32 c, const void *data, u32 bytes) {
+    return xo_request(XO_REQUEST_NET_SEND, c, (u32)data, bytes, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_net_receive(u32 c, void *out, u32 capacity) {
+    return xo_request(XO_REQUEST_NET_RECEIVE, c, (u32)out, capacity, 0, 0, 0);
+}
+XO_USER_UNUSED void xo_user_net_close(u32 c) { xo_request(XO_REQUEST_NET_CLOSE, c, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_net_random(void *out, u32 bytes) {
+    return xo_request(XO_REQUEST_NET_RANDOM, (u32)out, bytes, 0, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_clock(void) { return xo_request(XO_REQUEST_CLOCK, 0, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_film_show(const u32 *picture, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height) {
+    return xo_request(XO_REQUEST_FILM_SHOW, (u32)picture, width, height, pitch, shown_width, shown_height);
+}
+XO_USER_UNUSED u32 xo_user_game_store(u32 kind, const void *data, u32 bytes) {
+    return xo_request(XO_REQUEST_GAME_STORE, kind, (u32)data, bytes, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_game_fetch(u32 kind, void *out, u32 room) {
+    return xo_request(XO_REQUEST_GAME_FETCH, kind, (u32)out, room, 0, 0, 0);
+}
 #define XO_APP(function) \
     static struct xo_api xo_user_api = { \
         0, 0, 0, xo_user_clear, xo_user_locate, xo_user_color, xo_user_puts, xo_user_dec, xo_user_hex, \
@@ -377,7 +515,9 @@ XO_USER_UNUSED u32 xo_user_doc_next(int step, char *name, u32 capacity, u32 *whe
         xo_user_take, xo_user_give, \
         xo_user_g3d_start, xo_user_mesh, xo_user_draw, xo_user_show, xo_user_g3d_end, \
         0, xo_user_task_start, xo_user_task_done, xo_user_task_wait, xo_user_player_pad, xo_user_mouse, \
-        xo_user_doc_name, xo_user_doc_read, xo_user_pcm, xo_user_waiting, xo_user_orders, xo_user_doc_next}; \
+        xo_user_doc_name, xo_user_doc_read, xo_user_pcm, xo_user_waiting, xo_user_orders, xo_user_doc_next, \
+        xo_user_net_open, xo_user_net_state, xo_user_net_send, xo_user_net_receive, xo_user_net_close, \
+        xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch}; \
     /* Where the kernel starts the program: the table is completed, the \
      * program runs, and its result goes back with the last request. */ \
     static u32 xo_user_start(const struct xo_api *unused) { \

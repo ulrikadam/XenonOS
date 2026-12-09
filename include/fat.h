@@ -39,6 +39,14 @@ struct xo_fat {
     /* Where the last read stopped in a file's chain of clusters, so that
      * reading on does not walk the chain from its start again. */
     u32 walk_first, walk_index, walk_cluster;
+#ifndef XO_IN_LOADER                    /* The small loader stays as it is. */
+    /* V1.27.1 (the user's "elle s'affiche mais pas rapide"): where the last listing stopped, at the entry it
+     * did not give, so that listing on reads the folder from there, not from its start again (a folder of
+     * 376 pictures listed 16 at a time read its first sectors 24 times). */
+    u32 list_valid, list_first, list_cluster, list_index, list_offset, list_seen, list_guard;
+    u32 list_long_sum, list_long_next;
+    char list_long[XO_FAT_NAME_BYTES];
+#endif
 };
 
 struct xo_fat_entry {

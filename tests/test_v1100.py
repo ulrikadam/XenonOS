@@ -192,44 +192,6 @@ def block(head):
     return MAIN[start:MAIN.index("\n}\n", start) + 2]
 
 
-class BatteryFormTests(unittest.TestCase):
-    def setUp(self):
-        start = MAIN.index("/* V1.10.0 (the user's request of 6 December 2026: \"écris déjà dans l'os")
-        self.hd = MAIN[start:MAIN.index("/* V1.12.0 (the user's decision of 6 December 2026, \"Oui, \u00e9cris l'essai\")")]
-
-    def test_it_never_writes_to_a_device_nor_changes_the_screen(self):
-        for word in ("xo_mmio_write", "xo_smc_", "xo_gpu_", "xo_xe_", "xenos_init", "video_prepare", "xo_spread_",
-                     "BRIDGE", "IRQ_"):
-            self.assertNotIn(word, self.hd, word)
-        self.assertIn("xo_xenos_edid(&bytes)", self.hd)
-        self.assertIn("xo_edid_read(edid, bytes, &hd.tv)", self.hd)
-
-    def test_from_the_workshop_only_its_memory_given_back(self):
-        boot = function_of(MAIN, "void kernel_main(")
-        self.assertNotIn("hd_trial", boot[:boot.index("    for (;;) {")])         # Never before the loop: from its page.
-        self.assertIn("            hd_trial();                         /* V1.10.0: Réglages › Atelier. */", MAIN)
-        self.assertIn("} else if (action == XO_ACTION_HD_TRIAL) {\n#ifndef XO_CRASH_TEST\n            hd_try.from_settings = 0;", MAIN)   # V1.14.0: then hd_trial().
-        trial_ = block("static void hd_trial(void) {")
-        self.assertLess(trial_.index("if (programs_open()) {"), trial_.index("xo_heap_take(HD_BYTES, XO_OWNER_KERNEL)"))
-        self.assertEqual(trial_.count("xo_heap_take("), trial_.count("xo_heap_give("))
-        self.assertLess(trial_.index("loop.working++;"), trial_.index("hd_draw_us("))
-        self.assertLess(trial_.rindex("hd_draw_us("), trial_.index("loop.working--;"))
-        menu = (ROOT / "kernel/menu.c").read_text(encoding="utf-8")
-        self.assertIn('{"LE 1080 (ESSAIS, L\'ECRAN NE CHANGE PAS)", ', menu)
-        self.assertIn("    case DO_HD:\n        menu.screen = XO_MENU_HD;", menu)
-        self.assertGreater(action_number("XO_ACTION_HD_TRIAL"), action_number("XO_ACTION_DEVICE_IRQ"))
-
-    def test_the_journal_lines_fit(self):
-        for text in re.findall(r'"(1080 : [^"]*)"', self.hd):
-            self.assertLess(len(text) + 30, 100, text)
-        self.assertNotRegex(self.hd, r"put_hex\(line, n, edid")            # Never the set's own bytes.
-
-    def test_the_sums_of_the_battery(self):
-        self.assertIn("#define HD_ROWS ((HD_HEIGHT + 31u) & ~31u)", self.hd)
-        self.assertEqual((1920 * 4 * ((1080 + 31) & ~31) + 0xfffff) >> 20, 8)
-        self.assertLessEqual(1920 * 4 * 1080, 10 << 20)                  # The chip's 10 MiB hold it.
-
-
 class MemoryFormTests(unittest.TestCase):
     def test_the_distributor_ends_below_the_screen(self):
         zones = (ROOT / "include/zones.h").read_text(encoding="utf-8")
@@ -246,7 +208,10 @@ class MemoryFormTests(unittest.TestCase):
         self.assertIn("static struct xo_paint_list *ui_list;", MAIN)
         draw = block("static void ui_draw(u32 now) {")
         self.assertLess(draw.index("ui_list = (struct xo_paint_list *)xo_heap_take("), draw.index("ui.on = 1;"))
-        self.assertIn("if (!ui_list) return;", draw)
+        self.assertIn("if (!ui_list || !ui_backdrop) return;", draw)
+        # V1.28.0: the background's description too, for the reserve.
+        self.assertIn("static struct xo_backdrop *ui_backdrop;", MAIN)
+        self.assertLess(draw.index("ui_backdrop = (struct xo_backdrop *)xo_heap_take("), draw.index("ui.on = 1;"))
 
 
 if __name__ == "__main__":

@@ -1859,6 +1859,7 @@ static const u32 draw_pose_0[32] = {
 
 /* The same for the example's turns 60, 120... 36000 of its loop (the cube turned by
  * f / 100 degrees on its turn f): one whole turn of the cube. */
+#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */
 static const u32 draw_cube_poses[600][32] = {
     {0x3fe7c11a, 0xbc8a581d, 0x3ae29114, 0x80000000, 0x3cb88b87, 0x401a8052, 0xbc385470, 0x80000000,
      0xba700cdc, 0x3b99c203, 0x3f80a44b, 0x4000f6ff, 0xba700cdc, 0x3b99c203, 0x3f80a44b, 0x4040f6ff,
@@ -4261,6 +4262,7 @@ static const u32 draw_cube_poses[600][32] = {
      0x3f800000, 0x257b9166, 0x00000000, 0x00000000, 0xa57b9166, 0x3f800000, 0x24fb9166, 0x00000000,
      0x00000000, 0xa4fb9166, 0x3f800000, 0xc0400000, 0x00000000, 0x00000000, 0x00000000, 0x3f800000,},
 };
+#endif
 
 /* ---- the calls of the example's main(), in its order ---- */
 
@@ -4444,8 +4446,11 @@ static void draw_close_into(struct XenosDevice *xe, struct XenosSurface *into, u
 #undef Xe_Fatal
 
 static struct XenosDevice device;
-static u32 cleared, cleared_start, prepared, drawn, turned, cube_before;
+static u32 cleared, cleared_start, prepared, drawn, turned;
+#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */
+static u32 cube_before;
 static struct XenosSurface cube_picture;
+#endif
 static struct {
     u32 on, opened, meshes, draws;      /* Step 7: a program's scene. */
 } scene;
@@ -4522,9 +4527,11 @@ u32 xo_xe_cleared(void) {
 
 u32 xo_xe_drawn(void) { return drawn && xo_xe_cleared(); }
 
+#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */
 u32 xo_xe_cube_poses(void) { return sizeof(draw_cube_poses) / sizeof(draw_cube_poses[0]); }
 
 u32 xo_xe_turned(void) { return turned && xo_xe_drawn(); }
+#endif
 
 void xo_xe_draw_forget(void) {
     cleared = prepared = drawn = turned = 0;
@@ -4590,6 +4597,7 @@ u32 xo_xe_triangle(u32 color, struct xo_draw_report *report) {
     return finish(report, &drawn);
 }
 
+#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */
 /* Step 6: one turn of the example's loop, whole: the twelve triangles of
  * the cube, turned a little more on each turn; turn 0 to the last is one
  * whole turn of the cube. The example gives the cube the image shown as
@@ -4629,6 +4637,7 @@ u32 xo_xe_cube(u32 turn, u32 color, u32 picture, volatile u32 *picture_pixels, s
     if (done && turn + 1u == xo_xe_cube_poses()) turned = 1;
     return code;
 }
+#endif
 
 /* ---- step 7: a scene, for a program of the key ----
  * The program gives its triangles (a "mesh": corners in the example's

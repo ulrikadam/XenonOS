@@ -348,6 +348,9 @@ static u32 list(struct xo_fat *fs, u32 directory, u32 skip, struct xo_fat_entry 
     u32 code = load(&dir_runs, directory ? directory : udf.root);
     if (code) return code;
     if (dir_runs.type != 4u || dir_runs.big) return XO_FAT_BAD_CHAIN;
+    /* V1.23.4 (the review of 7 December 2026): 1 MiB of entries at most, as an ISO 9660 folder
+     * (kernel/iso.c): a disc made on purpose could keep the kernel reading for ever. */
+    if (dir_runs.size > 0x100000u) return XO_FAT_BAD_CHAIN;
     u32 seen = 0, size = dir_runs.size;
     for (u32 offset = 0; size - offset >= 38u;) {
         u8 head[38], raw[256];

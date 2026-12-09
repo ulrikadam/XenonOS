@@ -22,6 +22,7 @@ enum { XO_TONE_NORMAL, XO_TONE_DIM, XO_TONE_ALERT, XO_TONE_GOOD, XO_TONE_STRONG 
 #define XO_VIEW_LINE_BYTES 112u
 #define XO_VIEW_CHOSEN 1u               /* A row's flags. */
 #define XO_VIEW_DIM 2u
+enum { XO_VIEW_PICTURE_NONE, XO_VIEW_PICTURE_WAITING, XO_VIEW_PICTURE_SHOWN, XO_VIEW_PICTURE_MISSING };
 
 struct xo_view_row {
     u32 icon, flags;
@@ -51,6 +52,10 @@ struct xo_view {
     u32 keys;
     struct xo_view_key key[XO_VIEW_KEYS];
     char empty[64];                     /* What an empty list says. */
+    /* V1.27.0: a picture beside the list or the text (a game's): its points (0x00RRGGBB, top row first),
+     * its size, and its state (XO_VIEW_PICTURE_*; NONE: no room is kept for it). */
+    const u32 *picture;
+    u32 picture_width, picture_height, picture_state;
 };
 
 /* A new description for the page the text screen now shows. */
@@ -61,7 +66,11 @@ void xo_view_scroll(u32 first, u32 total, u32 more);
 void xo_view_line(const char *text, u32 tone);
 void xo_view_gauge(const char *label, u32 value, u32 most, const char *text, u32 alert);
 void xo_view_key(u32 button, const char *label);
+/* V1.34.0: a key of several buttons ("LB RB : Page"): XO_VIEW_BUTTONS and a mask of 1 << XO_BUTTON_*. */
+#define XO_VIEW_BUTTONS 0x80000000u
 void xo_view_empty(const char *text);
+/* V1.27.0: the picture beside (its points must stay until the page changes; 0 with WAITING or MISSING). */
+void xo_view_picture(const u32 *points, u32 width, u32 height, u32 state);
 /* The buttons of a line of the text screen ("A : OUVRIR     B : RETOUR"),
  * their words in French. Pieces that are not a button and its words are
  * left out. */

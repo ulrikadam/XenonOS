@@ -116,6 +116,7 @@ static volatile u32 block_owner[BLOCKS], block_run[BLOCKS];
 static volatile LONG heap_lock;
 static u32 *block(u32 i) { return (u32 *)(XO_LEND_BASE + i * XO_BLOCK_BYTES); }
 u32 xo_app_base(u32 program) { return program < XO_PROGRAMS ? AREA(program) : 0; }
+u32 xo_app_needs(u32 program) { (void)program; return 12; }    /* V1.20.0: no vector unit here. */
 u8 *xo_app_memory(u32 a, u32 n) { (void)n; return (u8 *)a; }
 void *xo_heap_take(u32 bytes, u32 owner);
 void *xo_heap_take_above(u32 bytes, u32 owner, u32 lowest) { (void)lowest; return xo_heap_take(bytes, owner); }
@@ -208,7 +209,15 @@ static void vector_install(u32 v, const u32 *stub) {
     vector_at[v >> 8] = stub; InterlockedIncrement(&installs);
 }
 
-/* ---- thread 0 carries a request out: none may come while a task runs unless it reads nothing. */
+/* ---- thread 0 carries a request out: none may come while a task runs unless it reads nothing, or (V1.23.0)
+ * only data, never a name. */
+static u32 data_only(u32 call) {
+    return call == XO_REQUEST_SOUND_PCM || call == XO_REQUEST_SOUND_WAITING || call == XO_REQUEST_GFX_BLIT
+        || call == XO_REQUEST_GFX_PRESENT || call == XO_REQUEST_DOC_READ || call == XO_REQUEST_ORDERS
+        || call == XO_REQUEST_G3D_DRAW || call == XO_REQUEST_G3D_SHOW || call == XO_REQUEST_CLEAR
+        || call == XO_REQUEST_LOCATE || call == XO_REQUEST_COLOR || call == XO_REQUEST_PUTS || call == XO_REQUEST_DEC
+        || call == XO_REQUEST_HEX;
+}
 static volatile LONG relayed[XO_PROGRAMS];
 static u32 relay(u32 call, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) {
     u32 program = program_of(xo_cpu_thread());
@@ -216,7 +225,7 @@ static u32 relay(u32 call, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) {
     if (xo_team_claimed(self) != program + 1u || translating[self]) FAIL("request %u for program %u from thread %u", call, program, self);
     InterlockedIncrement(&relayed[program]);
     if (xo_team_running(program) && call != XO_REQUEST_PAD && call != XO_REQUEST_SLEEP && call != XO_REQUEST_UPTIME
-        && call != XO_REQUEST_PLAYER_PAD && call != XO_REQUEST_MOUSE)
+        && call != XO_REQUEST_PLAYER_PAD && call != XO_REQUEST_MOUSE && !data_only(call))
         FAIL("request %u carried out while a task runs", call);
     if (call == XO_REQUEST_MEMORY_TAKE) {
         u32 *place = xo_heap_take(a, XO_OWNER_OF(program));
@@ -318,7 +327,8 @@ static u32 task_main(void *unused) {
     *at(here - 4u) = me();
     return ((code)*at(here))((void *)*at(here + 4u));
 }
-u32 xo_user_call(u32 entry, u32 stack) {
+u32 xo_user_call(u32 entry, u32 stack, u32 vector) {
+    (void)vector;                                   /* V1.20.0. */
     u32 index = my_index();
     MUST(masked && timer == XO_IRQ_PERIOD);
     MUST(stack == (index < XO_TASKS_MOST ? XO_TASK_STACK(index) + XO_TASK_STACK_BYTES : XO_APP_USER_SHIFT + XO_APP_END));
@@ -435,10 +445,11 @@ static u32 p_guarded(void *u) {
         if (n == XO_REQUEST_EXIT || (n >= XO_REQUEST_TASKS && n <= XO_REQUEST_TASK_WORK)) continue;
         if (ask(n, DATA(EMPTY), 4, 0)) {
             ++seen;
-            MUST(n == XO_REQUEST_PAD || n == XO_REQUEST_SLEEP || n == XO_REQUEST_UPTIME || n == XO_REQUEST_MOUSE);
+            MUST(n == XO_REQUEST_PAD || n == XO_REQUEST_SLEEP || n == XO_REQUEST_UPTIME || n == XO_REQUEST_MOUSE
+                 || data_only(n));
         }
     }
-    MUST(*mine - before == (LONG)seen && seen == 4);           /* V1.14.0: the mouse too (a player's pad wants 1 to 4). */
+    MUST(*mine - before == (LONG)seen && seen >= 4);           /* V1.14.0: the mouse too; V1.23.0: data, as asked. */
     (void)t;
     return 55;
 }
@@ -737,6 +748,11 @@ MAIN, TEAM, VM, USER = "kernel/main.c", "kernel/team.c", "kernel/vm.c", "kernel/
 QUICK = ("two programs on a core", "vectors put back too soon", "one table for both",
          "its end frees the other's threads", "memory taken for the first one")
 FAULTS = [
+    # ---- V1.23.0: while a task runs, data only, never a name
+    ("a save while a task runs", TEAM, "    case XO_REQUEST_G3D_SHOW:\n        return 1;",
+     "    case XO_REQUEST_G3D_SHOW:\n    case XO_REQUEST_SAVE_READ:\n        return 1;"),
+    ("the image taken while a task runs", TEAM, "    case XO_REQUEST_ORDERS:\n",
+     "    case XO_REQUEST_ORDERS:\n    case XO_REQUEST_GFX_START:\n"),
     # ---- two programs (step 7)
     ("two programs on a core", TEAM, "if (neighbour && neighbour != program + 1u) return 0;", ""),
     ("a thread given twice", TEAM, "thread > LAST_THREAD || claims[thread]) return 0;", "thread > LAST_THREAD) return 0;"),

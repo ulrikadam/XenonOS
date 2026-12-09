@@ -466,6 +466,7 @@ static void draw_close_into(struct XenosDevice *xe, struct XenosSurface *into, u
 }
 """
 
+GUARD = "#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */\n"
 LAYER_TAIL = r"""/* ---- end of what the script brings ---- */
 #pragma clang diagnostic pop
 #undef rput32
@@ -478,8 +479,11 @@ LAYER_TAIL = r"""/* ---- end of what the script brings ---- */
 #undef Xe_Fatal
 
 static struct XenosDevice device;
-static u32 cleared, cleared_start, prepared, drawn, turned, cube_before;
+static u32 cleared, cleared_start, prepared, drawn, turned;
+#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */
+static u32 cube_before;
 static struct XenosSurface cube_picture;
+#endif
 static struct {
     u32 on, opened, meshes, draws;      /* Step 7: a program's scene. */
 } scene;
@@ -556,9 +560,11 @@ u32 xo_xe_cleared(void) {
 
 u32 xo_xe_drawn(void) { return drawn && xo_xe_cleared(); }
 
+#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */
 u32 xo_xe_cube_poses(void) { return sizeof(draw_cube_poses) / sizeof(draw_cube_poses[0]); }
 
 u32 xo_xe_turned(void) { return turned && xo_xe_drawn(); }
+#endif
 
 void xo_xe_draw_forget(void) {
     cleared = prepared = drawn = turned = 0;
@@ -624,6 +630,7 @@ u32 xo_xe_triangle(u32 color, struct xo_draw_report *report) {
     return finish(report, &drawn);
 }
 
+#ifdef XO_XE_CUBE       /* V1.35.0: step 6, the turning cube, for the PC's tests only (the Workshop is gone). */
 /* Step 6: one turn of the example's loop, whole: the twelve triangles of
  * the cube, turned a little more on each turn; turn 0 to the last is one
  * whole turn of the cube. The example gives the cube the image shown as
@@ -663,6 +670,7 @@ u32 xo_xe_cube(u32 turn, u32 color, u32 picture, volatile u32 *picture_pixels, s
     if (done && turn + 1u == xo_xe_cube_poses()) turned = 1;
     return code;
 }
+#endif
 
 /* ---- step 7: a scene, for a program of the key ----
  * The program gives its triangles (a "mesh": corners in the example's
@@ -1099,7 +1107,7 @@ def drawing(xenos, work):
 
     (ROOT / "kernel/xe_draw.c").write_text(
         LAYER_HEAD + xe_h + LAYER_MIDDLE + xe_internal + LAYER_BEFORE_XE_C + xe_c + "/* LIBXENON-END: xe.c */\n\n"
-        + shared + "\n" + LAYER_TAIL, encoding="utf-8", newline="\n")
+        + shared.replace(turns, GUARD + turns + "#endif\n") + "\n" + LAYER_TAIL, encoding="utf-8", newline="\n")
     (ROOT / "tests/xe_draw_golden.json").write_text(json.dumps({
         "about": "What libxenon's original xe.c sends for the calls of kernel/xe_draw.c; written by "
                  "scripts/xe_draw_from_libxenon.py, not by hand.",

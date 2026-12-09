@@ -31,10 +31,15 @@ needs to be compiled. To build the files yourself instead, see
 | --- | --- | --- |
 | `xenon.elf` | XenonOS itself (the kernel) | root of the key (way 1), or renamed `NOYAU.ELF` (ways 2 and 3) |
 | `xenon-loader.elf` | XenonOS's small loader: it reads `NOYAU.ELF` from the key and starts it | renamed `xenon.elf` (ways 2 and 3) |
-| `LECTEUR.XOA` | The sound player (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV) | root of the key |
-| `BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Sample programs (`COMETE` is a small game, `CUBE3D` turns a 3D cube) | root of the key |
-| `GAMME.*`, `MIRE.*`, `ETOILE.BMP`, `TETE.BMP`, `LIVRE.TXT` | Sample sounds, pictures and a text | anywhere on the key |
-| `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV` | Blank save files (512 zero bytes): the game's record, the interface's settings, the remembered Wi-Fi networks | root of the key, **only if the key has none yet** |
+| The `APP` folder | Since V1.22.0, every program, with the files each reads beside it; the **Programmes** tab finds them by itself, with their pictograms | copy the whole folder to the root of the key |
+| `APP/PULSAR.XOA` | **Pulsar**, the sound player (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV); `LECTEUR.XOA` before V1.22.0 | in `APP` |
+| `APP/CINEMA.XOA` | **Cinéma**, the video player (MP4, MKV, WebM, AVI, MOV, MPG, TS); `VIDEO.XOA` before V1.22.0 | in `APP` |
+| `DEMO.MP4` | A short sample film (a test pattern and a tone, made with FFmpeg) | anywhere on the key |
+| `APP/BOUSSOLE.XOA` | **Boussole**, the light web browser (text, PNG and JPEG pictures, forms, no scripts); `NAVIGUE.XOA` before V1.22.0; for https sites it wants `CACERT.PEM` beside it (docs/NAVIGATEUR.md) | in `APP` |
+| `APP/CACERT.PEM` | The certificate authorities the browser trusts: Mozilla's list as curl publishes it (3 December 2026, 113 authorities, MPL 2.0) | in `APP`, beside `BOUSSOLE.XOA` |
+| `APP/BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Sample programs (`COMETE` is a small game, `CUBE3D` turns a 3D cube), with what they read: `LISEZMOI.TXT` (Bonjour), `ETOILE.BMP` and `TETE.BMP` (Comète), `LIVRE.TXT` (Chrono) | in `APP` |
+| `GAMME.*`, `MIRE.*`, `LIVRE.TXT` | Sample sounds, pictures and a text | anywhere on the key |
+| `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV`, `CINEMA.SAV`, `NAS.SAV` | Blank save files (512 zero bytes): the game's record, the interface's settings, the remembered Wi-Fi networks, where each film was left, the network drive (V1.36.0) | root of the key, **only if the key has none yet** |
 | `CLES.SAV`, `NAND.SAV` | Blank files for the optional backup of the console's keys and NAND | root of the key, only if you want that backup |
 | `xenon-crashtest.elf` | A build that faults on purpose, to test the error screen | **not** for normal use |
 | `INSTALL.txt`, `INSTALLATION.txt`, `GUIDE.txt`, `THIRD_PARTY.txt`, `LICENSE.txt`, `SHA256SUMS.txt` | This guide, the trial notes, the licences, the files' checksums | not needed on the key |
@@ -50,7 +55,8 @@ your settings, your remembered networks).
 
 1. Copy `xenon.elf` to the **root** of the key. Keep a copy of any
    `xenon.elf` that was already there.
-2. Copy `LECTEUR.XOA`, the programs and the sample files you want.
+2. Copy the `APP` folder (the programs) and the sample files you want. Keep your `.SAV` files at the
+   root: since V1.22.0 a program of `APP` looks for its save beside it, then at the root of the key.
 3. Start your chain up to XeLL. XeLL shows its blue screen, finds
    `xenon.elf` and starts XenonOS.
 
@@ -128,6 +134,10 @@ More details: [README.md](README.md) and the French documentation in
 
 ## Good to know
 
+- `NAS.SAV` (V1.36.0) keeps the network drive's address, share, user and a
+  password-equivalent hash (NTOWFv2, not the password) **unencrypted**: anyone
+  who reads the key can open that share as that user. Prefer a read-only
+  account on the NAS for the console.
 - `WIFI.SAV` keeps your networks' derived keys **unencrypted**: anyone who
   reads the key can join them. "Oublier" in Réseau clears it.
 - After the optional backup (Réglages › Avancé › Sauvegarde), `CLES.SAV`

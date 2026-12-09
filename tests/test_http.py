@@ -234,8 +234,8 @@ FAULTS = [
     ("kernel/http.c", "a non-HTTP answer read as one", "    if (!d || length < 12u || d[0] != 'H' || d[1] != 'T'",
      "    if (!d || length < 12u || d[1] != 'T'"),
     ("kernel/inet.c", "the page through the name server",
-     "    if (n->router == n->hop) return connect(n, now_ms, out, capacity);     /* Its address is known. */",
-     "    return connect(n, now_ms, out, capacity);"),
+     "    if (n->router == n->hop) return connect(n, now_ms, out, capacity);\n",
+     "    return connect(n, now_ms, out, capacity);\n"),
     ("kernel/inet.c", "a page off the list read", "    if (!xo_http_allowed(name, path)) return refuse(n, XO_INET_NOT_ALLOWED);\n", ""),
     ("kernel/inet.c", "a router off the home network taken",
      "    if (!neighbour(router, address, mask) || tcp_port < 1024u", "    if (tcp_port < 1024u"),
@@ -370,7 +370,7 @@ class PageFormTests(unittest.TestCase):
         from native_video import ROOT
         for path in (ROOT / "kernel").glob("*.c"):
             text = path.read_text(encoding="utf-8")
-            if path.name not in ("tcp.c", "net.c") and "xo_net_tcp(" in text:
+            if path.name not in ("tcp.c", "net.c", "sock.c") and "xo_net_tcp(" in text:    # V1.21.0: sock.c.
                 self.fail(path.name + " builds TCP segments")
             if path.name not in ("inet.c", "tcp.c") and "xo_tcp_" in text:
                 self.fail(path.name + " drives a connection")

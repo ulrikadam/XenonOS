@@ -24,18 +24,24 @@ u32 xo_user_memory(u32 program, u32 address, u32 bytes, u32 align) {
     return (word & 0xffff0000u) | (address & (XO_VM_USER_PAGE - 1u));
 }
 
-u32 xo_user_text(u32 program, u32 address) {
+u32 xo_user_text_long(u32 program, u32 address, u32 *length) {
     u32 start = xo_user_memory(program, address, 1, 1);
+    if (length) *length = 0;
     if (!start) return 0;
     for (u32 i = 0; i < XO_USER_TEXT; ++i) {
         /* From the start, so that the whole text lies in one piece. */
         u32 place = xo_user_memory(program, address, i + 1u, 1);
         const u8 *at = place ? xo_app_memory(place + i, 1) : 0;
         if (!at) return 0;
-        if (!*at) return start;
+        if (!*at) {
+            if (length) *length = i;
+            return start;
+        }
     }
     return 0;
 }
+
+u32 xo_user_text(u32 program, u32 address) { return xo_user_text_long(program, address, 0); }
 
 u32 xo_user_check(u32 program, const u32 *request, u32 *values) {
     u32 a = request[1], b = request[2], c = request[3], d = request[4], e = request[5], f = request[6];
@@ -60,7 +66,11 @@ u32 xo_user_check(u32 program, const u32 *request, u32 *values) {
     case XO_REQUEST_COLOR:
         return a <= XO_COLOR_GREY;
     case XO_REQUEST_PUTS:
-        values[0] = xo_user_text(program, a);
+        /* V1.23.4: with its length. This request is allowed while the program's tasks run (kernel/team.c,
+         * V1.23.0), and a task could take the text's end away after this check: the kernel then shows
+         * no more than what was checked here (found by the review of 7 December 2026: V1.23.0 to V1.23.3
+         * read the text again to its zero, wherever that was). */
+        values[0] = xo_user_text_long(program, a, &values[1]);
         return values[0] != 0;
     case XO_REQUEST_PAD:
         values[0] = xo_user_memory(program, a, sizeof(struct xo_pad_state), 4);
@@ -92,6 +102,35 @@ u32 xo_user_check(u32 program, const u32 *request, u32 *values) {
         values[1] = xo_user_memory(program, b, c, 1);
         values[3] = xo_user_memory(program, d, 8, 4);
         return values[1] && values[3];
+    case XO_REQUEST_NET_OPEN:               /* V1.21.0: host, port */
+        if (!b || b > 0xffffu) return 0;
+        values[0] = xo_user_text(program, a);
+        return values[0] != 0;
+    case XO_REQUEST_NET_STATE:              /* connection */
+    case XO_REQUEST_NET_CLOSE:
+        return a >= 1u && a <= XO_NET_CONNECTIONS;
+    case XO_REQUEST_NET_SEND:               /* connection, data, bytes */
+    case XO_REQUEST_NET_RECEIVE:            /* connection, out, capacity */
+        if (a < 1u || a > XO_NET_CONNECTIONS || !c || c > XO_NET_MOST) return 0;
+        values[1] = xo_user_memory(program, b, c, 1);
+        return values[1] != 0;
+    case XO_REQUEST_NET_RANDOM:             /* out, bytes */
+        if (!b || b > XO_NET_RANDOM_MOST) return 0;
+        values[0] = xo_user_memory(program, a, b, 1);
+        return values[0] != 0;
+    case XO_REQUEST_CLOCK:
+        return 1;
+    case XO_REQUEST_FILM_SHOW:              /* picture, width, height, a row's points, shown width and height */
+        /* V1.25.0: the chip reads the picture: all of it lies in the program's own memory, in one piece
+         * (the rows up to the next 32 too), its start on a page of the chip. */
+        if (b < 16u || b > 1920u || c < 16u || c > 1088u || d < b || d > 2048u || (d & 31u) || !e || !f) return 0;
+        values[0] = xo_user_memory(program, a, d * 4u * ((c + 31u) & ~31u), 4096);
+        return values[0] != 0;
+    case XO_REQUEST_GAME_STORE:             /* V1.32.0: kind, data, bytes */
+    case XO_REQUEST_GAME_FETCH:             /* kind, out, room */
+        if (a > XO_GAME_BATTERY || !c || c > XO_GAME_STORE_MOST) return 0;
+        values[1] = xo_user_memory(program, b, c, 1);
+        return values[1] != 0;
     case XO_REQUEST_FILE_READ:              /* name, offset, out, bytes */
         values[0] = xo_user_text(program, a);
         values[2] = xo_user_memory(program, c, d, 1);

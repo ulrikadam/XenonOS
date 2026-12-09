@@ -30,7 +30,31 @@ u32 xo_app_load(struct xo_fat *, const struct xo_fat_entry *file, u32 program, u
 /* How many tasks the program loaded last there asks for: XO_TASKS_MOST at
  * most, 0 for one with all rights. */
 u32 xo_app_tasks(u32 program);
+/* V1.20.0: the version of the services it needs (its header's second word). */
+u32 xo_app_needs(u32 program);
 /* Finds a file by name (ASCII, case ignored) in a folder. Returns 0 when found. */
+/* V1.22.0 (the user's "un dossier APP (tous les .XOA)"): the folder APP at
+ * the key's root, where programs are looked for first; 1 and its cluster
+ * when it is there. Then a program by its name, in APP, else at the root:
+ * 0 when found, its folder in *directory (as xo_app_find). */
+#define XO_APP_FOLDER "APP"
+/* V1.26.0 (the user's "pour le dossier Games il faudra un nouvel onglet Jeux", 8 December 2026): the key's
+ * folder of games, one folder a game inside it (the game's program and its save side by side). */
+#define XO_GAMES_FOLDER "GAMES"
+/* V1.22.0 (the user's "si possible un picto des programmes"): a program's
+ * pictogram and the name it gives itself, from its file's section
+ * ".xo_icone" (made by scripts/make_icones.py, never loaded): "XOIC",
+ * version 1, the sides 96 and 40 (the cards' pictograms' own), 0, its name
+ * (XO_APP_ICON_LABEL bytes, Latin-1, ended by 0), then the two pictograms
+ * in 16 levels, two points a byte. Read from the key into `out`
+ * (XO_APP_ICON_BYTES): 1 when it is there and well made. */
+#define XO_APP_ICON_LABEL 24u
+#define XO_APP_ICON_BYTES (8u + XO_APP_ICON_LABEL + 96u * 96u / 2u + 40u * 40u / 2u)
+u32 xo_app_icon(struct xo_fat *, const struct xo_fat_entry *file, u8 *out);
+u32 xo_app_folder(struct xo_fat *, u32 *cluster);
+/* V1.26.0: the folder `name` (any case) of the folder `parent` (0: the root); 1 when it is there. */
+u32 xo_app_folder_in(struct xo_fat *, u32 parent, const char *name, u32 *cluster);
+u32 xo_app_locate(struct xo_fat *, const char *name, struct xo_fat_entry *out, u32 *directory);
 u32 xo_app_find(struct xo_fat *, u32 directory_cluster, const char *name,
                 struct xo_fat_entry *out);
 /* 1 when the name ends with ".XOA", the extension of XenonOS programs. */

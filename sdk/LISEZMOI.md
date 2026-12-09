@@ -43,8 +43,8 @@ noyau.
 
 ## 2. Installer le kit
 
-1. Décompressez `XenonOS-SDK-v1.18.0.zip` où vous voulez. Ouvrez un
-   terminal dans le dossier `XenonOS-SDK-v1.18.0` (sous Windows : dans
+1. Décompressez `XenonOS-SDK-v1.36.0.zip` où vous voulez. Ouvrez un
+   terminal dans le dossier `XenonOS-SDK-v1.36.0` (sous Windows : dans
    l'Explorateur, *Fichier › Ouvrir Windows PowerShell*, ou tapez
    `powershell` dans la barre d'adresse).
 2. Récupérez le compilateur :
@@ -121,8 +121,10 @@ python xoa.py sauvegarde MONJEU
 écrit `build/MONJEU.SAV` : 512 octets à zéro. XenonOS ne crée jamais de
 fichier sur la clé ; il réécrit seulement une sauvegarde déjà présente.
 
-**4. Copier sur la clé.** Copiez `MONJEU.XOA` (et, **la première fois
-seulement**, `MONJEU.SAV`) à la racine de la clé USB. Recopier plus tard la
+**4. Copier sur la clé.** Copiez `MONJEU.XOA` dans le dossier `APP` de la
+clé USB (depuis XenonOS V1.22.0 ; la racine marche aussi) et, **la première
+fois seulement**, `MONJEU.SAV` à la racine de la clé (un programme trouve sa
+sauvegarde à côté de lui, sinon à la racine). Recopier plus tard la
 sauvegarde vierge effacerait ce que le programme a enregistré.
 
 **5. Le lancer sur la console.** Branchez la clé et démarrez XenonOS. Dans
@@ -410,8 +412,65 @@ tâches.
 
 `doc_name`, `doc_read`, `orders` et `doc_next` servent au programme à qui
 XenonOS donne un fichier ouvert dans son explorateur : aujourd'hui
-seulement `LECTEUR.XOA`, le lecteur de sons, à la racine de la clé. Les
-autres programmes ne reçoivent pas de document : `doc_name` rend 0.
+`PULSAR.XOA`, le lecteur de sons, et `CINEMA.XOA`, le lecteur vidéo
+(`LECTEUR.XOA` et `VIDEO.XOA` avant V1.22.0), dans le dossier `APP` de la
+clé ou à sa racine. Les autres programmes ne reçoivent pas de document :
+`doc_name` rend 0.
+
+### L'unité vectorielle (version 13)
+
+Depuis XenonOS V1.20.0, un programme peut calculer avec l'unité vectorielle
+du processeur (AltiVec, 16 octets à la fois). Il le dit avant
+`#include "xo_app.h"` :
+
+```c
+#define XO_APP_VECTOR 1
+#include "xo_app.h"
+#include <altivec.h>
+```
+
+Ses fichiers sont alors compilés avec `-maltivec` et le calcul à virgule du
+processeur, sans que le compilateur vectorise de lui-même : seul ce que
+le code écrit (`vector float`, `vec_madd`, `vec_perm`...) est vectoriel. Il
+demande la version 13 : un XenonOS plus ancien le refuse au lieu de
+s'arrêter sur sa première instruction vectorielle. Au départ, ses 128
+registres vectoriels sont vides ; un service peut changer v0 à v19, comme
+tout appel de fonction.
+
+**Le Xenon n'a pas toutes les instructions d'AltiVec** : il lui manque les
+multiplications entières (`vec_mladd`, `vec_msum`, `vec_mule`, `vec_mulo`,
+`vec_madds`, `vec_mradds`), les sommes en travers (`vec_sums`,
+`vec_sum4s`, `vec_sum2s`) et les flux de données (`vec_dst`, `vec_dss`).
+L'outil refuse un programme qui en contient une et dit laquelle, où et dans
+quelle fonction. Pour multiplier, passez par les nombres à virgule
+(`vec_ctf`, `vec_madd`, `vec_cts`). Les fichiers d'autres auteurs ne sont
+compilés avec `-maltivec` que si leur ligne `options` le dit.
+
+### Internet (version 14)
+
+Depuis XenonOS V1.21.0, un programme peut ouvrir des connexions TCP vers
+Internet, **seulement quand l'utilisateur a ouvert Internet à la manette**
+(Réseau, « Ouvrir Internet » ; fermé à chaque allumage) et seulement vers
+des adresses publiques (jamais le réseau de la maison). Rien n'attend :
+le programme regarde l'état entre deux images.
+
+```c
+u32 c = api->net_open("example.com", 80);      /* 0 : les quatre sont prises */
+/* puis, à chaque image : */
+switch (api->net_state(c)) {
+case XO_NET_FINDING: case XO_NET_CONNECTING: break;            /* patience */
+case XO_NET_OPEN: api->net_send(c, demande, longueur); break;  /* rend ce qu'il a pris */
+case XO_NET_ENDED: break;                                      /* l'autre côté a fini */
+default: /* XO_NET_CLOSED, _NO_SUCH_NAME, _REFUSED... : c'est fini, et pourquoi */ break;
+}
+u32 n = api->net_receive(c, tampon, sizeof(tampon));           /* 0 : rien pour l'instant */
+api->net_close(c);
+```
+
+`net_random` donne des octets imprévisibles (pour des clés), `clock_utc`
+l'heure (secondes depuis 1970, 0 inconnue). XenonOS ne fait que porter les
+octets : ce qui part est ce que le programme donne. Pour HTTPS, voir le
+navigateur (`apps/navigue`, BearSSL).
 
 ### Tout d'un coup d'œil
 
@@ -428,6 +487,8 @@ autres programmes ne reçoivent pas de document : `doc_name` rend 0.
 | 10 | `player_pad`, `mouse` | V1.14.0 |
 | 11 | `doc_name`, `doc_read`, `sound_pcm`, `sound_waiting` | V1.15.0 |
 | 12 | `orders`, `doc_next` | V1.17.0 |
+| 13 | aucun service nouveau : l'unité vectorielle (`XO_APP_VECTOR`) | V1.20.0 |
+| 14 | `net_open`, `net_state`, `net_send`, `net_receive`, `net_close`, `net_random`, `clock_utc` | V1.21.0 |
 
 `include/xo_app.h` décrit chacun dans ses commentaires (en anglais) : c'est
 la référence.
@@ -508,6 +569,26 @@ avec les options de la dernière ligne `options` (un chemin `-I` part du
 dossier du programme). Les lignes `noyau` nomment un fichier compilé avec
 tous les avertissements, comme ceux du programme. Vérifiez la licence de ce
 que vous apportez.
+
+Deux lignes de plus (depuis V1.19.0) servent aux gros programmes :
+
+- `inclure DOSSIER` : un dossier d'en-têtes pour **tous** les fichiers du
+  programme, les siens compris (cherché comme ceux du système : leurs
+  avertissements ne comptent pas) ; ainsi `main.c` peut inclure les en-têtes
+  d'une bibliothèque apportée par des lignes `tiers` ;
+- `lien MOTS` : des options de plus pour l'édition des liens, par exemple
+  `lien --gc-sections`, qui retire ce que rien n'appelle (avec
+  `-ffunction-sections -fdata-sections` dans la ligne `options`).
+
+`VIDEO.XOA`, le lecteur vidéo de XenonOS, s'en sert pour les quelque 340
+fichiers de FFmpeg qu'il compile (dans les sources de XenonOS,
+`apps/video/sources.txt`).
+
+Depuis V1.22.0, `nom NOM` donne le nom du fichier du programme (`NOM.XOA`, 1
+à 8 lettres, chiffres, `-` ou `_`) quand ce n'est pas celui de son dossier :
+le lecteur de sons, le lecteur vidéo et le navigateur de XenonOS sont
+construits depuis `apps/lecteur`, `apps/video` et `apps/navigue` sous les
+noms `PULSAR.XOA`, `CINEMA.XOA` et `BOUSSOLE.XOA`.
 
 ## 8. Quand quelque chose ne va pas
 

@@ -17,7 +17,10 @@ struct xo_canvas {
     u32 width, height, tiles_per_row;
     int clip_x0, clip_y0, clip_x1, clip_y1;     /* Drawing kept inside, end excluded. */
     struct xo_paint_list *list;                 /* M125: not 0, the orders are kept there instead. */
-    unsigned short place[1024];                 /* (y & 31) * 32 + (x & 31) -> word in its tile. */
+    /* (y & 31) * 32 + (x & 31) -> word in its tile. V1.23.5: one table for every canvas (it does not
+     * depend on the image: only on where a point is in its tile); each canvas held its own 2 KiB before,
+     * seventeen of them in the kernel's window, copied again for each band of each image. */
+    const unsigned short *place;
     u32 layer;                                  /* V1.8.0: a transparent layer (xo_canvas_layer). */
 };
 
@@ -85,6 +88,9 @@ void xo_paint_mask(struct xo_canvas *c, int x, int y, u32 w, u32 h, const u8 *le
 u32 xo_text_width(const struct xo_font *f, const char *text);
 u32 xo_paint_text(struct xo_canvas *c, const struct xo_font *f, int x, int y, const char *text, u32 rgb, u32 alpha);
 void xo_paint_icon(struct xo_canvas *c, const struct xo_icons *set, u32 icon, int x, int y, u32 rgb, u32 alpha);
+/* V1.27.0: a picture of `w` x `h` words (0x00RRGGBB, top row first), at its own size. Kept by the list as
+ * a pointer: the points must stay as they are until the image is drawn. */
+void xo_paint_picture(struct xo_canvas *c, int x, int y, u32 w, u32 h, const u32 *points, u32 alpha);
 
 /* The animated background: a gradient, and per style waves, rising lights
  * or bands of light. Prepared once per image by thread 0 (from the time

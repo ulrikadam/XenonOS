@@ -136,7 +136,7 @@ class FormTests(unittest.TestCase):
 
     def test_built_for_size(self):
         build = (ROOT / "scripts/build.py").read_text(encoding="utf-8")
-        self.assertIn('"kernel/fatx_write.c")', build[build.index("SIZE_FILES = ("):build.index("SIZE_FILES = (") + 200])
+        self.assertRegex(build[build.index("SIZE_FILES = ("):build.index("SIZE_FILES = (") + 200], r'"kernel/fatx_write.c"[,)]')
 
 
 if __name__ == "__main__":

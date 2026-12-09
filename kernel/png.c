@@ -192,9 +192,13 @@ u32 xo_png_is(const u8 *file, u32 bytes) {
     return 1;
 }
 
+u32 xo_png_transparency;
+
 u32 xo_png_decode(const u8 *file, u32 bytes, u32 *pixels, u32 capacity, u8 *work, u32 work_bytes,
                   u32 *width, u32 *height) {
     static u32 palette[256];
+    static u8 clear[256];                       /* V1.33.0: each palette entry's transparency (tRNS). */
+    for (u32 i = 0; i < 256u; ++i) clear[i] = 0;
     if (!file || !pixels || !work || !width || !height) return XO_PICTURE_BAD_ARGUMENT;
     if (!xo_png_is(file, bytes)) return XO_PICTURE_NOT_THIS;
     u32 w = 0, h = 0, depth = 0, kind = 0, colours = 0, packed = 0, seen = 0;
@@ -226,6 +230,8 @@ u32 xo_png_decode(const u8 *file, u32 bytes, u32 *pixels, u32 capacity, u8 *work
             if (colours > 256u) colours = 256;
             for (u32 i = 0; i < colours; ++i)
                 palette[i] = ((u32)data[i * 3u] << 16) | ((u32)data[i * 3u + 1u] << 8) | data[i * 3u + 2u];
+        } else if (is(name, "tRNS") && kind == 3u) {
+            for (u32 i = 0; i < length && i < 256u; ++i) clear[i] = (u8)(255u - data[i]);
         } else if (is(name, "IDAT")) {
             if (length > work_bytes - packed) return XO_PICTURE_TOO_LARGE;
             for (u32 i = 0; i < length; ++i) work[packed + i] = data[i];
@@ -274,12 +280,18 @@ u32 xo_png_decode(const u8 *file, u32 bytes, u32 *pixels, u32 capacity, u8 *work
             if (kind == 3u || kind == 0u) {
                 u32 index = depth >= 8u ? line[x * wide]
                           : (line[x * depth / 8u] >> (8u - depth - (x * depth) % 8u)) & ((1u << depth) - 1u);
-                if (kind == 3u) out[x] = index < colours ? palette[index] : 0;
+                if (kind == 3u) out[x] = index < colours ? palette[index] | (xo_png_transparency ? (u32)clear[index] << 24 : 0u) : 0;
                 else out[x] = (depth >= 8u ? index : index * 255u / ((1u << depth) - 1u)) * 0x010101u;
+            } else if (kind == 4u && xo_png_transparency) {
+                out[x] = (u32)line[x * step] * 0x010101u | (255u - (u32)line[x * step + wide]) << 24;
             } else if (kind == 4u) {
                 out[x] = (((u32)line[x * step] * line[x * step + wide] + 127u) / 255u) * 0x010101u;
             } else {
                 u32 r = line[x * step], g = line[x * step + wide], bl = line[x * step + 2u * wide];
+                if (kind == 6u && xo_png_transparency) {
+                    out[x] = (r << 16) | (g << 8) | bl | (255u - (u32)line[x * step + 3u * wide]) << 24;
+                    continue;
+                }
                 if (kind == 6u) {
                     u32 alpha = line[x * step + 3u * wide];
                     r = (r * alpha + 127u) / 255u;

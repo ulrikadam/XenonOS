@@ -31,6 +31,7 @@ from pathlib import Path
 
 from fat_image import FatImage
 from native_video import find_zig
+from parties import part
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKUP = (ROOT / "kernel/backup.c").read_text(encoding="utf-8")
@@ -469,32 +470,46 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(play(self.program, 12, self.blank)[0]["nand"], 6)
         self.assertEqual(play(self.program, 14, self.blank)[0]["keys"], 6)
 
+    # V1.21.1: the loop in three parts (tests/parties.py), each a test that another process may run.
+    PARTS = 3
+
+    def rules_taken_out(self, number):
+        for name, *change in part(FAULTS, number, self.PARTS):
+            self.assertFalse(self.all_good(build("backup_fault", change)), name)
+
     def test_each_rule_taken_out_is_noticed(self):
-        def all_good(program):
-            r, after = play(program, 0, self.blank)
-            if not (clean(r) and (r["keys"], r["vault"], r["nand"]) == (0, 1, 0)
-                    and file_bytes(self.blank[0], after, "NAND.SAV")[0] == NAND
-                    and changed_outside(self.blank[1], after, self.blank[0]) == []):
+        self.rules_taken_out(0)
+
+    def test_each_rule_taken_out_is_noticed_2(self):
+        self.rules_taken_out(1)
+
+    def test_each_rule_taken_out_is_noticed_3(self):
+        self.rules_taken_out(2)
+
+    def all_good(self, program):
+        """What the good program does, every part of it (rules_taken_out takes the rules out one at a time)."""
+        r, after = play(program, 0, self.blank)
+        if not (clean(r) and (r["keys"], r["vault"], r["nand"]) == (0, 1, 0)
+                and file_bytes(self.blank[0], after, "NAND.SAV")[0] == NAND
+                and changed_outside(self.blank[1], after, self.blank[0]) == []):
+            return False
+        if play(program, 0, self.foreign)[1] != self.foreign[1]:
+            return False
+        for mode, code in ((6, 7), (8, 8)):
+            r = play(program, mode, self.blank)[0]
+            if (r["nand"], r["reads"], r["logical"], r["config_writes"]) != (code, 0, 0, 0):
                 return False
-            if play(program, 0, self.foreign)[1] != self.foreign[1]:
-                return False
-            for mode, code in ((6, 7), (8, 8)):
-                r = play(program, mode, self.blank)[0]
-                if (r["nand"], r["reads"], r["logical"], r["config_writes"]) != (code, 0, 0, 0):
-                    return False
-            r7 = play(program, 7, self.blank)[0]
-            if (r7["nand"], r7["vault"], r7["config_writes"], r7["first_write"], r7["second_write"], r7["restored"],
-                    r7["status_at_restore"]) != (0, 1, 2, 0x23010, 0x230D4, 1, 0):
-                return False
-            r16 = play(program, 16, self.blank)[0]
-            if (r16["nand"], r16["reads"], r16["logical"]) != (9, 0, 0):
-                return False
-            r2 = play(program, 2, self.blank)[0]
-            r5 = play(program, 5, self.blank)[0]
-            return (r2["vault"] == 0 and r5["nand"] == 11 and play(program, 12, self.blank)[0]["nand"] == 6
-                    and play(program, 14, self.blank)[0]["keys"] == 6 and play(program, 9, self.blank)[0]["nand"] == 10)
-        for name, *change in FAULTS:
-            self.assertFalse(all_good(build("backup_fault", change)), name)
+        r7 = play(program, 7, self.blank)[0]
+        if (r7["nand"], r7["vault"], r7["config_writes"], r7["first_write"], r7["second_write"], r7["restored"],
+                r7["status_at_restore"]) != (0, 1, 2, 0x23010, 0x230D4, 1, 0):
+            return False
+        r16 = play(program, 16, self.blank)[0]
+        if (r16["nand"], r16["reads"], r16["logical"]) != (9, 0, 0):
+            return False
+        r2 = play(program, 2, self.blank)[0]
+        r5 = play(program, 5, self.blank)[0]
+        return (r2["vault"] == 0 and r5["nand"] == 11 and play(program, 12, self.blank)[0]["nand"] == 6
+                and play(program, 14, self.blank)[0]["keys"] == 6 and play(program, 9, self.blank)[0]["nand"] == 10)
 
 
 class FormTests(unittest.TestCase):
@@ -538,7 +553,8 @@ class FormTests(unittest.TestCase):
         self.assertIn("} else if (action == XO_ACTION_BACKUP) {" + NL + "            backup_run();", MAIN)
         menu = (ROOT / "kernel/menu.c").read_text(encoding="utf-8")
         self.assertEqual(menu.count("return XO_ACTION_BACKUP;"), 1)
-        self.assertIn("|| menu.screen == XO_MENU_ASK_BACKUP || menu.screen == XO_MENU_BACKUP;", menu)
+        self.assertIn("|| menu.screen == XO_MENU_ASK_BACKUP || menu.screen == XO_MENU_BACKUP      /* M130: never read "
+                      "from the PC. */", menu)                     # V1.36.0: the network drive's follow.
 
     def test_the_loader_does_not_carry_it(self):
         build = (ROOT / "scripts/build.py").read_text(encoding="utf-8")

@@ -199,7 +199,7 @@ class FormTests(unittest.TestCase):
 
     def test_each_thread_says_where_it_is_at_the_right_time(self):
         member = function("user_member")
-        self.order(member, "user_ready(thread, program);", "user_stage[thread] = USER_INSIDE;", "xo_user_call(task.entry, task.stack)",
+        self.order(member, "user_ready(thread, program);", "user_stage[thread] = USER_INSIDE;", "xo_user_call(task.entry, task.stack, vector)",
                    "user_stage[thread] = USER_OUT;", "xo_team_end(program, index, result, fault);",
                    "user_stage[thread] = USER_READY;", "user_unready(thread);")
         job = function("user_job")
@@ -228,78 +228,6 @@ class FormTests(unittest.TestCase):
             self.assertLessEqual(calls, {"xo_cpu_msr", "xo_cpu_lpcr", "xo_cpu_hid6", "xo_cpu_tscr", "xo_cpu_dec_set",
                                          "xo_cpu_hdec_set", "xo_cpu_irq_off", "xo_mmio_write64be"}, name)
         self.assertEqual(function("user_ready").count("xo_mmio_write64be("), 1)     # The priority, as before.
-
-
-@unittest.skipUnless(os.name == "nt", "a Windows program")
-class CopiesPageTests(unittest.TestCase):
-    def test_the_page_fits_the_screen_in_every_state(self):
-        """23 rows of 64 columns, the last one left to the cursor: with M62
-        and M63, its title scrolled off once the trial had been run."""
-        start = MAIN.index("#define COPIES_WORDS")
-        body = MAIN[start:MAIN.index("static void sleep_test(void) {" + NL + "    sleep_toggle", start)]
-        source = "#include <stdio.h>\n#include <string.h>\n" + '#include "xenonos.h"\n#include "spread.h"\n#include "wide.h"\n' \
-            '#include "zones.h"\n#include "ticker.h"\n#include "net.h"\n' + r'''
-enum { XO_WHITE, XO_TITLE, XO_GREEN, XO_AMBER, XO_GREY };
-static u32 rows, column, widest, wide_now;
-void xo_console_puts(const char *t) {
-    for (; *t; ++t) {
-        if (*t == '\n') { ++rows; column = 0; } else if (++column > widest) widest = column;
-    }
-}
-void xo_console_putc(char c) { char t[2] = {c, 0}; xo_console_puts(t); }
-void xo_console_dec(u32 v) { char t[12]; sprintf(t, "%u", v); xo_console_puts(t); }
-void xo_console_home(void) { rows = column = widest = 0; }
-void xo_console_color(u32 c) { (void)c; }
-void xo_console_clear_below(void) {}
-void xo_menu_input(u32 b) { (void)b; }
-void xo_netlog_line(const char *l) { (void)l; }
-void xo_delay_ms(u32 ms) { (void)ms; }
-static void publish(void) {}
-static void step(void) {}
-static u32 timebase_low(void) { return 0; }
-void *xo_heap_take(u32 b, u32 o) { (void)b; (void)o; return 0; }
-u32 xo_heap_give(const void *p) { (void)p; return 0; }
-void xo_spread_limit(u32 h) { (void)h; }
-u32 xo_spread_last(void) { return 5; }
-void xo_spread_wide(u32 c, u32 f) { wide_now = c | f << 1; }
-u32 xo_spread_wide_now(void) { return wide_now; }
-u32 xo_spread_vector_now(void) { return 0; }
-void xo_spread_fill(volatile u32 *t, u32 w, u32 v) { (void)t; (void)w; (void)v; }
-void xo_spread_copy(volatile u32 *t, const u32 *f, u32 w) { (void)t; (void)f; (void)w; }
-void xo_words_fill(volatile u32 *t, u32 w, u32 v, u32 x) { (void)t; (void)w; (void)v; (void)x; }
-u32 xo_words_not(const volatile u32 *a, u32 w, u32 v) { (void)a; (void)w; (void)v; return 0; }
-u32 xo_wide_check(volatile u32 *w, u32 way) { (void)w; (void)way; return 0; }
-u32 xo_wide_better(const u32 *a, const u32 *b, u32 c) { (void)a; (void)b; (void)c; return 1; }
-void xo_watch_mark(volatile u32 *a, u32 w) { (void)a; (void)w; }
-u32 xo_watch_changed(const volatile u32 *a, u32 w) { (void)a; (void)w; return 0; }
-''' + macros() + "".join(function(name) for name in ("put_in", "put_dec_in", "log_number_in")) + body + r'''
-int main(void) {
-    u32 highest = 0, broadest = 0;
-    copies.threads = 5;
-    for (u32 i = 0; i < 8; ++i) (&copies.ticks[0][0][0])[i] = 60000;        /* Four digits of megabytes a second. */
-    copies.checked_us = 4507;
-    for (u32 ran = 0; ran < 3; ++ran)
-        for (u32 wrong = 0; wrong < 2; ++wrong)
-            for (u32 checked = 0; checked < 3; ++checked)
-                for (u32 bad = 0; bad < 2; ++bad)
-                    for (u32 now = 0; now < 4; ++now) {
-                        copies.ran = ran;
-                        copies.wrong = wrong * 12345u;
-                        copies.checked = checked;
-                        copies.checked_wrong = bad * 12345u;
-                        wide_now = now;
-                        copies_page(0);
-                        if (rows > highest) highest = rows;
-                        if (widest > broadest) broadest = widest;
-                    }
-    printf("%u %u", highest, broadest);
-    return 0;
-}
-'''
-        rows, width = map(int, run_c("copies_page", source).split())
-        self.assertLessEqual(rows, 22)
-        self.assertGreater(rows, 18)
-        self.assertLessEqual(width, 64)
 
 
 if __name__ == "__main__":

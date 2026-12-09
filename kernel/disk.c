@@ -7,6 +7,7 @@
 #include "hdd.h"
 #include "fatx.h"
 #include "fatx_write.h"
+#include "fat_write.h"
 
 static struct xo_fat volume;
 static u32 mounted_generation, mount_result;
@@ -67,9 +68,18 @@ static u32 disc_run(u32 sector, u32 count, u8 *out) {
     return changed_under() | code;
 }
 static u32 hard_sector(u32 sector, u8 *out) { return xo_hdd_read(sector, out); }
+static u32 hard_read_many(u32 sector, u32 count, u8 *out);     /* V1.23.5: a file's sectors by runs too. */
+
+static xo_disk_nas_volume nas_get;             /* V1.36.0. */
+static u32 (*nas_why)(void);
+void xo_disk_set_nas(xo_disk_nas_volume get, u32 (*why)(void)) {
+    nas_get = get;
+    nas_why = why;
+}
+u32 xo_disk_nas_why(void) { return nas_why ? nas_why() : 0u; }
 
 void xo_disk_select(u32 which) {
-    source = which <= XO_DISK_HARD ? which : XO_DISK_KEY;
+    source = which <= XO_DISK_NAS ? which : XO_DISK_KEY;
     ready = audio = renew = tray_moved = 0;
     other.mounted = 0;
 }
@@ -237,6 +247,7 @@ static u32 mount_hard_in(struct xo_fat *fs) {
     u32 sectors = xo_hdd_report()->sectors;
     if (sectors <= XO_FATX_DATA_SECTOR + 64u) return 300u + XO_FAT_NO_PARTITION;
     u32 format = xo_fatx_mount(fs, hard_sector, XO_FATX_DATA_SECTOR, sectors - XO_FATX_DATA_SECTOR);
+    if (!format) xo_fatx_runs(hard_read_many);      /* V1.23.5: READ SECTORS EXT, 32 sectors at most (M94). */
     if (format == XO_FAT_READ_ERROR && xo_hdd_report()->outcome) return XO_DISK_HARD_ERROR;
     return format ? 300u + format : 0;
 }
@@ -275,6 +286,10 @@ u32 xo_disk_mounts(void) { return mounts; }
 
 struct xo_fat *xo_disk_current(u32 *problem) {
     if (source == XO_DISK_KEY) return xo_disk_volume(problem);
+    if (source == XO_DISK_NAS) {                /* V1.36.0: kernel/main.c's, signed in when needed. */
+        if (problem) *problem = XO_DISK_NO_NAS;
+        return nas_get ? nas_get(problem) : 0;
+    }
     if (problem) *problem = 0;
     if (xo_disk_changed()) {                    /* Only the browser reads it again (M100). */
         if (problem) *problem = XO_DISK_DISC_CHANGED;
@@ -300,10 +315,104 @@ struct xo_fat *xo_disk_current(u32 *problem) {
  * The one write the kernel makes to the hard disk, after a confirmation
  * on screen: the driver's gate is open only around this call, and every
  * sector goes through the writer's fence (kernel/fatx_write.c). */
-static u32 hard_write(u32 sector, const u8 *data) { return xo_hdd_write(sector, data); }
+/* V1.23.5: whatever is written, the reader keeps nothing of the last file it read. */
+static u32 hard_write(u32 sector, const u8 *data) {
+    xo_fatx_forget();
+    return xo_hdd_write(sector, data);
+}
 /* M94: a whole cluster by one command, for the copy. */
 static u32 hard_read_many(u32 sector, u32 count, u8 *out) { return xo_hdd_read_many(sector, count, out); }
-static u32 hard_write_many(u32 sector, u32 count, const u8 *data) { return xo_hdd_write_many(sector, count, data); }
+static u32 hard_write_many(u32 sector, u32 count, const u8 *data) {
+    xo_fatx_forget();
+    return xo_hdd_write_many(sector, count, data);
+}
+
+/* V1.31.0: the key's writer (kernel/fat_write.c) and its own doors: whatever is written, the key's reader keeps
+ * nothing of what it read (its sectors, its place in a chain, a listing under way); the sectors written are
+ * counted for the screen. */
+static u32 key_written, key_counts[3];        /* V1.31.1: WRITE (10) commands, by runs of them, commits. */
+static u32 key_write(u32 lba, const u8 *data) {
+    xo_fat_forget(&volume);
+    u32 code = xo_usb_storage_write(lba, data);
+    if (!code) key_written++;
+    key_counts[0]++;
+    key_counts[2]++;                            /* Its own SYNCHRONIZE CACHE. */
+    return code;
+}
+/* V1.31.1: the runs stay in the key's cache until key_commit (the writer's flush). */
+static u32 key_write_many(u32 lba, u32 count, const u8 *data) {
+    xo_fat_forget(&volume);
+    u32 code = xo_usb_storage_write_cached(lba, count, data);
+    if (!code) key_written += count;
+    key_counts[0]++;
+    key_counts[1]++;
+    return code;
+}
+static u32 key_commit(void) {
+    key_counts[2]++;
+    return xo_usb_storage_commit();
+}
+
+void xo_disk_key_counts(u32 *out) {
+    for (u32 i = 0; i < 3u; ++i) out[i] = key_counts[i];
+}
+static u32 key_writer(void) {
+    u32 problem = 0;
+    if (!xo_disk_volume(&problem)) return XO_FATXW_NO_PARTITION;
+    u32 code = xo_fatw_open(xo_usb_storage_read, key_write, xo_usb_storage_blocks());
+    if (!code) xo_fatw_bulk(xo_usb_storage_read_many, key_write_many, key_commit);
+    return code;
+}
+
+u32 xo_disk_key_ready(void) {
+    u32 problem = 0;
+    return xo_disk_volume(&problem) != 0;
+}
+
+u32 xo_disk_key_changeable(const char *path) { return path && path[0] && !xo_fatw_protected(path); }
+
+static u32 join_path(char *out, u32 room, const char *a, const char *b, const char *c) {
+    u32 n = 0;
+    const char *parts[3] = {a, b, c};
+    for (u32 p = 0; p < 3u; ++p)
+        for (u32 i = 0; parts[p] && parts[p][i]; ++i) {
+            if (n + 1u >= room) return 0;
+            out[n++] = parts[p][i];
+        }
+    out[n] = 0;
+    return n;
+}
+
+u32 xo_disk_key_replace(const char *folder, const char *name, u8 *data, u32 bytes, u32 stamp, u32 *written) {
+    char path[XO_FATW_PATH], fresh[XO_FATW_PATH], fresh_name[XO_FATW_NAME];
+    u32 before = key_written, code = XO_FATXW_BAD_NAME;
+    if (folder && name && (data || !bytes) && join_path(path, sizeof(path), folder, "/", name)
+        && join_path(fresh_name, sizeof(fresh_name), name, ".new", 0) && join_path(fresh, sizeof(fresh), folder, "/", fresh_name))
+        code = xo_fatw_protected(path) || xo_fatw_protected(folder) ? XO_FATXW_PROTECTED : key_writer();   /* Before anything. */
+    if (!code && (code = xo_fatw_folder(folder, stamp)) == XO_FATXW_EXISTS) code = XO_FATXW_OK;
+    if (!code && (code = xo_fatw_delete(fresh)) == XO_FATXW_NOT_FOUND) code = XO_FATXW_OK;
+    if (!code && !(code = xo_fatw_begin(fresh, stamp))) {
+        if (bytes) code = xo_fatw_append(data, bytes);
+        if (!code) code = xo_fatw_end();
+        if (code) xo_fatw_abandon();
+    }
+    if (!code && (code = xo_fatw_delete(path)) == XO_FATXW_NOT_FOUND) code = XO_FATXW_OK;
+    if (!code) code = xo_fatw_rename(fresh, name);
+    xo_fat_forget(&volume);
+    if (written) *written = key_written - before;
+    return code;
+}
+
+/* One command on the key: 0 delete, 1 move, 2 rename, 3 a new folder. */
+static u32 key_change(u32 what, const char *path, const char *other_name, u32 stamp, u32 *written) {
+    u32 before = key_written, code = path ? key_writer() : XO_FATXW_BAD_NAME;
+    if (!code)
+        code = what == 0u ? xo_fatw_delete(path) : what == 1u ? xo_fatw_move(path, other_name)
+             : what == 2u ? xo_fatw_rename(path, other_name) : xo_fatw_folder(path, stamp);
+    xo_fat_forget(&volume);
+    if (written) *written = key_written - before;
+    return code;
+}
 
 u32 xo_disk_make_home(u32 stamp, u32 *written) {
     u32 before = xo_hdd_written(), code = xo_hdd_probe();
@@ -481,9 +590,17 @@ const char *xo_disk_copy_folder(const char *name) {
         ".SUB", ".ASS", ".SSA", ".VTT", ".TEX", ".EPUB", 0};
     static const char *const *const kinds[] = {images, sounds, videos, texts};
     static const char *const folders[] = {"IMAGES", "MUSIQUE", "VIDEOS", "TEXTES"};
+    /* V1.31.0: onto the key (from the hard disk), the key's own folders when they are at its root. */
+    static const char *const key_folders[] = {"PICTURES", "AUDIO", "VIDEO", ""};
     for (u32 k = 0; k < 4u; ++k)
         for (u32 i = 0; kinds[k][i]; ++i)
-            if (ends_with(name, kinds[k][i])) return folders[k];
+            if (ends_with(name, kinds[k][i])) {
+                u32 problem = 0, cluster = 0, size = 0, folder = 0;
+                struct xo_fat *fs = source == XO_DISK_HARD ? xo_disk_volume(&problem) : 0;
+                if (source != XO_DISK_HARD) return folders[k];
+                return key_folders[k][0] && fs && find_entry(fs, 0, key_folders[k], &cluster, &size, &folder) && folder
+                       ? key_folders[k] : "";
+            }
     return "";
 }
 
@@ -522,8 +639,39 @@ void xo_disk_copy_name(const char *name, char *out) {
  * or an error; it sets *stop when B stopped a read of the disc. */
 typedef u32 (*copy_fill)(u32 done, u8 *out, u32 want, u32 *stop);
 
+/* V1.31.0: a file of the hard disk onto the key, the same way through the key's writer (its fence, each run of
+ * sectors read back over the piece). */
+static u32 key_copy(const char *path, u32 total, copy_fill fill, u32 stamp, xo_disk_tick tick, u32 *written,
+                    u32 *stopped) {
+    u32 before = key_written, done = 0, stop = 0, code = key_writer();
+    if (!code) code = xo_fatw_begin(path, stamp);
+    if (!code) {
+        u32 cluster = xo_fatw_cluster_bytes();
+        u32 size = cluster && cluster <= COPY_PIECE ? COPY_PIECE / cluster * cluster : 0;
+        if (!size) code = XO_FATXW_TOO_LARGE;
+        while (!code && !stop && done < total) {
+            u32 want = total - done < size ? total - done : size;
+            code = fill(done, piece, want, &stop);
+            if (!code && !stop && (code = xo_fatw_append(piece, want)) == XO_FATXW_OK) {
+                done += want;
+                if (tick && tick(done, total)) stop = 1;
+            }
+        }
+        if (!code && !stop) code = xo_fatw_end();
+        if (code || stop) {                     /* Everything taken given back. */
+            u32 back = xo_fatw_abandon();
+            if (!code) code = back;
+        }
+    }
+    xo_fat_forget(&volume);
+    if (written) *written = key_written - before;
+    if (stopped) *stopped = stop;
+    return code;
+}
+
 static u32 copy_core(const char *path, u32 total, copy_fill fill, u32 stamp, xo_disk_tick tick, u32 *written,
                      u32 *stopped) {
+    if (source == XO_DISK_HARD) return key_copy(path, total, fill, stamp, tick, written, stopped);
     u32 before = xo_hdd_written(), done = 0, stop = 0, code;
     if (xo_hdd_probe()) return XO_FATXW_READ_ERROR;
     u32 sectors = xo_hdd_report()->sectors;
@@ -564,6 +712,7 @@ static const struct xo_fat_entry *copy_entry;
 static u32 fill_file(u32 done, u8 *out, u32 want, u32 *stop) {
     u32 got = 0;
     if (!xo_fat_read(copy_from, copy_entry->cluster, copy_entry->size, done, out, want, &got) && got == want) return 0;
+    if (source == XO_DISK_HARD) return XO_DISK_COPY_HARD_ERROR;
     if (source != XO_DISK_DISC) return XO_DISK_COPY_KEY_ERROR;
     if (xo_disk_changed()) return XO_DISK_DISC_CHANGED;        /* Another disc: nothing of it is written. */
     if (xo_dvd_report()->outcome == XO_DVD_STOPPED) {        /* B, while the drive made us wait. */
@@ -577,7 +726,7 @@ u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, x
                  u32 *written, u32 *stopped) {
     u32 problem = 0;
     struct xo_fat *from = source == XO_DISK_KEY ? xo_disk_volume(&problem)
-                        : source == XO_DISK_DISC && !audio ? xo_disk_current(&problem) : 0;
+                        : (source == XO_DISK_DISC && !audio) || source == XO_DISK_HARD ? xo_disk_current(&problem) : 0;
     if (written) *written = 0;
     if (stopped) *stopped = 0;
     if (!from && problem == XO_DISK_DISC_CHANGED) return XO_DISK_DISC_CHANGED;     /* Said as it is (M106). */
@@ -717,6 +866,7 @@ static u32 hard_writer(void) {
 }
 
 u32 xo_disk_delete(const char *path, u32 *written) {
+    if (source == XO_DISK_KEY) return key_change(0, path, 0, 0, written);       /* V1.31.0. */
     u32 before = xo_hdd_written(), code = path ? hard_writer() : XO_FATXW_BAD_NAME;
     if (!code) {
         xo_hdd_write_gate(1);
@@ -729,6 +879,7 @@ u32 xo_disk_delete(const char *path, u32 *written) {
 }
 
 u32 xo_disk_move(const char *path, const char *folder, u32 *written) {
+    if (source == XO_DISK_KEY) return key_change(1, path, folder, 0, written);  /* V1.31.0. */
     u32 before = xo_hdd_written(), code = path && folder ? hard_writer() : XO_FATXW_BAD_NAME;
     if (!code) {
         xo_hdd_write_gate(1);
@@ -743,12 +894,24 @@ u32 xo_disk_move(const char *path, const char *folder, u32 *written) {
 /* M110: a folder and everything in it. The check only reads: the gate
  * stays closed. */
 u32 xo_disk_survey(const char *path, u32 *files, u32 *folders, u32 *kilobytes) {
+    if (source == XO_DISK_KEY) {                /* V1.31.0: read only too. */
+        u32 code = path ? key_writer() : XO_FATXW_BAD_NAME;
+        return code ? code : xo_fatw_survey(path, files, folders, kilobytes);
+    }
     u32 code = path ? hard_writer() : XO_FATXW_BAD_NAME;
     if (!code) code = xo_fatxw_survey(path, files, folders, kilobytes);
     return code;
 }
 
 u32 xo_disk_delete_tree(const char *path, xo_disk_tick tick, u32 *deleted, u32 *written) {
+    if (source == XO_DISK_KEY) {                /* V1.31.0. */
+        u32 before = key_written, code = path ? key_writer() : XO_FATXW_BAD_NAME;
+        if (deleted) *deleted = 0;
+        if (!code) code = xo_fatw_delete_tree(path, tick, deleted);
+        xo_fat_forget(&volume);
+        if (written) *written = key_written - before;
+        return code;
+    }
     u32 before = xo_hdd_written(), code = path ? hard_writer() : XO_FATXW_BAD_NAME;
     if (deleted) *deleted = 0;
     if (!code) {
@@ -763,6 +926,7 @@ u32 xo_disk_delete_tree(const char *path, xo_disk_tick tick, u32 *deleted, u32 *
 
 /* M109: the same way, the writer's own renaming. */
 u32 xo_disk_rename(const char *path, const char *name, u32 *written) {
+    if (source == XO_DISK_KEY) return key_change(2, path, name, 0, written);    /* V1.31.0. */
     u32 before = xo_hdd_written(), code = path && name ? hard_writer() : XO_FATXW_BAD_NAME;
     if (!code) {
         xo_hdd_write_gate(1);
@@ -777,6 +941,7 @@ u32 xo_disk_rename(const char *path, const char *name, u32 *written) {
 /* V1.8.0 (the user's request): an empty folder the user named, inside
  * XENONOS, the writer's own, the same way. */
 u32 xo_disk_new_folder(const char *path, u32 stamp, u32 *written) {
+    if (source == XO_DISK_KEY) return key_change(3, path, 0, stamp, written);   /* V1.31.0. */
     u32 before = xo_hdd_written(), code = path ? hard_writer() : XO_FATXW_BAD_NAME;
     if (!code) {
         xo_hdd_write_gate(1);
@@ -834,7 +999,7 @@ u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *fo
     r->index = r->done = r->renamed = r->written = r->stopped = r->code = 0;
     r->made[0] = 0;
     if (!list || !count) return r->code = XO_DISK_COPY_REFUSED;
-    u32 b = join(base, 0, sizeof(base), "XENONOS");
+    u32 b = join(base, 0, sizeof(base), source == XO_DISK_HARD ? "" : "XENONOS");     /* V1.31.0: onto the key. */
     if (rip) {
         b = join(base, b, sizeof(base), "/");
         b = join(base, b, sizeof(base), folder ? folder : "MUSIQUE");
@@ -861,7 +1026,7 @@ u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *fo
         char dir[XO_DISK_MANY_PATH];
         d = join(dir, 0, sizeof(dir), base);
         if (kind[0]) {
-            d = join(dir, d, sizeof(dir), "/");
+            if (d) d = join(dir, d, sizeof(dir), "/");
             d = join(dir, d, sizeof(dir), kind);
         }
         u32 code = XO_FATXW_EXISTS, stopped = 0;
@@ -870,7 +1035,7 @@ u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *fo
             if (k == 1u) join(taken, 0, sizeof(taken), name);
             else numbered(name, k, taken);
             u32 p = join(path, 0, sizeof(path), dir);
-            p = join(path, p, sizeof(path), "/");
+            if (p) p = join(path, p, sizeof(path), "/");
             if (p + 1u >= sizeof(path)) return r->code = XO_FATXW_BAD_NAME;
             join(path, p, sizeof(path), taken);
             u32 track = source == XO_DISK_DISC && audio ? file->cluster : 0u;
@@ -913,6 +1078,24 @@ u32 xo_disk_home_folders(struct xo_fat_entry *out, u32 most) {
         if (xo_fat_list(fs, home, skip, seen, 16u, &listed, &more)) break;
         for (u32 i = 0; i < listed && count < most; ++i)
             if (seen[i].directory) folder_entry(&out[count++], seen[i].name, seen[i].cluster);
+        if (!more) break;
+    }
+    return count;
+}
+
+/* V1.31.0: the key's root and the folders at its root that may be written in, read only. */
+u32 xo_disk_key_folders(struct xo_fat_entry *out, u32 most) {
+    static struct xo_fat_entry seen[16];
+    u32 problem = 0, count = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    if (!fs || !out || !most) return 0;
+    folder_entry(&out[count++], "CLE USB", 0);
+    for (u32 skip = 0; skip < 4096u && count < most; skip += 16u) {
+        u32 listed = 0, more = 0;
+        if (xo_fat_list(fs, 0, skip, seen, 16u, &listed, &more)) break;
+        for (u32 i = 0; i < listed && count < most; ++i)
+            if (seen[i].directory && !xo_fatw_protected(seen[i].name) && !(seen[i].attributes & 0x01u))
+                folder_entry(&out[count++], seen[i].name, seen[i].cluster);
         if (!more) break;
     }
     return count;

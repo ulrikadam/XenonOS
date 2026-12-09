@@ -209,7 +209,12 @@ class TeamTests(unittest.TestCase):
         self.team(4, 3)
         everything = set(range(200)) - {number["TASK_WORK"]}        # That one is for the tasks.
         meanwhile = {number[name] for name in ("EXIT", "TASKS", "TASK_START", "TASK_DONE", "TASK_WAIT",
-                                               "PAD", "SLEEP", "UPTIME", "PLAYER_PAD", "MOUSE")}   # V1.14.0: written only.
+                                               "PAD", "SLEEP", "UPTIME", "PLAYER_PAD", "MOUSE",   # V1.14.0: written only.
+                                               # V1.23.0 (the user's "Oui, sans les noms"): data, never a name.
+                                               "SOUND_PCM", "SOUND_WAITING", "GFX_BLIT", "GFX_PRESENT", "DOC_READ",
+                                               "ORDERS", "G3D_DRAW", "G3D_SHOW",
+                                               "FILM_SHOW",       # V1.25.0: numbers; the chip reads the picture.
+                                               "CLEAR", "LOCATE", "COLOR", "PUTS", "DEC", "HEX")}   # Shown only.
         def allowed(): return {n for n in range(200) if self.lib.xo_team_may(MAIN, n)}
         self.assertEqual(allowed(), everything)                     # kernel/user.c judges the rest.
         self.lib.xo_team_start(8, 9, 10)
@@ -219,8 +224,11 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(allowed(), meanwhile)                      # One is still running.
         self.lib.xo_team_end(1, 0, 0)
         self.assertEqual(allowed(), everything)                     # Ended, collected or not.
-        for name in ("FILE_READ", "PUTS", "SAVE_WRITE", "SAVE_READ", "MEMORY_TAKE", "MEMORY_GIVE", "IMAGE_LOAD",
-                     "GFX_BLIT", "GFX_TEXT", "G3D_MESH", "G3D_DRAW", "INFO"):
+        # Never while a task runs: a name or a text (read, then used: a task could change it between), the
+        # pages (taken, given back), what the kernel keeps reading (a mesh), the document's name.
+        for name in ("FILE_READ", "SAVE_WRITE", "SAVE_READ", "MEMORY_TAKE", "MEMORY_GIVE", "IMAGE_LOAD",
+                     "GFX_TEXT", "G3D_MESH", "G3D_START", "G3D_END", "INFO", "DOC_NAME", "DOC_NEXT", "NET_OPEN",
+                     "NET_SEND", "NET_RECEIVE", "GFX_START", "GFX_END", "NOTE"):
             self.assertNotIn(number[name], meanwhile, name)
 
     def test_the_numbers_of_the_requests_have_not_moved(self):
@@ -297,7 +305,9 @@ class TwoProgramsTests(unittest.TestCase):
         # A task of one stops nothing of what the other may ask; each thread asks for its own program only.
         number = requests()
         second.xo_team_end(0, 99, 0)
-        self.assertEqual((first.xo_team_may(2, number["PUTS"]), second.xo_team_may(4, number["PUTS"])), (0, 1))
+        # V1.23.0: console text is allowed while tasks run; a save is not.
+        self.assertEqual((first.xo_team_may(2, number["SAVE_READ"]), second.xo_team_may(4, number["SAVE_READ"])), (0, 1))
+        self.assertEqual((first.xo_team_may(2, number["PUTS"]), second.xo_team_may(4, number["PUTS"])), (1, 1))
         for program, thread in ((first, 4), (first, 5), (second, 2), (second, 3)):
             self.assertEqual([n for n in range(200) if program.xo_team_may(thread, n)], [])
         self.assertEqual((second.xo_team_collect(1), first.xo_team_collect(1)), (99, 0))
@@ -390,7 +400,7 @@ class FormTests(unittest.TestCase):
         member = self.between("static u32 user_member(", "static u32 user_job(")
         self.order(member, "user_ready(thread, program);", "xo_team_ready(program, index);", "xo_vm_drop();",
                    "xo_cpu_dec_set(XO_IRQ_PERIOD);",
-                   "programs[program].stop ? 0xffffffffu : xo_user_call(task.entry, task.stack)",
+                   "programs[program].stop ? 0xffffffffu : xo_user_call(task.entry, task.stack, vector)",
                    "if (fault) programs[program].stop = 1;", "xo_team_end(program, index, result, fault);")
         self.assertIn("result == XO_USER_FAULT || result == XO_USER_INTERRUPTED ? result : 0", member)
 
@@ -407,7 +417,7 @@ class FormTests(unittest.TestCase):
         self.assertLess(run.index("lost_came_back();"), run.index("xo_spread_fill("))
         # Nowhere else: until M65, showing a picture gave back what a program that was given up may still use.
         self.assertEqual(self.main.count("xo_heap_give_all(XO_OWNER_OF("), 2)
-        self.assertEqual(self.main.count("xo_heap_give_all("), 3)       # And the distributor's own trial.
+        self.assertEqual(self.main.count("xo_heap_give_all("), 2)       # V1.35.0: the distributor's trial gone.
         self.assertNotRegex(self.main, r"xo_heap_(take|give_all|owner)\([^;]*XO_OWNER_(PROGRAM|SECOND)")
         self.order(ended, "u32 thread = team_close(program), code = 0;", "opened[program].lost = thread;",
                    "thread = xo_team_fault(program, &code);", "at_fault = thread;", "user_end(program);")
@@ -434,23 +444,24 @@ class FormTests(unittest.TestCase):
         self.assertEqual(re.findall(hiding, self.main, re.M), ["static u32 serving;"])
         self.assertEqual(re.findall(hiding, "    u32 serving = 0;\n    u32 was = serving;", re.M), ["    u32 serving = 0;"])
         attend = self.between("static u32 attend_program(", "static u32 all_rights_accepted(")
+        # V1.23.2: showing the image is answered before it is done, once; everything else after, as before.
         self.order(attend, "xo_smp_asked(program, &call, values)", "serving = program;",
-                   "xo_smp_answer(program, serve(call, values));")
+                   "u32 early = call == CALL_GFX_PRESENT;", "if (early) xo_smp_answer(program, 0);",
+                   "u32 answer = serve(call, values);", "if (!early) xo_smp_answer(program, answer);")
+        self.assertEqual(attend.count("xo_smp_answer("), 3)       # V1.25.0: and a film's picture, taken.
 
     def test_the_vectors_stay_while_a_program_may_need_them(self):
-        page = self.between("static void vm_page(u32 run) {", "static void sleep_test(")
-        self.order(page, "u32 refused = run && programs_open();", "if (refused) xo_netlog_line(",
-                   "else if (run && (vm_good() || vm_running)) vm_switch();", "else if (run) vm_trial();")
-        self.assertEqual(len(re.findall(r"\bvm_(?:switch|trial)\(\);", self.main)), 4)
-        # And once at power-on (row 4, M70): nothing with a program open, step 2 only after step 1 went well.
-        boot = self.between("static void vm_boot(void) {", "static void vm_page(u32 run) {")
+        # V1.35.0 (the Workshop gone): only once at power-on (row 4, M70): nothing with a program open, step 2
+        # only after step 1 went well.
+        self.assertEqual(len(re.findall(r"\bvm_(?:switch|trial)\(\);", self.main)), 2)
+        boot = self.between("static void vm_boot(void) {", "\n}\n")
         self.order(boot, "vm_boot_done = 1;", "if (programs_open() || sleep_level == 2u || vm_running) {", "return;",
                    "vm_trial();", "if (vm_good()) vm_switch();")
         self.assertEqual(self.main.count("vm_boot();"), 1)
         loop = self.main[self.main.index("    u32 guide_before = 1;\n    for (;;) {"):]
         loop = loop[:loop.index("vm_boot();")]
         self.assertIn("if (!vm_boot_done && irq_tried && loop.fast_auto_done && loop.wifi_auto_done && !action\n"
-                      "            && xo_menu_screen() == XO_MENU_MAIN && loop.uptime_ms >= 8000u) {", loop)
+                      "            && xo_menu_screen() == XO_MENU_MAIN && (loop.uptime_ms >= 8000u || boot_screen_on)) {", loop)
 
     def test_a_program_with_all_rights_is_given_no_task(self):
         for table in ("static struct xo_api api = {", "static struct xo_api remote_api = {"):

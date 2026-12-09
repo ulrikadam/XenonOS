@@ -8,9 +8,11 @@
 static u32 le16(const u8 *p) { return p[0] | ((u32)p[1] << 8); }
 static u32 le32(const u8 *p) { return le16(p) | (le16(p + 2) << 16); }
 
-/* One stored row, and one row of converted pixels (also used enlarged). */
-static u8 raw[XO_IMAGE_MAX_SIDE * 4u];
+/* One row of converted pixels (also used enlarged), and the stored row it is made from. V1.31.0 (room for the
+ * key's writer): the same 16 KiB for both, each pixel converted in the order that never overwrites a byte not yet
+ * read (xo_image_row). */
 static u32 line[XO_IMAGE_MAX_SIDE];
+#define raw ((u8 *)line)
 
 u32 xo_image_is_bmp(const char *name) {
     u32 length = 0;
@@ -97,10 +99,16 @@ u32 xo_image_row(struct xo_image *image, u32 row, u32 first, u32 count, u32 step
     u32 error = fetch(image, image->data_offset + stored * image->stride + first * bytes,
                       raw, (last - first + 1u) * bytes);
     if (error) return error;
-    for (u32 i = 0; i < count; ++i) {
+    /* Into the same memory (xo_image_show): pixel i is written over bytes 4i to 4i + 3 and read from i * step *
+     * bytes on: when a stored pixel takes 4 bytes or more, from the first (each read lies at or after what was
+     * written); with fewer, from the last (each read lies before what was written). */
+    u32 backwards = (const u8 *)rgb == raw && step * bytes < 4u;
+    for (u32 k = 0; k < count; ++k) {
+        u32 i = backwards ? count - 1u - k : k;
         const u8 *p = raw + i * step * bytes;
-        if (bytes == 1u) rgb[i] = p[0] < image->colors ? image->palette[p[0]] : 0;
-        else rgb[i] = p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16);
+        u32 pixel = bytes == 1u ? (p[0] < image->colors ? image->palette[p[0]] : 0)
+                                : p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16);
+        rgb[i] = pixel;
     }
     return XO_IMAGE_OK;
 }

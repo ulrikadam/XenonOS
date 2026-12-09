@@ -20,6 +20,13 @@ u32 xo_dns_allowed(const char *name);
 /* The question "address of `name`?" with number `id`: its length, or 0 when
  * the name is not on the list or there is no room. */
 u32 xo_dns_query(u8 *out, u32 capacity, u32 id, const char *name);
+/* V1.21.0: a name a program may ask for (kernel/sock.c): 1 to 253 characters, in lower case, labels of
+ * 1 to 63 letters, digits or hyphens, none beginning or ending with a hyphen, two labels at least, the
+ * last not all digits. */
+u32 xo_dns_name_valid(const char *name);
+#define XO_DNS_NAME_QUERY_MAX 272u          /* 12 + 255 + 4, and room. */
+/* The same question for any valid name: its length, or 0. */
+u32 xo_dns_query_name(u8 *out, u32 capacity, u32 id, const char *name);
 /* An answer to the question `id` about `name`: XO_DNS_..., and the address. */
 u32 xo_dns_answer(const u8 *message, u32 length, u32 id, const char *name, u32 *address);
 /* 1 for an address of the public Internet (not private, local, reserved,

@@ -22,6 +22,10 @@ u32 xo_inflate(const u8 *in, u32 in_bytes, u8 *out, u32 capacity, u32 *produced)
 u32 xo_png_is(const u8 *file, u32 bytes);
 u32 xo_png_decode(const u8 *file, u32 bytes, u32 *pixels, u32 capacity, u8 *work, u32 work_bytes,
                   u32 *width, u32 *height);
+/* V1.33.0 (the section Jeux's logos): while this is set, a point's top byte says how transparent it is (0: not
+ * at all, 255: not there), from an alpha channel (its colour then left as it is, not darkened) or a palette's
+ * transparency (tRNS). Clear: transparency drawn on black, as before. */
+extern u32 xo_png_transparency;
 
 /* JPEG, baseline only (the kind cameras make): grey or colour, with the
  * usual reductions of colour detail. Progressive files are refused. */

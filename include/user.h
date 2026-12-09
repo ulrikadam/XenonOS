@@ -16,6 +16,9 @@ u32 xo_user_memory(u32 program, u32 address, u32 bytes, u32 align);
 /* The same for a text: it must end (a zero byte) within XO_USER_TEXT bytes. */
 #define XO_USER_TEXT 4096u
 u32 xo_user_text(u32 program, u32 address);
+/* V1.23.4: the same, and how long the text was found to be (its zero left out): what is read of it later
+ * must stop there, since the program's tasks may have changed it meanwhile. */
+u32 xo_user_text_long(u32 program, u32 address, u32 *length);
 
 /* Checks a request (its number, then six values) and writes the six values
  * to hand to thread 0, addresses turned into places in memory. Returns 1,

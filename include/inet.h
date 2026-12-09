@@ -13,7 +13,8 @@
  * Pure: it is given the frames received and hands back the ones to send;
  * it touches no hardware. See docs/RESEAU.md. */
 enum { XO_INET_IDLE, XO_INET_FINDING_HOP, XO_INET_ASKING, XO_INET_DONE,
-       XO_INET_FINDING_ROUTER, XO_INET_CONNECTED };     /* M104's two at the end. */
+       XO_INET_FINDING_ROUTER, XO_INET_CONNECTED,       /* M104's two at the end. */
+       XO_INET_TIMING };                                /* V1.29.0: the time asked. */
 enum {
     XO_INET_PENDING,                        /* Under way (or nothing asked yet). */
     XO_INET_FOUND,                          /* `found` holds the name's address. */
@@ -32,7 +33,13 @@ enum {
     XO_INET_TOO_LONG,                       /* More than we keep: cut by us (`page` holds its beginning). */
     XO_INET_TOO_SLOW,                       /* Not over in time: cut by us. */
     XO_INET_NOT_HTTP,                       /* Whatever came back is not an HTTP answer. */
+    /* V1.29.0, the time: */
+    XO_INET_TIME,                           /* `seconds` holds the time (NTP's count, from 1900). */
+    XO_INET_NO_TIME,                        /* No answer that could be the time asked. */
 };
+#define XO_NTP_PORT 123u
+#define XO_NTP_BYTES 48u
+#define XO_NTP_UNIX 2208988800u             /* 1900 to 1970, in seconds. */
 #define XO_INET_HOP_WAIT_MS 1000u
 #define XO_INET_ASK_WAIT_MS 2000u
 #define XO_INET_TRIES 3u
@@ -49,6 +56,9 @@ struct xo_inet {
     char path[XO_INET_PATH_MAX];
     struct xo_tcp tcp;
     struct xo_http_answer page;
+    /* V1.29.0: the time asked once the name is found: our UDP port, what we said our time was (unpredictable,
+     * never our clock: the answer must give it back), what came. */
+    u32 timing, ntp_port, nonce[2], seconds, fraction;
 };
 void xo_inet_open(struct xo_inet *n);       /* Everything else forgotten. */
 void xo_inet_close(struct xo_inet *n);      /* Everything forgotten. */
@@ -62,6 +72,12 @@ u32 xo_inet_lookup(struct xo_inet *n, const u8 mac[6], u32 address, u32 mask, u3
  * port `tcp_port`, our first number `iss`, through the router. */
 u32 xo_inet_fetch(struct xo_inet *n, const u8 mac[6], u32 address, u32 mask, u32 router, u32 server,
                   const char *name, const char *path, u32 id, u32 port, u32 tcp_port, u32 iss, u32 now_ms);
+/* V1.29.0 (the user's "ouvrir de base Internet et synchroniser l'horloge", 7 December 2026): the same lookup, then
+ * the time asked to the address found (NTP, RFC 5905, client mode, 48 bytes: nothing about the console or the
+ * user; the transmit field carries `nonce`, unpredictable, never our clock), from UDP port `ntp_port`, through
+ * the router; the answer kept only when it comes from there, gives the nonce back, and says it is synchronised. */
+u32 xo_inet_time(struct xo_inet *n, const u8 mac[6], u32 address, u32 mask, u32 router, u32 server,
+                 const char *name, u32 id, u32 port, u32 ntp_port, const u32 nonce[2], u32 now_ms);
 /* `frame` 0: the clock's step. Returns the length of a frame written to
  * `out` to send by the same way out, or 0. The state becomes XO_INET_DONE
  * with `result` and `took_ms` once it is over. */

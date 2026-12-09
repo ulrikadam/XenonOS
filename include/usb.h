@@ -152,6 +152,11 @@ u32 xo_usb_storage_write(u32 block, const u8 *data);
 /* V1.5.3: 1 to XO_USB_RUN_SECTORS sectors by one WRITE (10), for the
  * backup's files only (xo_disk_write_many). Not in the loader. */
 u32 xo_usb_storage_write_many(u32 block, u32 count, const u8 *data);
+/* V1.31.1: the same WRITE (10) without its SYNCHRONIZE CACHE, left to
+ * xo_usb_storage_commit; the key's writer only (kernel/disk.c, `key_write_many`):
+ * it commits once a piece and before anything points at what it wrote. */
+u32 xo_usb_storage_write_cached(u32 block, u32 count, const u8 *data);
+u32 xo_usb_storage_commit(void);
 /* Current pad state, or 0 when no pad is attached. */
 const struct xo_pad_state *xo_usb_pad(void);
 
@@ -172,6 +177,8 @@ struct xo_usb_mouse {
 };
 u32 xo_usb_mouse_take(struct xo_usb_mouse *out);
 u32 xo_usb_hub_ports(void);             /* The hub's ports, 0 without a hub. */
+u32 xo_usb_mouse_there(void);           /* V1.34.0: 1 while a mouse is followed. */
+u32 xo_usb_pads(void);                  /* V1.34.0: the pads that have a player's light (0 to 4). */
 /* V1.9.0: an ordinary controller's interrupts allowed (the OHCI standard's)
  * or not; what it asked for, cleared; whether it runs. */
 void xo_usb_irq(u32 index, u32 on);

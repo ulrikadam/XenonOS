@@ -49,6 +49,13 @@ GAIN = (0, 655, 1638, 3277, 5243, 7864, 11141, 15073, 19661, 25559, 32768)
 HOST = ROOT / "build/host-tests"
 
 
+NAS_STUB = """/* V1.36.0: the network drive, absent here. */
+__attribute__((unused)) static struct { u32 none; } nas;
+__attribute__((unused)) static u32 xo_nas_generation(const void *drive) { (void)drive; return 0; }
+__attribute__((unused)) static struct xo_fat *nas_volume_get(u32 *problem) { if (problem) *problem = 0; return 0; }
+"""
+
+
 def function(text, head):
     start = text.index(head)
     return text[start:text.index("\n}\n", start) + 2]
@@ -769,7 +776,7 @@ EXPORT u32 test_from(void) { return read_from; }
     def setUpClass(cls):
         record = MAIN[MAIN.index("static struct {\n    u32 given, program;"):]
         record = record[:record.index("} document;") + len("} document;")]
-        part = MAIN[MAIN.index("/* V1.15.0: the document (version 11)."):MAIN.index("/* V1.15.0: sound made by a program")]
+        part = NAS_STUB + MAIN[MAIN.index("/* V1.15.0: the document (version 11)."):MAIN.index("/* V1.15.0: sound made by a program")]
         HOST.mkdir(parents=True, exist_ok=True)
         source = HOST / "v1150_document.c"
         source.write_text(cls.HARNESS % (record, part), encoding="utf-8")
@@ -938,8 +945,8 @@ class BrowserTests(unittest.TestCase):
                     selected = ctypes.cast(self.lib.xo_files_selected(), ctypes.POINTER(FatEntry)).contents
                     self.assertEqual(selected.name, name.encode())
                     self.lib.xo_files_after_picture(13)                    # LECTEUR.XOA is not on this key.
-                    self.assertIn("CE SON SE LIT AVEC LECTEUR.XOA,", self.lines())
-                    self.assertIn("A COPIER A LA RACINE DE LA CLE USB.", self.lines())
+                    self.assertIn("CE SON SE LIT AVEC PULSAR.XOA,", self.lines())
+                    self.assertIn("A COPIER DANS LE DOSSIER APP DE LA CLE USB.", self.lines())
                     self.press(B)
                 elif action == self.SOUND_FILE:
                     self.lib.xo_files_after_picture(0)                     # As the kernel's player ends.
@@ -970,17 +977,26 @@ class FormTests(unittest.TestCase):
     def test_tasks_and_the_program_behind_get_none_of_it(self):
         team = (ROOT / "kernel/team.c").read_text(encoding="utf-8")
         may = function(team, "u32 xo_team_may(u32 program, u32 thread, u32 request) {")
-        for request in ("DOC_NAME", "DOC_READ", "SOUND_PCM", "SOUND_WAITING"):
-            self.assertNotIn(request, may)
+        # V1.23.0 (the user's "Oui, sans les noms"): data already chosen (the document's bytes, the sound) may go on
+        # while tasks run; a name (which document) may not.
+        self.assertNotIn("DOC_NAME", may)
+        for request in ("DOC_READ", "SOUND_PCM", "SOUND_WAITING"):
+            self.assertIn("case XO_REQUEST_" + request + ":", may)
         behind = function(MAIN, "static u32 behind_may(u32 call) {")
         self.assertNotIn("DOC", behind)
         self.assertNotIn("PCM", behind)
 
     def test_the_player_is_found_at_the_keys_root_only(self):
+        # V1.22.0: PULSAR.XOA (LECTEUR.XOA before), in the key's folder APP, else at its root: on the key only.
         media = function(MAIN, "static void open_media(void) {")
-        self.assertIn("xo_app_find(key, 0, \"LECTEUR.XOA\", &player)", media)
+        self.assertIn("xo_app_locate(key, \"PULSAR.XOA\", &player, &where)", media)
         self.assertIn("struct xo_fat *key = xo_disk_volume(&problem);", media)
-        self.assertIn("run_program(key, &player, XO_DISK_KEY, 0, 1);", media)
+        self.assertIn("run_program(key, &player, XO_DISK_KEY, where, 1);", media)
+        locate = (ROOT / "kernel/app.c").read_text(encoding="utf-8")
+        locate = locate[locate.index("u32 xo_app_locate("):]
+        locate = locate[:locate.index("\n}\n")]
+        self.assertIn("xo_app_folder(fs, &app) && !xo_app_find(fs, app, name, out)", locate)
+        self.assertIn("return xo_app_find(fs, 0, name, out);", locate)
         self.assertNotIn("file->name)", media.replace("put(document.name, 0, file->name)", "")
                          .replace("xo_wav_is(file->name)", ""))                                  # Never logged.
         self.assertLess(media.index("document.given = 0;"), media.index("run_program("))
@@ -991,7 +1007,9 @@ class FormTests(unittest.TestCase):
         self.assertIn("if (source != XO_DISK_KEY || xo_save_name(file->name, opened[program].save))", run)
         ended = function(MAIN, "static void program_ended(u32 program, u32 result) {")
         self.assertIn("if (media) document.given = 0;", ended)
-        self.assertIn("if (media && !result) xo_files_after_picture(0);", ended)
+        # V1.27.0: every program that ended as it should goes back to the list, the player too.
+        self.assertIn("    u32 well = result < XO_FILES_WAITING || result == 0xffffffffu;", ended)
+        self.assertIn("        if (!game) {\n            xo_files_after_picture(0);", ended)
         self.assertIn("pcm_reset();", ended)
 
     def test_a_disc_mounted_again_is_another_volume(self):
@@ -1015,7 +1033,7 @@ class FormTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256((ROOT / "apps/lecteur/third_party" / name).read_bytes()).hexdigest(), digest)
 
     def test_the_journal_lines_fit(self):
-        for text in ("LECTEUR : LECTEUR.XOA ABSENT DE LA CLE", "LECTEUR : UN SON EST DONNE A LECTEUR.XOA"):
+        for text in ("LECTEUR : PULSAR.XOA ABSENT DE LA CLE", "LECTEUR : UN SON EST DONNE A PULSAR.XOA"):
             self.assertLess(len(text), 100)
             self.assertIn(text, MAIN)
 

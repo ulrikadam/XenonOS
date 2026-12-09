@@ -97,6 +97,10 @@ u32 xo_smp_run(xo_smp_job job, void *argument);
 u32 xo_smp_run_on(u32 thread, xo_smp_job job, void *argument);
 /* 1 and the job's result once thread's last job is finished. */
 u32 xo_smp_done(u32 thread, u32 *result);
+/* V1.23.8: `on`: from now on the thread takes no job (xo_smp_run passes it, xo_smp_run_on refuses it) and
+ * counts as busy, working or not, so that the result of its last job stays until its owner has read it;
+ * 0: free again. Thread 0 only. */
+void xo_smp_hold(u32 thread, u32 on);
 /* Waits for it, limit_ms at most. 0 when the time is up: the job may still
  * be running, and its memory must be left alone. */
 u32 xo_smp_wait(u32 thread, u32 *result, u32 limit_ms);

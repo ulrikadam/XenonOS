@@ -23,6 +23,7 @@ from native_video import BACKGROUND, Config, load_renderer, load_variant, refere
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import make_logo  # noqa: E402
+from parties import part  # noqa: E402
 
 LILAC, TILE, GREY, TRACK, FILL = 0xffb0b900, 0x3f181700, 0xb0908000, 0x552f2a00, 0xff7b8f00
 SIZE, BAR_W, BAR_H = 216, 240, 8
@@ -119,10 +120,19 @@ class ScreenTests(unittest.TestCase):
     def test_the_screen_drawn(self):
         self.assertIsNone(scenario(load_renderer()))
 
-    def test_each_rule_taken_out_is_noticed(self):
-        for name, old, new in FAULTS:
+    # V1.21.1: the loop in two parts (tests/parties.py), each a test that another process may run.
+    PARTS = 2
+
+    def rules_taken_out(self, number):
+        for name, old, new in part(FAULTS, number, self.PARTS):
             with self.subTest(fault=name):
                 self.assertIsNotNone(scenario(load_variant("kernel/logo.c", old, new)), name)
+
+    def test_each_rule_taken_out_is_noticed(self):
+        self.rules_taken_out(0)
+
+    def test_each_rule_taken_out_is_noticed_2(self):
+        self.rules_taken_out(1)
 
 
 class DataTests(unittest.TestCase):
@@ -156,13 +166,13 @@ class FormTests(unittest.TestCase):
         boot = self.boot
         marks = ["    display = !xenonos_mailbox.video_error;", "    boot_screen_start();",
                  "        xo_screen_boot(", "    xo_smp_start();", "    boot_screen_show(1);", "    boot_screen_show(2);",
-                 "    boot_screen_show(3);", "    boot_screen_show(4);", "    boot_screen_show(5);", "    boot_screen_end();",
+                 "    boot_screen_show(3);", "    boot_screen_show(4);", "    boot_screen_show(5);", "    boot_screen_wait();",   # V1.23.9.
                  "    for (;;) {"]
         at = [boot.index(m) for m in marks]
         self.assertEqual(at, sorted(at))
         for m in marks[1:-1]:
             self.assertEqual(self.main.count(m.strip()), 1, m)
-        self.assertIn("#define BOOT_STEPS 6u", self.main)
+        self.assertIn("#define BOOT_STEPS 11u", self.main)      # V1.23.9, V1.24.1: five more in the loop.
 
     def test_held_text_and_the_way_out(self):
         start = self.body("static void boot_screen_start(void) {")

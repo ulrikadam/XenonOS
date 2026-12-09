@@ -155,6 +155,12 @@ void xo_console_puts(const char *text) {
     while (*text) xo_console_putc(*text++);
 }
 
+/* V1.23.4: a text of a program without rights: `most` bytes at most, whatever it holds by now. */
+void xo_console_puts_most(const char *text, u32 most) {
+    if (!text) return;
+    for (u32 i = 0; i < most && text[i]; ++i) xo_console_putc(text[i]);
+}
+
 void xo_console_hex(u32 value) {
     for (u32 shift = 32; shift;) {
         shift -= 4;

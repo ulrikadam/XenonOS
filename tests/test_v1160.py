@@ -163,9 +163,11 @@ class AacTests(test_v1150.PlayerBase):
                       if max(rgb(kernel.point(x, int(400 * height / 720)))) > 120)
             self.assertGreater(lit, 10)
 
-    def test_damaged_aac(self):
+    def damaged_aac(self, part):
+        """The damaged copies of one sound (V1.21.1: a test for each, which other processes may run), made
+        from the same chance in the same order as when one test made them all."""
         chance = random.Random(1160)
-        for name in ("ESSAI.M4A", "ESSAI.AAC", "LONG.M4A"):
+        for index, name in enumerate(("ESSAI.M4A", "ESSAI.AAC", "LONG.M4A")):
             data = (SOUNDS / name).read_bytes()
             variants = [data[:n] for n in (8, 12, 40, 300, 2000, len(data) // 2, len(data) - 1)]
             for count in range(16):
@@ -179,9 +181,20 @@ class AacTests(test_v1150.PlayerBase):
                 damaged = bytearray(data)
                 damaged[at:at + 4] = b"\xff\xff\xff\xf0"
                 variants.append(bytes(damaged))
+            if index != part:
+                continue
             for number, variant in enumerate(variants):
                 with self.subTest(name=name, variant=number):
                     self.play(Kernel(name, variant, most_polls=1500), timeout=60)
+
+    def test_damaged_aac(self):
+        self.damaged_aac(0)
+
+    def test_damaged_aac_2(self):
+        self.damaged_aac(1)
+
+    def test_damaged_aac_3(self):
+        self.damaged_aac(2)
 
 
 class FormTests(unittest.TestCase):
@@ -220,7 +233,8 @@ class FormTests(unittest.TestCase):
         for _, extra, own in found:
             if not own:
                 self.assertIn('-DPACKAGE_VERSION="2.11.4"', extra)
-        self.assertEqual(app_sources(ROOT / "apps/bonjour"), [(ROOT / "apps/bonjour/main.c", [], True)])
+        self.assertEqual(app_sources(ROOT / "apps/bonjour"), [(ROOT / "apps/bonjour/main.c", [], True),
+                                                              (ROOT / "apps/bonjour/icone.c", [], True)])   # V1.22.0.
 
     def test_the_browser_gives_aac_and_m4a(self):
         files = (ROOT / "kernel/files.c").read_text(encoding="utf-8")

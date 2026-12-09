@@ -42,7 +42,7 @@ démarrage, puis le lanceur.
 
 Dès que XenonOS a préparé l'écran, jusqu'à ce que le lanceur le prenne : le
 fond sombre, le logo au milieu (un peu au-dessus), une barre violette qui
-avance d'un sixième à chaque étape du démarrage, et « DEMARRAGE » dessous.
+avance à chaque étape du démarrage, et « DEMARRAGE » dessous. Depuis V1.23.9 la barre a dix pas et le logo reste jusqu'à ce que la clé rapide, les réglages, le 1080p et le Wi-Fi soient faits ; le mot sous la barre dit ce qui se fait (« CLE USB », « CONNEXION AU WIFI », « ECRAN EN 1080P »), et le menu n'arrive qu'une fois, prêt.
 Pendant ce temps, le texte du démarrage n'est pas affiché mais il va
 toujours au journal. Si le test de la mémoire échoue, ou si une faute
 survient, le texte s'affiche comme avant.

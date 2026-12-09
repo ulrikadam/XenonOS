@@ -34,7 +34,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-SDK_VERSION = "1.18.0"                  # The XenonOS release this kit comes with (include/version.h).
+SDK_VERSION = "1.36.0"                  # The XenonOS release this kit comes with (include/version.h).
 HERE = Path(__file__).resolve().parent
 EXE = ".exe" if sys.platform == "win32" else ""
 
@@ -71,7 +71,7 @@ LINK = ["-m", "elf32ppc", "--build-id=none", "--no-undefined", "--fatal-warnings
 USER_MAGIC, ALL_RIGHTS_MAGIC = 0x584F4155, 0x584F4150      # "XOAU", "XOAP"
 AREA = {USER_MAGIC: (0x30400000, 0x307F0000), ALL_RIGHTS_MAGIC: (0x00400000, 0x007F0000)}
 # The first release of XenonOS that offers each version of the services.
-SINCE = [(12, "V1.17.0"), (11, "V1.15.0"), (10, "V1.14.0"), (0, "V1.0.0")]
+SINCE = [(16, "V1.32.0"), (15, "V1.25.0"), (14, "V1.21.0"), (13, "V1.20.0"), (12, "V1.17.0"), (11, "V1.15.0"), (10, "V1.14.0"), (0, "V1.0.0")]
 NAME = re.compile(r"^[A-Za-z0-9_-]{1,8}$")
 
 
@@ -285,7 +285,7 @@ def app_sources(folder):
     warning, "tiers" lines (code of others, kept as it is) without, with the flags of the last "options" line."""
     found = [(folder / "main.c", [], True)] + [(p, [], True) for p in sorted(folder.glob("*.c")) if p.name != "main.c"]
     listed = folder / "sources.txt"
-    options = []
+    options, searched = [], []
     if listed.is_file():
         for line in listed.read_text(encoding="utf-8").splitlines():
             words = shlex.split(line, comments=True, posix=True)
@@ -296,8 +296,15 @@ def app_sources(folder):
             elif words[0] in ("noyau", "tiers") and len(words) == 2:
                 found.append(((folder / words[1]).resolve(), list(options) if words[0] == "tiers" else [],
                               words[0] == "noyau"))
+            elif words[0] == "inclure" and len(words) == 2:
+                # A folder of headers for every file, the program's own too, searched as the system's.
+                searched += ["-isystem", str((folder / words[1]).resolve())]
+            elif words[0] in ("lien", "nom"):
+                pass                                # app_link's, program_name's.
             else:
                 raise Refused("%s: line not understood: %s" % (listed, line), "%s : ligne incomprise : %s" % (listed, line))
+    if searched:
+        found = [(source, searched + extra, own) for source, extra, own in found]
     for source, _, _ in found:
         if not source.is_file():
             raise Refused("%s names a file that is missing: %s" % (listed, source),
@@ -305,8 +312,66 @@ def app_sources(folder):
     return found
 
 
+# V1.20.0: the AltiVec instructions the Xenon's vector unit (VMX128) does not have: the integer
+# multiplications and the sums across, whose encodings VMX128 took for its own (libxenon's GCC patch of
+# 2007 takes them out of the compiler), and the data streams, which neither VMX128 nor Cell kept.
+# A program that asks for the vector unit is refused when it holds one.
+NO_VA = {32: "vmhaddshs", 33: "vmhraddshs", 34: "vmladduhm", 36: "vmsumubm", 37: "vmsummbm", 38: "vmsumuhm",
+         39: "vmsumuhs", 40: "vmsumshm", 41: "vmsumshs"}
+NO_VX = {8: "vmuloub", 72: "vmulouh", 264: "vmulosb", 328: "vmulosh", 520: "vmuleub", 584: "vmuleuh",
+         776: "vmulesb", 840: "vmulesh", 1544: "vsum4ubs", 1608: "vsum4shs", 1672: "vsum2sws", 1800: "vsum4sbs",
+         1928: "vsumsws"}
+NO_X31 = {342: "dst", 374: "dstst", 822: "dss"}
+
+
+def missing_on_xenon(word):
+    """The name of the instruction `word` when the Xenon does not have it, else None."""
+    op = word >> 26
+    if op == 4:
+        return NO_VA.get(word & 0x3f) or NO_VX.get(word & 0x7ff)
+    if op == 31:
+        return NO_X31.get((word >> 1) & 0x3ff)
+    return None
+
+
+def vector_problems(data):
+    """[(address, name)] of every instruction of a program (ELF32, big-endian) that the Xenon does not have:
+    the words of its sections of code."""
+    import struct
+    shoff, = struct.unpack(">I", data[32:36])
+    size, count = struct.unpack(">HH", data[46:50])
+    found = []
+    for i in range(count):
+        _, kind, flags, address, offset, length = struct.unpack(">6I", data[shoff + i * size: shoff + i * size + 24])
+        if kind != 1 or not flags & 4:                  # SHT_PROGBITS, SHF_EXECINSTR.
+            continue
+        for at in range(0, length - length % 4, 4):
+            name = missing_on_xenon(struct.unpack(">I", data[offset + at: offset + at + 4])[0])
+            if name:
+                found.append((address + at, name))
+    return found
+
+
+def app_link(folder):
+    """The words of a program's "lien" lines (sources.txt), added to its link, as scripts/build.py's app_link."""
+    listed, words = folder / "sources.txt", []
+    if listed.is_file():
+        for line in listed.read_text(encoding="utf-8").splitlines():
+            parts = shlex.split(line, comments=True, posix=True)
+            if parts and parts[0] == "lien":
+                words += parts[1:]
+    return words
+
+
 def program_name(folder):
+    """The program's file name: its sources.txt's "nom" line (V1.22.0), else its folder's name."""
     name = folder.name.upper()
+    listed = folder / "sources.txt"
+    if listed.is_file():
+        for line in listed.read_text(encoding="utf-8").splitlines():
+            parts = shlex.split(line, comments=True, posix=True)
+            if parts and parts[0] == "nom" and len(parts) == 2:
+                name = parts[1].upper()
     if not NAME.match(name):
         raise Refused("The folder's name gives the program's: 1 to 8 letters, digits, - or _ (here \"%s\")."
                       % folder.name, "Le nom du dossier donne celui du programme : 1 à 8 lettres, chiffres, - ou _ "
@@ -327,7 +392,18 @@ def compile_program(folder, out, zig, quiet=False):
     # A program that computes with floating point numbers says so (include/xo_app.h, version 7).
     if "#define XO_APP_FLOAT" in text:
         flags = [f for f in C_FLAGS if f != "-msoft-float"] + ["-mhard-float"]
+    # The vector unit (version 13): its own files built with it, without the compiler's own vectorizing (it
+    # would use the integer multiplications the Xenon lacks); those of others when their options say so;
+    # altivec.h is the compiler's, in Zig's folder.
+    vector = "#define XO_APP_VECTOR" in text
+    own_flags = flags
+    if vector:
+        flags = flags + ["-idirafter", str(Path(zig).parent / "lib" / "include")]
+        own_flags = [{"-mno-altivec": "-maltivec", "-msoft-float": "-mhard-float"}.get(f, f) for f in flags]
+        own_flags = own_flags + ["-fno-vectorize", "-fno-slp-vectorize"]   # And the processor's floating point.
     includes = ["-isystem", str(folder / "libc")] if (folder / "libc").is_dir() else []
+    # The file names a program keeps (__FILE__) start at its folder's name, never at the PC's folders.
+    includes += ["-ffile-prefix-map=%s=%s" % (folder, folder.name)]
     # Without rights unless it asks for all of them (docs/PROTECTION.md).
     protected = "#define XO_APP_ALL_RIGHTS" not in text
     sources = app_sources(folder)
@@ -339,7 +415,7 @@ def compile_program(folder, out, zig, quiet=False):
         commands = []
         for number, (source, extra, own) in enumerate(sources):
             obj = Path(work) / ("%03d-%s.o" % (number, source.stem))
-            used = flags if own else [f for f in flags if f not in WARNINGS] + ["-w"]
+            used = own_flags if own else [f for f in flags if f not in WARNINGS] + ["-w"]
             commands.append((source, obj, [*clang, *used, *includes, *extra, "-DXO_APP_BUILD=1", "-c", str(source),
                                            "-o", str(obj)]))
         with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
@@ -355,7 +431,8 @@ def compile_program(folder, out, zig, quiet=False):
         script = scripts / ("app_user.ld" if protected else "app.ld")
         # The map beside it says where each function is (command "where"); it changes nothing in the .XOA.
         chart = out / (name + ".map")
-        result = subprocess.run([zig, "ld.lld", *LINK, "-T", str(script), "-Map=" + str(chart), "-o", str(target),
+        result = subprocess.run([zig, "ld.lld", *LINK, *app_link(folder), "-T", str(script), "-Map=" + str(chart),
+                                 "-o", str(target),
                                  *[str(c[1]) for c in commands]], capture_output=True, text=True)
         if result.returncode != 0:
             sys.stderr.write(result.stdout + result.stderr)
@@ -367,6 +444,20 @@ def compile_program(folder, out, zig, quiet=False):
             for spelling in {str(obj), str(obj).replace("\\", "/")}:
                 text_map = text_map.replace(spelling, shown(source))
         chart.write_text(text_map, encoding="utf-8")
+    problems = vector_problems(target.read_bytes()) if vector else []
+    if problems:
+        named = functions(chart)
+        said = []
+        for address, instruction in problems[:3]:
+            where = [f for f in named if f[0] <= address < f[0] + max(f[1], 4)]
+            said.append("%s (%08X, %s)" % (instruction, address, where[0][2] if where else "?"))
+        target.unlink()
+        raise Refused("%d AltiVec instruction(s) the Xenon does not have: %s. Its vector unit has no integer "
+                      "multiplication (vec_mladd, vec_msum, vec_mule, vec_mulo, vec_madds, vec_mradds) and no "
+                      "sum across (vec_sums, vec_sum4s): see LISEZMOI.md." % (len(problems), ", ".join(said)),
+                      "%d instruction(s) AltiVec que le Xenon n'a pas : %s. Son unité vectorielle n'a pas de "
+                      "multiplication entière (vec_mladd, vec_msum, vec_mule, vec_mulo, vec_madds, vec_mradds) ni "
+                      "de somme en travers (vec_sums, vec_sum4s) : voir LISEZMOI.md." % (len(problems), ", ".join(said)))
     if not quiet:
         say("Built: %s" % shown(target), "Compilé : %s" % shown(target))
         print(describe(target.read_bytes()), flush=True)
@@ -482,9 +573,9 @@ def command_new(args):
     folder.mkdir(parents=True)
     text = template.read_text(encoding="utf-8").replace("MODELE", name)
     (folder / "main.c").write_text(text, encoding="utf-8", newline="\n")
-    say("New program: %s\n  build it:  python %s build %s\n  then copy build/%s.XOA to the USB key's root."
+    say("New program: %s\n  build it:  python %s build %s\n  then copy build/%s.XOA to the USB key's folder APP (or its root)."
         % (shown(folder / "main.c"), shown(Path(__file__)), shown(folder), name),
-        "Nouveau programme : %s\n  compilez-le :  python %s compiler %s\n  puis copiez build/%s.XOA à la racine de la clé USB."
+        "Nouveau programme : %s\n  compilez-le :  python %s compiler %s\n  puis copiez build/%s.XOA dans le dossier APP de la clé USB (ou à sa racine)."
         % (shown(folder / "main.c"), shown(Path(__file__)), shown(folder), name))
     return 0
 

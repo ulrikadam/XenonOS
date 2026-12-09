@@ -82,8 +82,8 @@ class SameRulesTests(unittest.TestCase):
             self.assertGreater(size, 40000000)
         # What a program needs, in the order the guide gives (sdk/README.md, section 5).
         header = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
-        self.assertIn("#define XO_API_VERSION 12u", header)
-        self.assertEqual(xoa.SINCE[0], (12, "V1.17.0"))
+        self.assertTrue("#define XO_API_VERSION 16u" in header)       # V1.25.0: a film's picture by the chip.
+        self.assertEqual(xoa.SINCE[0], (16, "V1.32.0"))
 
 
 class SameBytesTests(unittest.TestCase):
@@ -103,7 +103,7 @@ class SameBytesTests(unittest.TestCase):
 
     def test_same_bytes_as_the_build(self):
         for folder in PROGRAMS:
-            name = folder.name.upper() + ".XOA"
+            name = build.app_name(folder) + ".XOA"                       # V1.22.0: PULSAR, CINEMA, BOUSSOLE.
             self.assertEqual(hashlib.sha256((self.out / name).read_bytes()).hexdigest(),
                              hashlib.sha256((ROOT / "build" / name).read_bytes()).hexdigest(), name)
 
@@ -111,11 +111,11 @@ class SameBytesTests(unittest.TestCase):
         said = {f.name: xoa.describe(f.read_bytes(), in_french=False) for f in self.out.glob("*.XOA")}
         self.assertIn("without rights (protected)", said["BONJOUR.XOA"])
         self.assertIn("services version 8: XenonOS V1.0.0 or later", said["BONJOUR.XOA"])
-        self.assertIn("services version 12: XenonOS V1.17.0 or later", said["LECTEUR.XOA"])
+        self.assertIn("services version 12: XenonOS V1.17.0 or later", said["PULSAR.XOA"])
         self.assertIn("tasks asked for: 3", said["TACHES.XOA"])
         self.assertIn("services version 12: XenonOS V1.17.0 or later", said["MODELE.XOA"])
         self.assertNotIn("tasks", said["MODELE.XOA"])
-        used = int(re.search(r"memory: (\d+) KiB of 4032 KiB", said["LECTEUR.XOA"]).group(1))
+        used = int(re.search(r"memory: (\d+) KiB of 4032 KiB", said["PULSAR.XOA"]).group(1))
         self.assertTrue(1000 < used < 4032)
         self.assertRegex(xoa.describe((self.out / "MODELE.XOA").read_bytes(), in_french=True),
                          r"^  \d \d{3} octets ; sans droits \(protégé\)\n  services version 12 : XenonOS V1\.17\.0 ou plus")

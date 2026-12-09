@@ -411,7 +411,12 @@ class RuleTests(unittest.TestCase):
         for title in ("DISQUE DUR INTERNE (LECTURE SEULE)", "FICHIERS DE LA CLE USB"):
             screen = essai.Screen({0: title, 2: "DOSSIER : XENONOS", 9: "A : OUVRIR     B : RETOUR"})
             self.assertIsNotNone(essai.judge(screen, "START"), title)
+            self.assertIsNotNone(essai.judge(screen, "BACK"), title)         # V1.31.0: a new folder.
             self.assertIsNone(essai.judge(screen, "BAS"), title)
+        screen = essai.Screen({0: "ECRIRE SUR LA CLE USB ?", 2: "QUE FAIRE DE CE FICHIER ?", 6: "> EFFACER",
+                               9: "A : CHOISIR     B : ANNULER"})            # V1.31.0: only B there.
+        self.assertIsNotNone(essai.judge(screen, "A"))
+        self.assertIsNone(essai.judge(screen, "B"))
         screen = essai.Screen({0: "ECRIRE SUR LE DISQUE DUR ?", 2: "QUE FAIRE DE CE FICHIER ?", 6: "> EFFACER",
                                9: "A : CHOISIR     B : ANNULER"})
         for button in essai.BUTTONS:

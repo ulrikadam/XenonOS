@@ -44,6 +44,7 @@ TICK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32)
 UP, DOWN, START, A, B, X, Y = 0x0001, 0x0002, 0x0010, 0x1000, 0x2000, 0x4000, 0x8000
 BOTH_KEYS = "A : OUVRIR  X : CREER LES DOSSIERS  Y : BONJOUR.TXT  B : RETOUR"
 FOLDER_KEYS = "A : OUVRIR     X : CREER LES DOSSIERS     B : RETOUR"
+TO_KEY_KEYS = "A : OUVRIR     Y : COPIER SUR LA CLE USB     B : RETOUR"     # V1.31.0: a file, the key there.
 STANDARD = ["IMAGES", "MUSIQUE", "VIDEOS", "TEXTES"]
 FILES = 5
 READ8_HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)
@@ -476,18 +477,18 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(len(disk.write_sectors), image.per_cluster + 2)
         self.press(B)
         self.assertIn("XENONOS", [line[2:50].rstrip() for line in self.lines() if line[:2] in ("> ", "  ")])
-        self.assertEqual(self.lines()[-1], "A : OUVRIR     B : RETOUR")
+        self.assertEqual(self.lines()[-1], TO_KEY_KEYS)             # V1.31.0: no Y for XENONOS any more.
         self.assertEqual(self.press(Y), 0)
-        self.assertEqual(self.lines()[0], "DISQUE DUR INTERNE (LECTURE SEULE)")
+        self.assertEqual(self.lines()[0], "ECRIRE SUR LA CLE USB ?")  # The file under the cursor onto the key.
 
     def test_already_there_in_another_case(self):
         tree = dict(TREE)
         tree["xenonos"] = {}
         self.disk(FatxImage(tree))
         self.open_hard()
-        self.assertEqual(self.lines()[-1], "A : OUVRIR     B : RETOUR")
+        self.assertEqual(self.lines()[-1], TO_KEY_KEYS)             # V1.31.0: no Y for XENONOS.
         self.assertEqual(self.press(Y), 0)
-        self.assertEqual(self.lines()[0], "DISQUE DUR INTERNE (LECTURE SEULE)")
+        self.assertEqual(self.lines()[0], "ECRIRE SUR LA CLE USB ?")
 
     def test_a_full_root_changes_nothing(self):
         image = full_root()
@@ -547,18 +548,18 @@ class FlowTests(unittest.TestCase):
                                         "Ce fichier a ete ecrit par les essais.", "B : RETOUR"])
         self.press(B)
         self.assertEqual(self.press(Y), 0)
-        self.assertEqual(self.lines()[1], "DOSSIER : XENONOS")
+        self.assertEqual(self.lines()[0], "ECRIRE SUR LA CLE USB ?")  # V1.31.0: BONJOUR.TXT onto the key, not again.
 
     def test_the_note_already_there(self):
         tree = dict(TREE)
         tree["XENONOS"] = {"bonjour.txt": b"deja la"}
         self.disk(FatxImage(tree))
         self.open_hard()
-        self.assertEqual(self.lines()[-1], "A : OUVRIR     B : RETOUR")
+        self.assertEqual(self.lines()[-1], TO_KEY_KEYS)
         self.enter("XENONOS")
         self.assertEqual(self.lines()[-1], FOLDER_KEYS)
         self.assertEqual(self.press(Y), 0)
-        self.assertEqual(self.lines()[1], "DOSSIER : XENONOS")
+        self.assertEqual(self.lines()[0], "ECRIRE SUR LA CLE USB ?")  # V1.31.0: the file onto the key, no note.
 
     def test_no_note_elsewhere(self):
         self.disk(FatxImage(TREE))
@@ -633,6 +634,15 @@ class FlowTests(unittest.TestCase):
         self.assertIn("  (DOSSIER VIDE)", self.lines())
         self.assertEqual(self.lines()[-1], "A : OUVRIR     B : RETOUR")
 
+    def media(self):
+        """V1.28.0: A on a card of Multimédia, then what kernel/main.c does: where the kind is, then open it."""
+        self.assertEqual(self.press(A), 87)                            # XO_ACTION_MEDIA_PLACES
+        kind = self.lib.xo_menu_media_kind()
+        places = self.lib.xo_files_media_places(kind)
+        self.assertNotEqual(places, 3)                                  # No key here: never both.
+        self.lib.xo_menu_files()
+        self.lib.xo_files_open_media(kind, 2 if places == 2 else 1)
+
     def test_multimedia_opens_xenonos_folders(self):
         # M125: Multimédia's Images, Musique and Vidéos open the browser in XENONOS's folder (any case);
         # B there goes straight back to the section; a folder not there yet says so. Read only.
@@ -643,8 +653,8 @@ class FlowTests(unittest.TestCase):
         before = dict(image.data)
         info = MenuInfo(0, 0x1000, 0, self.config)
         self.lib.xo_menu_start(ctypes.byref(info))
-        menu_goto(self.press, self.lines, "IMAGES DU DISQUE DUR")
-        self.press(A)
+        menu_goto(self.press, self.lines, "IMAGES DU DISQUE DUR ET DE LA CLE")
+        self.media()
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
         self.assertEqual(self.lines()[1], "DOSSIER : IMAGES")
         self.assertEqual(sorted(self.rows()), ["MIRE.PNG", "vacances"])
@@ -652,15 +662,16 @@ class FlowTests(unittest.TestCase):
         self.press(B)
         self.assertEqual(self.lines()[1], "DOSSIER : IMAGES")
         self.press(B)
-        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_section(), self.lib.xo_menu_selection()), (0, 2, 0))
-        menu_goto(self.press, self.lines, "MUSIQUE DU DISQUE DUR")
-        self.press(A)
+        self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_section(), self.lib.xo_menu_selection()), (0, 3, 0))
+        menu_goto(self.press, self.lines, "MUSIQUE DU DISQUE DUR ET DE LA CLE")
+        self.media()
         self.assertEqual(self.lines()[1], "DOSSIER : musique")
         self.press(B)
-        menu_goto(self.press, self.lines, "VIDEOS DU DISQUE DUR")
-        self.press(A)
+        menu_goto(self.press, self.lines, "VIDEOS DU DISQUE DUR ET DE LA CLE")
+        self.media()
         self.assertEqual(self.lines()[0], "DOSSIER INTROUVABLE")
         self.assertIn("LE DOSSIER XENONOS/VIDEOS N'EXISTE PAS ENCORE SUR LE DISQUE DUR.", self.lines())
+        self.assertIn("NI SUR LA CLE USB : VIDEO, VIDEOS OU FILMS", self.lines())       # V1.28.0: nor on the key.
         self.assertEqual(self.press(Y), 0)                          # Nothing to write from there.
         self.press(B)
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_selection()), (0, 2))
@@ -1112,7 +1123,9 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(self.lines()[1], "DOSSIER : Content")
         self.press(B)
         self.enter("XENONOS")
-        self.assertEqual(self.lines()[-3:], [MENU_LINE, "BACK : NOUVEAU DOSSIER ICI", "A : OUVRIR     B : RETOUR"])
+        # V1.31.0: with a key ready (another test of the same process may leave one) the marks' line is shown too.
+        shown = [line for line in self.lines() if line != "RB : MARQUER   LB : TOUT"]
+        self.assertEqual(shown[-3:], [MENU_LINE, "BACK : NOUVEAU DOSSIER ICI", "A : OUVRIR     B : RETOUR"])
         self.enter("VIDE")                                              # Nothing under the cursor.
         self.assertNotIn(MENU_LINE, self.lines())
         self.assertEqual(self.press(START), 0)
@@ -1588,7 +1601,9 @@ class FormTests(unittest.TestCase):
         self.assertEqual(main.count("xo_disk_rename("), 1)
         self.assertEqual(main.count("xo_disk_delete_tree("), 1)
         # M109: a USB keyboard types the new name too.
-        self.assertIn("|| xo_menu_screen() == XO_MENU_RENAME);", main)
+        self.assertIn("u32 typing = !loop.app_running && xo_menu_typing();", main)      # V1.34.0: the screens of the menu.
+        menu = (ROOT / "kernel/menu.c").read_text(encoding="utf-8")
+        self.assertIn("|| menu.screen == XO_MENU_RENAME", menu[menu.index("u32 xo_menu_typing(void) {"):][:400])
 
     def test_delete_and_move_never_log_names_nor_with_a_program(self):
         main = self.text["main.c"]

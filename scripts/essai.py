@@ -19,9 +19,9 @@ Rules that no trial file can change (RULES, judge):
   LES RESEAUX WIFI", "ESSAI DE LA MANETTE" (it only ends with two buttons
   together) or a program of the key (.XOA);
 - on the confirmation screens of the first three, only B;
-- never X, Y nor START on the hard disk's files, nor on the USB key's (they
-  offer to write on the hard disk, M88 to M92; START to delete or move,
-  M97), nor on the disc's (X measures it and, since M99, asks the drive for
+- never X, Y, START nor BACK on the hard disk's files, nor on the USB key's
+  (they offer to write on the hard disk, M88 to M92; START to delete or
+  move, M97; since V1.31.0 on the key too, BACK a new folder), nor on the disc's (X measures it and, since M99, asks the drive for
   its highest speed: the user's to send), and only B on the screens that
   ask to write: writing is the user's;
 - never Y on the network's page (M101: it asks the addresses again, and the
@@ -55,8 +55,15 @@ NEVER_A_ON = ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES R
               "SAUVEGARDE DES CLES",                  # M130: the backup of the keys is the user's.
               "DESSIN PAR LA PUCE",                   # V1.8.0: A switches the chip and writes REGLAGES.SAV.
               "INTERRUPTIONS DES APPAREILS",          # V1.9.0: A joins or lets go the devices and writes REGLAGES.SAV.
-              "720P : LE MODE", "1080P : LE MODE")    # V1.14.0: A changes the screen and writes REGLAGES.SAV.
+              "720P : LE MODE", "1080P : LE MODE",    # V1.14.0: A changes the screen and writes REGLAGES.SAV.
+              "INTERNET AU DEMARRAGE",                # V1.29.0: A opens the way out at power-on: the user's.
+              "FUSEAU HORAIRE", "LANGUE DU CLAVIER",   # V1.30.0: A writes REGLAGES.SAV: the user's.
+              "VITESSE DE LA SOURIS", "BOUTON PRINCIPAL DE LA SOURIS",
+              # V1.36.0: the network drive's: what to reach, the password, NAS.SAV, a connection at home.
+              "ADRESSE DU NAS", "DOSSIER PARTAGE", "UTILISATEUR", "MOT DE PASSE", "OUBLIER LE LECTEUR RESEAU",
+              "LECTEUR RESEAU")
 ONLY_B_ON = ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES RESEAUX WIFI", "ECRIRE SUR LE DISQUE DUR",
+             "ECRIRE SUR LA CLE USB",     # V1.31.0: the key's own commands, the user's.
              "OUVRIR INTERNET", "PREPARER L'ECRAN", "PREPARER LE DISQUE",
              "PREPARER LE SON",    # M111, M114, M116: the user's.
              "ESSAYER LA PUCE",    # M127: the chip for the interface, the user's.
@@ -142,8 +149,8 @@ def judge(screen, button):
         return "X interdit sur « ESSAI DU SON » : préparer le son est pour l'utilisateur"    # M116.
     if button == "A" and title in NEVER_A_ON_TITLE:
         return "A interdit sur « %s » : préparer l'écran est pour l'utilisateur" % title
-    if button in ("X", "Y", "START") and any(word in title for word in NEVER_X_Y_ON):
-        return "%s interdit sur « %s » : écrire sur le disque dur est pour l'utilisateur" % (button, title)
+    if button in ("X", "Y", "START", "BACK") and any(word in title for word in NEVER_X_Y_ON):    # V1.31.0: BACK.
+        return "%s interdit sur « %s » : écrire sur le disque dur ou la clé est pour l'utilisateur" % (button, title)
     for word in ONLY_B_ON:
         if word in title and button != "B":
             return "écran de confirmation « %s » : seul B est permis" % word

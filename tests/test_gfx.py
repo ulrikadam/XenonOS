@@ -4,6 +4,7 @@ tests/native_video.py: no GPU, cache or PowerPC behaviour is involved.
 """
 import ctypes
 import os
+from pathlib import Path
 import random
 import unittest
 from native_video import (BACKGROUND, Config, load_renderer, reference_index, screen_text, snapshot)
@@ -137,6 +138,36 @@ class GfxTests(unittest.TestCase):
         self.lib.xo_gfx_blit(0, 0, width, height, None)             # Ignored.
         self.lib.xo_gfx_blit(700, 0, width, height, image)
         self.check()
+
+    # V1.23.1 (the user's "les vidéos doivent être très fluides"): the copy goes four points at a time;
+    # every start and width, and a word's unused byte left out as before.
+    def test_every_start_and_width(self):
+        self.start()
+        rng = random.Random(3)
+        for x in (0, 1, 2, 3, 29, 30, 31, 32, 33, 61, 300, 636, 637, 638, 639):
+            for width in (1, 2, 3, 4, 5, 7, 8, 9, 31, 32, 33, 64, 65):
+                y, height = rng.randrange(0, 470), rng.randrange(1, 5)
+                image = (ctypes.c_uint32 * (width * height))(*[rng.getrandbits(32) for _ in range(width * height)])
+                self.lib.xo_gfx_blit(x, y, width, height, image)
+                for py in range(height):
+                    for px in range(width):
+                        if x + px < 640 and y + py < 480:
+                            self.model[y + py][x + px] = image[py * width + px] & 0xffffff
+        self.check()
+
+    def test_a_whole_picture(self):
+        self.start()
+        rng = random.Random(4)
+        image = (ctypes.c_uint32 * (640 * 480))(*[rng.getrandbits(32) for _ in range(640 * 480)])
+        self.lib.xo_gfx_blit(0, 0, 640, 480, image)
+        for py in range(480):
+            self.model[py] = [image[py * 640 + px] & 0xffffff for px in range(640)]
+        self.check()
+
+    def test_the_table_is_checked_not_trusted(self):
+        source = (Path(__file__).resolve().parents[1] / "kernel/gfx.c").read_text(encoding="utf-8")
+        self.assertIn("if (g.place[i + k] != g.place[i] + k) g.fours = 0;", source)
+        self.assertIn("if (g.fours) {", source)
 
     def test_text_is_drawn_inside_its_cells(self):
         c = self.start()

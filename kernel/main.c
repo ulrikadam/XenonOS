@@ -21,6 +21,8 @@
 #include "enet.h"
 #include "net.h"
 #include "inet.h"
+#include "sock.h"
+#include "nas.h"                        /* V1.36.0: the network drive. */
 #include "wifi.h"
 #include "crypto.h"
 #include "keyboard.h"
@@ -54,6 +56,8 @@
 #include "keyboard.h"
 #include "logo.h"
 #include "paint.h"
+#include "film.h"
+#include "games.h"
 #include "shell.h"
 #include "edid.h"
 
@@ -95,6 +99,10 @@ static struct {
     u32 remote_open, remote_refused_said, remote_refused_at;
     u32 remote_buttons, remote_until, remote_changed;   /* Pad presses sent by the PC. */
     u32 remote_started;                     /* One of them has just begun. */
+    /* V1.23.6 (the review of 7 December 2026): a press made at the console without the pad, by the
+     * keyboard or the remote control. It went through remote_until: Enter on the keyboard was then
+     * refused as "a press sent by the PC" wherever the PC must not act. */
+    u32 near_buttons, near_until;
     u32 last_smc, power_drawn, clock_logged;    /* The system management controller, listened to. */
     u32 fast_auto_done, fast_auto_tried;    /* The key at high speed by itself, once per power-on. */
     u32 sound_report;       /* Uptime at which the sound test reports; 0 = none. */
@@ -133,7 +141,22 @@ static struct {
     char name[XO_FAT_NAME_BYTES];
     u32 folder;                                 /* V1.17.0: its folder, for the other sounds (doc_next). */
     u32 place, places;                          /* V1.18.0: where doc_next last said it is, for the panel. */
+    u32 video;                                  /* V1.19.0: a film, given to VIDEO.XOA (not a sound). */
+    u32 game;                                   /* V1.26.0: a game of the section Jeux, given to its emulator. */
+    u8 *memory;                                 /* V1.26.0: the game taken out of its .zip (the distributor's). */
+    /* V1.32.0: the game's console (its folder, its place from Games) and its file, for its state and battery
+     * memory (services of version 16); whether its state is to be taken up. */
+    u32 saves, resume;
+    char save_place[XO_FAT_NAME_BYTES * 3u], save_file[XO_FAT_NAME_BYTES];
 } document;
+
+/* V1.26.0: a game's memory given back; the document is nobody's any more. */
+static void document_forget(void) {
+    if (document.memory) xo_heap_give(document.memory);
+    document.memory = 0;
+    document.game = 0;
+    document.given = 0;
+}
 
 /* A program's files are where it was started, and nowhere else: not on a
  * disc chosen since, nor on a key plugged in again (its folder number
@@ -190,6 +213,16 @@ static struct {
     u32 rest_ticks;                             /* M125: thread 0's time at rest, for the load. */
 } ui;
 
+/* V1.23.9 (the user's "on pourrait pas englober tout ça pendant l'écran de démarrage"): 1 while the
+ * start-up screen has the screen; since then until the key, its settings, the 1080p and the Wi-Fi have
+ * had their turn (boot_screen_turn). */
+static u32 boot_screen_on;
+static void boot_screen_say(const char *label);
+#ifndef XO_CRASH_TEST
+static void boot_screen_again(void);
+#endif
+#define BOOT_GROUND_RGB 0x101828u               /* XO_BACKGROUND_NORMAL (blue first) as red, green, blue. */
+
 static void publish(void) {
     if (!display) return;
     if (ui.on) {
@@ -243,9 +276,10 @@ static const struct xo_pad_state *effective_pad(void) {
     const struct xo_pad_state *real = xo_usb_pad();
     u32 others = 0;
     for (u32 n = 2; n <= 4u; ++n) others |= xo_usb_player(n) != 0;
-    if (!loop.remote_until && !others) return real;
-    merged.connected = loop.remote_until ? 1u : 0u;
-    merged.buttons = loop.remote_until ? loop.remote_buttons : 0u;
+    u32 sent = loop.remote_until || loop.near_until;
+    if (!sent && !others) return real;
+    merged.connected = sent ? 1u : 0u;
+    merged.buttons = (loop.remote_until ? loop.remote_buttons : 0u) | (loop.near_until ? loop.near_buttons : 0u);
     merged.lt = merged.rt = merged.lx = merged.ly = merged.rx = merged.ry = 0;
     for (u32 n = 1; n <= 4u; ++n) {
         const struct xo_pad_state *s = n == 1u ? (real && real->connected ? real : 0) : xo_usb_player(n);
@@ -270,6 +304,7 @@ static u32 hd_wanted;                           /* V1.14.0: Réglages › Résol
 static struct {
     u32 on, x, y, buttons;
     int wheel, app_wheel;                       /* The menu's notches; a program's (api_mouse). */
+    int rest_x, rest_y;                         /* V1.30.0: what a slow or fast mouse leaves for its next move. */
     u32 queue[POINTER_QUEUE], head, count;
 } pointer;
 static void pointer_turn(void);
@@ -281,13 +316,9 @@ static u32 threads_alive(void);
 #define XO_BACK_BASE 0x00800000u
 #define XO_BACK_BYTES 0x00900000u
 static u32 hidden_image(void);
-static void drawing_test(void);
 static void disc_report(void);
 static void play_track(void);
 static void play_file(void);
-static void hardware_page(void);
-static void ram_test(void);
-static void irq_test(void);
 static void irq_boot(void);
 /* Text built piece by piece in an array, always ended by a zero. What does
  * not fit is left out: each of these knows the size of the array, which the
@@ -297,6 +328,11 @@ static void irq_boot(void);
 #define ROOM(out) ((u32)sizeof(out) + 0u * (u32)sizeof(struct { \
     _Static_assert(!__builtin_types_compatible_p(__typeof__(out), __typeof__(&(out)[0])), "an array, not a pointer"); \
     int unused; }))
+/* V1.23.5 (the review of 7 December 2026, the user's "les 2 d'un coup"): ONE_COPY, on the line before a
+ * function's definition: never copied into its callers. The compiler unrolled the four text helpers below
+ * into each of their 700 calls, and one request's relay into each of the 44 services: 120 KiB of the
+ * kernel's window, for text that is in no hurry. */
+#define ONE_COPY __attribute__((noinline))
 static u32 put_in(char *out, u32 room, u32 n, const char *text);
 static u32 put_hex_in(char *out, u32 room, u32 n, u32 value, u32 digits);
 static u32 put_dec_in(char *out, u32 room, u32 n, u32 value);
@@ -305,21 +341,12 @@ static void log_number_in(char *out, u32 room, const char *label, u32 value, con
 #define put_hex(out, n, value, digits) put_hex_in((out), ROOM(out), (n), (value), (digits))
 #define put_dec(out, n, value) put_dec_in((out), ROOM(out), (n), (value))
 #define log_number(out, label, value, tail) log_number_in((out), ROOM(out), (label), (value), (tail))
-static void sleep_test(void);
-static void fast_key(void);
 static u32 fast_boot(void);
 static void zones_boot(void);
-static void memory_page(u32 trial);
 static void smc_listen(void);
 static void smcserve_turn(void);
 static void clock_log(void);
 static void power_page(u32 fresh);
-static void gpu_page(void);
-static void gpu_sync(void);
-static void gpu_flip(void);
-static void gpu3d_page(u32 run);
-static void vm_page(u32 run);
-static void copies_page(u32 run);
 static void copies_start(void);
 static u32 vm_running;                          /* Address translation is on for thread 0 (docs/PROTECTION.md, step 2). */
 #define XO_VM_TRIAL_LIMIT 0x00100000u           /* Misses allowed in the trial of step 1, */
@@ -335,10 +362,18 @@ static void api_g3d_end(void);
 static struct {
     u32 on, color, stale;
 } g3d;
+/* V1.25.0: a film's picture shown by the chip for a program (film_show, further down). */
+static struct {
+    u32 on, broken, images;
+    u32 mesh, shown_width, shown_height;
+} film;
+static void film_let_go(void);
+static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height);
 static u32 irq_active, irq_tried, lost_shown, power_changed;
 static volatile u32 main_rescues;               /* Written by thread 1 only: times it set thread 0 running again. */
 static u32 pad_buttons(void);
 
+ONE_COPY
 static void log_number_in(char *out, u32 room, const char *label, u32 value, const char *tail) {
     u32 n = put_in(out, room, 0, label);
     n = put_dec_in(out, room, n, value);
@@ -562,7 +597,162 @@ static void wired_lease_start(void) {
 static struct xo_inet inet;
 static u8 inet_out[XO_ENET_BUFFER];
 static u32 inet_route, inet_said, inet_redraw;      /* inet_route: 1 the cable, 2 the Wi-Fi. */
+/* V1.29.0 (the user's "ouvrir de base Internet et synchroniser l'horloge", his choice "Ouvert, réglable"): the
+ * way out opened at power-on when Réglages › Réseau › Internet au démarrage says so (yes at first), once a way
+ * out has its address; then the time asked to pool.ntp.org (kernel/inet.c), three times at most a minute apart;
+ * kept here only, as the seconds since 1970 at uptime 0: the console's clock is never written. */
+static struct {
+    u32 boot_done, wanted, running, tries, tried_at, known, at_zero, took_ms;
+} net_time;
 static const char *inet_note;
+
+/* ---- V1.21.0: the Internet for programs (include/sock.h, services of
+ * version 14): only while the switch above is on, only to public
+ * addresses, by the same way out as the page of M104 (the cable first,
+ * else the Wi-Fi). Its memory is borrowed from the distributor at the first
+ * connection, given back once none is in use and no program runs. The
+ * journal says a connection was opened, never to what. */
+static struct xo_socks socks;
+static u8 *socks_memory;
+static u8 socks_out[XO_ENET_BUFFER];
+static u32 socks_route;                             /* 1 the cable, 2 the Wi-Fi. */
+/* V1.36.0: the network drive's connection (include/nas.h): a set of its own, of the home network only. */
+static struct xo_socks nas_net;
+static u8 *nas_net_memory;
+static u8 nas_out[XO_ENET_BUFFER];
+static u32 nas_route, nas_sock;                     /* 1 the cable, 2 the Wi-Fi; its connection's number. */
+#define NAS_OWNER 1u
+#define NAS_CONNECT_MS 6000u                        /* The drive's port answers within that, or not at all. */
+
+/* Unpredictable bytes (net_random, and the connections' numbers): the
+ * moments things happen, stirred by SHA-1 with everything before; what is
+ * handed out is a hash of the pool, never the pool. */
+static u8 entropy_pool[20];
+static u32 entropy_count;
+
+static void entropy_stir(u32 a, u32 b) {
+    struct xo_sha1 h;
+    u32 words[6] = {timebase_low(), a, b, ++entropy_count, loop.uptime_ms, loop.last_pad};
+    xo_sha1_start(&h);
+    xo_sha1_add(&h, entropy_pool, sizeof(entropy_pool));
+    xo_sha1_add(&h, (const u8 *)words, sizeof(words));
+    xo_sha1_finish(&h, entropy_pool);
+}
+
+static void entropy_take(u8 *out, u32 bytes) {
+    for (u32 done = 0; done < bytes;) {
+        u8 block[20];
+        u32 words[2] = {0x6f75742eu, ++entropy_count};             /* "out.": never the pool's own words. */
+        struct xo_sha1 h;
+        entropy_stir(timebase_low(), done);
+        xo_sha1_start(&h);
+        xo_sha1_add(&h, entropy_pool, sizeof(entropy_pool));
+        xo_sha1_add(&h, (const u8 *)words, sizeof(words));
+        xo_sha1_finish(&h, block);
+        for (u32 i = 0; i < 20u && done < bytes; ++i) out[done++] = block[i];
+        volatile u8 *wipe = block;
+        for (u32 i = 0; i < 20u; ++i) wipe[i] = 0;
+    }
+    entropy_stir(timebase_low(), bytes);                            /* What was handed out is behind us. */
+}
+
+static void socks_send(u32 size) {
+    if (!size) return;
+    if (socks_route == 1u && loop.net_link) xo_enet_send(socks_out, size);
+    else if (socks_route == 2u) xo_wifi_send(socks_out, size);
+}
+
+/* The way out, chosen when no connection is in use; lost, every connection ends. */
+static void socks_way(u32 choose) {
+    u32 wired = loop.net_link && wired_dhcp.address, wireless = xo_wifi_online() && xo_wifi_dhcp()->address;
+    if (!choose && ((socks_route == 1u && wired) || (socks_route == 2u && wireless))) return;
+    if (!choose && !socks_route) return;
+    if (wired) {
+        socks_route = 1;
+        xo_socks_route(&socks, xo_enet_mac(), wired_dhcp.address, wired_dhcp.mask, wired_dhcp.router, wired_dhcp.dns);
+    } else if (wireless) {
+        const struct xo_dhcp_client *lease = xo_wifi_dhcp();
+        socks_route = 2;
+        xo_socks_route(&socks, xo_wifi_mac(), lease->address, lease->mask, lease->router, lease->dns);
+    } else {
+        socks_route = 0;
+        xo_socks_route(&socks, 0, 0, 0, 0, 0);
+    }
+}
+
+/* The network's turn: the clock's step, what waits sent (16 frames at most), the memory given back. */
+static void socks_turn(void) {
+    if (!socks_memory) return;
+    if (!inet.open) xo_socks_switch(&socks, 0);
+    if (xo_socks_busy(&socks)) socks_way(0);
+    for (u32 i = 0; i < 16u; ++i) {
+        u32 size = xo_socks_step(&socks, loop.uptime_ms, 0, 0, socks_out, sizeof(socks_out));
+        if (!size) break;
+        socks_send(size);
+    }
+    if (!xo_socks_busy(&socks) && !loop.app_running && xo_heap_give(socks_memory) == 0) {
+        socks_memory = 0;
+        socks_route = 0;
+        xo_socks_init(&socks, 0);
+    }
+}
+
+/* V1.36.0: the network drive's frames out, by the way chosen for it (nas_way). */
+static void nas_send(u32 size) {
+    if (!size) return;
+    if (nas_route == 1u && loop.net_link) xo_enet_send(nas_out, size);
+    else if (nas_route == 2u) xo_wifi_send(nas_out, size);
+}
+
+static void nas_turn(void) {
+    for (u32 i = 0; nas_net_memory && i < 16u; ++i) {
+        u32 size = xo_socks_step(&nas_net, loop.uptime_ms, 0, 0, nas_out, sizeof(nas_out));
+        if (!size) break;
+        nas_send(size);
+    }
+}
+
+static u32 api_net_open(const char *host, u32 port) {
+    u8 random[16];
+    if (!socks_memory && xo_heap_is_open()) {
+        socks_memory = (u8 *)xo_heap_take(XO_SOCK_MEMORY, XO_OWNER_KERNEL);
+        xo_socks_init(&socks, socks_memory);
+    }
+    xo_socks_switch(&socks, inet.open);
+    if (!xo_socks_busy(&socks)) socks_way(1);
+    entropy_take(random, sizeof(random));
+    u32 which = xo_sock_open(&socks, serving + 1u, host, port, random, loop.uptime_ms);
+    volatile u8 *wipe = random;
+    for (u32 i = 0; i < sizeof(random); ++i) wipe[i] = 0;
+    if (which) xo_netlog_line(inet.open ? "INTERNET : UN PROGRAMME OUVRE UNE CONNEXION" : "INTERNET : FERME, CONNEXION REFUSEE");
+    return which;
+}
+
+static u32 api_net_state(u32 which) { return xo_sock_state(&socks, serving + 1u, which); }
+static u32 api_net_send(u32 which, const void *data, u32 bytes) {
+    return xo_sock_send(&socks, serving + 1u, which, (const u8 *)data, bytes);
+}
+static u32 api_net_receive(u32 which, void *out, u32 capacity) {
+    return xo_sock_receive(&socks, serving + 1u, which, (u8 *)out, capacity);
+}
+static void api_net_close(u32 which) { xo_sock_close(&socks, serving + 1u, which, loop.uptime_ms); }
+static u32 api_net_random(void *out, u32 bytes) {
+    if (!out || bytes > XO_NET_RANDOM_MOST) return 0;
+    entropy_take((u8 *)out, bytes);
+    return bytes;
+}
+
+/* The system controller's clock, asked once (message 0x04, read only), then counted from the uptime. */
+static u32 clock_known, clock_at_zero;
+static u32 api_clock_utc(void) {
+    u32 seconds = 0, milliseconds = 0;
+    if (net_time.known) return net_time.at_zero + loop.uptime_ms / 1000u;    /* V1.29.0: the Internet's. */
+    if (!clock_known && !xo_smc_clock(&seconds, &milliseconds) && seconds) {
+        clock_known = 1;
+        clock_at_zero = XO_SMC_CLOCK_BASE + seconds - loop.uptime_ms / 1000u;
+    }
+    return clock_known ? clock_at_zero + loop.uptime_ms / 1000u : 0;
+}
 
 static void inet_send(u32 size) {
     if (!size) return;
@@ -572,6 +762,9 @@ static void inet_send(u32 size) {
 
 static void inet_wifi_frame(const u8 *frame, u32 length) {
     if (inet_route == 2u) inet_send(xo_inet_step(&inet, loop.uptime_ms, frame, length, inet_out, sizeof(inet_out)));
+    if (socks_route == 2u) xo_socks_step(&socks, loop.uptime_ms, frame, length, 0, 0);     /* V1.21.0. */
+    if (nas_route == 2u && nas_net_memory) xo_socks_step(&nas_net, loop.uptime_ms, frame, length, 0, 0);   /* V1.36.0. */
+    entropy_stir(length, 2u);
 }
 
 static const char *inet_reason(u32 result) {
@@ -593,6 +786,8 @@ static const char *inet_reason(u32 result) {
     case XO_INET_TOO_LONG: return "REPONSE TROP LONGUE, COUPEE";
     case XO_INET_TOO_SLOW: return "REPONSE TROP LENTE, COUPEE";
     case XO_INET_NOT_HTTP: return "LA REPONSE N'EST PAS UNE PAGE WEB";
+    case XO_INET_TIME: return "HEURE RECUE";                                   /* V1.29.0. */
+    case XO_INET_NO_TIME: return "PAS DE REPONSE DU SERVEUR D'HEURE";
     default: return "RECHERCHE EN COURS...";
     }
 }
@@ -685,6 +880,109 @@ static u32 inet_fetch_start(void) {
                          port, tcp_port, iss, loop.uptime_ms);
 }
 
+static u32 settings_read(void);                 /* V1.29.0: REGLAGES.SAV read (face, below). */
+
+/* V1.29.0: the time asked by the way out: the same lease, fresh random numbers. */
+#define NET_TIME_NAME "pool.ntp.org"
+static u32 net_time_start(void) {
+    const struct xo_dhcp_client *lease = 0;
+    const u8 *mac = 0;
+    u8 stir[16];
+    u32 nonce[2];
+    inet_route = 0;
+    if (loop.net_link && wired_dhcp.address) {
+        lease = &wired_dhcp;
+        mac = xo_enet_mac();
+        inet_route = 1;
+    } else if (xo_wifi_online() && xo_wifi_dhcp()->address) {
+        lease = xo_wifi_dhcp();
+        mac = xo_wifi_mac();
+        inet_route = 2;
+    }
+    entropy_take(stir, sizeof(stir));
+    u32 id = ((u32)stir[1] << 8) | stir[6];
+    u32 port = 49152u + ((((u32)stir[3] << 8) | stir[11]) & 0x1fffu);           /* 49152 to 57343, */
+    u32 ntp_port = 57344u + ((((u32)stir[4] << 8) | stir[13]) & 0x1fffu);      /* 57344 to 65535. */
+    nonce[0] = ((u32)stir[0] << 24) | ((u32)stir[2] << 16) | ((u32)stir[5] << 8) | stir[7];
+    nonce[1] = ((u32)stir[8] << 24) | ((u32)stir[9] << 16) | ((u32)stir[10] << 8) | stir[12];
+    volatile u8 *wipe = stir;
+    for (u32 i = 0; i < sizeof(stir); ++i) wipe[i] = 0;
+    inet_said = 1;                              /* Its end is told here, not as a lookup's. */
+    if (!lease) return xo_inet_time(&inet, 0, 0, 0, 0, 0, NET_TIME_NAME, id, port, ntp_port, nonce, loop.uptime_ms);
+    return xo_inet_time(&inet, mac, lease->address, lease->mask, lease->router, lease->dns, NET_TIME_NAME, id, port,
+                        ntp_port, nonce, loop.uptime_ms);
+}
+
+/* Each turn of the loop: Internet opened at power-on when wanted, then the time asked and kept. */
+static void net_time_turn(void) {
+    char line[XO_NETLOG_WIDTH];
+    u32 lease = (loop.net_link && wired_dhcp.address) || (xo_wifi_online() && xo_wifi_dhcp()->address);
+    if (!net_time.boot_done && settings_read() && loop.wifi_auto_done) {
+        if (!xo_menu_net_boot()) {
+            net_time.boot_done = 1;
+            xo_netlog_line("INTERNET : FERME AU DEMARRAGE (REGLAGES, RESEAU)");
+        } else if (lease) {
+            net_time.boot_done = net_time.wanted = 1;
+            if (!inet.open) {
+                xo_inet_open(&inet);
+                inet_route = 0;
+                xo_netlog_line("INTERNET : OUVERT AU DEMARRAGE (REGLAGES, RESEAU)");
+            }
+        } else if (loop.uptime_ms >= 60000u) {
+            net_time.boot_done = 1;             /* No way out with an address: nothing to open. */
+            xo_netlog_line("INTERNET : PAS OUVERT AU DEMARRAGE, NI CABLE NI WIFI AVEC UNE ADRESSE");
+        }
+    }
+    if (net_time.running) {
+        if (!inet.open || !inet.timing) {       /* Closed, or the way out taken for another lookup meanwhile. */
+            net_time.running = 0;
+        } else if (inet.state == XO_INET_DONE) {
+            net_time.running = 0;
+            if (inet.result == XO_INET_TIME && inet.seconds > XO_NTP_UNIX + XO_SMC_CLOCK_BASE) {
+                struct xo_date d;
+                u32 unix = inet.seconds - XO_NTP_UNIX + (inet.took_ms >= 1000u ? 1u : 0u);
+                net_time.known = 1;
+                net_time.wanted = 0;
+                net_time.at_zero = unix - loop.uptime_ms / 1000u;
+                net_time.took_ms = inet.took_ms;
+                xo_date_from_seconds(unix, &d);
+                u32 n = put(line, 0, "HORLOGE : PRISE SUR INTERNET, ");
+                n = put_dec(line, n, d.day);
+                n = put(line, n, "/");
+                n = put_dec(line, n, d.month);
+                n = put(line, n, "/");
+                n = put_dec(line, n, d.year);
+                n = put(line, n, " ");
+                n = put(line, n, d.hour < 10u ? "0" : "");
+                n = put_dec(line, n, d.hour);
+                n = put(line, n, d.minute < 10u ? ":0" : ":");
+                n = put_dec(line, n, d.minute);
+                n = put(line, n, " TEMPS UNIVERSEL, EN ");
+                n = put_dec(line, n, inet.took_ms);
+                put(line, n, " MS");
+            } else {
+                u32 n = put(line, 0, "HORLOGE : PAS D'HEURE PAR INTERNET : ");
+                put(line, n, inet_reason(inet.result));
+            }
+            xo_netlog_line(line);
+            publish();
+        }
+        return;
+    }
+    if (!net_time.wanted || !inet.open || !lease || net_time.tries >= 3u
+        || (inet.state != XO_INET_IDLE && inet.state != XO_INET_DONE)
+        || (net_time.tries && loop.uptime_ms - net_time.tried_at < 60000u))
+        return;
+    net_time.tries++;
+    net_time.tried_at = loop.uptime_ms;
+    net_time.running = net_time_start() == XO_INET_PENDING;
+    if (!net_time.running) {
+        u32 n = put(line, 0, "HORLOGE : PAS D'HEURE PAR INTERNET : ");
+        put(line, n, inet_reason(inet.result));
+        xo_netlog_line(line);
+    }
+}
+
 /* Network turn: cable state once per second, then a few frames each way. */
 static void network(void) {
     static u8 incoming[XO_ENET_BUFFER], outgoing[XO_ENET_BUFFER];
@@ -751,7 +1049,12 @@ static void network(void) {
         if (command.length) remote_command(&command);
         if (inet_route == 1u)                       /* The way out's (M103). */
             inet_send(xo_inet_step(&inet, loop.uptime_ms, incoming, length, inet_out, sizeof(inet_out)));
+        if (socks_route == 1u) xo_socks_step(&socks, loop.uptime_ms, incoming, length, 0, 0);     /* V1.21.0. */
+        if (nas_route == 1u && nas_net_memory) xo_socks_step(&nas_net, loop.uptime_ms, incoming, length, 0, 0);
+        entropy_stir(length, 1u);
     }
+    socks_turn();
+    nas_turn();                                     /* V1.36.0. */
     wired_lease_said();
     /* The way out's clock (M103), and the end of a lookup told once. */
     inet_send(xo_inet_step(&inet, loop.uptime_ms, 0, 0, inet_out, sizeof(inet_out)));
@@ -795,6 +1098,348 @@ static void clock(void) {
 void xo_wifi_tick(void) {
     clock();
     network();
+}
+
+/* ---- V1.36.0: the network drive (include/nas.h, docs/LECTEUR-RESEAU.md) ----
+ * The user's "je souhaite que tu crée un module pour lire les lecteurs réseau, NAS, etc." (9 December 2026),
+ * then "SMB" and "garder sur la clé". Read only. Its connection waits by turning the clock and the network,
+ * as the Wi-Fi does (xo_wifi_tick): the browser's page, and a program's document (programs' calls come to
+ * this thread, kernel/appcall), wait for it. The journal never names the drive, its share, its user nor its
+ * files; what NAS.SAV holds is never shown, logged or sent. */
+static struct xo_nas nas;
+static u8 *nas_memory;
+static u32 nas_started, nas_connect_state, nas_told = 0xffffffffu;
+
+static void nas_wipe(void *at, u32 bytes) {
+    volatile u8 *p = (volatile u8 *)at;
+    for (u32 i = 0; i < bytes; ++i) p[i] = 0;
+}
+
+/* "a.b.c.d": 1, with the address. */
+static u32 nas_dotted(const char *text, u32 *address) {
+    u32 value = 0, parts = 0, digits = 0, part = 0;
+    for (u32 i = 0; i < 16u; ++i) {
+        char c = text[i];
+        if (c >= '0' && c <= '9') {
+            part = part * 10u + (u32)(c - '0');
+            if (++digits > 3u || part > 255u) return 0;
+        } else if (c == '.' || !c) {
+            if (!digits || ++parts > 4u) return 0;
+            value = (value << 8) | part;
+            part = digits = 0;
+            if (!c) {
+                *address = value;
+                return parts == 4u;
+            }
+        } else {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+static u32 nas_io_send(void *self, const u8 *data, u32 bytes) {
+    (void)self;
+    return xo_sock_send(&nas_net, NAS_OWNER, nas_sock, data, bytes);
+}
+static u32 nas_io_receive(void *self, u8 *out, u32 capacity) {
+    (void)self;
+    return xo_sock_receive(&nas_net, NAS_OWNER, nas_sock, out, capacity);
+}
+static u32 nas_io_pump(void *self) {
+    (void)self;
+    clock();
+    network();
+    return xo_sock_state(&nas_net, NAS_OWNER, nas_sock) == XO_NET_OPEN;
+}
+static u32 nas_io_now(void *self) {
+    (void)self;
+    return loop.uptime_ms;
+}
+
+/* The way to the drive: the cable, else the Wi-Fi with a lease; its frames to the drive itself when it is on
+ * the same network, else to the router. 0: none. */
+static u32 nas_way(u32 address) {
+    u32 wired = loop.net_link && wired_dhcp.address, wireless = xo_wifi_online() && xo_wifi_dhcp()->address;
+    const struct xo_dhcp_client *lease = wired ? &wired_dhcp : wireless ? xo_wifi_dhcp() : 0;
+    nas_route = wired ? 1u : wireless ? 2u : 0u;
+    if (!lease) {
+        xo_socks_route(&nas_net, 0, 0, 0, 0, 0);
+        return 0;
+    }
+    u32 hop = (address & lease->mask) == (lease->address & lease->mask) ? address : lease->router;
+    xo_socks_route(&nas_net, wired ? xo_enet_mac() : xo_wifi_mac(), lease->address, lease->mask, hop, 0);
+    return hop != 0;
+}
+
+static u32 nas_link_connect(void *self, const char *address) {
+    u8 random[16];
+    u32 peer = 0;
+    (void)self;
+    nas_connect_state = XO_NET_NONE;
+    if (!nas_dotted(address, &peer)) return 0;
+    if (!nas_net_memory) {
+        if (!xo_heap_is_open()) return 0;
+        nas_net_memory = (u8 *)xo_heap_take(XO_SOCK_MEMORY, XO_OWNER_KERNEL);
+        if (!nas_net_memory) return 0;
+        xo_socks_init(&nas_net, nas_net_memory);
+        xo_socks_home(&nas_net);                /* The home network only, by its address. */
+        xo_socks_switch(&nas_net, 1);
+    }
+    if (nas_sock) xo_sock_close(&nas_net, NAS_OWNER, nas_sock, loop.uptime_ms);
+    nas_sock = 0;
+    if (!nas_way(peer)) return 0;
+    entropy_take(random, sizeof(random));
+    nas_sock = xo_sock_open(&nas_net, NAS_OWNER, address, XO_SMB_PORT, random, loop.uptime_ms);
+    nas_wipe(random, sizeof(random));
+    u32 since = loop.uptime_ms, state = XO_NET_NONE;
+    while (nas_sock) {
+        state = xo_sock_state(&nas_net, NAS_OWNER, nas_sock);
+        if ((state != XO_NET_FINDING && state != XO_NET_CONNECTING) || loop.uptime_ms - since > NAS_CONNECT_MS) break;
+        clock();
+        network();
+    }
+    nas_connect_state = state;
+    return state == XO_NET_OPEN;
+}
+
+static void nas_link_hang_up(void *self) {
+    (void)self;
+    if (nas_sock) xo_sock_close(&nas_net, NAS_OWNER, nas_sock, loop.uptime_ms);
+    nas_sock = 0;
+}
+
+static void nas_link_random(void *self, u8 *out, u32 bytes) {
+    (void)self;
+    entropy_take(out, bytes);
+}
+
+/* (high:low) *= k, k under 65536: no 64-bit multiplication asked of the compiler's library. */
+static void nas_times(u32 *high, u32 *low, u32 k) {
+    u32 a = (*low & 0xffffu) * k, b = (*low >> 16) * k, sum = a + (b << 16);
+    *high = *high * k + (b >> 16) + (sum < a);
+    *low = sum;
+}
+
+/* The time Windows' way: (seconds since 1970 + 11 644 473 600) * 10 000 000, little end first. Used only when
+ * the drive does not give its own. */
+static void nas_link_filetime(void *self, u8 out[8]) {
+    u32 low = api_clock_utc() + 3054539008u, high = 2u;       /* 11 644 473 600 = 2 * 2^32 + 3 054 539 008. */
+    (void)self;
+    if (low < 3054539008u) high += 1u;
+    nas_times(&high, &low, 10000u);
+    nas_times(&high, &low, 1000u);
+    for (u32 i = 0; i < 4u; ++i) {
+        out[i] = (u8)(low >> (8u * i));
+        out[4u + i] = (u8)(high >> (8u * i));
+    }
+}
+
+static void nas_start(void) {
+    static const struct xo_smb_io io = {0, nas_io_send, nas_io_receive, nas_io_pump, nas_io_now};
+    static const struct xo_nas_link link = {0, nas_link_connect, nas_link_hang_up, nas_link_random,
+                                            nas_link_filetime};
+    if (nas_started) return;
+    xo_nas_init(&nas, 0, &io, &link);           /* Its memory when it is first opened. */
+    nas_started = 1;
+}
+
+static const char *nas_reason(u32 result) {
+    switch (result) {
+    case XO_SMB_NO_ANSWER:
+        return nas_connect_state == XO_NET_NO_WAY ? "PAS DE CHEMIN VERS LE NAS (NI CABLE NI WIFI)"
+               : nas_connect_state == XO_NET_OPEN || nas_connect_state == XO_NET_NONE ? "LE NAS NE REPOND PLUS"
+               : "LE NAS NE REPOND PAS SUR LE PORT 445";
+    case XO_SMB_CLOSED: return "CONNEXION COUPEE";
+    case XO_SMB_DENIED: return "UTILISATEUR OU MOT DE PASSE REFUSE";
+    case XO_SMB_NO_SHARE: return "DOSSIER PARTAGE INCONNU";
+    case XO_SMB_NO_DIALECT: return "NI SMB 2.0.2 NI SMB 2.1";
+    case XO_SMB_NO_ACCESS: return "ACCES REFUSE";
+    case XO_SMB_SIGNATURE: return "SIGNATURE INCORRECTE";
+    case XO_SMB_BAD_ANSWER: return "REPONSE INATTENDUE";
+    default: return "REFUS INATTENDU";
+    }
+}
+
+/* The journal: each change of the drive's state, once (never its name, its share, its user). */
+static void nas_tell(u32 result) {
+    char line[96];
+    if (result == nas_told) return;
+    nas_told = result;
+    if (result) {
+        u32 n = put(line, 0, "LECTEUR RESEAU : ECHEC, ");
+        n = put(line, n, nas_reason(result));
+        n = put(line, n, " (CODE ");
+        n = put_hex(line, n, result, 2);
+        put(line, n, ")");
+    } else {
+        u32 n = put(line, 0, "LECTEUR RESEAU : CONNECTE EN SMB ");
+        n = put(line, n, nas.smb.dialect == 0x0210u ? "2.1" : "2.0.2");
+        put(line, n, nas.smb.guest ? ", EN INVITE" : ", MESSAGES SIGNES");
+    }
+    xo_netlog_line(line);
+}
+
+static u32 nas_memory_ready(void) {
+    if (nas_memory) return 1;
+    if (!xo_heap_is_open()) return 0;
+    nas_memory = (u8 *)xo_heap_take(XO_NAS_MEMORY, XO_OWNER_KERNEL);
+    if (nas_memory) xo_nas_attach(&nas, nas_memory);
+    return nas_memory != 0;
+}
+
+/* disk.c's: the drive's volume, signed in when needed. */
+static struct xo_fat *nas_volume_get(u32 *problem) {
+    nas_start();
+    if (!xo_nas_ready(&nas)) {
+        if (problem) *problem = XO_DISK_NO_NAS;
+        return 0;
+    }
+    if (!nas_memory_ready()) {
+        if (problem) *problem = XO_DISK_NAS_PROBLEM + XO_SMB_TOO_BIG;
+        return 0;
+    }
+    u32 result = xo_nas_connect(&nas);
+    nas_tell(result);
+    if (problem) *problem = result ? XO_DISK_NAS_PROBLEM + result : 0u;
+    return result ? 0 : xo_nas_volume(&nas);
+}
+
+static u32 nas_why(void) { return xo_nas_result(&nas); }
+
+static void nas_menu(void) {
+    xo_menu_set_nas(nas.address, nas.share, nas.user, xo_nas_secret_kept(&nas), xo_nas_ready(&nas));
+}
+
+/* At power-on, with REGLAGES.SAV: what NAS.SAV holds (never shown). */
+static void nas_load(void) {
+    u8 data[XO_SAVE_MAX];
+    u32 problem = 0, length = 0;
+    nas_start();
+    xo_disk_set_nas(nas_volume_get, nas_why);
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    u32 code = fs ? xo_save_read(fs, 0, "NAS.SAV", data, sizeof(data), &length) : XO_SAVE_ABSENT;
+    u32 loaded = code == XO_SAVE_OK && xo_nas_load(&nas, data, length);
+    nas_wipe(data, sizeof(data));
+    xo_netlog_line(loaded ? (xo_nas_ready(&nas) ? "LECTEUR RESEAU : REGLE SUR LA CLE (NAS.SAV)"
+                                                : "LECTEUR RESEAU : AUCUN (NAS.SAV)")
+                   : code == XO_SAVE_OK || code == XO_SAVE_EMPTY ? "LECTEUR RESEAU : AUCUN (NAS.SAV VIDE)"
+                   : "LECTEUR RESEAU : PAS DE NAS.SAV SUR LA CLE");
+    nas_menu();
+}
+
+/* Into NAS.SAV, where the key has one (written in place, never created: docs/SAUVEGARDE.md). */
+static void nas_save(void) {
+    u8 data[XO_NAS_SAVE_BYTES];
+    u32 problem = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    u32 length = xo_nas_save(&nas, data);
+    u32 code = fs ? xo_save_write(fs, 0, "NAS.SAV", data, length, xo_disk_write) : XO_SAVE_ABSENT;
+    nas_wipe(data, sizeof(data));
+    xo_netlog_line(code == XO_SAVE_OK ? "LECTEUR RESEAU : GARDE SUR LA CLE (NAS.SAV)"
+                   : code == XO_SAVE_ABSENT ? "LECTEUR RESEAU : PAS DE NAS.SAV, GARDE POUR CETTE SESSION"
+                                            : "LECTEUR RESEAU : NON GARDE (ERREUR DE LA CLE)");
+#ifndef XO_CRASH_TEST
+    xo_shell_note(code == XO_SAVE_OK ? "Lecteur r\xe9seau gard\xe9 sur la cl\xe9"
+                  : code == XO_SAVE_ABSENT ? "Lecteur r\xe9seau gard\xe9 pour cette session"
+                                           : "Lecteur r\xe9seau non gard\xe9 : erreur de la cl\xe9",
+                  code == XO_SAVE_OK ? XO_ICON_CHECK : XO_ICON_ALERT, loop.uptime_ms);
+#endif
+}
+
+static void nas_note(const char *said) {
+#ifndef XO_CRASH_TEST
+    xo_shell_note(said, XO_ICON_ALERT, loop.uptime_ms);
+#else
+    (void)said;
+#endif
+}
+
+/* What was typed in Réglages › Réseau › Lecteur réseau. The password is turned into NTOWFv2 at once, then
+ * erased; a new user name needs it again (NTOWFv2 holds the name). */
+static void nas_answer(void) {
+    char text[XO_KEYBOARD_MAX + 1u], address[XO_NAS_ADDRESS], share[XO_NAS_TEXT], user[XO_NAS_TEXT];
+    u8 secret[16];
+    u32 what = xo_menu_answer(text, sizeof(text)), value = 0;
+    nas_start();
+    if (loop.remote_until) {                    /* The user's, from his pad: a press sent by the PC changes nothing. */
+        nas_wipe(text, sizeof(text));
+        xo_netlog_line("LECTEUR RESEAU : REFUSE (APPUI VENU DU PC)");
+        return;
+    }
+    u32 start = 0, end = 0;
+    while (text[start] == ' ') ++start;         /* Spaces around it left out. */
+    for (end = start; text[end]; ++end) {}
+    while (end > start && text[end - 1u] == ' ') --end;
+    text[end] = 0;
+    const char *typed = text + start;
+    for (u32 i = 0; i < XO_NAS_ADDRESS; ++i) address[i] = nas.address[i];
+    for (u32 i = 0; i < XO_NAS_TEXT; ++i) {
+        share[i] = nas.share[i];
+        user[i] = nas.user[i];
+    }
+    for (u32 i = 0; i < 16u; ++i) secret[i] = nas.secret[i];
+    if (what == XO_TEXT_NAS_ADDRESS) {
+        if (typed[0] && !nas_dotted(typed, &value)) {
+            nas_note("Adresse non valable : quatre nombres, comme 192.168.1.20");
+            nas_wipe(text, sizeof(text));
+            return;
+        }
+        for (u32 i = 0; i < XO_NAS_ADDRESS; ++i) address[i] = i < end - start ? typed[i] : 0;
+    } else if (what == XO_TEXT_NAS_SHARE) {
+        while (end > start && (text[end - 1u] == '\\' || text[end - 1u] == '/')) text[--end] = 0;
+        for (u32 i = start; i < end; ++i)       /* "\\nas\\Musique" or "Musique": its last name. */
+            if (text[i] == '\\' || text[i] == '/') typed = text + i + 1u;
+        u32 i = 0;
+        for (; typed[i] && i + 1u < XO_NAS_TEXT; ++i) share[i] = typed[i];
+        for (; i < XO_NAS_TEXT; ++i) share[i] = 0;
+    } else if (what == XO_TEXT_NAS_USER) {
+        u32 i = 0;
+        for (; typed[i] && i + 1u < XO_NAS_TEXT; ++i) user[i] = typed[i];
+        for (; i < XO_NAS_TEXT; ++i) user[i] = 0;
+        nas_wipe(secret, sizeof(secret));       /* NTOWFv2 holds the name: the password again. */
+        if (user[0] && xo_nas_secret_kept(&nas)) nas_note("Utilisateur chang\xe9 : retapez le mot de passe");
+    } else if (what == XO_TEXT_NAS_PASSWORD) {
+        if (text[0]) xo_smb_secret(text, user, nas.domain, secret);     /* The password as typed, spaces too. */
+        else nas_wipe(secret, sizeof(secret));
+    } else {
+        nas_wipe(text, sizeof(text));
+        return;
+    }
+    nas_wipe(text, sizeof(text));
+    xo_nas_set(&nas, address, share, user, nas.domain, secret);
+    nas_wipe(secret, sizeof(secret));
+    nas_told = 0xffffffffu;
+    xo_netlog_line(what == XO_TEXT_NAS_ADDRESS ? "LECTEUR RESEAU : ADRESSE CHANGEE"
+                   : what == XO_TEXT_NAS_SHARE ? "LECTEUR RESEAU : DOSSIER PARTAGE CHANGE"
+                   : what == XO_TEXT_NAS_USER ? "LECTEUR RESEAU : UTILISATEUR CHANGE"
+                                              : "LECTEUR RESEAU : MOT DE PASSE CHANGE");
+    nas_save();
+    nas_menu();
+}
+
+static void nas_forget(void) {
+    nas_start();
+    if (loop.remote_until) {
+        xo_netlog_line("LECTEUR RESEAU : REFUSE (APPUI VENU DU PC)");
+        return;
+    }
+    xo_nas_set(&nas, "", "", "", "", 0);
+    nas_told = 0xffffffffu;
+    xo_netlog_line("LECTEUR RESEAU : OUBLIE");
+    nas_save();
+    nas_menu();
+}
+
+static void nas_open(void) {
+    nas_start();
+#ifndef XO_CRASH_TEST
+    if (!nas.connected) {                       /* Seen before the wait. */
+        xo_shell_note("Connexion au lecteur r\xe9seau...", XO_ICON_NETWORK, loop.uptime_ms);
+        publish();
+    }
+#endif
+    xo_files_open_nas();
 }
 
 /* One turn of the kernel: clock, status row, USB, pad, menu, network. */
@@ -852,6 +1497,10 @@ static void step(void) {
         if (loop.usb_running) keyboard_keys();
         if (loop.remote_until && loop.uptime_ms >= loop.remote_until) {
             loop.remote_until = loop.remote_buttons = 0;    /* Remote press released. */
+            loop.remote_changed = 1;
+        }
+        if (loop.near_until && loop.uptime_ms >= loop.near_until) {
+            loop.near_until = loop.near_buttons = 0;        /* V1.23.6: the key is let go. */
             loop.remote_changed = 1;
         }
         if (loop.remote_changed) {
@@ -952,12 +1601,12 @@ static void step(void) {
 /* For the Wi-Fi handshake: clocks and counters that an outsider cannot
  * know to the tick, stirred with what earlier calls left. */
 void xo_wifi_entropy(u8 out[16]) {
-    static u32 stirred[4];
-    stirred[0] ^= timebase_low();
-    stirred[1] += loop.uptime_ms * 2654435761u + xenonos_mailbox.heartbeat;
-    stirred[2] ^= loop.last_pad ^ (loop.last_poll << 7);
-    stirred[3] = stirred[3] * 1664525u + 1013904223u + timebase_low();
-    for (u32 i = 0; i < 16u; ++i) out[i] = (u8)(stirred[i / 4u] >> (8u * (i % 4u)));
+    /* V1.23.4 (the review of 7 December 2026): through the one generator (entropy_take: a hash of the
+     * pool, never the pool). Until V1.23.3 this handed out its own words as they were, and the DNS
+     * question's number, the ports and the first TCP number of the fetch, and DHCP's number, which the
+     * home network sees, came straight from them. */
+    entropy_stir(loop.last_pad ^ (loop.last_poll << 7), xenonos_mailbox.heartbeat);
+    entropy_take(out, 16);
 }
 
 /* ---- Known Wi-Fi networks: the save file WIFI.SAV at the root of the key.
@@ -1035,6 +1684,7 @@ static u32 wifi_reconnect(void) {
     xo_console_color(XO_GREY);
     xo_console_puts("WIFI : RECHERCHE D'UN RESEAU RETENU...\n");
     publish();
+    boot_screen_say("CONNEXION AU WIFI");       /* V1.23.9: under the logo at power-on. */
     u32 result = xo_wifi_auto(wifi_store, length, &link);
     wifi_store_wipe();
     xo_console_color(result == 1u ? XO_GREEN : XO_AMBER);
@@ -1092,44 +1742,6 @@ static u32 show_temperatures(void) {
     return degrees[0];
 }
 
-/* How long twenty full images take, first by this thread alone, then
- * shared between the free threads: filling the hidden image, then copying
- * it to the screen. The copy shows nothing new: the hidden image is first
- * loaded with what the screen already shows. */
-static void drawing_line(const char *what, u32 fill) {
-    volatile u32 *back = (volatile u32 *)XO_BACK_BASE, *front = (volatile u32 *)video.base;
-    u32 words = video.bytes / 4u, ms[2], threads = 1;
-    for (u32 pass = 0; pass < 2u; ++pass) {
-        xo_spread_limit(pass ? 4u : 0u);
-        u32 start = timebase_low();
-        for (u32 i = 0; i < 20u; ++i) {
-            if (fill) xo_spread_fill(back, words, 0);
-            else xo_spread_copy(front, (const u32 *)back, words);
-        }
-        ms[pass] = (timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u);
-        if (pass) threads = xo_spread_last();
-    }
-    xo_console_puts(what);
-    xo_console_dec(ms[0]);
-    xo_console_puts(" MS, ");
-    xo_console_dec(threads);
-    xo_console_puts(" FILS ");
-    xo_console_dec(ms[1]);
-    xo_console_puts(!(xo_spread_wide_now() >> fill & 1u) ? " MS\n"
-                    : (xo_spread_vector_now() >> fill & 1u) ? " MS (VECTEURS)\n" : " MS (64 BITS)\n");
-}
-
-static void drawing_test(void) {
-    u32 words = video.bytes / 4u;
-    xo_console_puts("20 IMAGES ENTIERES :\n");
-    publish();
-    xo_spread_copy((volatile u32 *)XO_BACK_BASE, (const u32 *)video.base, words);
-    drawing_line("COPIER A L'ECRAN, 1 FIL ", 0);
-    drawing_line("REMPLIR, 1 FIL ", 1);
-    xo_spread_limit(4);
-    xo_flush_framebuffer(video.base, video.bytes);
-}
-
 /* The same calculation once on this thread alone, then, round after round,
  * once on every thread at the same time. If the threads really run side by
  * side, a round is close to the single calculation, not six times longer.
@@ -1138,86 +1750,6 @@ static void drawing_test(void) {
 #define CORES_TEST_LIMIT 300000u
 #define CORES_TEST_ROUNDS 6u
 #define CORES_TEST_TOO_HOT 85u
-static void cores_test(void) {
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("ESSAI DES COEURS\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("FILS ACTIFS : ");
-    xo_console_dec(threads_alive());
-    xo_console_puts(" SUR 6\n");
-    xo_console_puts("TEMPERATURES (C) : PROCESSEUR, PUCE GRAPHIQUE, MEMOIRE, CARTE\n");
-    xo_console_puts("AU REPOS :");
-    u32 hottest = show_temperatures(), readable = hottest != 0;
-    xo_console_putc('\n');
-    xo_console_clear_below();
-    publish();
-
-    u32 start = timebase_low();
-    u32 expected = xo_smp_work(CORES_TEST_LIMIT);
-    xo_console_puts("UN CALCUL SUR UN FIL : ");
-    xo_console_dec((timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u));
-    xo_console_puts(" MS\n");
-    xo_console_dec(threads_alive());
-    xo_console_puts(" CALCULS ENSEMBLE, SIX FOIS :\n");
-    publish();
-
-    u32 stopped = 0;
-    for (u32 round = 1; round <= CORES_TEST_ROUNDS && !stopped; ++round) {
-        u32 posted = 0, right = 0, turns = 0;
-        start = timebase_low();
-        for (u32 t = 1; t < XO_SMP_THREADS; ++t)
-            if (xo_smp_post(t, CORES_TEST_LIMIT)) posted |= 1u << t;
-        if (xo_smp_work(CORES_TEST_LIMIT) == expected) right++;
-        /* Bounded twice: ten seconds, and a turn count if the clock is stopped. */
-        u32 waiting = posted;
-        for (; waiting && turns < 200000000u; ++turns) {
-            for (u32 t = 1; t < XO_SMP_THREADS; ++t) {
-                u32 result = 0;
-                if ((waiting & (1u << t)) && xo_smp_done(t, &result)) {
-                    waiting &= ~(1u << t);
-                    if (result == expected) right++;
-                }
-            }
-            if (timebase_low() - start >= 10u * XO_TIMEBASE_HZ) break;
-        }
-        u32 together = (timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u);
-        xo_console_puts("TOUR ");
-        xo_console_dec(round);
-        xo_console_puts(" : ");
-        xo_console_dec(together);
-        xo_console_puts(" MS, ");
-        xo_console_dec(right);
-        xo_console_puts(" JUSTES");
-        u32 processor = show_temperatures();
-        xo_console_putc('\n');
-        if (processor > hottest) hottest = processor;
-        if (waiting) {
-            xo_console_color(XO_AMBER);
-            xo_console_puts("ARRET : UN FIL N'A PAS REPONDU EN DIX SECONDES\n");
-            stopped = 1;
-        } else if (processor >= CORES_TEST_TOO_HOT) {
-            xo_console_color(XO_AMBER);
-            xo_console_puts("ARRET : PROCESSEUR A 85 C OU PLUS\n");
-            stopped = 1;
-        } else if (!readable && round >= 3u) {
-            xo_console_color(XO_AMBER);
-            xo_console_puts("ARRET APRES TROIS TOURS : TEMPERATURES NON LUES\n");
-            stopped = 1;
-        }
-        publish();
-    }
-    xo_console_color(XO_WHITE);
-    if (!stopped && display && hidden_image()) {
-        drawing_test();
-        ui.face = 0;                            /* The image was used: the page is drawn again. */
-    }
-    if (!stopped) xo_console_puts("ESSAI TERMINE\n");
-    xo_console_color(XO_GREY);
-    xo_console_puts("\nB : RETOUR AU MENU\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-}
 
 /* What the hard disk answered, for the log: its model and size, never its
  * serial number, and no file name. */
@@ -1515,6 +2047,8 @@ static void api_gfx_start(u32 rgb) {
 
 static void api_gfx_end(void) {
     api_g3d_end();
+    film_let_go();                              /* V1.25.0. */
+    film.broken = 0;                            /* The next program, or the next image, may ask again. */
     if (ui.on) {
         if (!ui.app) return;
         ui.app = 0;
@@ -1547,6 +2081,7 @@ static void api_gfx_show(void) { if (may_draw() && !g3d.on) api_gfx_present(); }
  * program has asked for the image (ui.app), nothing is drawn here. */
 enum { FACE_NONE, FACE_LAUNCHER, FACE_PAGE };
 
+ONE_COPY
 static u32 put_in(char *out, u32 room, u32 n, const char *text) {
     if (n >= room) n = room - 1u;
     while (*text && n < room - 1u) out[n++] = *text++;
@@ -1554,6 +2089,7 @@ static u32 put_in(char *out, u32 room, u32 n, const char *text) {
     return n;
 }
 
+ONE_COPY
 static u32 put_dec_in(char *out, u32 room, u32 n, u32 value) {
     char digits[11];
     u32 at = 10;
@@ -1592,9 +2128,10 @@ static u32 put_dec_in(char *out, u32 room, u32 n, u32 value) {
 #define XO_PIXELS_BYTES 0x08000000u         /* The picture, four bytes a point: 128 MiB. */
 #ifndef XO_CRASH_TEST                           /* That build has no menu. */
 static struct xo_canvas ui_canvas;
-static struct xo_backdrop ui_backdrop;
 /* V1.10.0: the orders (64 KiB) borrowed from the distributor when the
- * interface starts, room made in the kernel's window for the 1080's trials. */
+ * interface starts, room made in the kernel's window for the 1080's trials.
+ * V1.28.0: the background's description too (23 KiB), for the reserve. */
+static struct xo_backdrop *ui_backdrop;
 static struct xo_paint_list *ui_list;
 static struct ui_band {
     struct xo_canvas canvas;                    /* The image, this band's rows only. */
@@ -1608,6 +2145,7 @@ static struct xo_video_config chip_back_config;
 #endif
 static struct {
     u32 pending, busy_until, frames, ticks, counted_since, helpers_off, helped;
+    u32 late, late_since;                       /* V1.23.7: the helpers that did not come back in time, and when. */
     u32 sum;                                    /* Section and choice last drawn. */
     u32 clock_known, clock_minutes, clock_at;   /* Local minutes of the day, at uptime clock_at. */
     char date[24];
@@ -1618,9 +2156,12 @@ static struct {
     u32 cause, causes[5];                       /* V1.5.3: why images are drawn (asked, changed, moving, ...). */
 } face = {.load = 0xffu};
 
+static u32 settings_read(void) { return face.settings_done; }
+
 /* V1.8.0: the interface drawn by the chip (chip_ui_boot, further down). */
 static struct {
     u32 wanted, on, tried, lost, shift, face_ready, failures, status_sum, mesh, target;
+    u32 checked;                                /* V1.25.0: its check passed at this power-on: `shift` is right. */
     u32 *layer, *back;                          /* The face (the image's size), the background (half). */
     u32 back_width, back_height, back_pitch, back_bytes;
 } chip_ui = {.wanted = 1};
@@ -1671,24 +2212,45 @@ static u32 bands_run(struct ui_band *set, u32 count) {
     ui_band_job(&set[0]);
     for (u32 k = 1; k < count; ++k) {
         u32 result = 0;
+#ifdef __powerpc__
+        /* V1.23.6 (the review of 7 December 2026): a band takes a millisecond or two: its end is watched
+         * for first, as kernel/spread.c does, without xo_smp_wait's steps of a millisecond (up to one lost
+         * for each image); the wait below stays for the band that does not come. */
+        for (u32 spins = 0; launched[k] && spins < 4000000u && !xo_smp_done(launched[k], &result); ++spins) {}
+#endif
         if (launched[k] && !xo_smp_wait(launched[k], &result, 200u)) {
             face.helpers_off = 1;
+            face.late |= 1u << launched[k];
+            face.late_since = loop.uptime_ms;
             ok = 0;
         }
     }
     return ok;
 }
 
+/* V1.23.7 (the review of 7 December 2026): a helper left alone after 200 ms may still be drawing its
+ * band: it reads the orders, the background and its band's place, which the next image would write
+ * again under it. 1 while one is still at work: nothing is drawn. After BANDS_LATE_MS it is taken for
+ * lost (a thread that stopped for good reads nothing any more) and the interface goes on alone. */
+#define BANDS_LATE_MS 5000u
+static u32 bands_late(void) {
+    u32 result = 0;
+    for (u32 thread = 1; thread < XO_SMP_THREADS; ++thread)
+        if (((face.late >> thread) & 1u) && xo_smp_done(thread, &result)) face.late &= ~(1u << thread);
+    if (face.late && loop.uptime_ms - face.late_since >= BANDS_LATE_MS) face.late = 0;
+    return face.late != 0;
+}
+
 /* The image in bands: its rows of the background, then the face's orders. */
 static u32 ui_bands_draw(void) {
-    return bands_run(ui_bands, bands_of(ui_bands, &ui_canvas, video.height, &ui_backdrop, ui_list, 0, 0));
+    return bands_run(ui_bands, bands_of(ui_bands, &ui_canvas, video.height, ui_backdrop, ui_list, 0, 0));
 }
 
 /* V1.8.0: the background at half size with its lights, and the face's
  * layer when it is due (emptied, then the orders), in bands; then out of
  * the processor's cache, for the chip to read. */
 static u32 chip_ui_bands(u32 layer_due) {
-    u32 count = bands_of(ui_bands, &chip_back_canvas, chip_ui.back_height, &ui_backdrop, 0, 0, 1);
+    u32 count = bands_of(ui_bands, &chip_back_canvas, chip_ui.back_height, ui_backdrop, 0, 0, 1);
     if (layer_due) count += bands_of(ui_bands + count, &chip_layer_canvas, video.height, 0, ui_list, 1, 0);
     u32 ok = bands_run(ui_bands, count);
     xo_flush_framebuffer((u32)chip_ui.back, chip_ui.back_bytes);
@@ -1697,12 +2259,34 @@ static u32 chip_ui_bands(u32 layer_due) {
 }
 
 /* The controller's clock (universal time) as Paris time: +1 h, +2 h from
- * the last Sunday of March to the last Sunday of October, 1 h UTC. */
+ * the last Sunday of March to the last Sunday of October, 1 h UTC.
+ * V1.30.0 (the user's "fuseau horaire"): in the zone of Réglages › Langue et région: its offset; Europe's summer
+ * as before (the same instant everywhere), America's from the second Sunday of March 2 h to the first Sunday of
+ * November 2 h, local time. */
+static u32 american_summer(u32 seconds, int minutes) {
+    struct xo_date d;
+    xo_date_from_seconds((u32)((int)seconds + minutes * 60), &d);       /* Standard time. */
+    if (d.month > 3u && d.month < 11u) return 1;
+    if (d.month != 3u && d.month != 11u) return 0;
+    u32 first_weekday = (d.weekday + 35u - (d.day - 1u) % 7u) % 7u;    /* The 1st of the month. */
+    u32 first_sunday = 1u + (7u - first_weekday) % 7u;
+    if (d.month == 3u) {
+        u32 second = first_sunday + 7u;
+        return d.day > second || (d.day == second && d.hour >= 2u);
+    }
+    return d.day < first_sunday || (d.day == first_sunday && d.hour < 1u);   /* 2 h summer time is 1 h standard. */
+}
+
 static u32 local_date(struct xo_date *local) {
     u32 seconds = 0, milliseconds = 0;
     struct xo_date date;
-    if (xo_smc_clock(&seconds, &milliseconds)) return 1;
+    if (net_time.known) {                       /* V1.29.0: the Internet's time, in memory. */
+        seconds = net_time.at_zero + loop.uptime_ms / 1000u - XO_SMC_CLOCK_BASE;
+    } else if (xo_smc_clock(&seconds, &milliseconds)) {
+        return 1;
+    }
     xo_date_from_seconds(seconds + XO_SMC_CLOCK_BASE, &date);
+    const struct xo_timezone *zone = xo_menu_timezone_info(xo_menu_timezone());
     u32 summer = 0;
     if (date.month > 3u && date.month < 10u) summer = 1;
     if (date.month == 3u || date.month == 10u) {
@@ -1713,7 +2297,9 @@ static u32 local_date(struct xo_date *local) {
         u32 after = date.day > last_sunday || (date.day == last_sunday && date.hour >= 1u);
         summer = date.month == 3u ? after : !after;
     }
-    xo_date_from_seconds(seconds + XO_SMC_CLOCK_BASE + (summer ? 7200u : 3600u), local);
+    if (zone->summer == XO_SUMMER_NONE) summer = 0;
+    if (zone->summer == XO_SUMMER_AMERICA) summer = american_summer(seconds + XO_SMC_CLOCK_BASE, zone->minutes);
+    xo_date_from_seconds((u32)((int)(seconds + XO_SMC_CLOCK_BASE) + zone->minutes * 60 + (summer ? 3600 : 0)), local);
     return 0;
 }
 
@@ -1806,6 +2392,9 @@ static void ui_status(struct xo_shell_status *s, u32 page) {
     s->pointer = pointer.on && !loop.app_running;      /* V1.14.0. */
     s->pointer_x = pointer.x;
     s->pointer_y = pointer.y;
+    s->keyboard = xo_usb_keyboard();                   /* V1.34.0: what is plugged in, for the top bar. */
+    s->mouse = xo_usb_mouse_there();
+    s->pads = xo_usb_pads();
     s->rest = 0;
     if (ui.resting) {
         u32 since = loop.uptime_ms - ui.rest_since;
@@ -1857,9 +2446,11 @@ static void ui_draw(u32 now) {
     (void)now;                                  /* That build has no menu: its text stays. */
 #else
     if (!display || !hidden_image()) return;
+    if (boot_screen_on) return;                 /* V1.23.9: the logo has the screen until the start-up is over. */
     if (!ui.on) {
         if (!ui_list) ui_list = (struct xo_paint_list *)xo_heap_take(sizeof(struct xo_paint_list), XO_OWNER_KERNEL);
-        if (!ui_list) return;                   /* No distributor: the text stays, as before the interface. */
+        if (!ui_backdrop) ui_backdrop = (struct xo_backdrop *)xo_heap_take(sizeof(struct xo_backdrop), XO_OWNER_KERNEL);
+        if (!ui_list || !ui_backdrop) return;   /* No distributor: the text stays, as before the interface. */
         if (xo_gfx_begin(&video, drawing_target(), video.bytes)) return;
         if (xo_canvas_begin(&ui_canvas, &video, drawing_target())) {
             xo_gfx_stop();
@@ -1906,6 +2497,7 @@ static void ui_draw(u32 now) {
     u32 lead = face.draw_est + face.draw_est / 4u + XO_TIMEBASE_HZ / 1000u;
     u32 since = timebase_low() - face.shown_tb;
     if (since + lead < wanted) return;                      /* Not yet: thread 0 goes on with its turn. */
+    if (bands_late()) return;                               /* V1.23.7: a late helper still reads what this would write. */
     u32 why = face.pending ? face.cause : moving ? 2u : animated ? 3u : 4u;
     face.causes[why]++;
     face.pending = 0;
@@ -1926,7 +2518,7 @@ static void ui_draw(u32 now) {
         for (u32 i = 0; i < sizeof(status); ++i) said = (said ^ ((const u8 *)&status)[i]) * 0x01000193u;
         u32 layer_due = !chip_ui.face_ready || why != 3u || said != chip_ui.status_sum;
         chip_ui.status_sum = said;
-        xo_backdrop_prepare(&ui_backdrop, chip_ui.back_width, chip_ui.back_height, when, xo_menu_backdrop());
+        xo_backdrop_prepare(ui_backdrop, chip_ui.back_width, chip_ui.back_height, when, xo_menu_backdrop());
         if (layer_due) {
             xo_paint_list_start(&chip_layer_canvas, ui_list);
             xo_shell_face(&chip_layer_canvas, drawn_for, page ? XO_SHELL_PAGE : XO_SHELL_SECTIONS, &status, motion);
@@ -1937,9 +2529,9 @@ static void ui_draw(u32 now) {
         if (layer_due && xo_menu_private()) xo_paint_list_wipe(ui_list);
         chip_ui.face_ready = ok && (layer_due || chip_ui.face_ready);
     } else {
-        xo_backdrop_prepare(&ui_backdrop, video.width, video.height, when, xo_menu_backdrop());
+        xo_backdrop_prepare(ui_backdrop, video.width, video.height, when, xo_menu_backdrop());
         xo_paint_list_start(&ui_canvas, ui_list);
-        xo_backdrop_lights(&ui_canvas, &ui_backdrop);
+        xo_backdrop_lights(&ui_canvas, ui_backdrop);
         xo_shell_face(&ui_canvas, drawn_for, page ? XO_SHELL_PAGE : XO_SHELL_SECTIONS, &status, motion);
         xo_paint_list_stop(&ui_canvas);
         face.lost += ui_list->lost;
@@ -2084,45 +2676,1119 @@ static void system_page(void) {
 #endif
 }
 
-/* M124: the programs at the key's root, for the section Programmes. */
+/* V1.22.0 (the user's "si possible un picto des programmes"): each
+ * program's pictogram and the name it gives itself (kernel/app.c,
+ * xo_app_icon), kept here for the cards. */
+#define ICON_BYTES XO_APP_ICON_BYTES
+_Static_assert(XO_APP_ICON_LABEL == XO_MENU_PROGRAM_LABEL, "a program's name as the menu keeps it");
+static u8 *program_icons;                       /* XO_MENU_PROGRAMS_MOST of them, borrowed once. */
+
+/* M124: the programs at the key's root, for the section Programmes.
+ * V1.22.0: those of the folder APP first, then the root's (one of the same
+ * name only once), each with its pictogram and its name when it has them. */
 static void programs_scan(void) {
     static char names[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_NAME];
+    static char labels[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_LABEL];
+    static const u8 *pictures[XO_MENU_PROGRAMS_MOST];
     struct xo_fat_entry list[16];
-    u32 problem = 0, count = 0;
+    u32 problem = 0, count = 0, folders[2] = {0, 0}, folder_count = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
-    for (u32 skip = 0, more = 1; fs && more && count < XO_MENU_PROGRAMS_MOST && skip < 1024u; skip += 16u) {
-        u32 listed = 0;
-        if (xo_fat_list(fs, 0, skip, list, 16u, &listed, &more)) break;
-        for (u32 i = 0; i < listed && count < XO_MENU_PROGRAMS_MOST; ++i) {
-            if (list[i].directory || !xo_app_is_program(list[i].name)) continue;
-            u32 k = 0;
-            for (; k + 1u < XO_MENU_PROGRAM_NAME && list[i].name[k]; ++k) names[count][k] = list[i].name[k];
-            names[count][k] = 0;
-            count++;
+    if (fs && xo_app_folder(fs, &folders[0])) folder_count = 1;
+    folders[folder_count++] = 0;
+    if (fs && !program_icons) program_icons = (u8 *)xo_heap_take(XO_MENU_PROGRAMS_MOST * ICON_BYTES, XO_OWNER_KERNEL);
+    for (u32 f = 0; fs && f < folder_count; ++f) {
+        for (u32 skip = 0, more = 1; more && count < XO_MENU_PROGRAMS_MOST && skip < 1024u; skip += 16u) {
+            u32 listed = 0;
+            if (xo_fat_list(fs, folders[f], skip, list, 16u, &listed, &more)) break;
+            for (u32 i = 0; i < listed && count < XO_MENU_PROGRAMS_MOST; ++i) {
+                if (list[i].directory || !xo_app_is_program(list[i].name)) continue;
+                u32 known = 0;
+                for (u32 n = 0; n < count && !known; ++n) {
+                    u32 k = 0;
+                    while (k + 1u < XO_MENU_PROGRAM_NAME && names[n][k] && names[n][k] == list[i].name[k]) ++k;
+                    known = names[n][k] == list[i].name[k];
+                }
+                if (known) continue;
+                u32 k = 0;
+                for (; k + 1u < XO_MENU_PROGRAM_NAME && list[i].name[k]; ++k) names[count][k] = list[i].name[k];
+                names[count][k] = 0;
+                labels[count][0] = 0;
+                pictures[count] = 0;
+                u8 *icon = program_icons ? program_icons + count * ICON_BYTES : 0;
+                if (icon && xo_app_icon(fs, &list[i], icon)) {
+                    for (k = 0; k + 1u < XO_MENU_PROGRAM_LABEL; ++k) labels[count][k] = (char)icon[8u + k];
+                    labels[count][k] = 0;
+                    pictures[count] = icon + 8u + XO_MENU_PROGRAM_LABEL;
+                }
+                count++;
+            }
         }
     }
-    xo_menu_set_programs(&names[0][0], count);
+    xo_menu_set_programs(&names[0][0], &labels[0][0], pictures, count);
+}
+
+/* V1.26.0 (the user's "pour le dossier Games il faudra un nouvel onglet Jeux", 8 December 2026): the games
+ * of the key. Each folder directly inside the key's folder Games that holds a program is a game: its
+ * first program, the folder's name, and the pictogram and the name the program carries. Folders without
+ * a program directly inside (Emulator, HomeBrew: what they hold lies deeper) are not games. Ten at most,
+ * names longer than the menu keeps are left out; everything comes from the key and is taken as such. */
+static u8 *game_icons;                          /* XO_MENU_PROGRAMS_MOST of them, borrowed once. */
+
+/* ---- V1.26.0 (the user's decision of 8 December 2026: "si dans un dossier Games\Emulator il y a des ROM,
+ * elles s'affichent dans le nouvel onglet Jeux") ----
+ * The consoles of Games\Emulator\<maker>\<console> that hold games, first in the section Jeux; a console's
+ * games, named by the cards beside them (gamelist.xml) or by their files; a game's card; a game given to its
+ * console's emulator as its document, taken out of its .zip first. kernel/games.c reads; here only memory,
+ * the menu and the program. Everything comes from the key and is taken as such; the journal never names a
+ * game. */
+#define GAMES_XML_MOST (4u << 20)
+#define GAMES_ZIP_MOST (8u << 20)
+#define GAMES_ROM_MOST (4u << 20)
+static struct {
+    struct xo_console console[XO_MENU_CONSOLES_MOST];
+    u32 consoles, open;                         /* Found; the one listed + 1 (0: none). */
+    struct xo_game *games;                      /* XO_GAMES_MOST, borrowed once. */
+    u32 *found;                                 /* V1.34.0: the search's rows (XO_GAMES_MOST), borrowed once. */
+    struct xo_card *cards;
+    u32 count, cards_count, xml_bytes;
+    u8 *xml;                                    /* The listed console's gamelist.xml, while it is listed. */
+    char heading[XO_MENU_CONSOLE_LABEL], title[XO_GAMES_LABEL], place[XO_MENU_CONSOLE_LABEL];
+    char lines[XO_MENU_CARD_LINES][XO_MENU_CARD_WIDTH], note[XO_MENU_CARD_WIDTH];
+    char text[2048];
+    /* V1.32.0: each console's side (HomeBrew's: 1); the favourites' list shown (each row's console). */
+    u8 homebrew[XO_MENU_CONSOLES_MOST];
+    u32 favorites;
+    u8 row_console[XO_FAVORITES_MOST];
+    u32 xml_console;                            /* V1.33.0: the console whose cards are read (+ 1; 0 none). */
+} shelf;
+
+/* V1.32.0 (the user's "mettre des jeux en favoris"): the favourites, Games\FAVORIS.TXT (kernel/games.c reads and
+ * writes its text; kernel/disk.c, xo_disk_key_replace, writes it whole). */
+#define FAVORITES_FILE "FAVORIS.TXT"
+#define FAVORITES_BYTES (XO_FAVORITES_MOST * (XO_FAVORITE_PLACE + XO_FAT_NAME_BYTES + XO_GAMES_LABEL + 4u))
+static struct {
+    u32 count;
+    struct xo_favorite *list;                   /* XO_FAVORITES_MOST, borrowed once (the kernel's window is full). */
+} fav;
+static u8 fav_marks[XO_GAMES_MOST];             /* The list shown: 1 for a favourite. */
+static void favorites_load(void);
+/* V1.34.0: the room of the search in a list (X), borrowed once with the list's, given to the menu. */
+static void search_room(void) {
+    if (shelf.found) return;
+    shelf.found = xo_heap_take(XO_GAMES_MOST * sizeof(u32), XO_OWNER_KERNEL);
+    xo_menu_set_search_room(shelf.found, shelf.found ? XO_GAMES_MOST : 0u);
+}
+/* V1.33.0 (the user's "logo.png doit s'afficher sur la tuile"): the logo.png of a platform's folder, of a
+ * console's, of HomeBrew's: decoded once a key (their transparency kept, xo_png_transparency), made the cards'
+ * size (xo_games_scale_clear) and kept, each in a piece of its own; only read, never written. A file over 1 MiB
+ * or 1 024 x 1 024 points, or that is not a picture, is left out. */
+#define LOGO_FILE_MOST (1u << 20)
+#define LOGO_POINTS (1024u * 1024u)
+#define LOGO_SLOTS (2u * XO_MENU_CONSOLES_MOST + 1u)
+static struct {
+    u32 generation, cluster[LOGO_SLOTS], size[LOGO_SLOTS], tried[LOGO_SLOTS];
+    u32 *points[LOGO_SLOTS];
+} logos;
+static const u32 *logo_for(struct xo_fat *fs, u32 folder, u32 *size);
+
+static const char *console_name(const struct xo_console *c) { return c->kind ? c->kind->label : c->folder; }
+
+static void consoles_scan(void) {
+    static char labels[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL], texts[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL];
+    static char makers[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL];
+    u32 problem = 0, games = 0, emulator = 0, brew = 0, own = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    shelf.consoles = 0;
+    if (fs && xo_app_folder_in(fs, 0, XO_GAMES_FOLDER, &games)) {
+        if (xo_app_folder_in(fs, games, "EMULATOR", &emulator))
+            shelf.consoles = xo_games_consoles(fs, emulator, shelf.console, XO_MENU_CONSOLES_MOST);
+        own = shelf.consoles;                   /* V1.32.0: then HomeBrew's, the same way. */
+        if (xo_app_folder_in(fs, games, "HOMEBREW", &brew))
+            shelf.consoles += xo_games_consoles(fs, brew, shelf.console + own, XO_MENU_CONSOLES_MOST - own);
+    }
+    for (u32 c = 0; c < shelf.consoles; ++c) {
+        shelf.homebrew[c] = c >= own;
+        u32 k = 0;
+        for (; k + 1u < XO_MENU_CONSOLE_LABEL && shelf.console[c].maker[k]; ++k) makers[c][k] = shelf.console[c].maker[k];
+        makers[c][k] = 0;
+    }
+    for (u32 c = 0; c < shelf.consoles; ++c) {
+        const struct xo_console *k = &shelf.console[c];
+        char plain[XO_MENU_CONSOLE_LABEL];
+        u32 n = put(labels[c], 0, console_name(k));
+        n = put(labels[c], n, " \xb7 ");
+        n = put_dec(labels[c], n, k->games);
+        put(labels[c], n, k->games == 1u ? " jeu" : " jeux");
+        xo_games_plain(console_name(k), plain, sizeof(plain));
+        n = put(texts[c], 0, plain);
+        n = put(texts[c], n, " : ");
+        n = put_dec(texts[c], n, k->games);
+        put(texts[c], n, k->games == 1u ? " JEU" : " JEUX");
+    }
+    if (shelf.open > shelf.consoles) shelf.open = 0;
+    xo_menu_set_consoles(&labels[0][0], &texts[0][0], shelf.consoles);
+    xo_menu_set_console_places(&makers[0][0], shelf.homebrew, shelf.consoles);
+    /* V1.33.0: the logos, each console's and its platform's. */
+    static const u32 *console_logo[XO_MENU_CONSOLES_MOST], *maker_logo[XO_MENU_CONSOLES_MOST];
+    static u32 console_size[XO_MENU_CONSOLES_MOST], maker_size[XO_MENU_CONSOLES_MOST];
+    u32 brew_size = 0;
+    for (u32 c = 0; c < shelf.consoles; ++c) {
+        u32 maker = 0, side = shelf.homebrew[c] ? brew : emulator;
+        console_logo[c] = logo_for(fs, shelf.console[c].cluster, &console_size[c]);
+        maker_logo[c] = shelf.console[c].maker[0] && xo_app_folder_in(fs, side, shelf.console[c].maker, &maker)
+                        ? logo_for(fs, maker, &maker_size[c]) : 0;
+        if (!maker_logo[c]) maker_size[c] = 0;
+    }
+    xo_menu_set_logos(console_logo, console_size, maker_logo, maker_size, shelf.consoles);
+    const u32 *brew_logo = brew ? logo_for(fs, brew, &brew_size) : 0;
+    xo_menu_set_homebrew_logo(brew_logo, brew_size);
+    favorites_load();
+    xo_menu_set_favorites(fav.count);
+}
+
+static void games_scan(void) {
+    static char names[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_NAME];
+    static char folders[XO_MENU_PROGRAMS_MOST][XO_MENU_GAME_FOLDER];
+    static char labels[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_LABEL];
+    static const u8 *pictures[XO_MENU_PROGRAMS_MOST];
+    struct xo_fat_entry list[16], inside[16];
+    u32 problem = 0, count = 0, games = 0, brew = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    if (!fs || !xo_app_folder_in(fs, 0, XO_GAMES_FOLDER, &games)) fs = 0;
+    if (fs && !game_icons) game_icons = (u8 *)xo_heap_take(XO_MENU_PROGRAMS_MOST * ICON_BYTES, XO_OWNER_KERNEL);
+    /* V1.33.0 (the user's "[son jeu] doit se trouver dedans"): those of Games\HomeBrew too, all in HomeBrew's card. */
+    u32 brew_there = fs && xo_app_folder_in(fs, games, "HOMEBREW", &brew);
+    for (u32 side = 0; side < 2u; ++side)
+    for (u32 skip = 0, more = 1; fs && (!side || brew_there) && more && count < XO_MENU_PROGRAMS_MOST && skip < 256u;
+         skip += 16u) {
+        u32 listed = 0;
+        const char *before = side ? "HomeBrew/" : "";
+        u32 shift = side ? 9u : 0u;
+        if (xo_fat_list(fs, side ? brew : games, skip, list, 16u, &listed, &more)) break;
+        for (u32 i = 0; i < listed && count < XO_MENU_PROGRAMS_MOST; ++i) {
+            u32 length = 0, found = 0, more_inside = 1;
+            if (!list[i].directory || list[i].name[0] == '.') continue;
+            while (length < XO_FAT_NAME_BYTES && list[i].name[length]) ++length;
+            if (!length || shift + length + 1u > XO_MENU_GAME_FOLDER) continue;
+            for (u32 at = 0; !found && more_inside && at < 64u; at += 16u) {
+                u32 held = 0;
+                if (xo_fat_list(fs, list[i].cluster, at, inside, 16u, &held, &more_inside)) break;
+                for (u32 k = 0; k < held && !found; ++k) {
+                    u32 n = 0;
+                    if (inside[k].directory || !xo_app_is_program(inside[k].name)) continue;
+                    while (n < XO_FAT_NAME_BYTES && inside[k].name[n]) ++n;
+                    if (!n || n + 1u > XO_MENU_PROGRAM_NAME) continue;
+                    for (u32 c = 0; c <= n; ++c) names[count][c] = c < n ? inside[k].name[c] : 0;
+                    for (u32 c = 0; c < shift; ++c) folders[count][c] = before[c];
+                    for (u32 c = 0; c <= length; ++c) folders[count][shift + c] = c < length ? list[i].name[c] : 0;
+                    labels[count][0] = 0;
+                    pictures[count] = 0;
+                    u8 *icon = game_icons ? game_icons + count * ICON_BYTES : 0;
+                    if (icon && xo_app_icon(fs, &inside[k], icon)) {
+                        u32 c = 0;
+                        for (; c + 1u < XO_MENU_PROGRAM_LABEL; ++c) labels[count][c] = (char)icon[8u + c];
+                        labels[count][c] = 0;
+                        pictures[count] = icon + 8u + XO_MENU_PROGRAM_LABEL;
+                    }
+                    found = 1;
+                }
+                if (!held) break;
+            }
+            count += found;
+        }
+        if (!listed) break;
+    }
+    xo_menu_set_games(&names[0][0], &folders[0][0], &labels[0][0], pictures, count);
+    consoles_scan();                            /* V1.26.0. */
+}
+
+static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 source, u32 directory, u32 media);
+static u32 waiting_program(void);
+static void game_picture_new_list(void);
+static void game_picture_settle(void);
+static void game_picture_let_go(void);
+
+/* ---- V1.26.0: a console's games, a game's card, a game played (see consoles_scan) ---- */
+static u32 name_is(const char *a, const char *b) {
+    u32 k = 0;
+    for (; a[k] && b[k]; ++k) {
+        u32 x = (u8)a[k], y = (u8)b[k];
+        if ((x >= 'a' && x <= 'z' ? x - 32u : x) != (y >= 'a' && y <= 'z' ? y - 32u : y)) return 0;
+    }
+    return !a[k] && !b[k];
+}
+
+/* The file `name` (any case) of the folder `folder`; its place and size. */
+static u32 file_in(struct xo_fat *fs, u32 folder, const char *name, u32 *cluster, u32 *size) {
+    struct xo_fat_entry page[16];
+    for (u32 skip = 0, more = 1; more && skip < 8192u;) {
+        u32 got = 0;
+        if (xo_fat_list(fs, folder, skip, page, 16u, &got, &more) || !got) break;
+        for (u32 i = 0; i < got; ++i)
+            if (!page[i].directory && name_is(page[i].name, name)) {
+                *cluster = page[i].cluster;
+                *size = page[i].size;
+                return 1;
+            }
+        skip += got;
+    }
+    return 0;
+}
+
+/* ---- V1.32.0: a console's place, the favourites, a game's saved state ---- */
+static u32 text_in(char *out, u32 n, u32 room, const char *text) {
+    for (u32 i = 0; text && text[i]; ++i) {
+        if (n + 1u >= room) return room;
+        out[n++] = text[i];
+    }
+    out[n] = 0;
+    return n;
+}
+
+/* "Emulator/Nintendo/Nes" (from the folder Games); 0 when it does not fit. */
+static u32 console_place(u32 c, char *out, u32 room) {
+    if (c >= shelf.consoles) return 0;
+    const struct xo_console *k = &shelf.console[c];
+    u32 n = text_in(out, 0, room, shelf.homebrew[c] ? "HomeBrew" : "Emulator");
+    if (k->maker[0]) {
+        n = text_in(out, n, room, "/");
+        n = text_in(out, n, room, k->maker);
+    }
+    n = text_in(out, n, room, "/");
+    n = text_in(out, n, room, k->folder);
+    return n < room ? n : 0u;
+}
+
+/* The console of a row of the list shown: its own, or (the favourites) each row's. */
+static u32 shelf_console(u32 row) {
+    if (shelf.favorites) return row < XO_FAVORITES_MOST ? shelf.row_console[row] : XO_MENU_CONSOLES_MOST;
+    return shelf.open ? shelf.open - 1u : XO_MENU_CONSOLES_MOST;
+}
+
+static u32 shelf_shown(void) { return shelf.open || shelf.favorites; }
+
+static u32 favorite_at(const char *place, const char *file) {
+    for (u32 k = 0; k < fav.count; ++k)
+        if (name_is(fav.list[k].place, place) && name_is(fav.list[k].file, file)) return k + 1u;
+    return 0;
+}
+
+static void favorites_load(void) {
+    u32 problem = 0, games = 0, cluster = 0, size = 0, done = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    fav.count = 0;
+    if (!fav.list) fav.list = xo_heap_take(XO_FAVORITES_MOST * sizeof(struct xo_favorite), XO_OWNER_KERNEL);
+    if (!fav.list || !fs || !xo_app_folder_in(fs, 0, XO_GAMES_FOLDER, &games)) return;
+    if (!file_in(fs, games, FAVORITES_FILE, &cluster, &size) && !file_in(fs, games, FAVORITES_FILE ".new", &cluster, &size))
+        return;
+    if (!size || size > FAVORITES_BYTES) return;
+    u8 *text = xo_heap_take(size, XO_OWNER_KERNEL);
+    if (!text) return;
+    if (!xo_fat_read(fs, cluster, size, 0, text, size, &done) && done == size)
+        fav.count = xo_favorites_read(text, size, fav.list, XO_FAVORITES_MOST);
+    xo_heap_give(text);
+}
+
+static void game_picture_settle(void);
+
+/* The logo of the folder `folder` (its logo.png), decoded once a key; its size, width | height << 16. */
+static const u32 *logo_for(struct xo_fat *fs, u32 folder, u32 *size) {
+    u32 generation = xo_usb_storage_generation(), cluster = 0, bytes = 0, done = 0, slot = LOGO_SLOTS;
+    *size = 0;
+    if (!fs || !folder) return 0;
+    if (logos.generation != generation) {               /* Another key: the logos go. */
+        for (u32 i = 0; i < LOGO_SLOTS; ++i) {
+            if (logos.points[i]) xo_heap_give(logos.points[i]);
+            logos.points[i] = 0;
+            logos.cluster[i] = logos.size[i] = logos.tried[i] = 0;
+        }
+        logos.generation = generation;
+    }
+    for (u32 i = 0; i < LOGO_SLOTS && slot == LOGO_SLOTS; ++i)
+        if (logos.tried[i] && logos.cluster[i] == folder) slot = i;
+    if (slot < LOGO_SLOTS) {
+        *size = logos.size[slot];
+        return logos.points[slot];
+    }
+    for (u32 i = 0; i < LOGO_SLOTS && slot == LOGO_SLOTS; ++i)
+        if (!logos.tried[i]) slot = i;
+    if (slot == LOGO_SLOTS) return 0;
+    logos.tried[slot] = 1;
+    logos.cluster[slot] = folder;
+    if (!file_in(fs, folder, "logo.png", &cluster, &bytes) || !bytes || bytes > LOGO_FILE_MOST) return 0;
+    /* The decoders keep their tables in static memory: the game pictures' helper is waited for first. */
+    game_picture_settle();
+    u32 work_bytes = LOGO_FILE_MOST + 5u * LOGO_POINTS;
+    u8 *area = xo_heap_take(LOGO_FILE_MOST + work_bytes + 4u * LOGO_POINTS, XO_OWNER_KERNEL);
+    if (!area) return 0;
+    u8 *file = area, *work = area + LOGO_FILE_MOST;
+    u32 *points = (u32 *)(area + LOGO_FILE_MOST + work_bytes), w = 0, h = 0;
+    u32 ok = !xo_fat_read(fs, cluster, bytes, 0, file, bytes, &done) && done == bytes;
+    xo_png_transparency = 1;
+    ok = ok && !xo_png_decode(file, bytes, points, LOGO_POINTS, work, work_bytes, &w, &h);
+    xo_png_transparency = 0;
+    if (ok) {
+        /* Inside the smallest tile (kernel/shell.c: 120 points of 720, 180 of 1 080), its words under it. */
+        u32 box_w = video.height >= 1000u ? 180u : 120u, box_h = video.height >= 1000u ? 110u : 74u, ow = 0, oh = 0;
+        xo_games_fit(w, h, box_w, box_h, &ow, &oh);
+        if (ow > box_w || oh > box_h || !ow || !oh) ok = 0;
+        u32 *kept = ok ? xo_heap_take(ow * oh * 4u, XO_OWNER_KERNEL) : 0;
+        if (kept && xo_games_scale_clear(points, w, h, kept, ow, oh)) {
+            logos.points[slot] = kept;
+            logos.size[slot] = ow | oh << 16;
+        } else if (kept) {
+            xo_heap_give(kept);
+        }
+    }
+    xo_heap_give(area);
+    *size = logos.size[slot];
+    return logos.points[slot];
+}
+
+static u32 fatx_stamp(void);
+
+static u32 favorites_save(void) {
+    char line[XO_NETLOG_WIDTH];
+    u32 written = 0, code = 0xffu;
+    u8 *text = xo_heap_take(FAVORITES_BYTES, XO_OWNER_KERNEL);
+    u32 bytes = text ? xo_favorites_write(fav.list, fav.count, text, FAVORITES_BYTES) : 0u;
+    if (text && (bytes || !fav.count)) code = xo_disk_key_replace("Games", FAVORITES_FILE, text, bytes, fatx_stamp(), &written);
+    if (text) xo_heap_give(text);
+    u32 n = put(line, 0, code ? "JEUX : FAVORIS NON ECRITS, CODE " : "JEUX : FAVORIS ECRITS, ");
+    n = put_dec(line, n, code ? code : fav.count);
+    put(line, n, code ? "" : " JEUX");
+    xo_netlog_line(line);
+    return code;
+}
+
+/* A game's file in its console's folder Saves (or its ".new"): its place and size. */
+static u32 game_kept(struct xo_fat *fs, u32 console_folder, const char *file, u32 kind, u32 *cluster, u32 *size) {
+    char name[XO_FAT_NAME_BYTES], fresh[XO_FAT_NAME_BYTES + 8u];
+    u32 saves = 0;
+    xo_games_save_name(file, kind == XO_GAME_STATE ? ".sta" : ".srm", name, sizeof(name));
+    u32 n = text_in(fresh, 0, sizeof(fresh), name);
+    text_in(fresh, n, sizeof(fresh), ".new");
+    return fs && xo_app_folder_in(fs, console_folder, "SAVES", &saves)
+           && (file_in(fs, saves, name, cluster, size) || file_in(fs, saves, fresh, cluster, size));
+}
+
+static void games_open(u32 index) {
+    char line[XO_NETLOG_WIDTH];
+    u32 problem = 0, cluster = 0, size = 0, matched = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    game_picture_new_list();                    /* V1.27.0: its pictures go too. */
+    if (shelf.xml) xo_heap_give(shelf.xml);     /* The console listed before: its cards go. */
+    shelf.xml = 0;
+    shelf.xml_bytes = shelf.cards_count = shelf.count = shelf.open = shelf.favorites = shelf.xml_console = 0;
+    if (!fs || index >= shelf.consoles) return;
+    if (!shelf.games) shelf.games = xo_heap_take(XO_GAMES_MOST * sizeof(struct xo_game), XO_OWNER_KERNEL);
+    search_room();
+    if (!shelf.cards) shelf.cards = xo_heap_take(XO_GAMES_MOST * sizeof(struct xo_card), XO_OWNER_KERNEL);
+    if (!shelf.games || !shelf.cards) {
+        xo_netlog_line("JEUX : PAS DE MEMOIRE POUR LA LISTE");
+        return;
+    }
+    const struct xo_console *c = &shelf.console[index];
+    loop.working++;                             /* The pad's buttons wait. */
+    shelf.count = xo_games_list(fs, c->cluster, c->kind, shelf.games, XO_GAMES_MOST);
+    if (file_in(fs, c->cluster, "gamelist.xml", &cluster, &size) && size && size <= GAMES_XML_MOST) {
+        u32 done = 0;
+        shelf.xml = xo_heap_take(size, XO_OWNER_KERNEL);
+        if (shelf.xml && !xo_fat_read(fs, cluster, size, 0, shelf.xml, size, &done) && done == size) {
+            shelf.xml_bytes = size;
+            shelf.cards_count = xo_cards_index(shelf.xml, size, shelf.cards, XO_GAMES_MOST);
+            matched = xo_cards_match(shelf.xml, size, shelf.cards, shelf.cards_count, shelf.games, shelf.count);
+        } else if (shelf.xml) {
+            xo_heap_give(shelf.xml);
+            shelf.xml = 0;
+        }
+    }
+    xo_games_sort(shelf.games, shelf.count);
+    loop.working--;
+    shelf.open = index + 1u;
+    put(shelf.heading, 0, console_name(c));
+    u32 n = put(line, 0, "JEUX : ");
+    n = put_dec(line, n, shelf.count);
+    n = put(line, n, " JEUX, ");
+    n = put_dec(line, n, matched);
+    n = put(line, n, " AVEC UNE FICHE SUR ");
+    put_dec(line, n, shelf.cards_count);
+    xo_netlog_line(line);
+    char place[XO_FAVORITE_PLACE];               /* V1.32.0: its favourites marked. */
+    u32 known = console_place(index, place, sizeof(place));
+    for (u32 i = 0; i < shelf.count; ++i) fav_marks[i] = known && favorite_at(place, shelf.games[i].file);
+    xo_menu_game_list_marked(shelf.heading, shelf.games->label, sizeof(struct xo_game), shelf.count, 0, fav_marks);
+}
+
+/* V1.32.0: the favourites, of every console, as a list; those no longer on the key are left out. */
+/* V1.33.0 (the user's "dans favoris pas d'image ni de description"): the cards of the console of a favourites'
+ * row, read when that row is chosen: its gamelist.xml (as games_open reads it), matched to its rows only (they
+ * follow each other: the list is in the consoles' order); the other rows get no card meanwhile. */
+static void game_picture_new_list(void);
+static void favorite_cards(u32 row) {
+    u32 problem = 0, cluster = 0, size = 0, done = 0;
+    if (!shelf.favorites || row >= shelf.count) return;
+    u32 c = shelf.row_console[row];
+    if (c >= shelf.consoles || shelf.xml_console == c + 1u) return;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    game_picture_new_list();                    /* Pictures of another console's folder: none kept. */
+    if (shelf.xml) xo_heap_give(shelf.xml);
+    shelf.xml = 0;
+    shelf.xml_bytes = shelf.cards_count = 0;
+    shelf.xml_console = c + 1u;
+    for (u32 i = 0; i < shelf.count; ++i) shelf.games[i].card = 0;
+    if (!fs || !shelf.cards) return;
+    if (!file_in(fs, shelf.console[c].cluster, "gamelist.xml", &cluster, &size) || !size || size > GAMES_XML_MOST) return;
+    shelf.xml = xo_heap_take(size, XO_OWNER_KERNEL);
+    if (!shelf.xml || xo_fat_read(fs, cluster, size, 0, shelf.xml, size, &done) || done != size) {
+        if (shelf.xml) xo_heap_give(shelf.xml);
+        shelf.xml = 0;
+        return;
+    }
+    shelf.xml_bytes = size;
+    shelf.cards_count = xo_cards_index(shelf.xml, size, shelf.cards, XO_GAMES_MOST);
+    u32 first = row, last = row;
+    while (first && shelf.row_console[first - 1u] == c) --first;
+    while (last + 1u < shelf.count && shelf.row_console[last + 1u] == c) ++last;
+    xo_cards_match(shelf.xml, size, shelf.cards, shelf.cards_count, shelf.games + first, last - first + 1u);
+}
+
+static void favorites_open(void) {
+    char line[XO_NETLOG_WIDTH], place[XO_FAVORITE_PLACE];
+    u32 problem = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    game_picture_new_list();
+    if (shelf.xml) xo_heap_give(shelf.xml);
+    shelf.xml = 0;
+    shelf.xml_bytes = shelf.cards_count = shelf.count = shelf.open = shelf.favorites = shelf.xml_console = 0;
+    if (!fs) return;
+    if (!shelf.games) shelf.games = xo_heap_take(XO_GAMES_MOST * sizeof(struct xo_game), XO_OWNER_KERNEL);
+    search_room();
+    if (!shelf.cards) shelf.cards = xo_heap_take(XO_GAMES_MOST * sizeof(struct xo_card), XO_OWNER_KERNEL);
+    if (!shelf.games) return;
+    loop.working++;
+    /* V1.33.0: console after console (their cards are read one console at a time). */
+    for (u32 c = 0; c < shelf.consoles; ++c)
+    for (u32 k = 0; k < fav.count && shelf.count < XO_FAVORITES_MOST; ++k) {
+        u32 cluster = 0, size = 0;
+        if (!console_place(c, place, sizeof(place)) || !name_is(place, fav.list[k].place)) continue;
+        if (!file_in(fs, shelf.console[c].cluster, fav.list[k].file, &cluster, &size)) continue;
+        struct xo_game *g = &shelf.games[shelf.count];
+        put(g->file, 0, fav.list[k].file);
+        put(g->label, 0, fav.list[k].label[0] ? fav.list[k].label : fav.list[k].file);
+        g->cluster = cluster;
+        g->size = size;
+        g->card = 0;
+        shelf.row_console[shelf.count] = (u8)c;
+        fav_marks[shelf.count++] = 1;
+    }
+    loop.working--;
+    shelf.favorites = 1;
+    put(shelf.heading, 0, "Favoris");
+    u32 n = put(line, 0, "JEUX : FAVORIS, ");
+    n = put_dec(line, n, shelf.count);
+    n = put(line, n, " SUR ");
+    put_dec(line, n, fav.count);
+    xo_netlog_line(line);
+    if (shelf.count) favorite_cards(0);
+    xo_menu_game_list_marked(shelf.heading, shelf.games->label, sizeof(struct xo_game), shelf.count, 0, fav_marks);
+}
+
+static void game_card(void);
+
+/* V1.32.0: Y on a game: a favourite, or no longer one; the file written at once. */
+static void favorite_toggle(void) {
+    char place[XO_FAVORITE_PLACE];
+    u32 row = xo_menu_game_row(), on_card = xo_menu_screen() == XO_MENU_GAME_CARD;
+    if (!shelf_shown() || row >= shelf.count) return;
+    const struct xo_game *g = &shelf.games[row];
+    if (!fav.list || !console_place(shelf_console(row), place, sizeof(place))) return;
+    u32 at = favorite_at(place, g->file);
+    if (at) {
+        for (u32 k = at; k < fav.count; ++k) fav.list[k - 1u] = fav.list[k];
+        fav.count--;
+    } else if (fav.count < XO_FAVORITES_MOST) {
+        struct xo_favorite *f = &fav.list[fav.count++];
+        put(f->place, 0, place);
+        put(f->file, 0, g->file);
+        put(f->label, 0, g->label);
+    }
+    favorites_save();
+    xo_menu_set_favorites(fav.count);
+    if (shelf.favorites && at) {                 /* Taken out of the favourites' list: the list again. */
+        favorites_open();
+        return;
+    }
+    if (row < XO_GAMES_MOST) fav_marks[row] = !at;
+    if (on_card) game_card();
+    else xo_menu_game_list_again();
+}
+
+static void card_line(u32 *count, const char *a, const char *b) {
+    if (*count >= XO_MENU_CARD_LINES) return;
+    u32 n = put(shelf.lines[*count], 0, a);
+    put(shelf.lines[*count], n, b);
+    ++*count;
+}
+
+static u32 card_field(const struct xo_card *card, u32 field, char *out, u32 room) {
+    return card ? xo_cards_text(shelf.xml, shelf.xml_bytes, card, field, out, room) : 0;
+}
+
+static void game_card(void) {
+    u32 row = xo_menu_game_row(), count = 0, problem = 0, cluster = 0, size = 0;
+    if (!shelf_shown() || row >= shelf.count || shelf_console(row) >= shelf.consoles) return;
+    const struct xo_game *g = &shelf.games[row];
+    const struct xo_console *c = &shelf.console[shelf_console(row)];
+    favorite_cards(row);                        /* V1.33.0: a favourite's card too. */
+    const struct xo_card *card = shelf.xml && g->card && g->card <= shelf.cards_count ? &shelf.cards[g->card - 1u] : 0;
+    /* V1.32.0: a state kept when it was left: A takes it up, X starts anew. */
+    u32 saved = game_kept(xo_disk_volume(&problem), c->cluster, g->file, XO_GAME_STATE, &cluster, &size);
+    char date[24], players[16], genre[XO_MENU_CARD_WIDTH], maker[XO_MENU_CARD_WIDTH], seller[XO_MENU_CARD_WIDTH];
+    put(shelf.title, 0, g->label);
+    put(shelf.place, 0, shelf.favorites ? console_name(c) : shelf.heading);
+    if (!card) {
+        card_line(&count, "Pas de fiche pour ce jeu.", "");
+        card_line(&count, "", "");
+        card_line(&count, "Fichier : ", g->file);
+    } else {
+        card_field(card, XO_CARD_DATE, date, sizeof(date));
+        card_field(card, XO_CARD_PLAYERS, players, sizeof(players));
+        card_field(card, XO_CARD_GENRE, genre, sizeof(genre));
+        card_field(card, XO_CARD_DEVELOPER, maker, sizeof(maker));
+        card_field(card, XO_CARD_PUBLISHER, seller, sizeof(seller));
+        u32 year = date[0] >= '0' && date[0] <= '9' && date[1] >= '0' && date[1] <= '9' && date[2] >= '0' && date[2] <= '9'
+                   && date[3] >= '0' && date[3] <= '9';
+        date[year ? 4 : 0] = 0;
+        if (year || players[0]) {
+            char both[XO_MENU_CARD_WIDTH];
+            u32 n = put(both, 0, year ? "Ann\xe9" "e : " : "");
+            n = put(both, n, date);
+            if (year && players[0]) n = put(both, n, "   ");
+            if (players[0]) n = put(both, n, "Joueurs : ");
+            put(both, n, players);
+            card_line(&count, both, "");
+        }
+        if (genre[0]) card_line(&count, "Genre : ", genre);
+        if (maker[0] && seller[0] && !name_is(maker, seller)) {
+            card_line(&count, "D\xe9veloppeur : ", maker);
+            card_line(&count, "\xc9" "diteur : ", seller);
+        } else if (maker[0] || seller[0]) {
+            card_line(&count, "Studio : ", maker[0] ? maker : seller);
+        }
+        if (card_field(card, XO_CARD_DESC, shelf.text, sizeof(shelf.text)) && count + 2u < XO_MENU_CARD_LINES) {
+            u32 start[XO_MENU_CARD_LINES], length[XO_MENU_CARD_LINES], cut = 0;
+            card_line(&count, "", "");
+            u32 lines = xo_games_wrap(shelf.text, XO_MENU_CARD_WIDTH - 5u, start, length, XO_MENU_CARD_LINES - count, &cut);
+            for (u32 i = 0; i < lines && count < XO_MENU_CARD_LINES; ++i, ++count) {
+                u32 k = 0;
+                for (; k < length[i] && k + 4u < XO_MENU_CARD_WIDTH; ++k) shelf.lines[count][k] = shelf.text[start[i] + k];
+                if (cut && i + 1u == lines) for (u32 d = 0; d < 3u; ++d) shelf.lines[count][k++] = '.';
+                shelf.lines[count][k] = 0;
+            }
+        }
+    }
+    xo_menu_game_card_saved(shelf.title, shelf.place, &shelf.lines[0][0], count, saved);
+}
+
+static void game_note(const char *a, const char *b) {
+    u32 n = put(shelf.note, 0, a);
+    put(shelf.note, n, b);
+    xo_menu_game_note(shelf.note);
+}
+
+/* The emulator: beside the games, then in APP\Emulator\<console> (V1.32.0, the user's own way: "NES",
+ * "SNES"...), then in APP\Emulator, then where the programs are (APP, the root). */
+static u32 emulator_find(struct xo_fat *fs, const struct xo_console *c, struct xo_fat_entry *out, u32 *where) {
+    u32 app = 0, folder = 0, own = 0, cluster = 0, size = 0;
+    const char *name = c->kind->emulator;
+    u32 emulators = xo_app_folder(fs, &app) && xo_app_folder_in(fs, app, "EMULATOR", &folder);
+    if (file_in(fs, c->cluster, name, &cluster, &size)) folder = c->cluster;
+    else if (emulators && (xo_app_folder_in(fs, folder, c->kind->folder, &own) || xo_app_folder_in(fs, folder, c->folder, &own))
+             && file_in(fs, own, name, &cluster, &size)) {
+        folder = own;
+    } else if (emulators && file_in(fs, folder, name, &cluster, &size)) {
+    } else {
+        return !xo_app_locate(fs, name, out, where);
+    }
+    put(out->name, 0, name);
+    out->directory = 0;
+    out->size = size;
+    out->cluster = cluster;
+    out->attributes = 0;
+    *where = folder;
+    return 1;
+}
+
+static void game_play(void) {
+    char line[XO_NETLOG_WIDTH];
+    struct xo_fat_entry emulator;
+    struct xo_zip_member member;
+    u32 problem = 0, where = 0, row = xo_menu_game_row(), done = 0, waiting = waiting_program();
+    u32 kept = 0, kept_size = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    if (!fs || !shelf_shown() || row >= shelf.count || shelf_console(row) >= shelf.consoles) return;
+    u32 console = shelf_console(row);
+    const struct xo_console *c = &shelf.console[console];
+    const struct xo_game *g = &shelf.games[row];
+    if (xo_menu_screen() != XO_MENU_GAME_CARD) game_card();     /* What goes wrong is said on its card. */
+    if (!c->kind || !c->kind->emulator) {
+        game_note("Pas encore d'\xe9mulateur pour cette console.", "");
+        return;
+    }
+    if (document.given && waiting < XO_PROGRAMS && document.program == waiting && !document.game) {
+        game_note("Un lecteur attend : l'arr\xeater d'abord (bouton Guide).", "");
+        return;
+    }
+    if (!emulator_find(fs, c, &emulator, &where)) {
+        game_note("Absent de la cl\xe9 : ", c->kind->emulator);
+        return;
+    }
+    document_forget();
+    if (xo_games_is_zip(g->file)) {
+        if (g->size > GAMES_ZIP_MOST) {
+            game_note("Archive trop grande.", "");
+            return;
+        }
+        u8 *zip = xo_heap_take(g->size, XO_OWNER_KERNEL);
+        u32 code = !zip ? 0xffu : xo_fat_read(fs, g->cluster, g->size, 0, zip, g->size, &done) || done != g->size
+                   ? 0xfeu : xo_zip_find(zip, g->size, c->kind, &member);
+        if (!code && (member.size > GAMES_ROM_MOST || !member.size)) code = XO_ZIP_TOO_LARGE;
+        if (!code) {
+            document.memory = xo_heap_take(member.size, XO_OWNER_KERNEL);
+            code = document.memory ? xo_zip_extract(zip, g->size, &member, document.memory, member.size) : 0xffu;
+        }
+        if (zip) xo_heap_give(zip);
+        if (code) {
+            document_forget();
+            u32 n = put(line, 0, "JEUX : ARCHIVE REFUSEE, CODE ");
+            put_hex(line, n, code, 2);
+            xo_netlog_line(line);
+            game_note(code == XO_ZIP_NONE ? "Aucun jeu de cette console dans l'archive."
+                      : code == XO_ZIP_CRC ? "Archive ab\xee" "m\xe9" "e (contr\xf4le faux)."
+                      : code == XO_ZIP_UNSUPPORTED ? "Archive d'une sorte non lue (prot\xe9g\xe9" "e ou ZIP64)."
+                      : code == 0xffu ? "Pas assez de m\xe9moire." : "Archive illisible.", "");
+            return;
+        }
+        document.size = member.size;
+        document.cluster = 0;
+        put(document.name, 0, member.name);
+    } else {
+        if (g->size > GAMES_ROM_MOST) {
+            game_note("Jeu trop grand.", "");
+            return;
+        }
+        document.memory = 0;
+        document.size = g->size;
+        document.cluster = g->cluster;
+        put(document.name, 0, g->file);
+    }
+    document.given = 0;                         /* Given by run_program, to the place it takes. */
+    document.source = XO_DISK_KEY;
+    document.generation = xo_usb_storage_generation();
+    document.mounts = xo_disk_mounts();
+    document.folder = c->cluster;
+    document.place = document.places = 0;
+    document.video = 0;
+    document.game = 1;
+    /* V1.32.0: where its state and battery memory are kept; its state taken up unless X asked for a new game. */
+    document.saves = console_place(console, document.save_place, sizeof(document.save_place)) ? c->cluster : 0u;
+    put(document.save_file, 0, g->file);
+    document.resume = !xo_menu_game_fresh() && game_kept(fs, c->cluster, g->file, XO_GAME_STATE, &kept, &kept_size);
+    if (document.resume) xo_netlog_line("JEUX : LA PARTIE GARDEE EST REPRISE");
+    game_picture_settle();                      /* V1.27.0: the picture's memory back for the game. */
+    game_picture_let_go();
+    u32 n = put(line, 0, "JEUX : UN JEU EST DONNE A ");
+    put(line, n, c->kind->emulator);
+    xo_netlog_line(line);
+    run_program(fs, &emulator, XO_DISK_KEY, where, 1);
+    if (!document.given) document_forget();     /* Not started: its memory back. */
+}
+
+/* ---- V1.27.0 (the user's "revoir l'affichage des rom ce n'est pas beau et pas de photo du jeux") ----
+ * The chosen game's picture, beside its list and on its card: the file its card names (<image>, under the
+ * console's folder), read once the cursor has rested GAME_PICTURE_REST_MS, then decoded and made the room's
+ * size (xo_shell_picture_room) by a helper thread, which touches only the memory of `gpic` (one piece,
+ * borrowed while a list is up) and the decoders' own tables. Nothing is written to the key; the journal
+ * never names a game or a file.
+ * V1.27.1 (the user's "elle s'affiche mais pas rapide"): the folder of the pictures found once a list, its
+ * names listed in one go; the file read by pieces of 1 MiB; the last GAME_PICTURE_SLOTS pictures kept, given
+ * at once when their row comes back; and while the cursor rests, the pictures of the rows around it made
+ * ready the same way, one at a time. The picture shown is never written over (its slot is never the one a job
+ * is given). What another row or another list asked for meanwhile is kept, not shown. */
+#define GAME_PICTURE_REST_MS 90u
+#define GAME_PICTURE_FILE_MOST (2u << 20)               /* The file. */
+#define GAME_PICTURE_POINTS (1u << 20)                  /* Decoded: 1024 x 1024 points at most. */
+#define GAME_PICTURE_WORK (GAME_PICTURE_FILE_MOST + 5u * GAME_PICTURE_POINTS)
+#define GAME_PICTURE_SHOWN (720u * 540u)                /* The room on any screen (678 x 480 at 1080 lines). */
+#define GAME_PICTURE_PIECE (1u << 20)                   /* Read at each turn, for the row chosen; */
+#define GAME_PICTURE_AHEAD (256u << 10)                 /* for one around it: the menu stays quick meanwhile. */
+#define GAME_PICTURE_SLOTS 6u                           /* Pictures kept. */
+#define GAME_PICTURE_BYTES (GAME_PICTURE_FILE_MOST + GAME_PICTURE_WORK + 4u * GAME_PICTURE_POINTS \
+                            + 4u * GAME_PICTURE_SLOTS * GAME_PICTURE_SHOWN)
+#define GAME_PICTURE_NAMES 2048u                        /* The pictures' folder, listed once. */
+#define GAME_PICTURE_TOLD 8u                            /* Pictures timed in the journal. */
+struct game_slot {
+    u32 list, row;                              /* For that row + 1 of that list; row 0: empty. */
+    u32 state, width, height, used;             /* XO_VIEW_PICTURE_SHOWN or _MISSING; its size; when last used. */
+    u32 *points;
+};
+struct game_picture {
+    u8 *memory, *file, *work;
+    u32 *decoded, *out;                         /* The job's: its slot's points. */
+    struct game_slot slot[GAME_PICTURE_SLOTS];
+    struct xo_fat_entry *names;                 /* The pictures' folder's files (GAME_PICTURE_NAMES). */
+    u32 names_count, names_folder, names_list;  /* How many; that folder; for which list. */
+    char folder_path[XO_CARD_IMAGE_PARTS * XO_FAT_NAME_BYTES];  /* The folders' names, as last gone through. */
+    u32 folder_list, folder_cluster;
+    u32 bytes, room_w, room_h, out_w, out_h;    /* The job's. */
+    u32 running, helper, row, list, into;       /* The job under way: for that row of that list, into that slot. */
+    u32 list_now, wanted, wanted_at, have, shown_slot, uses;    /* The row wanted, given (+1); the slot shown (+1). */
+    u32 reading, target, read_at, cluster, size, refused;       /* The file being read: for the row target. */
+    u32 began, decoding, told;                  /* Its times, for the journal (timebase). */
+    u32 side_row;                               /* The lines under the picture: for that row + 1. */
+};
+static struct game_picture gpic;
+
+static u32 game_picture_job(void *argument) {
+    struct game_picture *p = argument;
+    u32 width = 0, height = 0;
+    u32 code = xo_picture_decode(p->file, p->bytes, p->decoded, GAME_PICTURE_POINTS, p->work, GAME_PICTURE_WORK, &width,
+                                 &height);
+    if (code) return code;
+    xo_games_fit(width, height, p->room_w, p->room_h, &p->out_w, &p->out_h);
+    if (!p->out_w || !p->out_h || p->out_w * p->out_h > GAME_PICTURE_SHOWN) return 0xf0u;
+    return xo_games_scale(p->decoded, width, height, p->out, p->out_w, p->out_h) ? 0u : 0xf1u;
+}
+
+/* Its memory back (never while the job runs); the menu forgets the picture first. */
+static void game_picture_let_go(void) {
+    if (gpic.running) return;
+    xo_menu_game_picture(0xffffffffu, 0, 0, 0, XO_VIEW_PICTURE_NONE);
+    if (gpic.memory) xo_heap_give(gpic.memory);
+    if (gpic.names) xo_heap_give(gpic.names);
+    gpic.memory = gpic.file = gpic.work = 0;
+    gpic.decoded = gpic.out = 0;
+    gpic.names = 0;
+    for (u32 s = 0; s < GAME_PICTURE_SLOTS; ++s) {
+        gpic.slot[s].row = 0;
+        gpic.slot[s].points = 0;
+    }
+    gpic.names_count = gpic.names_list = gpic.folder_list = gpic.wanted = gpic.have = gpic.reading = gpic.side_row = 0;
+    gpic.shown_slot = 0;
+}
+
+/* The slot of the row of the list shown, + 1; 0: none. */
+static u32 game_picture_kept(u32 row) {
+    for (u32 s = 0; s < GAME_PICTURE_SLOTS; ++s)
+        if (gpic.slot[s].row == row + 1u && gpic.slot[s].list == gpic.list_now) return s + 1u;
+    return 0;
+}
+
+/* The slot given to the menu for its row. */
+static void game_picture_give(u32 row, u32 kept) {
+    struct game_slot *g = &gpic.slot[kept - 1u];
+    g->used = ++gpic.uses;
+    gpic.have = row + 1u;
+    gpic.shown_slot = kept;
+    xo_menu_game_picture(row, g->state == XO_VIEW_PICTURE_SHOWN ? g->points : 0, g->width, g->height, g->state);
+    publish();
+}
+
+/* A slot for a new picture: an empty one, else the one used longest ago; never the one shown. */
+static u32 game_picture_room_for(void) {
+    u32 best = 0, oldest = 0xffffffffu;
+    for (u32 s = 0; s < GAME_PICTURE_SLOTS; ++s) {
+        if (s + 1u == gpic.shown_slot) continue;
+        if (!gpic.slot[s].row) return s + 1u;
+        if (gpic.slot[s].used < oldest) {
+            oldest = gpic.slot[s].used;
+            best = s + 1u;
+        }
+    }
+    return best;
+}
+
+/* What became of a row's picture, kept in a slot; given at once when its row is the one wanted. */
+static void game_picture_keep(u32 row, u32 list, u32 into, u32 state, u32 width, u32 height) {
+    struct game_slot *g = &gpic.slot[into - 1u];
+    g->list = list;
+    g->row = row + 1u;
+    g->state = state;
+    g->width = state == XO_VIEW_PICTURE_SHOWN ? width : 0u;
+    g->height = state == XO_VIEW_PICTURE_SHOWN ? height : 0u;
+    g->used = ++gpic.uses;
+    if (list == gpic.list_now && row + 1u == gpic.wanted && gpic.have != gpic.wanted) game_picture_give(row, into);
+}
+
+/* The job's end. */
+static void game_picture_done(u32 code) {
+    char line[XO_NETLOG_WIDTH];
+    gpic.running = 0;
+    if (gpic.told < GAME_PICTURE_TOLD) {            /* How long the first ones took, for what to make faster. */
+        gpic.told++;
+        u32 n = put(line, 0, "JEUX : IMAGE LUE EN ");
+        n = put_dec(line, n, (gpic.decoding - gpic.began) / (XO_TIMEBASE_HZ / 1000u));
+        n = put(line, n, " MS, PREPAREE EN ");
+        n = put_dec(line, n, (timebase_low() - gpic.decoding) / (XO_TIMEBASE_HZ / 1000u));
+        n = put(line, n, " MS, ");
+        n = put_dec(line, n, gpic.bytes >> 10);
+        put(line, n, code ? " KO, REFUSEE" : " KO");
+        xo_netlog_line(line);
+    }
+    if (code && gpic.refused++ < 3u) {
+        u32 n = put(line, 0, "JEUX : IMAGE REFUSEE, CODE ");
+        put_hex(line, n, code, 2);
+        xo_netlog_line(line);
+    }
+    game_picture_keep(gpic.row, gpic.list, gpic.into, code ? XO_VIEW_PICTURE_MISSING : XO_VIEW_PICTURE_SHOWN, gpic.out_w,
+                      gpic.out_h);
+}
+
+/* The lines under the picture: the year and the genre, then the players and the studio. */
+static void game_side(u32 row) {
+    char lines[XO_MENU_SIDE_LINES][XO_MENU_CARD_WIDTH], date[24], players[16], genre[XO_MENU_CARD_WIDTH], maker[XO_MENU_CARD_WIDTH];
+    u32 count = 0;
+    gpic.side_row = row + 1u;
+    if (row >= shelf.count) return;
+    const struct xo_game *g = &shelf.games[row];
+    const struct xo_card *card = shelf.xml && g->card && g->card <= shelf.cards_count ? &shelf.cards[g->card - 1u] : 0;
+    if (!card) {
+        put(lines[count++], 0, "Pas de fiche pour ce jeu.");
+    } else {
+        card_field(card, XO_CARD_DATE, date, sizeof(date));
+        card_field(card, XO_CARD_PLAYERS, players, sizeof(players));
+        card_field(card, XO_CARD_GENRE, genre, sizeof(genre));
+        if (!card_field(card, XO_CARD_DEVELOPER, maker, sizeof(maker))) card_field(card, XO_CARD_PUBLISHER, maker, sizeof(maker));
+        u32 year = date[0] >= '0' && date[0] <= '9' && date[1] >= '0' && date[1] <= '9' && date[2] >= '0' && date[2] <= '9'
+                   && date[3] >= '0' && date[3] <= '9';
+        date[year ? 4 : 0] = 0;
+        u32 n = put(lines[count], 0, date);
+        if (date[0] && genre[0]) n = put(lines[count], n, " \xb7 ");
+        n = put(lines[count], n, genre);
+        if (n) count++;
+        n = 0;
+        if (players[0]) {
+            n = put(lines[count], 0, players);
+            n = put(lines[count], n, players[0] == '1' && !players[1] ? " joueur" : " joueurs");
+        }
+        if (n && maker[0]) n = put(lines[count], n, " \xb7 ");
+        n = put(lines[count], n, maker);
+        if (n) count++;
+    }
+    xo_menu_game_side(row, &lines[0][0], count);
+}
+
+/* The folder `name` (any case) of the folder `folder`. V1.27.1: listed in one go (kernel/fat.c goes on
+ * from where it stopped since then too). */
+static u32 folder_in(struct xo_fat *fs, u32 folder, const char *name, u32 *cluster) {
+    struct xo_fat_entry page[64];
+    for (u32 skip = 0, more = 1; more && skip < 8192u;) {
+        u32 got = 0;
+        if (xo_fat_list(fs, folder, skip, page, 64u, &got, &more) || !got) break;
+        for (u32 i = 0; i < got; ++i)
+            if (page[i].directory && page[i].cluster && name_is(page[i].name, name)) {
+                *cluster = page[i].cluster;
+                return 1;
+            }
+        skip += got;
+    }
+    return 0;
+}
+
+/* The picture's file for the row: its card's <image>, its folders gone through (once a list for the same
+ * folders), the folder's files listed once for the list. 1 when found (gpic.cluster, gpic.size). */
+static u32 game_picture_file(struct xo_fat *fs, u32 row) {
+    char parts[XO_CARD_IMAGE_PARTS][XO_FAT_NAME_BYTES], path[XO_CARD_IMAGE_PARTS * XO_FAT_NAME_BYTES];
+    const struct xo_game *g = &shelf.games[row];
+    const struct xo_card *card = shelf.xml && g->card && g->card <= shelf.cards_count ? &shelf.cards[g->card - 1u] : 0;
+    u32 count = card ? xo_cards_image(shelf.xml, shelf.xml_bytes, card, parts, XO_CARD_IMAGE_PARTS) : 0, folder = 0, k = 0;
+    if (!count || !shelf_shown() || shelf_console(row) >= shelf.consoles) return 0;
+    if (shelf.favorites && shelf.xml_console != shelf_console(row) + 1u) return 0;
+    for (u32 i = 0; i + 1u < count; ++i) {                  /* "images/", as one text. */
+        for (u32 c = 0; parts[i][c] && k + 2u < sizeof(path); ++c) path[k++] = parts[i][c];
+        if (k + 1u < sizeof(path)) path[k++] = '/';
+    }
+    path[k] = 0;
+    u32 same = gpic.folder_list == gpic.list_now;
+    for (u32 c = 0; same && c <= k; ++c) same = gpic.folder_path[c] == path[c];
+    if (same) {
+        folder = gpic.folder_cluster;
+    } else {
+        folder = shelf.console[shelf_console(row)].cluster;
+        for (u32 i = 0; i + 1u < count; ++i)
+            if (!folder_in(fs, folder, parts[i], &folder)) return 0;
+        for (u32 c = 0; c <= k; ++c) gpic.folder_path[c] = path[c];
+        gpic.folder_cluster = folder;
+        gpic.folder_list = gpic.list_now;
+    }
+    if (!gpic.names || gpic.names_list != gpic.list_now || gpic.names_folder != folder) {
+        if (!gpic.names) gpic.names = xo_heap_take(GAME_PICTURE_NAMES * sizeof(struct xo_fat_entry), XO_OWNER_KERNEL);
+        if (!gpic.names) return 0;
+        gpic.names_count = 0;
+        for (u32 more = 1; more && gpic.names_count < GAME_PICTURE_NAMES;) {
+            u32 got = 0;
+            if (xo_fat_list(fs, folder, gpic.names_count, gpic.names + gpic.names_count, GAME_PICTURE_NAMES - gpic.names_count,
+                            &got, &more) || !got) break;
+            gpic.names_count += got;
+        }
+        gpic.names_folder = folder;
+        gpic.names_list = gpic.list_now;
+    }
+    for (u32 i = 0; i < gpic.names_count; ++i)
+        if (!gpic.names[i].directory && name_is(gpic.names[i].name, parts[count - 1u])) {
+            gpic.cluster = gpic.names[i].cluster;
+            gpic.size = gpic.names[i].size;
+            return gpic.size && gpic.size <= GAME_PICTURE_FILE_MOST && xo_picture_is(gpic.names[i].name);
+        }
+    return 0;
+}
+
+/* The next row to make ready while the cursor rests: the one below, above, two below; none (shelf.count). */
+static u32 game_picture_next(u32 row) {
+    const int around[3] = {1, -1, 2};
+    (void)row;
+    for (u32 i = 0; i < 3u; ++i) {
+        u32 r = xo_menu_game_near(around[i]);   /* V1.34.0: the rows shown around it (a search's too). */
+        if (r >= shelf.count) continue;
+        if (!game_picture_kept(r)) return r;
+    }
+    return shelf.count;
+}
+
+/* Each turn of the loop. */
+static void game_picture_turn(void) {
+    u32 code = 0, problem = 0, screen = xo_menu_screen();
+    if (gpic.running) {
+        if (!xo_smp_done(gpic.helper, &code)) return;
+        game_picture_done(code);
+    }
+    u32 on = shelf_shown() && shelf.count && (screen == XO_MENU_GAME_LIST || screen == XO_MENU_GAME_CARD) && !ui.app
+             && !loop.working;
+    if (!on) {
+        if (screen != XO_MENU_GAME_LIST && screen != XO_MENU_GAME_CARD && (gpic.memory || gpic.names)) game_picture_let_go();
+        return;
+    }
+    u32 row = xo_menu_game_row();
+    if (row >= shelf.count) return;
+    favorite_cards(row);                        /* V1.33.0: the chosen favourite's console's cards. */
+    if (gpic.side_row != row + 1u) game_side(row);
+    if (gpic.have != row + 1u) {
+        u32 kept = game_picture_kept(row);
+        if (kept) {                                 /* Kept, or made ready while the cursor rested: at once. */
+            gpic.wanted = row + 1u;
+            game_picture_give(row, kept);
+        } else if (gpic.wanted != row + 1u) {       /* The cursor moved: it must rest first. */
+            gpic.wanted = row + 1u;
+            gpic.wanted_at = loop.uptime_ms;
+            if (gpic.reading && gpic.target != row) gpic.reading = 0;
+            return;
+        }
+    }
+    u32 target = row;
+    if (gpic.have == row + 1u) {                    /* Its own is there: the ones around it. */
+        target = game_picture_next(row);
+        if (target >= shelf.count) return;
+    } else if (loop.uptime_ms - gpic.wanted_at < GAME_PICTURE_REST_MS) {
+        return;
+    }
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    if (!gpic.reading || gpic.target != target) {
+        if (!gpic.memory) {
+            gpic.memory = xo_heap_take(GAME_PICTURE_BYTES, XO_OWNER_KERNEL);
+            if (gpic.memory) {
+                gpic.file = gpic.memory;
+                gpic.work = gpic.file + GAME_PICTURE_FILE_MOST;
+                gpic.decoded = (u32 *)(gpic.work + GAME_PICTURE_WORK);
+                for (u32 s = 0; s < GAME_PICTURE_SLOTS; ++s) {
+                    gpic.slot[s].points = gpic.decoded + GAME_PICTURE_POINTS + s * GAME_PICTURE_SHOWN;
+                    gpic.slot[s].row = 0;
+                }
+                gpic.shown_slot = 0;
+            }
+        }
+        u32 into = gpic.memory ? game_picture_room_for() : 0;
+        if (!fs || !into || !game_picture_file(fs, target)) {
+            if (into) game_picture_keep(target, gpic.list_now, into, XO_VIEW_PICTURE_MISSING, 0, 0);
+            else if (target == row) {
+                gpic.have = gpic.wanted;
+                xo_menu_game_picture(row, 0, 0, 0, XO_VIEW_PICTURE_MISSING);
+                publish();
+            }
+            gpic.reading = 0;
+            return;
+        }
+        gpic.reading = 1;
+        gpic.target = target;
+        gpic.read_at = 0;
+        gpic.began = timebase_low();
+        return;
+    }
+    u32 most = target == row ? GAME_PICTURE_PIECE : GAME_PICTURE_AHEAD, done = 0;
+    u32 piece = gpic.size - gpic.read_at < most ? gpic.size - gpic.read_at : most;
+    if (!fs || xo_fat_read(fs, gpic.cluster, gpic.size, gpic.read_at, gpic.file + gpic.read_at, piece, &done) || done != piece) {
+        u32 into = game_picture_room_for();
+        gpic.reading = 0;
+        if (into) game_picture_keep(target, gpic.list_now, into, XO_VIEW_PICTURE_MISSING, 0, 0);
+        return;
+    }
+    gpic.read_at += piece;
+    if (gpic.read_at < gpic.size) return;
+    gpic.reading = 0;
+    gpic.into = game_picture_room_for();
+    if (!gpic.into) return;
+    gpic.out = gpic.slot[gpic.into - 1u].points;
+    gpic.slot[gpic.into - 1u].row = 0;          /* Being written: no longer what it held. */
+    gpic.bytes = gpic.size;
+    gpic.row = target;
+    gpic.list = gpic.list_now;
+    gpic.decoding = timebase_low();
+    xo_shell_picture_room(video.width, video.height, &gpic.room_w, &gpic.room_h);
+    gpic.helper = xo_smp_run(game_picture_job, &gpic);
+    gpic.running = 1;
+    if (!gpic.helper) game_picture_done(game_picture_job(&gpic));   /* No helper free: thread 0 does it. */
+}
+
+/* Another console's list: what was asked or shown for the one before is dropped. */
+static void game_picture_new_list(void) {
+    gpic.list_now++;
+    gpic.wanted = gpic.have = gpic.reading = gpic.side_row = 0;
+    gpic.shown_slot = 0;
+    xo_menu_game_picture(0xffffffffu, 0, 0, 0, XO_VIEW_PICTURE_NONE);
+    xo_menu_game_side(0xffffffffu, 0, 0);
+}
+
+/* Before anything else decodes a picture (the decoders keep their tables in static memory). */
+static void game_picture_settle(void) {
+    u32 code = 0;
+    if (gpic.running && xo_smp_wait(gpic.helper, &code, 5000u)) game_picture_done(code);
 }
 
 /* M124: the settings on the key, REGLAGES.SAV (docs/INTERFACE.md): "XOUI",
  * a version, the background's style, the movements; since M125 (version
  * 2) the interface's colour and its rest. A version 1 file is still read.
  * Rewritten in place like any save (docs/SAUVEGARDE.md); never created. */
-#define SETTINGS_BYTES 12u                      /* V1.14.0: version 5, the screen's mode (V1.9.0: 4, the devices). */
+static u32 net_boot_kept = 1;                   /* V1.29.0: as REGLAGES.SAV says (yes at first). */
+#define SETTINGS_BYTES 17u                      /* V1.30.0: version 7, the region and the mouse (V1.29.0: 6, Internet). */
 static void settings_load(void) {
-    u8 data[16] = {0};
+    u8 data[24] = {0};
     u32 problem = 0, length = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     u32 code = fs ? xo_save_read(fs, 0, "REGLAGES.SAV", data, sizeof(data), &length) : XO_SAVE_ABSENT;
     u32 ours = code == XO_SAVE_OK && length >= 7u && data[0] == 'X' && data[1] == 'O' && data[2] == 'U' && data[3] == 'I';
     face.settings_file = code == XO_SAVE_OK || code == XO_SAVE_EMPTY;
     if (ours && (data[4] == 1u || (data[4] == 2u && length >= 9u) || (data[4] == 3u && length >= 10u)
-                 || (data[4] == 4u && length >= 11u) || (data[4] == 5u && length >= SETTINGS_BYTES))) {
+                 || (data[4] == 4u && length >= 11u) || (data[4] == 5u && length >= 12u)
+                 || (data[4] == 6u && length >= 13u) || (data[4] == 7u && length >= SETTINGS_BYTES))) {
         xo_menu_set_settings(data[5], data[6]);
         if (data[4] >= 2u) xo_menu_set_look(data[7], data[8]);
         if (data[4] >= 3u) chip_ui.wanted = data[9] != 0;
         if (data[4] >= 4u) devices_wanted_set(data[10] != 0);
         if (data[4] >= 5u) hd_wanted = data[11] == 1u;
+        xo_menu_set_net_boot(data[4] >= 6u ? data[12] != 0 : 1u);     /* V1.29.0: yes, unless said otherwise. */
+        net_boot_kept = xo_menu_net_boot();
+        /* V1.30.0: Paris, the French keyboard, a normal mouse for the right hand, unless said otherwise. */
+        if (data[4] >= 7u) xo_menu_set_region(data[13], data[14], data[15], data[16]);
         xo_netlog_line(data[4] >= 2u ? "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV)"
                                      : "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV, VERSION 1)");
     } else {
@@ -2132,19 +3798,22 @@ static void settings_load(void) {
 }
 
 static void settings_save(void) {
-    u8 data[SETTINGS_BYTES + 1u] = {'X', 'O', 'U', 'I', 5u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
+    u8 data[SETTINGS_BYTES + 1u] = {'X', 'O', 'U', 'I', 7u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
                                     (u8)xo_menu_accent(), (u8)xo_menu_rest(), (u8)chip_ui.wanted,
-                                    (u8)devices_wanted_get(), (u8)hd_wanted, 0};
+                                    (u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),
+                                    (u8)xo_menu_timezone(), (u8)xo_keymap_selected(), (u8)xo_menu_mouse_speed(),
+                                    (u8)xo_menu_mouse_left_handed(), 0};
     u32 problem = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
+    net_boot_kept = xo_menu_net_boot();
     u32 code = fs ? xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_BYTES, xo_disk_write) : XO_SAVE_ABSENT;
     xo_netlog_line(code == XO_SAVE_OK ? "REGLAGES : GARDES SUR LA CLE"
                    : code == XO_SAVE_ABSENT ? "REGLAGES : PAS DE REGLAGES.SAV, GARDES POUR CETTE SESSION"
                                             : "REGLAGES : NON GARDES (ERREUR DE LA CLE)");
 #ifndef XO_CRASH_TEST
-    xo_shell_note(code == XO_SAVE_OK ? "Réglages gardés sur la clé"
-                  : code == XO_SAVE_ABSENT ? "Réglages gardés pour cette session"
-                                           : "Réglages non gardés : erreur de la clé",
+    xo_shell_note(code == XO_SAVE_OK ? "R\xe9glages gard\xe9s sur la cl\xe9"
+                  : code == XO_SAVE_ABSENT ? "R\xe9glages gard\xe9s pour cette session"
+                                           : "R\xe9glages non gard\xe9s : erreur de la cl\xe9",
                   code == XO_SAVE_OK ? XO_ICON_CHECK : XO_ICON_ALERT, loop.uptime_ms);
 #endif
 }
@@ -2157,6 +3826,7 @@ static u32 cpu_version(void) {
     return value;
 }
 
+ONE_COPY
 static u32 put_hex_in(char *out, u32 room, u32 n, u32 value, u32 digits) {
     char text[9];
     u32 count = 0;
@@ -2176,49 +3846,6 @@ static void console_hex(u32 value, u32 digits) {
 }
 
 static struct xo_hardware hardware;
-
-/* Each thread is asked to calculate with decimal numbers and with vectors.
- * A thread only tries when its machine state allows it: trying without
- * would raise an exception. A thread busy with a program is not asked. */
-static u32 calculation_job(void *argument) {
-    (void)argument;
-    u32 state = xo_cpu_msr(0), result = 0;
-    if ((state & 0x2000u) && xo_cpu_fp_test()) result |= 1u;
-    if ((state & 0x02000000u) && xo_cpu_vmx_test()) result |= 2u;
-    return result;
-}
-
-static void calculation_test(u32 *decimals, u32 *vectors) {
-    u32 result = calculation_job(0);
-    *decimals = result & 1u;
-    *vectors = (result >> 1) & 1u;
-    for (u32 thread = 1; thread < 6u; ++thread) {
-        result = 0;
-        if (!xo_smp_run_on(thread, calculation_job, 0) || !xo_smp_wait(thread, &result, 200)) continue;
-        *decimals += result & 1u;
-        *vectors += (result >> 1) & 1u;
-    }
-}
-
-/* The registers that say how the processor is set, for the journal: the
- * next steps (sleeping threads, other interrupts) are decided from them. */
-static void registers_log(void) {
-    static const struct { const char *name; u32 (*read)(u32 *); } list[] = {
-        {"MSR", xo_cpu_msr}, {"LPCR", xo_cpu_lpcr}, {"TSCR", xo_cpu_tscr}, {"CTRL", xo_cpu_ctrl},
-        {"HID1", xo_cpu_hid1}, {"HID6", xo_cpu_hid6}, {"HRMOR", xo_cpu_hrmor}
-    };
-    char line[XO_NETLOG_WIDTH];
-    for (u32 i = 0; i < sizeof(list) / sizeof(list[0]); ++i) {
-        u32 high = 0, low = list[i].read(&high);
-        u32 n = put(line, 0, "PROCESSEUR : ");
-        n = put(line, n, list[i].name);
-        n = put(line, n, " ");
-        n = put_hex(line, n, high, 8);
-        n = put(line, n, " ");
-        put_hex(line, n, low, 8);
-        xo_netlog_line(line);
-    }
-}
 
 /* ---- the timer interrupt (docs/EXCEPTIONS.md) ----
  * Off at boot: it is switched on from the hardware page, and then stays on
@@ -2269,6 +3896,7 @@ static struct {
     u32 running;                                /* Without rights, on threads of its own. */
     u32 entry;                                  /* Its first instruction, as it sees it. */
     u32 stacks;                                 /* Where its tasks' stacks are in memory. */
+    u32 vector;                                 /* V1.20.0: the vector unit, on its threads (version 13). */
 } programs[XO_PROGRAMS];
 
 /* The program a thread works for; the first one for any other thread. */
@@ -2412,18 +4040,6 @@ static void irq_boot(void) {
  * 5 only, whose interrupts are always masked. The first time, the thread
  * tells the interrupt controller to hold every device interrupt back, and
  * allows its timer to wake it; then, each time, it sleeps a millisecond. */
-static u8 sleep_ready[XO_IRQ_THREADS];
-
-static void thread_sleeper(u32 thread) {
-    if (thread == 0 || thread >= XO_SMP_THREADS) return;
-    if (!sleep_ready[thread]) {
-        xo_mmio_write64be(IRQ_CONTROLLER + thread * 0x1000u + IRQ_PRIORITY, 0, IRQ_NONE);
-        xo_cpu_wake_on_timer();
-        sleep_ready[thread] = 1;
-    }
-    xo_cpu_hdec_set(0x7fffffffu);
-    xo_cpu_pause(XO_TIMEBASE_HZ / 1000u);
-}
 
 /* Thread 0 sleeps too, between two turns of its loop that found nothing to
  * do: until the next interrupt of its timer, which then runs a thousand
@@ -2446,50 +4062,6 @@ static void main_pause(void) {
     xo_cpu_irq_on();
 }
 
-/* Runs on thread 1, the other thread of thread 0's core, each time it
- * finds no work: if thread 0 has been stopped for a twentieth of a second
- * (it should be a thousandth), thread 1 sets it running again. */
-static void main_guard(void) {
-    if (xo_sleep_frames[0][0] != 1u) return;
-    u32 since = main_slept_at;
-    if ((int)(timebase_low() - since) < (int)(XO_TIMEBASE_HZ / 20u)) return;
-    if (xo_sleep_frames[0][0] != 1u || main_slept_at != since) return;
-    main_rescues = main_rescues + 1u;
-    xo_cpu_wake_sibling();
-}
-
-static void sleep_toggle(void) {
-    char line[XO_NETLOG_WIDTH];
-    u32 next = (sleep_level + 1u) % 3u;
-    /* Thread 0 can only sleep while its timer runs, and not while it
-     * translates addresses: what a thread finds when it wakes has not been
-     * tried with translation. */
-    if (next == 2u && (!irq_active || xo_irq_stopped(0) || vm_running)) next = 0;
-    log_number(line, "SOMMEIL : NIVEAU ", next, "");
-    xo_netlog_line(line);
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before anything changes. */
-        step();
-        xo_delay_ms(1);
-    }
-    if (next == 0) {
-        sleep_level = 0;
-        xo_smp_guard_set(0);
-        xo_irq_rate(XO_IRQ_HZ);
-        xo_smp_sleep_set(0, thread_sleeper);
-    } else if (next == 1u) {
-        /* A woken thread enters at this vector: it must lead to the entry
-         * that knows about sleep before any thread stops. */
-        vector_install(XO_VECTOR_WAKE, xo_interrupt_stub);
-        xo_smp_sleep_set(1, thread_sleeper);
-        sleep_level = 1;
-    } else {
-        xo_cpu_wake_on_timer();
-        xo_smp_guard_set(main_guard);
-        xo_irq_rate(XO_IRQ_HZ_MAIN_SLEEP);
-        sleep_level = 2;
-    }
-}
-
 /* The page of the timer and of sleep. `settle`: time left to the threads
  * before they are looked at, in milliseconds. */
 /* Row 1 of the processor's table, step 1 (docs/EXCEPTIONS.md; the user's
@@ -2497,300 +4069,6 @@ static void sleep_toggle(void) {
  * 0x78 a hundred times, one at a time, its threshold at 0x74 for the trial
  * only, so that the signals come in and every device stays held. No
  * device is involved. Started by a button, never at power-on. */
-static struct { u32 ran, received, none, lost, fastest, slowest, stopped, odd_seen, odd, odd_after; } signal;
-
-static u32 signal_us(u32 ticks) { return ticks * 1000u / (XO_TIMEBASE_HZ / 1000u); }
-
-/* The trial's two lines of the journal; sent again with the processor's
- * page, a line can be lost on the way (M72). */
-static void signal_log(void) {
-    char line[XO_NETLOG_WIDTH];
-    if (signal.ran != 1u) return;
-    u32 n = put(line, 0, "SIGNAL : RECUS ");
-    n = put_dec(line, n, signal.received);
-    n = put(line, n, " SUR 100, PERDUS ");
-    n = put_dec(line, n, signal.lost);
-    n = put(line, n, ", AUCUN ");
-    n = put_dec(line, n, signal.none);
-    n = put(line, n, ", DE ");
-    n = put_dec(line, n, signal_us(signal.fastest));
-    n = put(line, n, " A ");
-    n = put_dec(line, n, signal_us(signal.slowest));
-    put(line, n, " MICROSECONDES");
-    xo_netlog_line(line);
-    if (!signal.odd_seen) return;
-    n = put(line, 0, "SIGNAL : NUMERO INATTENDU ");
-    n = put_hex(line, n, signal.odd, 8);
-    n = put(line, n, ", APRES ");
-    n = put_dec(line, n, signal.odd_after);
-    put(line, n, " SIGNAUX");
-    xo_netlog_line(line);
-}
-
-static void signal_trial(void) {
-    char line[XO_NETLOG_WIDTH];
-    signal.ran = 1;
-    signal.received = signal.none = signal.lost = signal.slowest = signal.stopped = signal.odd_seen = signal.odd
-        = signal.odd_after = 0;
-    signal.fastest = 0xffffffffu;
-    if (!irq_active || xo_irq_stopped(0) || sleep_level == 2u) {
-        signal.ran = 2;
-        xo_netlog_line("SIGNAL : RIEN ENVOYE (MINUTERIE ETEINTE OU ARRETEE, OU FIL 0 EN SOMMEIL)");
-        return;
-    }
-    xo_netlog_line("SIGNAL : LE FIL 0 S'ENVOIE 100 SIGNAUX, SEUIL 74 LE TEMPS DE L'ESSAI");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before the controller is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    xo_irq_signal_arm(0, 1);
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_SIGNALS_ONLY);
-    for (u32 i = 0; i < 100u && !xo_irq_stopped(0); ++i) {
-        u32 before = xo_irq_signals(0), start = timebase_low(), now = start;
-        xo_mmio_write64be(IRQ_CONTROLLER + IRQ_SEND, 0, IRQ_SIGNAL_TO_THREAD_0);
-        while (xo_irq_signals(0) == before && now - start < XO_TIMEBASE_HZ / 100u) now = timebase_low();
-        if (xo_irq_signals(0) == before) {
-            ++signal.lost;                      /* Nothing in a hundredth of a second. */
-            continue;
-        }
-        u32 took = xo_irq_signal_at(0) - start;
-        if (took < signal.fastest) signal.fastest = took;
-        if (took > signal.slowest) signal.slowest = took;
-    }
-    /* The threshold first: nothing more comes in, then a hundredth of a
-     * second for what was already on its way, and only then disarmed. */
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_NONE);
-    for (u32 start = timebase_low(); timebase_low() - start < XO_TIMEBASE_HZ / 100u;) {}
-    xo_irq_signal_arm(0, 0);
-    signal.received = xo_irq_signals(0);
-    signal.none = xo_irq_signal_none(0);
-    signal.stopped = xo_irq_stopped(0);
-    signal.odd_seen = xo_irq_signal_odd(0, &signal.odd, &signal.odd_after);
-    if (!signal.received) signal.fastest = 0;
-    signal_log();
-    log_number(line, "SIGNAL : VECTEUR INATTENDU ", signal.stopped, "");
-    if (signal.stopped) xo_netlog_line(line);
-}
-
-/* Row 1 of the processor's table, step 2 (docs/EXCEPTIONS.md; the user's
- * decision, 2026-12-02: reads only). The sixteen lines of the bridge that
- * carry the devices' interrupts to the processor, one register of 32 bits
- * each: read and shown, nothing written. What each line carries, and how
- * Linux sets one to reach thread 0, come from Linux's file (2007, not
- * checked for this model: that is what the page is for). */
-#define BRIDGE_LINES 0xea000010u                /* Sixteen registers, one a line. */
-static void clock_lines(void);
-static void bridge_orient_lines(void);
-static void hdd_lines(void);
-static const char *const bridge_names[16] = {
-    "HORLOGE", "LECTEUR DE DISQUE", "DISQUE DUR", "ALIMENTATION", "USB 0 LENT", "USB 0 RAPIDE", "USB 1 LENT",
-    "USB 1 RAPIDE", "-", "-", "RESEAU", "DECODEUR AUDIO", "SON", "MEMOIRE FLASH", "-", "-"};
-
-static void bridge_page(void) {
-    char line[XO_NETLOG_WIDTH];
-    u32 value[16], joined = 0;
-    xo_netlog_line("PONT : LECTURE DES 16 LIGNES (RIEN N'EST ECRIT)");
-    for (u32 i = 0; i < 16u; ++i) value[i] = xo_mmio_read32le(BRIDGE_LINES + 4u * i);
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("PONT : LES LIGNES DES APPAREILS ET LEURS ESSAIS\n");
-    for (u32 i = 0; i < 16u; ++i) {
-        xo_console_color(value[i] ? XO_GREEN : XO_WHITE);
-        xo_console_puts("LIGNE ");
-        if (i < 10u) xo_console_putc(' ');
-        xo_console_dec(i);
-        xo_console_puts("  ");
-        xo_console_puts(bridge_names[i]);
-        u32 width = 0;
-        while (bridge_names[i][width]) ++width;
-        for (; width < 18u; ++width) xo_console_putc(' ');
-        console_hex(value[i], 8);
-        if (value[i]) {
-            ++joined;
-            xo_console_puts("  NUMERO ");
-            console_hex((value[i] & 0x3fu) * 4u, 2);
-        }
-        xo_console_putc('\n');
-        u32 n = put(line, 0, "PONT : LIGNE ");
-        n = put_dec(line, n, i);
-        n = put(line, n, " VALEUR ");
-        n = put_hex(line, n, value[i], 8);
-        n = put(line, n, " (");
-        n = put(line, n, bridge_names[i]);
-        put(line, n, ")");
-        xo_netlog_line(line);
-    }
-    clock_lines();
-    bridge_orient_lines();
-    hdd_lines();
-    xo_console_color(XO_GREY);
-    xo_console_puts("X : RELIRE A : HORLOGE Y : LIGNE 2 LB/RB : DISQUE B : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    log_number(line, "PONT : LIGNES NON NULLES ", joined, "");
-    xo_netlog_line(line);
-}
-
-/* The next devices, step 1: the bridge (M80, the user's decision,
- * 2026-12-02, write by write). One line of the bridge, the hard disk's (2),
- * is oriented to thread 0 Linux's way ("connects a PCI IRQ to CPU #0":
- * 0x00800180 | its number / 4), read back at once and a tenth of a second
- * later, then given back exactly the value it held. No command goes to the
- * disk meanwhile and thread 0 holds every device back (its level at 0x7C:
- * the main loop stops the continuous service first), so nothing can come
- * in. Linux's 0 (a line disconnected) is not used: the line gets back its
- * own value. */
-#define BRIDGE_HDD_LINE 2u
-#define BRIDGE_HDD_NUMBER 0x20u
-#define BRIDGE_TO_THREAD_0 0x00800180u
-static struct { u32 ran, before, written, read, later, restored, back; } orient;
-
-static void bridge_orient_log(void) {
-    char line[XO_NETLOG_WIDTH];
-    if (!orient.ran) return;
-    u32 n = put(line, 0, "PONT : LIGNE 2 AVANT ");
-    n = put_hex(line, n, orient.before, 8);
-    n = put(line, n, ", ECRITE ");
-    n = put_hex(line, n, orient.written, 8);
-    n = put(line, n, ", RELUE ");
-    n = put_hex(line, n, orient.read, 8);
-    n = put(line, n, ", 100 MS APRES ");
-    put_hex(line, n, orient.later, 8);
-    xo_netlog_line(line);
-    n = put(line, 0, "PONT : LIGNE 2 REMISE ");
-    n = put_hex(line, n, orient.restored, 8);
-    put(line, n, orient.back ? " : COMME AVANT" : " : PAS COMME AVANT");
-    xo_netlog_line(line);
-}
-
-static void bridge_orient(void) {
-    u32 at = BRIDGE_LINES + 4u * BRIDGE_HDD_LINE;
-    orient.ran = 1;
-    xo_netlog_line("PONT : LA LIGNE DU DISQUE DUR VERS LE FIL 0, PUIS REMISE (RIEN N'ENTRE)");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before the bridge is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    orient.before = xo_mmio_read32le(at);
-    orient.written = BRIDGE_TO_THREAD_0 | (BRIDGE_HDD_NUMBER / 4u);
-    xo_mmio_write32le(at, orient.written);
-    orient.read = xo_mmio_read32le(at);
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 10u;) {}
-    orient.later = xo_mmio_read32le(at);
-    xo_mmio_write32le(at, orient.before);      /* Given back what it held. */
-    orient.restored = xo_mmio_read32le(at);
-    orient.back = orient.restored == orient.before;
-    bridge_orient_log();
-}
-
-/* Its line of the bridge's page. */
-static void bridge_orient_lines(void) {
-    xo_console_color(orient.ran && !orient.back ? XO_AMBER : XO_WHITE);
-    xo_console_puts("ORIENTATION (Y) : ");
-    if (!orient.ran) {
-        xo_console_puts("PAS ESSAYEE\n");
-    } else {
-        xo_console_puts("AVANT ");
-        console_hex(orient.before, 8);
-        xo_console_puts(" RELUE ");
-        console_hex(orient.read, 8);
-        xo_console_puts(" REMISE ");
-        console_hex(orient.restored, 8);
-        xo_console_putc('\n');
-    }
-    xo_console_color(XO_WHITE);
-    bridge_orient_log();
-}
-
-/* The next devices, step 2: the hard disk, looked at (M81, the user's
- * decision, 2026-12-03, write by write). Read only for the disk: its
- * control register is read where Linux puts it (+0x0A, which reads as the
- * alternate status) and where libxenon does (0xEA001320, which libxenon
- * reads too), then one identification is asked (xo_hdd_probe, the command
- * the kernel already has). Meanwhile the disk's line of the bridge is
- * oriented to thread 0 Linux's way, which clears the request that waited
- * since power-on (M80): if the bits "a request waits" are set again after
- * the identification, the disk raised its interrupt as XeLL left it;
- * libxenon leaves its control register at 2, which should stop it. Thread
- * 0 holds everything back (level 0x7C, the continuous service stopped
- * first): nothing comes in. At the end the line gets back its own value. */
-#define HDD_CONTROL_LINUX 0xea00130au
-#define HDD_CONTROL_LIBXENON 0xea001320u
-#define BRIDGE_WAITING 0x01400000u              /* "A request waits" (M75, M80; not checked). */
-static struct {
-    u32 ran, outcome, linux_before, libxenon_before, linux_after, libxenon_after;
-    u32 line_before, line_cleared, line_after, line_restored, back, asked;
-} hddlook;
-
-static void hdd_look_log(void) {
-    char line[XO_NETLOG_WIDTH];
-    if (!hddlook.ran) return;
-    u32 n = put(line, 0, "DISQUE DUR : CONTROLE 130A ");
-    n = put_hex(line, n, hddlook.linux_before, 2);
-    n = put(line, n, " PUIS ");
-    n = put_hex(line, n, hddlook.linux_after, 2);
-    n = put(line, n, ", 1320 ");
-    n = put_hex(line, n, hddlook.libxenon_before, 2);
-    n = put(line, n, " PUIS ");
-    n = put_hex(line, n, hddlook.libxenon_after, 2);
-    n = put(line, n, ", IDENTIFICATION ");
-    put_dec(line, n, hddlook.outcome);
-    xo_netlog_line(line);
-    n = put(line, 0, "DISQUE DUR : LIGNE 2 AVANT ");
-    n = put_hex(line, n, hddlook.line_before, 8);
-    n = put(line, n, ", VIDEE ");
-    n = put_hex(line, n, hddlook.line_cleared, 8);
-    n = put(line, n, ", APRES ");
-    n = put_hex(line, n, hddlook.line_after, 8);
-    put(line, n, hddlook.asked ? " : LE DISQUE A DEMANDE" : " : LE DISQUE N'A RIEN DEMANDE");
-    xo_netlog_line(line);
-    n = put(line, 0, "DISQUE DUR : LIGNE 2 REMISE ");
-    n = put_hex(line, n, hddlook.line_restored, 8);
-    put(line, n, hddlook.back ? " : COMME AVANT" : " : PAS COMME AVANT");
-    xo_netlog_line(line);
-}
-
-static void hdd_look(void) {
-    u32 at = BRIDGE_LINES + 4u * BRIDGE_HDD_LINE;
-    hddlook.ran = 1;
-    xo_netlog_line("DISQUE DUR : REGARDE (LIGNE 2 VERS LE FIL 0, UNE IDENTIFICATION, RIEN N'ENTRE)");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before anything is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    hddlook.linux_before = xo_mmio_read8(HDD_CONTROL_LINUX);
-    hddlook.libxenon_before = xo_mmio_read8(HDD_CONTROL_LIBXENON);
-    hddlook.line_before = xo_mmio_read32le(at);
-    xo_mmio_write32le(at, BRIDGE_TO_THREAD_0 | (BRIDGE_HDD_NUMBER / 4u));     /* Its old request cleared (M80). */
-    hddlook.line_cleared = xo_mmio_read32le(at);
-    hddlook.outcome = xo_hdd_probe();           /* Who are you: the command the kernel already has. */
-    hddlook.line_after = xo_mmio_read32le(at);
-    hddlook.linux_after = xo_mmio_read8(HDD_CONTROL_LINUX);
-    hddlook.libxenon_after = xo_mmio_read8(HDD_CONTROL_LIBXENON);
-    xo_mmio_write32le(at, hddlook.line_before);     /* Given back what it held. */
-    hddlook.line_restored = xo_mmio_read32le(at);
-    hddlook.back = hddlook.line_restored == hddlook.line_before;
-    hddlook.asked = (hddlook.line_after & BRIDGE_WAITING) != 0;
-    hdd_look_log();
-}
-
-/* Its line of the bridge's page. */
-static void hdd_look_lines(void) {
-    xo_console_color(hddlook.ran && !hddlook.back ? XO_AMBER : XO_WHITE);
-    xo_console_puts("DISQUE DUR (LB) : ");
-    if (!hddlook.ran) {
-        xo_console_puts("PAS REGARDE\n");
-    } else {
-        xo_console_puts("130A ");
-        console_hex(hddlook.linux_after, 2);
-        xo_console_puts("  1320 ");
-        console_hex(hddlook.libxenon_after, 2);
-        xo_console_puts(hddlook.asked ? "  A DEMANDE : OUI" : "  A DEMANDE : NON");
-        xo_console_puts(hddlook.back ? "\n" : "  PAS REMISE\n");
-    }
-    xo_console_color(XO_WHITE);
-    hdd_look_log();
-}
 
 /* The next devices, step 3: the hard disk served by interrupt, for nine
  * commands (M82, the user's decision, 2026-12-03, write by write). M81
@@ -2805,141 +4083,6 @@ static void hdd_look_lines(void) {
  * what acknowledges a disk; the level is let down again before the next
  * command. At the end everything is put back as before. Another number, more
  * than XO_IRQ_HDD_LIMIT requests, or the clock coming back: as before. */
-#define IRQ_HDD_IN 0x14u                        /* The disk and above come in; the system controller does not. */
-#define HDD_TRIAL_COMMANDS 9u                   /* One identification, eight reads. */
-#define HDD_TRIAL_DRAINS 4u                     /* Let in again at most this many times after each. */
-static u8 hdd_trial_sector[XO_HDD_SECTOR_BYTES];
-static struct {
-    u32 ran, commands, good, count, clocks, cut, stopped, odd_seen, odd, after;
-    u32 per[HDD_TRIAL_COMMANDS], line_before, line_end, line_restored, back;
-} hddirq;
-
-static void hdd_trial_log(void) {
-    char line[XO_NETLOG_WIDTH];
-    if (hddirq.ran != 1u) return;
-    u32 n = put(line, 0, "DISQUE DUR : ");
-    n = put_dec(line, n, hddirq.commands);
-    n = put(line, n, " COMMANDES (");
-    n = put_dec(line, n, hddirq.good);
-    n = put(line, n, " REUSSIES), ");
-    n = put_dec(line, n, hddirq.count);
-    n = put(line, n, " INTERRUPTIONS, HORLOGE ");
-    put_dec(line, n, hddirq.clocks);
-    xo_netlog_line(line);
-    n = put(line, 0, "DISQUE DUR : PAR COMMANDE");
-    for (u32 i = 0; i < hddirq.commands && i < HDD_TRIAL_COMMANDS; ++i) {
-        n = put(line, n, " ");
-        n = put_dec(line, n, hddirq.per[i]);
-    }
-    n = put(line, n, ", APRES LA DERNIERE ");
-    put_dec(line, n, hddirq.after);
-    xo_netlog_line(line);
-    n = put(line, 0, "DISQUE DUR : LIGNE 2 AVANT ");
-    n = put_hex(line, n, hddirq.line_before, 8);
-    n = put(line, n, ", A LA FIN ");
-    n = put_hex(line, n, hddirq.line_end, 8);
-    n = put(line, n, ", REMISE ");
-    n = put_hex(line, n, hddirq.line_restored, 8);
-    put(line, n, hddirq.back ? " : COMME AVANT" : " : PAS COMME AVANT");
-    xo_netlog_line(line);
-    if (hddirq.cut) xo_netlog_line("DISQUE DUR : ESSAI ARRETE, L'HORLOGE REVIENT");
-    if (hddirq.stopped) xo_netlog_line("DISQUE DUR : INTERRUPTIONS COUPEES, COMME AVANT");
-    if (!hddirq.odd_seen) return;
-    n = put(line, 0, "DISQUE DUR : NUMERO INATTENDU ");
-    put_hex(line, n, hddirq.odd, 8);
-    xo_netlog_line(line);
-}
-
-static void hdd_trial(void) {
-    u32 at = BRIDGE_LINES + 4u * BRIDGE_HDD_LINE;
-    hddirq.ran = 1;
-    hddirq.commands = hddirq.good = hddirq.count = hddirq.clocks = hddirq.cut = hddirq.stopped = hddirq.odd_seen
-        = hddirq.odd = hddirq.after = hddirq.line_before = hddirq.line_end = hddirq.line_restored = hddirq.back = 0;
-    for (u32 i = 0; i < HDD_TRIAL_COMMANDS; ++i) hddirq.per[i] = 0;
-    if (!irq_active || xo_irq_stopped(0) || sleep_level == 2u) {
-        hddirq.ran = 2;
-        xo_netlog_line("DISQUE DUR : RIEN ESSAYE (MINUTERIE ETEINTE OU ARRETEE, OU FIL 0 EN SOMMEIL)");
-        return;
-    }
-    xo_netlog_line("DISQUE DUR : SERVI PAR INTERRUPTION LE TEMPS DE 9 COMMANDES (NIVEAU 14, HORLOGE ARRETEE)");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before anything is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    xo_mmio_write32be(SMC_CLOCK, 0);            /* The clock stopped first, as in M76. */
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 100u;) {}
-    hddirq.line_before = xo_mmio_read32le(at);
-    xo_mmio_write32le(at, BRIDGE_TO_THREAD_0 | (BRIDGE_HDD_NUMBER / 4u));     /* Joined to thread 0 (M80). */
-    xo_irq_clock_arm(0, 1);
-    xo_irq_hdd_arm(0, 1);
-    u32 seen = 0;
-    for (u32 i = 0; i < HDD_TRIAL_COMMANDS && !xo_irq_stopped(0); ++i) {
-        xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_HDD_IN);      /* Let in for this command. */
-        u32 outcome = i == 0 ? xo_hdd_probe() : xo_hdd_read(XO_FATX_DATA_SECTOR, hdd_trial_sector);
-        ++hddirq.commands;
-        if (outcome == XO_HDD_OK) ++hddirq.good;
-        /* What came is held (ended at 0x74): let in again, a millisecond each
-         * time, as long as something more comes (M77 saw each request twice). */
-        for (u32 k = 0; k < HDD_TRIAL_DRAINS && !xo_irq_stopped(0); ++k) {
-            u32 before = xo_irq_hdds(0);
-            xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_HDD_IN);
-            for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 1000u;) {}
-            if (xo_irq_hdds(0) == before) break;
-        }
-        hddirq.per[i] = xo_irq_hdds(0) - seen;
-        seen = xo_irq_hdds(0);
-        if (xo_irq_clocks(0) > SMC_TRIAL_CLOCKS) {
-            hddirq.cut = 1;
-            break;
-        }
-    }
-    /* Once more after the last, for what may come late; then held again,
-     * what was on its way, and everything as before. */
-    if (!hddirq.cut && !xo_irq_stopped(0)) {
-        xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_HDD_IN);
-        for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 1000u;) {}
-        hddirq.after = xo_irq_hdds(0) - seen;
-    }
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_NONE);
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 100u;) {}
-    hddirq.line_end = xo_mmio_read32le(at);
-    xo_mmio_write32le(at, hddirq.line_before);      /* Given back what it held. */
-    hddirq.line_restored = xo_mmio_read32le(at);
-    hddirq.back = hddirq.line_restored == hddirq.line_before;
-    xo_mmio_write32be(SMC_CLOCK, SMC_CLOCK_XELL);
-    xo_irq_hdd_arm(0, 0);
-    xo_irq_clock_arm(0, 0);
-    hddirq.count = xo_irq_hdds(0);
-    hddirq.clocks = xo_irq_clocks(0);
-    hddirq.stopped = xo_irq_stopped(0);
-    hddirq.odd_seen = xo_irq_signal_odd(0, &hddirq.odd, 0);
-    hdd_trial_log();
-}
-
-/* The disk's line of the bridge's page: the last of its two trials. */
-static void hdd_lines(void) {
-    if (!hddirq.ran) {
-        hdd_look_lines();
-        return;
-    }
-    u32 wrong = hddirq.cut || hddirq.stopped || hddirq.odd_seen || !hddirq.back;
-    xo_console_color(wrong ? XO_AMBER : XO_WHITE);
-    xo_console_puts("DISQUE DUR (RB) : ");
-    if (hddirq.ran == 2u) {
-        xo_console_puts("RIEN ESSAYE (MINUTERIE ARRETEE OU SOMMEIL)\n");
-    } else {
-        xo_console_dec(hddirq.count);
-        xo_console_puts(" INTERRUPTIONS POUR ");
-        xo_console_dec(hddirq.commands);
-        xo_console_puts(" COMMANDES");
-        if (hddirq.stopped) xo_console_puts(", COUPEES");
-        else if (hddirq.cut) xo_console_puts(", HORLOGE");
-        else if (!hddirq.back) xo_console_puts(", PAS REMISE");
-        xo_console_putc('\n');
-    }
-    xo_console_color(XO_WHITE);
-    hdd_trial_log();
-}
 
 /* Row 1 of the processor's table, step 3 (docs/EXCEPTIONS.md; the user's
  * decision, 2026-12-02, write by write): the clock (0x74), the first device
@@ -2949,86 +4092,6 @@ static void hdd_lines(void) {
  * which holds the clock; this loop then acknowledges it as Linux does (0 at
  * 0xEA00106C) and lets it in again. At the end, everything is put back as
  * XeLL left it. No device is touched inside the interrupt. */
-static struct { u32 ran, count, acks, span, stopped, odd_seen, odd, odd_after; } clockirq;
-
-static void clockirq_log(void) {
-    char line[XO_NETLOG_WIDTH];
-    if (clockirq.ran != 1u) return;
-    u32 n = put(line, 0, "HORLOGE : ");
-    n = put_dec(line, n, clockirq.count);
-    n = put(line, n, " INTERRUPTIONS EN UNE SECONDE, ");
-    n = put_dec(line, n, clockirq.acks);
-    n = put(line, n, " ACQUITTEES, ECART ");
-    n = put_dec(line, n, signal_us(clockirq.span) / 1000u);
-    put(line, n, " MS");
-    xo_netlog_line(line);
-    if (!clockirq.odd_seen) return;
-    n = put(line, 0, "HORLOGE : NUMERO INATTENDU ");
-    n = put_hex(line, n, clockirq.odd, 8);
-    n = put(line, n, ", APRES ");
-    put_dec(line, n, clockirq.odd_after);
-    xo_netlog_line(line);
-}
-
-static void clock_trial(void) {
-    clockirq.ran = 1;
-    clockirq.count = clockirq.acks = clockirq.span = clockirq.stopped = clockirq.odd_seen = clockirq.odd = clockirq.odd_after = 0;
-    if (!irq_active || xo_irq_stopped(0) || sleep_level == 2u) {
-        clockirq.ran = 2;
-        xo_netlog_line("HORLOGE : RIEN ESSAYE (MINUTERIE ETEINTE OU ARRETEE, OU FIL 0 EN SOMMEIL)");
-        return;
-    }
-    xo_netlog_line("HORLOGE : LE FIL 0 LA LAISSE ENTRER UNE SECONDE (NIVEAU 70)");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before the controller is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    u32 seen = 0, start = timebase_low();
-    xo_irq_clock_arm(0, 1);
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_CLOCK_IN);
-    while (timebase_low() - start < XO_TIMEBASE_HZ && !xo_irq_stopped(0)) {
-        if (xo_irq_clocks(0) == seen) continue;
-        seen = xo_irq_clocks(0);
-        xo_mmio_write32be(SMC_CLOCK, 0);       /* Acknowledged, as Linux does. */
-        ++clockirq.acks;
-        xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_CLOCK_IN);     /* And let in again. */
-    }
-    /* Held again first, then what was on its way, and as XeLL left it. */
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_NONE);
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 100u;) {}
-    xo_mmio_write32be(SMC_CLOCK, SMC_CLOCK_XELL);
-    xo_irq_clock_arm(0, 0);
-    clockirq.count = xo_irq_clocks(0);
-    clockirq.span = clockirq.count > 1u ? xo_irq_clock_at(0) - xo_irq_clock_first(0) : 0;
-    clockirq.stopped = xo_irq_stopped(0);
-    clockirq.odd_seen = xo_irq_signal_odd(0, &clockirq.odd, &clockirq.odd_after);
-    clockirq_log();
-}
-
-/* The clock's line of the bridge's page. */
-static void clock_lines(void) {
-    xo_console_color(clockirq.odd_seen || clockirq.stopped ? XO_AMBER : XO_WHITE);
-    xo_console_puts("HORLOGE (A) : ");
-    if (!clockirq.ran) {
-        xo_console_puts("PAS ESSAYEE\n");
-    } else if (clockirq.ran == 2u) {
-        xo_console_puts("RIEN ESSAYE (MINUTERIE ARRETEE OU SOMMEIL)\n");
-    } else {
-        xo_console_dec(clockirq.count);
-        xo_console_puts(" EN UNE SECONDE, ");
-        xo_console_dec(clockirq.acks);
-        xo_console_puts(" ACQUITTEES\n");
-    }
-    if (clockirq.odd_seen) {
-        xo_console_puts("NUMERO INATTENDU : ");
-        console_hex(clockirq.odd, 8);
-        xo_console_puts(", APRES ");
-        xo_console_dec(clockirq.odd_after);
-        xo_console_putc('\n');
-    }
-    xo_console_color(XO_WHITE);
-    clockirq_log();
-}
 
 /* Row 1 of the processor's table, step 4 (docs/EXCEPTIONS.md; the user's
  * decision, 2026-12-02, write by write): the system controller (0x14)
@@ -3075,60 +4138,6 @@ static void smcirq_log(void) {
     n = put(line, n, ", APRES ");
     put_dec(line, n, smcirq.odd_after);
     xo_netlog_line(line);
-}
-
-static void smc_trial(void) {
-    smcirq.ran = 1;
-    smcirq.count = smcirq.messages = smcirq.empty = smcirq.acks = smcirq.clocks = smcirq.cut = smcirq.stopped
-        = smcirq.odd_seen = smcirq.odd = smcirq.odd_after = smcirq.state_before = smcirq.state_after = 0;
-    if (!irq_active || xo_irq_stopped(0) || sleep_level == 2u) {
-        smcirq.ran = 2;
-        xo_netlog_line("ALIMENTATION : RIEN ESSAYE (MINUTERIE ETEINTE OU ARRETEE, OU FIL 0 EN SOMMEIL)");
-        return;
-    }
-    xo_netlog_line("ALIMENTATION : LE FIL 0 LA LAISSE ENTRER 10 S, ACQUITTEE COMME LINUX (NIVEAU 0)");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before the controller is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    xo_mmio_write32be(SMC_CLOCK, 0);            /* The clock stopped first (M75). */
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 100u;) {}
-    smcirq.state_before = xo_mmio_read32le(SMC_IRQ_STATE);     /* Before anything comes in. */
-    u32 seen_smc = 0, seen_clock = 0, start = timebase_low();
-    xo_irq_clock_arm(0, 1);
-    xo_irq_smc_arm(0, 1);
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_ALL_IN);
-    while (timebase_low() - start < SMC_TRIAL_SECONDS * XO_TIMEBASE_HZ && !xo_irq_stopped(0)) {
-        u32 smcs = xo_irq_smcs(0), clocks = xo_irq_clocks(0);
-        if (smcs == seen_smc && clocks == seen_clock) continue;
-        if (clocks > SMC_TRIAL_CLOCKS) {        /* The clock keeps coming: the trial ends, nothing written. */
-            smcirq.cut = 1;
-            break;
-        }
-        if (smcs != seen_smc) {
-            u32 state = xo_mmio_read32le(SMC_IRQ_STATE) & SMC_IRQ_MESSAGE;
-            xo_mmio_write32le(SMC_IRQ_ACK, state);       /* Acknowledged, as Linux does. */
-            if (state) ++smcirq.acks;
-            u32 taken = xo_smc_poll();          /* Read as the main loop always has. */
-            smcirq.messages += taken;
-            if (!taken) ++smcirq.empty;
-        }
-        seen_smc = smcs;
-        seen_clock = clocks;
-        xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_ALL_IN);       /* And let in again. */
-    }
-    /* Held again first, then what was on its way, and as XeLL left it. */
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_NONE);
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 100u;) {}
-    xo_mmio_write32be(SMC_CLOCK, SMC_CLOCK_XELL);
-    xo_irq_smc_arm(0, 0);
-    xo_irq_clock_arm(0, 0);
-    smcirq.state_after = xo_mmio_read32le(SMC_IRQ_STATE);
-    smcirq.count = xo_irq_smcs(0);
-    smcirq.clocks = xo_irq_clocks(0);
-    smcirq.stopped = xo_irq_stopped(0);
-    smcirq.odd_seen = xo_irq_signal_odd(0, &smcirq.odd, &smcirq.odd_after);
-    smcirq_log();
 }
 
 /* The trial's lines of the controller's page: three at most. */
@@ -3214,7 +4223,6 @@ static void smcserve_counts_log(void) {
     xo_netlog_line(line);
 }
 
-
 /* The hard disk joined to the service (M84, the user's decision,
  * 2026-12-03): for as long as LB is on, and only while the service runs,
  * its line of the bridge holds Linux's value (joined to thread 0); its own
@@ -3234,6 +4242,13 @@ static void smcserve_counts_log(void) {
 #define SMCSERVE_HDD_USUAL 0x00800488u
 #define SMCSERVE_HDD_ABSENT 0xffu
 #define SMCSERVE_HDD_SLACK 20u
+/* The bridge's sixteen lines (M74; their trials left with the Workshop in V1.35.0): one register each; the hard
+ * disk's is line 2, number 0x20; Linux's way to a thread 0 is 0x00800180 | number / 4; "a request waits". */
+#define BRIDGE_LINES 0xea000010u
+#define BRIDGE_HDD_LINE 2u
+#define BRIDGE_HDD_NUMBER 0x20u
+#define BRIDGE_TO_THREAD_0 0x00800180u
+#define BRIDGE_WAITING 0x01400000u
 static void smcserve_hdd_log(const char *what) {
     char line[XO_NETLOG_WIDTH];
     u32 n = put(line, 0, "DISQUE DUR : EN CONTINU, ");
@@ -3830,329 +4845,6 @@ static void smcserve_lines(void) {
     xo_console_color(XO_WHITE);
 }
 
-static void processor_page(u32 settle) {
-    char line[XO_NETLOG_WIDTH];
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("PROCESSEUR : MINUTERIE ET SOMMEIL\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("MESURE...\n");
-    xo_console_clear_below();
-    publish();
-    for (u32 i = 0; i < settle; ++i) {
-        step();
-        xo_delay_ms(1);
-    }
-    u32 wakes_before[XO_SMP_THREADS];
-    for (u32 t = 1; t < XO_SMP_THREADS; ++t) wakes_before[t] = xo_smp_wakes(t);
-    u32 before = xo_irq_ticks(0);
-    xo_delay_ms(1000);
-    u32 counted = xo_irq_ticks(0) - before, stopped = xo_irq_stopped(0), gone = xo_smp_watch();
-
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("PROCESSEUR : MINUTERIE ET SOMMEIL\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("MINUTERIE : ");
-    if (!irq_active) {
-        xo_console_puts("ETEINTE\n");
-    } else if (stopped) {
-        xo_console_puts("ARRETEE, INTERRUPTION INATTENDUE (VECTEUR ");
-        console_hex(stopped, 4);
-        xo_console_puts(")\n");
-    } else {
-        xo_console_dec(counted);
-        xo_console_puts(" INTERRUPTIONS EN UNE SECONDE (ATTENDU : ");
-        xo_console_dec(xo_irq_hz());
-        xo_console_puts(")\n");
-    }
-    xo_console_puts("SOMMEIL : ");
-    xo_console_puts(sleep_level == 2u ? "TOUS LES FILS, LE FIL PRINCIPAL AUSSI\n"
-                    : sleep_level == 1u ? "LES FILS 1 A 5\n" : "NON\n");
-    xo_console_puts("SIGNAL (LB) : ");
-    if (!signal.ran) {
-        xo_console_puts("PAS ESSAYE\n");
-    } else if (signal.ran == 2u) {
-        xo_console_puts("RIEN ENVOYE (MINUTERIE ETEINTE, OU FIL 0 EN SOMMEIL)\n");
-    } else {
-        xo_console_dec(signal.received);
-        xo_console_puts(" RECUS SUR 100");
-        if (signal.received) {
-            xo_console_puts(", EN ");
-            xo_console_dec(signal_us(signal.fastest));
-            xo_console_puts(" A ");
-            xo_console_dec(signal_us(signal.slowest));
-            xo_console_puts(" MICROSECONDES");
-        }
-        xo_console_putc('\n');
-        if (signal.odd_seen) {
-            xo_console_color(XO_AMBER);
-            xo_console_puts("NUMERO INATTENDU : ");
-            console_hex(signal.odd, 8);
-            xo_console_puts(", APRES ");
-            xo_console_dec(signal.odd_after);
-            xo_console_puts(" SIGNAUX\n");
-            xo_console_color(XO_WHITE);
-        }
-    }
-    /* Thread 0 does not sleep while this page measures: its count is the
-     * one of the time since the page was last drawn. */
-    static u32 main_wakes_shown, main_shown_at;
-    u32 main_wakes = xo_irq_wakes(0), elapsed = loop.uptime_ms - main_shown_at;
-    xo_console_puts("FIL 0 : ");
-    xo_console_dec(elapsed ? (main_wakes - main_wakes_shown) * 1000u / elapsed : 0);
-    xo_console_puts(" REVEILS PAR SECONDE DEPUIS LA DERNIERE MESURE");
-    if (main_rescues) {
-        xo_console_puts(", SECOURS ");
-        xo_console_dec(main_rescues);
-    }
-    xo_console_putc('\n');
-    log_number(line, "SOMMEIL : FIL 0 REVEILS PAR SECONDE ", elapsed ? (main_wakes - main_wakes_shown) * 1000u / elapsed : 0, "");
-    xo_netlog_line(line);
-    log_number(line, "SOMMEIL : FIL 0 SECOURS ", main_rescues, "");
-    xo_netlog_line(line);
-    main_wakes_shown = main_wakes;
-    main_shown_at = loop.uptime_ms;
-    for (u32 t = 1; t < XO_SMP_THREADS; ++t) {
-        u32 in_second = xo_smp_wakes(t) - wakes_before[t], first_srr0 = 0, first_srr1 = xo_irq_wake_first(t, &first_srr0);
-        xo_console_puts("FIL ");
-        xo_console_dec(t);
-        xo_console_puts(((gone >> t) & 1u) ? " : PERDU   " : !((xo_smp_alive() >> t) & 1u) ? " : ABSENT  "
-                        : ((xo_smp_busy() >> t) & 1u) ? " : TRAVAILLE" : xo_smp_asleep(t) ? " : DORT    " : " : VEILLE  ");
-        xo_console_puts("  REVEILS PAR SECONDE ");
-        xo_console_dec(in_second);
-        xo_console_puts("  CAUSE ");
-        console_hex((xo_irq_wake_last(t) & XO_WAKE_REASON) >> 16, 2);
-        xo_console_putc('\n');
-        u32 n = put(line, 0, "SOMMEIL : FIL ");
-        n = put_hex(line, n, t, 1);
-        n = put(line, n, xo_smp_asleep(t) ? " DORT" : " VEILLE");
-        n = put(line, n, " REVEILS ");
-        n = put_hex(line, n, xo_smp_wakes(t), 8);
-        n = put(line, n, " EXCEPTIONS ");
-        n = put_hex(line, n, xo_irq_wakes(t), 8);
-        n = put(line, n, " SRR0 ");
-        n = put_hex(line, n, first_srr0, 8);
-        n = put(line, n, " SRR1 ");
-        put_hex(line, n, first_srr1, 8);
-        xo_netlog_line(line);
-        log_number(line, "SOMMEIL : REVEILS EN UNE SECONDE ", in_second, "");
-        xo_netlog_line(line);
-    }
-    xo_console_puts("CAUSE 18 : MINUTERIE DU FIL. TEMPERATURES :");
-    show_temperatures();
-    xo_console_putc('\n');
-    if (gone) {
-        xo_console_color(XO_AMBER);
-        xo_console_puts("UN FIL ENDORMI NE REVIENT PAS : IL NE RECOIT PLUS DE TRAVAIL.\n");
-    }
-    xo_console_color(XO_GREY);
-    xo_console_puts("\nX : MESURER ENCORE   Y : NIVEAU DE SOMMEIL SUIVANT   B : RETOUR\n");
-    xo_console_puts("START : PROTECTION DE LA MEMOIRE   BACK : COPIES EN 64 BITS\n");
-    xo_console_puts("LB : ESSAI D'UN SIGNAL DU FIL 0 A LUI-MEME   RB : LIGNES DU PONT\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    log_number(line, "MINUTERIE : INTERRUPTIONS EN UNE SECONDE ", counted, "");
-    xo_netlog_line(line);
-    log_number(line, "MINUTERIE : VECTEUR INATTENDU ", stopped, "");
-    if (stopped) xo_netlog_line(line);
-    log_number(line, "SOMMEIL : FILS PERDUS, MASQUE ", gone, sleep_level == 2u ? " (NIVEAU 2)" : sleep_level == 1u ? " (NIVEAU 1)" : " (NIVEAU 0)");
-    xo_netlog_line(line);
-    registers_log();
-    signal_log();
-    xo_menu_input(0);
-}
-
-static void irq_test(void) { processor_page(0); }
-
-/* ---- the next devices: the disc drive served by interrupt, a trial ----
- * M128 (V1.3.0; the user's decision, 2026-12-05, "Oui continue", the line's
- * write announced). The hard disk's steps 2 and 3 (M81, M82) in one, for
- * the drive, from the Workshop's question only: never at power-on, never
- * from a press sent by the PC, never with a program open. Nothing is
- * written to the drive: its commands are the driver's own (INQUIRY, then
- * READ of one sector and, when refused, REQUEST SENSE). Its line of the
- * bridge (1, 0xEA000014; 0x01C00489 in M74) must hold what XeLL leaves
- * there, the bits "a request waits" set aside, as M85 checks the disk's;
- * the drive's state is read once first, which acknowledges what XeLL left
- * raised (M86), and 0xFF means no drive: nothing done. Then the clock is
- * stopped (M75), the line joined to thread 0 Linux's way (0x00800180 |
- * 0x24 / 4, written and read back) and thread 0's level put at 0x14 (M82):
- * the drive (0x24) comes in, the system controller (0x14) stays held.
- * Each time the drive asks, the interrupt only takes its number and ends it
- * at 0x74, which holds it; the driver reads the drive's state as it always
- * has, which is what acknowledges an ATA device; after each command the
- * level is let down again, a millisecond at a time, as long as something
- * more comes. At the end: level 0x7C, the line's own value, the clock
- * XeLL's. Another number, more than XO_IRQ_DVD_LIMIT requests, or the
- * clock coming back: as before. The continuous service stops first and,
- * if it ran, starts again after, the hard disk joined again with it, as Y
- * then LB would (disc_trial_run). */
-#define BRIDGE_DISC_LINE 1u
-#define BRIDGE_DISC_NUMBER 0x24u
-#define DISC_LINE_USUAL 0x00800489u             /* XeLL's (M74), "a request waits" set aside. */
-#define DISC_ABSENT 0xffu                       /* Nothing on the bus reads as all ones. */
-#define IRQ_DISC_IN 0x14u                       /* The drive and above come in; the system controller does not. */
-#define DISC_TRIAL_COMMANDS 9u                  /* One INQUIRY, eight READs. */
-#define DISC_TRIAL_SECTOR 16u                   /* A data disc's first descriptor, when a disc is in. */
-#define DISC_TRIAL_DRAINS 4u                    /* Let in again at most this many times after each. */
-static u8 disc_trial_sector[XO_DVD_SECTOR_BYTES];
-static struct {
-    u32 ran, commands, good, no_disc, packets, count, clocks, cut, stopped, odd_seen, odd, after, status;
-    u32 per[DISC_TRIAL_COMMANDS], line_before, line_joined, line_end, line_restored, back;
-} discirq;
-
-static void disc_trial_log(void) {
-    char line[XO_NETLOG_WIDTH];
-    if (discirq.ran != 1u) return;
-    u32 n = put(line, 0, "LECTEUR, INTERRUPTIONS : ");
-    n = put_dec(line, n, discirq.commands);
-    n = put(line, n, " COMMANDES, ");
-    n = put_dec(line, n, discirq.good);
-    n = put(line, n, " REUSSIES, ");
-    n = put_dec(line, n, discirq.no_disc);
-    n = put(line, n, " SANS DISQUE, ");
-    n = put_dec(line, n, discirq.packets);
-    put(line, n, " PAQUETS");
-    xo_netlog_line(line);
-    n = put(line, 0, "LECTEUR, INTERRUPTIONS : ");
-    n = put_dec(line, n, discirq.count);
-    n = put(line, n, " EN TOUT, APRES LA DERNIERE ");
-    n = put_dec(line, n, discirq.after);
-    n = put(line, n, ", HORLOGE ");
-    put_dec(line, n, discirq.clocks);
-    xo_netlog_line(line);
-    n = put(line, 0, "LECTEUR, INTERRUPTIONS : PAR COMMANDE");
-    for (u32 i = 0; i < discirq.commands && i < DISC_TRIAL_COMMANDS; ++i) {
-        n = put(line, n, " ");
-        n = put_dec(line, n, discirq.per[i]);
-    }
-    xo_netlog_line(line);
-    n = put(line, 0, "LECTEUR, INTERRUPTIONS : ETAT ");
-    n = put_hex(line, n, discirq.status, 2);
-    n = put(line, n, ", LIGNE 1 AVANT ");
-    n = put_hex(line, n, discirq.line_before, 8);
-    n = put(line, n, ", RELIEE ");
-    n = put_hex(line, n, discirq.line_joined, 8);
-    n = put(line, n, ", A LA FIN ");
-    put_hex(line, n, discirq.line_end, 8);
-    xo_netlog_line(line);
-    n = put(line, 0, "LECTEUR, INTERRUPTIONS : LIGNE 1 REMISE ");
-    n = put_hex(line, n, discirq.line_restored, 8);
-    put(line, n, discirq.back ? " : COMME AVANT" : " : PAS COMME AVANT");
-    xo_netlog_line(line);
-    if (discirq.cut) xo_netlog_line("LECTEUR, INTERRUPTIONS : ESSAI ARRETE, L'HORLOGE REVIENT");
-    if (discirq.stopped) xo_netlog_line("LECTEUR, INTERRUPTIONS : COUPEES, COMME AVANT");
-    if (!discirq.odd_seen) return;
-    n = put(line, 0, "LECTEUR, INTERRUPTIONS : NUMERO INATTENDU ");
-    put_hex(line, n, discirq.odd, 8);
-    xo_netlog_line(line);
-}
-
-static void disc_trial(void) {
-    u32 at = BRIDGE_LINES + 4u * BRIDGE_DISC_LINE;
-    discirq.ran = 1;
-    discirq.commands = discirq.good = discirq.no_disc = discirq.packets = discirq.count = discirq.clocks = discirq.cut
-        = discirq.stopped = discirq.odd_seen = discirq.odd = discirq.after = discirq.status = discirq.line_before
-        = discirq.line_joined = discirq.line_end = discirq.line_restored = discirq.back = 0;
-    for (u32 i = 0; i < DISC_TRIAL_COMMANDS; ++i) discirq.per[i] = 0;
-    if (!irq_active || xo_irq_stopped(0) || sleep_level == 2u) {
-        discirq.ran = 2;
-        xo_netlog_line("LECTEUR, INTERRUPTIONS : RIEN ESSAYE (MINUTERIE ARRETEE OU FIL 0 EN SOMMEIL)");
-        return;
-    }
-    xo_netlog_line("LECTEUR, INTERRUPTIONS : 9 COMMANDES (NIVEAU 14, HORLOGE ARRETEE)");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before anything is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    discirq.line_before = xo_mmio_read32le(at);
-    if ((discirq.line_before & ~BRIDGE_WAITING) != DISC_LINE_USUAL) {      /* Not as XeLL leaves it: left alone. */
-        char line[XO_NETLOG_WIDTH];
-        discirq.ran = 3;
-        u32 n = put(line, 0, "LECTEUR, INTERRUPTIONS : RIEN ESSAYE (LIGNE ");
-        n = put_hex(line, n, discirq.line_before, 8);
-        put(line, n, ")");
-        xo_netlog_line(line);
-        return;
-    }
-    discirq.status = xo_dvd_status();           /* Read once: what XeLL left raised is acknowledged (M86). */
-    if (discirq.status == DISC_ABSENT) {
-        discirq.ran = 4;
-        xo_netlog_line("LECTEUR, INTERRUPTIONS : RIEN ESSAYE (PAS DE LECTEUR)");
-        return;
-    }
-    u32 packets = xo_dvd_packets();
-    xo_mmio_write32be(SMC_CLOCK, 0);            /* The clock stopped first (M75, M76). */
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 100u;) {}
-    xo_mmio_write32le(at, BRIDGE_TO_THREAD_0 | (BRIDGE_DISC_NUMBER / 4u));   /* Joined to thread 0, Linux's value. */
-    discirq.line_joined = xo_mmio_read32le(at);
-    xo_irq_clock_arm(0, 1);
-    xo_irq_dvd_arm(0, 1);
-    u32 seen = 0;
-    for (u32 i = 0; i < DISC_TRIAL_COMMANDS && !xo_irq_stopped(0); ++i) {
-        xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_DISC_IN);     /* Let in for this command. */
-        u32 outcome = i == 0 ? xo_dvd_probe() : xo_dvd_read(DISC_TRIAL_SECTOR, disc_trial_sector);
-        ++discirq.commands;
-        if (outcome == XO_DVD_OK) ++discirq.good;
-        if (outcome == XO_DVD_NO_DISC) ++discirq.no_disc;
-        /* What came is held (ended at 0x74): let in again, a millisecond
-         * each time, as long as something more comes. */
-        for (u32 k = 0; k < DISC_TRIAL_DRAINS && !xo_irq_stopped(0); ++k) {
-            u32 before = xo_irq_dvds(0);
-            xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_DISC_IN);
-            for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 1000u;) {}
-            if (xo_irq_dvds(0) == before) break;
-        }
-        discirq.per[i] = xo_irq_dvds(0) - seen;
-        seen = xo_irq_dvds(0);
-        if (xo_irq_clocks(0) > SMC_TRIAL_CLOCKS) {
-            discirq.cut = 1;
-            break;
-        }
-    }
-    /* Once more after the last, for what may come late; then held again,
-     * what was on its way, and everything as before. */
-    if (!discirq.cut && !xo_irq_stopped(0)) {
-        xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_DISC_IN);
-        for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 1000u;) {}
-        discirq.after = xo_irq_dvds(0) - seen;
-    }
-    xo_mmio_write64be(IRQ_CONTROLLER + IRQ_PRIORITY, 0, IRQ_NONE);
-    for (u32 begin = timebase_low(); timebase_low() - begin < XO_TIMEBASE_HZ / 100u;) {}
-    discirq.line_end = xo_mmio_read32le(at);
-    xo_mmio_write32le(at, discirq.line_before);     /* Given back what it held. */
-    discirq.line_restored = xo_mmio_read32le(at);
-    discirq.back = discirq.line_restored == discirq.line_before;
-    xo_mmio_write32be(SMC_CLOCK, SMC_CLOCK_XELL);
-    xo_irq_dvd_arm(0, 0);
-    xo_irq_clock_arm(0, 0);
-    discirq.count = xo_irq_dvds(0);
-    discirq.clocks = xo_irq_clocks(0);
-    discirq.stopped = xo_irq_stopped(0);
-    discirq.odd_seen = xo_irq_signal_odd(0, &discirq.odd, 0);
-    discirq.packets = xo_dvd_packets() - packets;
-    disc_trial_log();
-}
-
-/* What the screen says after it, in a little note. */
-static void disc_trial_note(void) {
-    char text[XO_NETLOG_WIDTH];
-    u32 n;
-    if (discirq.ran == 1u && !discirq.stopped && !discirq.cut && !discirq.odd_seen && discirq.back) {
-        n = put(text, 0, "Lecteur : ");
-        n = put_dec(text, n, discirq.count);
-        n = put(text, n, discirq.count == 1u ? " interruption pour " : " interruptions pour ");
-        n = put_dec(text, n, discirq.commands);
-        put(text, n, " commandes");
-    } else if (discirq.ran == 1u) {
-        put(text, 0, "Lecteur : essai fini, voir le journal");
-    } else {
-        put(text, 0, "Lecteur : rien essay\xe9");
-    }
-    xo_shell_note(text, XO_ICON_DISC, loop.uptime_ms);
-}
-
 /* ---- the front's lights (M129, V1.4.0) ----
  * The user's request (2026-12-05, "un réglage des led avant", then "la
  * Xbox slim a quatre led plus une centrale"): Réglages › Avancé › Voyants
@@ -4391,26 +5083,6 @@ static void backup_run(void) {
 
 /* From the Workshop's question (A), its one way in. */
 static u32 disc_idle(void);
-static void disc_trial_run(void) {
-    if (programs_open() || loop.remote_until) {
-        xo_netlog_line(loop.remote_until ? "LECTEUR, INTERRUPTIONS : ESSAI REFUSE (APPUI VENU DU PC)"
-                                         : "LECTEUR, INTERRUPTIONS : ESSAI REFUSE (UN PROGRAMME EST OUVERT)");
-        xo_shell_note("Lecteur : essai refus\xe9", XO_ICON_DISC, loop.uptime_ms);
-        return;
-    }
-    u32 service = smcserve.on, joined = smcserve.hdd_on;
-    smcserve_stop(SMCSERVE_TRIAL);              /* Each trial sets the level itself; the disk's line given back. */
-    loop.working++;                             /* The pad's buttons wait. */
-    xo_dvd_on_idle(0);                          /* Nothing else runs while the drive is served this way. */
-    disc_trial();
-    xo_dvd_on_idle(disc_idle);
-    loop.working--;
-    if (service) {                              /* As it ran before: as Y, then LB, would start it again. */
-        smcserve_start();
-        if (joined) smcserve_hdd_start(0);
-    }
-    disc_trial_note();
-}
 
 /* ---- memory protection, step by step (docs/PROTECTION.md) ----
  * Decided by the user on 2026-12-01. Keeping a program of the key out of
@@ -4615,88 +5287,6 @@ static void vm_boot(void) {
     else xo_netlog_line("PROTECTION : ESSAI PAS REUSSI, TRADUCTION LAISSEE ETEINTE");
 }
 
-static void vm_page(u32 run) {
-    /* Both change the vectors every program without rights relies on, one
-     * that was given up and may still run included. */
-    u32 refused = run && programs_open();
-    if (refused) xo_netlog_line("PROTECTION : RIEN CHANGE, UN PROGRAMME EST ENCORE OUVERT");
-    else if (run && (vm_good() || vm_running)) vm_switch();
-    else if (run) vm_trial();
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("PROTECTION DE LA MEMOIRE, ETAPE PAR ETAPE\n\n");
-    if (refused) {
-        xo_console_color(XO_AMBER);
-        xo_console_puts("UN PROGRAMME EST ENCORE OUVERT : RIEN N'A ETE CHANGE.\n");
-    }
-    xo_console_color(vm_good() ? XO_GREEN : vm.ran ? XO_AMBER : XO_WHITE);
-    xo_console_puts("1. ESSAI DE LA TRADUCTION D'ADRESSES : ");
-    xo_console_puts(vm_good() ? "REUSSI\n" : vm.ran == 2u ? "PAS TENTE\n" : vm.ran ? "ECHEC\n" : "PAS FAIT\n");
-    xo_console_color(XO_WHITE);
-    if (vm.ran == 2u) {
-        xo_console_puts("LE PROCESSEUR N'EST PAS REGLE COMME ATTENDU : RIEN N'A ETE ECRIT.\n");
-        xo_console_puts("HID6 ");
-        console_hex(vm.hid6[0], 8);
-        xo_console_putc(' ');
-        console_hex(vm.hid6[1], 8);
-        xo_console_puts("  LPCR ");
-        console_hex(vm.lpcr[1], 8);
-        xo_console_puts("  MSR ");
-        console_hex(vm.msr, 8);
-        xo_console_putc('\n');
-    } else if (vm.ran) {
-        xo_console_puts("SOMME SANS TRADUCTION ");
-        console_hex(vm.real, 8);
-        xo_console_puts(", AVEC ");
-        console_hex(vm.translated, 8);
-        xo_console_puts(vm.real == vm.translated ? " : LA MEME\n" : " : DIFFERENTE\n");
-        xo_console_puts("TRADUCTIONS CHARGEES : ");
-        xo_console_dec(vm.code);
-        xo_console_puts(" POUR LE CODE, ");
-        xo_console_dec(vm.data);
-        xo_console_puts(" POUR LES DONNEES\n");
-        u32 back = vm.hid6[0] == vm.hid6_after[0] && vm.hid6[1] == vm.hid6_after[1]
-                && vm.lpcr[0] == vm.lpcr_after[0] && vm.lpcr[1] == vm.lpcr_after[1] && vm.msr == vm.msr_after;
-        xo_console_puts(back ? "PROCESSEUR REMIS COMME AVANT : OUI\n" : "PROCESSEUR REMIS COMME AVANT : NON\n");
-    }
-    xo_console_color(vm_running ? XO_GREEN : vm2.different ? XO_AMBER : XO_WHITE);
-    xo_console_puts("\n2. TRADUCTION ALLUMEE POUR DE BON (FIL 0) : ");
-    xo_console_puts(vm_running ? "OUI\n" : "NON\n");
-    xo_console_color(XO_WHITE);
-    if (vm_running) {
-        u32 seconds = (loop.uptime_ms - vm2.since_ms) / 1000u;
-        u32 loaded = xo_vm_save[0][XO_VM_CODE_MISSES] + xo_vm_save[0][XO_VM_DATA_MISSES];
-        xo_console_puts("DEPUIS ");
-        xo_console_dec(seconds);
-        xo_console_puts(" S, TRADUCTIONS CHARGEES : ");
-        xo_console_dec(xo_vm_save[0][XO_VM_CODE_MISSES]);
-        xo_console_puts(" CODE, ");
-        xo_console_dec(xo_vm_save[0][XO_VM_DATA_MISSES]);
-        xo_console_puts(" DONNEES\n");
-        xo_console_puts("SOIT ");
-        xo_console_dec(seconds ? loaded / seconds : loaded);
-        xo_console_puts(" PAR SECONDE. ETAT DE LA MACHINE (MSR) : ");
-        console_hex(xo_cpu_msr(0), 8);
-        xo_console_putc('\n');
-    } else if (vm2.different) {
-        xo_console_color(XO_AMBER);
-        xo_console_puts("LA PUCE GRAPHIQUE NE REPONDAIT PLUS PAREIL : ETEINTE AUSSITOT.\n");
-        xo_console_color(XO_WHITE);
-    } else if (vm2.tried && !vm_good()) {
-        xo_console_puts("L'ESSAI DE L'ETAPE 1 DOIT REUSSIR D'ABORD.\n");
-    }
-    xo_console_color(XO_GREY);
-    xo_console_puts("\n3. PROGRAMMES SANS DROITS : LANCER GARDE.XOA DEPUIS LA CLE\n");
-    xo_console_puts("4. PROGRAMME FAUTIF OU BLOQUE ARRETE : VOIR GARDE\n");
-    xo_console_puts("\nECRAN FIGE OU ROUGE : ETEINS LA CONSOLE AU BOUTON.\n");
-    xo_console_puts(vm_running ? "\nX : ETEINDRE LA TRADUCTION     B : RETOUR\n"
-                    : vm_good() ? "\nX : ALLUMER LA TRADUCTION      B : RETOUR\n"
-                                : "\nX : LANCER L'ESSAI             B : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    xo_menu_input(0);
-}
-
 /* ---- copies and fills eight bytes at a time (docs/COEURS.md) ----
  * Decided by the user on 2026-12-01, and found exact and faster on the
  * console the same day: the user then chose to have it on at every start.
@@ -4830,200 +5420,6 @@ static u32 copies_speed(u32 ticks) {            /* Millions of bytes a second. *
     return ticks ? COPIES_WORDS * 4u / 1000u * (XO_TIMEBASE_HZ / 1000u) / ticks : 0;
 }
 
-static void copies_log(const char *what, const u32 *old_ticks, const u32 *new_ticks) {
-    char line[XO_NETLOG_WIDTH], text[XO_NETLOG_WIDTH];
-    u32 n = put(line, 0, "COPIES : ");
-    n = put(line, n, what);
-    for (u32 shared = 0; shared < 2u; ++shared) {
-        log_number(text, shared ? " ; PARTAGE " : " 1 FIL ", copies_speed(old_ticks[shared]), " PUIS ");
-        n = put(line, n, text);
-        log_number(text, "", copies_speed(new_ticks[shared]), shared ? " MO/S" : "");
-        n = put(line, n, text);
-    }
-    xo_netlog_line(line);
-}
-
-static void copies_trial(void) {
-    char line[XO_NETLOG_WIDTH];
-    u32 words = COPIES_WORK + 2u * COPIES_WORDS + COPIES_GUARD;
-    copies.ran = 2;
-    copies.good = copies.threads = 0;           /* Words found wrong before are only forgotten by a new check. */
-    xo_spread_wide(0, 0);
-    volatile u32 *piece = (volatile u32 *)xo_heap_take(words * 4u, XO_OWNER_KERNEL);
-    if (!piece) {
-        xo_netlog_line("COPIES : PAS DE MEMOIRE LIBRE, RIEN ESSAYE");
-        return;
-    }
-    volatile u32 *from = piece + COPIES_WORK, *to = from + COPIES_WORDS;
-    copies.ran = 1;
-    copies.wrong = 0;
-    xo_netlog_line("COPIES : ESSAI EN 64 BITS");
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves first. */
-        step();
-        xo_delay_ms(1);
-    }
-    copies.wrong = xo_wide_check(piece, XO_WIDE_64);
-    xo_watch_mark(from, COPIES_WORDS);
-    for (u32 shared = 0; shared < 2u; ++shared) {
-        /* A whole block, then one that starts and ends inside it: three of
-         * its words, the first and the last two, must keep the guard's
-         * value, which is none of the block's there. */
-        for (u32 inside = 0; inside < 2u; ++inside) {
-            u32 kept = inside ? 3u : 0;
-            step();
-            xo_words_fill(to, COPIES_WORDS + COPIES_GUARD, COPIES_GUARD_VALUE, 0);
-            copies_block(to + inside, (const u32 *)from + inside, COPIES_WORDS - kept, 1, shared);
-            u32 changed = xo_watch_changed(to, COPIES_WORDS);
-            copies.wrong += changed > kept ? changed - kept : kept - changed;
-            if (inside) copies.wrong += (to[0] != COPIES_GUARD_VALUE) + xo_words_not(to + COPIES_WORDS - 2u, 2, COPIES_GUARD_VALUE);
-            copies.wrong += xo_words_not(to + COPIES_WORDS, COPIES_GUARD, COPIES_GUARD_VALUE);
-            step();
-            xo_words_fill(to, COPIES_WORDS + COPIES_GUARD, COPIES_GUARD_VALUE, 0);
-            copies_block(to + inside, 0, COPIES_WORDS - kept, 1, shared);
-            copies.wrong += xo_words_not(to + inside, COPIES_WORDS - kept, 0);
-            if (inside) copies.wrong += (to[0] != COPIES_GUARD_VALUE) + xo_words_not(to + COPIES_WORDS - 2u, 2, COPIES_GUARD_VALUE);
-            copies.wrong += xo_words_not(to + COPIES_WORDS, COPIES_GUARD, COPIES_GUARD_VALUE);
-        }
-    }
-    step();
-    copies.wrong += xo_watch_changed(from, COPIES_WORDS);       /* What was read did not change. */
-    for (u32 fill = 0; fill < 2u; ++fill)
-        for (u32 wide = 0; wide < 2u; ++wide)
-            for (u32 shared = 0; shared < 2u; ++shared) copies.ticks[fill][wide][shared] = 0;
-    if (!copies.wrong) {
-        for (u32 pass = 0; pass < COPIES_PASSES; ++pass) {
-            for (u32 k = 0; k < 8u; ++k) {
-                u32 fill = k >> 2, shared = k >> 1 & 1u, wide = (k + pass) & 1u;    /* Each way first in turn. */
-                u32 *best = &copies.ticks[fill][wide][shared];
-                u32 ticks = copies_block(to, fill ? 0 : (const u32 *)from, COPIES_WORDS, wide, shared);
-                if (!*best || ticks < *best) *best = ticks;
-                step();
-            }
-        }
-    }
-    xo_heap_give((void *)piece);
-    copies.good = copies.wrong ? 0 : xo_wide_better(copies.ticks[0][0], copies.ticks[0][1], 2)
-                                   | xo_wide_better(copies.ticks[1][0], copies.ticks[1][1], 2) << 1;
-    xo_spread_wide(copies.good & 1u, copies.good >> 1);
-    log_number(line, "COPIES : MOTS FAUX ", copies.wrong, copies.wrong ? " : RIEN MESURE, ANCIENNE METHODE" : "");
-    xo_netlog_line(line);
-    if (!copies.wrong) {
-        copies_log("COPIER", copies.ticks[0][0], copies.ticks[0][1]);
-        copies_log("REMPLIR", copies.ticks[1][0], copies.ticks[1][1]);
-        log_number(line, "COPIES : NOUVELLE METHODE GARDEE (1 COPIES, 2 REMPLISSAGES, 3 LES DEUX) ", copies.good, "");
-        xo_netlog_line(line);
-    }
-    xo_spread_limit(4);
-}
-
-static void copies_line(const char *what, u32 fill, u32 shared) {
-    xo_console_puts(what);
-    if (!shared) xo_console_puts("1 FIL  : ");
-    if (shared) {
-        xo_console_dec(copies.threads);
-        xo_console_puts(" FILS : ");
-    }
-    xo_console_dec(copies_speed(copies.ticks[fill][0][shared]));
-    xo_console_puts(" PUIS ");
-    xo_console_dec(copies_speed(copies.ticks[fill][1][shared]));
-    xo_console_puts(" MO/S\n");
-}
-
-/* `run`: 1 the trial, 2 from one way to the other, 0 nothing but the page. */
-static void copies_page(u32 run) {
-    if (run == 2u) {
-        if (xo_spread_wide_now()) {
-            xo_spread_wide(0, 0);
-            xo_netlog_line("COPIES : ANCIENNE METHODE, PAR LE BOUTON");
-        } else {
-            copies_start();
-        }
-    } else if (run) {
-        xo_console_home();
-        xo_console_color(XO_TITLE);
-        xo_console_puts("COPIES DE MEMOIRE EN 64 BITS\n\n");
-        xo_console_color(XO_WHITE);
-        xo_console_puts("ESSAI EN COURS...\n");
-        xo_console_clear_below();
-        publish();
-        copies_trial();
-    }
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("COPIES DE MEMOIRE EN 64 BITS\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("ANCIENNE METHODE : 4 OCTETS A LA FOIS. NOUVELLE : 8.\n");
-    xo_console_puts("L'ESSAI VERIFIE CHAQUE MOT, PUIS MESURE LES DEUX METHODES.\n");
-    xo_console_color(copies.checked == 1u && !copies.checked_wrong ? XO_GREEN : XO_AMBER);
-    xo_console_puts("VERIFICATION RAPIDE : ");
-    if (copies.checked != 1u) {
-        xo_console_puts("PAS FAITE, PAS DE MEMOIRE\n\n");
-    } else {
-        xo_console_puts(copies.checked_wrong ? "FAUSSE, MOTS FAUX " : "EXACTE, EN MICROSECONDES ");
-        xo_console_dec(copies.checked_wrong ? copies.checked_wrong : copies.checked_us);
-        xo_console_puts("\n\n");
-    }
-    if (copies.vector_checked == 1u) {            /* V1.9.0. */
-        xo_console_color(copies.vector_wrong ? XO_AMBER : XO_GREEN);
-        xo_console_puts("VECTEURS (16 OCTETS) : ");
-        if (copies.vector_wrong) {
-            xo_console_puts("FAUX, MOTS FAUX ");
-            xo_console_dec(copies.vector_wrong);
-            xo_console_puts("\n\n");
-        } else {
-            xo_console_puts("EXACTS, COPIER ");
-            xo_console_dec(copies_speed(copies.vector_ticks[0]));
-            xo_console_puts(" PUIS ");
-            xo_console_dec(copies_speed(copies.vector_ticks[1]));
-            xo_console_puts(", REMPLIR ");
-            xo_console_dec(copies_speed(copies.vector_ticks[2]));
-            xo_console_puts(" PUIS ");
-            xo_console_dec(copies_speed(copies.vector_ticks[3]));
-            xo_console_puts(" MO/S\n\n");
-        }
-    }
-    xo_console_color(XO_WHITE);
-    if (copies.ran == 2u) {
-        xo_console_color(XO_AMBER);
-        xo_console_puts("PAS ASSEZ DE MEMOIRE LIBRE : RIEN N'A ETE ESSAYE.\n");
-    } else if (copies.ran && copies.wrong) {
-        xo_console_color(XO_AMBER);
-        xo_console_puts("COPIES FAUSSES. MOTS FAUX : ");
-        xo_console_dec(copies.wrong);
-        xo_console_puts("\nRIEN N'A ETE MESURE, L'ANCIENNE METHODE RESTE.\n");
-    } else if (copies.ran) {
-        xo_console_color(XO_GREEN);
-        xo_console_puts("COPIES EXACTES : OUI\n");
-        xo_console_color(XO_WHITE);
-        xo_console_puts("VITESSES, ANCIENNE PUIS NOUVELLE METHODE :\n");
-        for (u32 k = 0; k < 4u; ++k) copies_line(k >> 1 ? "REMPLIR, " : "COPIER,  ", k >> 1, k & 1u);
-    } else {
-        xo_console_puts("ESSAI PAS ENCORE FAIT.\n");
-    }
-    u32 now = xo_spread_wide_now(), vectors = xo_spread_vector_now();
-    xo_console_color(now ? XO_GREEN : XO_WHITE);
-    xo_console_puts("\nMETHODE UTILISEE MAINTENANT :\nCOPIES ");
-    xo_console_puts(vectors & 1u ? "VECTEURS" : now & 1u ? "NOUVELLE (64 BITS)" : "ANCIENNE");
-    xo_console_puts(", REMPLISSAGES ");
-    xo_console_puts(vectors & 2u ? "VECTEURS\n" : now & 2u ? "NOUVELLE (64 BITS)\n" : "ANCIENNE\n");
-    xo_console_color(XO_GREY);
-    xo_console_puts("\nAU DEMARRAGE, LA NOUVELLE S'ALLUME SI LA VERIFICATION RAPIDE\n");
-    xo_console_puts("EST EXACTE. L'ESSAI (X) EN VERIFIE PLUS, ET LA GARDE SI ELLE\n");
-    xo_console_puts("GAGNE 5 % QUELQUE PART ET NE PERD JAMAIS PLUS DE 2 %.\n");
-    xo_console_puts("ECRAN FIGE OU ROUGE : ETEINS LA CONSOLE AU BOUTON.\n");
-    xo_console_puts(now ? "\nX : ESSAI   Y : REVENIR A L'ANCIENNE METHODE   B : RETOUR\n"
-                    : copies.wrong ? "\nX : ESSAI   B : RETOUR\n"
-                                   : "\nX : ESSAI   Y : VERIFIER ET ALLUMER LA NOUVELLE   B : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    xo_menu_input(0);
-}
-
-static void sleep_test(void) {
-    sleep_toggle();
-    processor_page(1200);                       /* Half a second idle, then some sleep to count. */
-}
-
 /* M116: the sound of the HDMI switched on by XenonOS (kernel/xenos_init.c),
  * from the main menu's sound entry after its question; then the usual four
  * notes. Never with a program open or from a press sent by the PC. Since
@@ -5065,25 +5461,6 @@ static void hdmi_log(u32 code) {
     xo_netlog_line(line);
 }
 
-static void hdmi_sound_trial(void) {
-    if (programs_open() || loop.remote_until) {
-        xo_netlog_line(loop.remote_until ? "SON HDMI : ESSAI REFUSE (APPUI VENU DU PC)"
-                                         : "SON HDMI : ESSAI REFUSE (UN PROGRAMME EST OUVERT)");
-        return;
-    }
-    xo_netlog_line("SON HDMI : PREPARATION PAR XENONOS (COMME LIBXENON)");
-    loop.working++;                             /* The pad's buttons wait. */
-    u32 code = hdmi_prepare();
-    loop.working--;
-    hdmi_log(code);
-    sound_test();                               /* The usual four notes. */
-    xo_console_color(code ? XO_AMBER : XO_GREEN);
-    xo_console_puts("SON HDMI PREPARE PAR XENONOS : ");
-    xo_console_puts(hdmi_said(code));
-    xo_console_putc('\n');
-    xo_console_color(XO_WHITE);
-}
-
 /* M114: the hard disk's and the drive's controllers prepared by XenonOS
  * (kernel/atainit.c), from the hardware page after its question. Never with
  * a program open, never from a press sent by the PC; the disk's continuous
@@ -5098,15 +5475,6 @@ static const char *ata_said(const struct xo_ata_report *r) {
            : r->code == XO_ATA_TROUBLE ? "PREPARE, DES ATTENTES COUPEES"
            : r->kind == XO_ATA_DISK ? "PREPARE, IDENTITE DONNEE"
            : r->kind == XO_ATA_PACKET ? "PREPARE, A REPONDU A INQUIRY" : "PREPARE, SANS REPONSE A L'IDENTITE";
-}
-
-static void ata_result(void) {
-    for (u32 i = 0; i < 2u; ++i) {
-        xo_console_color(ata_report[i].code ? XO_AMBER : XO_GREEN);
-        xo_console_puts(i ? "\nLECTEUR : " : "\nDISQUE DUR : ");
-        xo_console_puts(ata_said(&ata_report[i]));
-    }
-    xo_console_color(XO_GREY);
 }
 
 static void ata_prepare(void) {
@@ -5129,137 +5497,6 @@ static void ata_log(void) {
     }
 }
 
-static void ata_trial(void) {
-    if (programs_open() || loop.remote_until) {
-        xo_netlog_line(loop.remote_until ? "DISQUE ET LECTEUR : ESSAI REFUSE (APPUI VENU DU PC)"
-                                         : "DISQUE ET LECTEUR : ESSAI REFUSE (UN PROGRAMME EST OUVERT)");
-        hardware_page();
-        return;
-    }
-    smcserve_stop(SMCSERVE_TRIAL);              /* The disk's line given back first. */
-    xo_netlog_line("DISQUE ET LECTEUR : PREPARATION PAR XENONOS (COMME LIBXENON)");
-    loop.working++;                             /* The pad's buttons wait. */
-    ata_prepare();
-    loop.working--;
-    ata_log();
-    hardware_page();
-}
-
-static void hardware_page(void) {
-    char line[XO_NETLOG_WIDTH];
-    struct xo_hardware *h = &hardware;
-    xo_hardware_read(h, cpu_version());
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("MATERIEL DE LA CONSOLE\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("PROCESSEUR : ");
-    xo_console_puts(xo_hardware_cpu(h->pvr));
-    xo_console_puts("\n  VERSION ");
-    console_hex(h->pvr, 8);
-    xo_console_puts(", ");
-    xo_console_dec(threads_alive());
-    xo_console_puts(" FILS ACTIFS SUR 6\n");
-    xo_console_puts("CARTE : ");
-    xo_console_puts(xo_hardware_board(h->pvr, h->bridge));
-    xo_console_puts(", PONT PCI REVISION ");
-    console_hex(h->bridge, 2);
-    xo_console_puts("\nPUCE GRAPHIQUE : NUMERO ");
-    console_hex(h->gpu, 4);
-    struct xo_heap_state heap;
-    xo_heap_state(&heap);
-    xo_console_puts("\nMEMOIRE : 512 MO D'APRES LE MODELE, ");
-    xo_console_dec(xo_heap_is_open() ? (heap.total - heap.taken) >> 20 : 0);
-    xo_console_puts(" MO A DISTRIBUER\n");
-    xo_console_puts("IMAGE : ");
-    xo_console_dec(video.width);
-    xo_console_putc('X');
-    xo_console_dec(video.height);
-    xo_console_puts("\nCABLE : ");
-    if (!h->cable_read) {
-        xo_console_puts("NON LU");
-    } else {
-        if (xo_hardware_hdmi(h->cable)) xo_console_puts("HDMI, ");
-        xo_console_puts(xo_hardware_cable(h->cable));
-        xo_console_puts(" (CODE ");
-        console_hex(h->cable, 2);
-        xo_console_putc(')');
-    }
-    xo_console_puts("\nTEMPERATURES : PROCESSEUR, PUCE GRAPHIQUE, MEMOIRE, CARTE\n");
-    show_temperatures();
-    /* The two disks are asked who they are: the same questions as when
-     * their pages are opened. A sleeping hard disk takes a few seconds. */
-    xo_console_puts("\nLECTEUR DE DISQUE : ");
-    publish();
-    xo_dvd_probe();
-    xo_console_puts(xo_dvd_report()->present ? (xo_dvd_report()->model[0] ? xo_dvd_report()->model : "PRESENT")
-                                             : "NE REPOND PAS");
-    xo_console_puts("\nDISQUE DUR : ");
-    publish();
-    xo_hdd_probe();
-    const struct xo_hdd_report *disk = xo_hdd_report();
-    if (disk->present) {
-        xo_console_dec(disk->sectors / 2097152u);           /* Sectors of 512 bytes in a gibibyte. */
-        xo_console_puts(" GO, ");
-        xo_console_puts(disk->model);
-    } else {
-        xo_console_puts("ABSENT OU NE REPOND PAS");
-    }
-    xo_console_puts("\nRESEAU : CABLE ");
-    xo_console_puts(xo_enet_link() ? "BRANCHE" : "NON BRANCHE");
-    xo_console_puts(", WIFI ");
-    xo_console_puts(xo_wifi_online() ? "CONNECTE" : "NON CONNECTE");
-    xo_console_puts("\nAPPAREILS INTERNES RECONNUS : ");
-    xo_console_dec(h->count);
-    xo_console_puts(" (DETAIL DANS LE JOURNAL)\n");
-    publish();
-    u32 decimals = 0, vectors = 0;
-    calculation_test(&decimals, &vectors);
-    xo_console_puts("CALCUL A VIRGULE : ");
-    xo_console_dec(decimals);
-    xo_console_puts(" FILS SUR 6   VECTORIEL : ");
-    xo_console_dec(vectors);
-    xo_console_puts(" SUR 6\n");
-    xo_console_puts("MINUTERIE : ");
-    xo_console_puts(!irq_active ? "ETEINTE" : xo_irq_stopped(0) ? "ARRETEE" : "ACTIVE");
-    xo_console_puts(sleep_level == 2u ? "   SOMMEIL : TOUS LES FILS" : sleep_level == 1u ? "   SOMMEIL : FILS 1 A 5" : "   SOMMEIL : NON");
-    xo_console_color(XO_GREY);
-    if (ata_tried) ata_result();
-    xo_console_puts("\n\nX : MEMOIRE  Y : PROCESSEUR  START : CLE RAPIDE  RB : RESEAU\n");
-    xo_console_puts("BACK : ALIMENTATION  LB : PUCE GRAPHIQUE  B : RETOUR\n");
-    xo_console_puts("A : PREPARER LE DISQUE ET LE LECTEUR SANS XELL (ESSAI)\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    log_number(line, "PROCESSEUR : CALCUL A VIRGULE, FILS ", decimals, "");
-    xo_netlog_line(line);
-    log_number(line, "PROCESSEUR : CALCUL VECTORIEL, FILS ", vectors, "");
-    xo_netlog_line(line);
-    registers_log();
-
-    u32 n = put(line, 0, "MATERIEL : PROCESSEUR ");
-    n = put_hex(line, n, h->pvr, 8);
-    n = put(line, n, " PONT ");
-    n = put_hex(line, n, h->bridge, 2);
-    n = put(line, n, " PUCE GRAPHIQUE ");
-    n = put_hex(line, n, h->gpu, 4);
-    n = put(line, n, h->cable_read ? " CABLE " : " CABLE NON LU ");
-    put_hex(line, n, h->cable, 2);
-    xo_netlog_line(line);
-    for (u32 i = 0; i < h->count; ++i) {
-        n = put(line, 0, "MATERIEL : ");
-        n = put_hex(line, n, h->pci[i].place, 8);
-        n = put(line, n, " IDENTITE ");
-        n = put_hex(line, n, h->pci[i].id & 0xffffu, 4);
-        n = put(line, n, ":");
-        n = put_hex(line, n, h->pci[i].id >> 16, 4);
-        n = put(line, n, " GENRE ");
-        n = put_hex(line, n, h->pci[i].kind, 8);
-        n = put(line, n, " ");
-        put(line, n, xo_hardware_device(h->pci[i].place));
-        xo_netlog_line(line);
-    }
-}
-
 /* The memory above the kernel, its programs and its images, up to where
  * XeLL and the screen's image live: tested 16 MiB at a time, each piece by
  * a free processor thread. What was there (a decoded picture) is lost. */
@@ -5267,147 +5504,9 @@ static void hardware_page(void) {
 #define XO_RAM_TEST_END 0x1e000000u            /* V1.10.0: the 32 MiB lent since, tried too. */
 #define XO_RAM_TEST_PIECE 0x01000000u
 
-static struct { u32 base, first, thread; } ram_piece[6];     /* [0]: this thread; thread 0 means free. */
-
-static u32 ram_job(void *argument) {
-    u32 slot = (u32)(unsigned long)argument;
-    return xo_ramtest((volatile u32 *)ram_piece[slot].base, XO_RAM_TEST_PIECE / 4u, &ram_piece[slot].first);
-}
-
-/* The test destroys what it tests: a slice that holds anything handed out
- * by the distributor is left alone. */
-static u32 ram_skip(u32 next, u32 *left) {
-    while (next < XO_RAM_TEST_END && xo_heap_span_taken(next, XO_RAM_TEST_PIECE)) {
-        next += XO_RAM_TEST_PIECE;
-        *left += XO_RAM_TEST_PIECE;
-    }
-    return next;
-}
-
-static void ram_test(void) {
-    char line[XO_NETLOG_WIDTH];
-    u32 next = XO_RAM_TEST_BASE, done = 0, bad = 0, where = 0, shown = 0xffffffffu, stopped = 0;
-    u32 previous = 0xffffu, started = loop.uptime_ms, busy = 0, left = 0;
-    for (u32 i = 0; i < 6u; ++i) ram_piece[i].thread = 0;
-    while (((next = ram_skip(next, &left)) < XO_RAM_TEST_END && !stopped) || busy) {
-        /* A piece for each free thread; when there is no helper at all,
-         * one piece here. */
-        for (u32 slot = 1; slot < 6u && next < XO_RAM_TEST_END && !stopped; ++slot) {
-            if (ram_piece[slot].thread) continue;
-            ram_piece[slot].base = next;
-            u32 thread = xo_smp_run(ram_job, (void *)(unsigned long)slot);
-            if (!thread) break;
-            ram_piece[slot].thread = thread;
-            next = ram_skip(next + XO_RAM_TEST_PIECE, &left);
-            busy++;
-        }
-        if (!busy && next < XO_RAM_TEST_END && !stopped) {
-            ram_piece[0].base = next;
-            u32 result = ram_job((void *)0);
-            if (result && !bad) where = next + ram_piece[0].first * 4u;
-            bad += result;
-            done += XO_RAM_TEST_PIECE;
-            next += XO_RAM_TEST_PIECE;
-        }
-        for (u32 slot = 1; slot < 6u; ++slot) {
-            u32 result = 0;
-            if (!ram_piece[slot].thread || !xo_smp_done(ram_piece[slot].thread, &result)) continue;
-            if (result && !bad) where = ram_piece[slot].base + ram_piece[slot].first * 4u;
-            bad += result;
-            done += XO_RAM_TEST_PIECE;
-            ram_piece[slot].thread = 0;
-            busy--;
-        }
-        step();
-        u32 now = pad_buttons(), pressed = now & ~previous;
-        previous = now;
-        if (pressed & XO_PAD_B) stopped = 1;
-        if (done != shown) {
-            shown = done;
-            xo_console_home();
-            xo_console_color(XO_TITLE);
-            xo_console_puts("ESSAI DE LA MEMOIRE\n\n");
-            xo_console_color(XO_WHITE);
-            xo_console_puts("CHAQUE MOT EST ECRIT PUIS RELU, DEUX FOIS.\n\n");
-            xo_console_dec(done >> 20);
-            xo_console_puts(" MO SUR ");
-            xo_console_dec((XO_RAM_TEST_END - XO_RAM_TEST_BASE) >> 20);
-            xo_console_puts("\nERREURS : ");
-            xo_console_dec(bad);
-            xo_console_color(XO_GREY);
-            xo_console_puts("\n\nB : ARRETER\n");
-            xo_console_color(XO_WHITE);
-            xo_console_clear_below();
-            publish();
-        }
-    }
-    clock();
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("ESSAI DE LA MEMOIRE\n\n");
-    xo_console_color(bad ? XO_RED : XO_GREEN);
-    xo_console_dec(done >> 20);
-    xo_console_puts(stopped ? " MO TESTES (ARRETE), " : " MO TESTES, ");
-    xo_console_dec(bad);
-    xo_console_puts(bad == 1u ? " ERREUR\n" : " ERREURS\n");
-    xo_console_color(XO_WHITE);
-    if (bad) {
-        xo_console_puts("PREMIERE ERREUR A L'ADRESSE ");
-        xo_console_hex(where);
-        xo_console_putc('\n');
-    }
-    xo_console_puts("DUREE : ");
-    xo_console_dec((loop.uptime_ms - started) / 1000u);
-    xo_console_puts(" S\n");
-    if (left) {
-        xo_console_dec(left >> 20);
-        xo_console_puts(" MO LAISSES : ILS SONT DISTRIBUES.\n");
-    }
-    xo_console_puts("LE RESTE (NOYAU, IMAGES, ZONE DE XELL) N'EST PAS TESTE.\n");
-    xo_console_color(XO_GREY);
-    xo_console_puts("\nB : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    log_number(line, "MEMOIRE : MO TESTES ", done >> 20, "");
-    xo_netlog_line(line);
-    log_number(line, "MEMOIRE : ERREURS ", bad, "");
-    xo_netlog_line(line);
-    log_number(line, "MEMOIRE : DUREE EN MS ", loop.uptime_ms - started, "");
-    xo_netlog_line(line);
-    xo_menu_input(0);
-}
-
 /* ---- the USB key at high speed (docs/USB.md) ----
  * On request only. How fast the key is read is measured before and after,
  * on its first sectors, whatever they hold. */
-static u8 speed_block[XO_USB_RUN_SECTORS * 512u];
-
-/* Reads `kib` KiB from the start of the key; returns KiB a second, 0 when
- * a read failed. */
-static u32 key_speed(u32 kib) {
-    u32 start = timebase_low();
-    for (u32 sector = 0; sector < kib * 2u; sector += XO_USB_RUN_SECTORS)
-        if (xo_usb_storage_read_many(sector, XO_USB_RUN_SECTORS, speed_block)) return 0;
-    u32 ms = (timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u);
-    return kib * 1000u / (ms ? ms : 1u);
-}
-
-static void speed_line(const char *label, u32 kib) {
-    char line[XO_NETLOG_WIDTH];
-    u32 speed = key_speed(kib);
-    xo_console_puts(label);
-    if (speed) {
-        xo_console_dec(speed);
-        xo_console_puts(" KO PAR SECONDE (");
-        xo_console_dec(kib);
-        xo_console_puts(" KO LUS)\n");
-    } else {
-        xo_console_puts("LECTURE IMPOSSIBLE\n");
-    }
-    log_number(line, label, speed, " KO PAR SECONDE");
-    xo_netlog_line(line);
-    publish();
-}
 
 /* At power-on, by itself: only when nothing but a keyboard shares the key's
  * controller (a rear plug on the consoles tried), so that neither the pad
@@ -5423,6 +5522,7 @@ static u32 fast_boot(void) {
      * are let go, the key is taken by the fast controller, they are found
      * again by the ordinary one. The Wi-Fi is not joined yet at that time. */
     u32 with = (shares & ~XO_SHARES_KEYBOARD) != 0u;
+    boot_screen_say("CLE USB");                 /* V1.23.9: under the logo. */
     if (with) {
         log_number(line, "CLE RAPIDE AU DEMARRAGE AVEC SES VOISINS ", shares, "");
         xo_netlog_line(line);
@@ -5453,126 +5553,6 @@ static u32 fast_boot(void) {
     return 1;
 }
 
-static void fast_key(void) {
-    char line[XO_NETLOG_WIDTH];
-    struct xo_usb_fast report;
-    struct xo_ehci_report last;
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("CLE USB EN HAUTE VITESSE\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    u32 was_fast = xo_usb_storage_is_fast();
-    if (!was_fast) speed_line("VITESSE NORMALE : ", 256);
-    /* The pad and the Wi-Fi module, when they are on the key's controller,
-     * are let go of and found again: a few seconds without them. The
-     * Wi-Fi connection is closed cleanly first and made again afterwards. */
-    u32 shares = xo_usb_storage_shares();
-    u32 wifi_was = (shares & XO_SHARES_WIFI) && xo_wifi_online();
-    if (shares & (XO_SHARES_PAD | XO_SHARES_WIFI | XO_SHARES_OTHER)) {
-        xo_console_color(XO_GREY);
-        xo_console_puts("LA MANETTE ET LE WIFI S'INTERROMPENT QUELQUES SECONDES.\n");
-        xo_console_color(XO_WHITE);
-    }
-    xo_console_puts("PASSAGE EN HAUTE VITESSE...\n");
-    log_number(line, "CLE RAPIDE : ESSAI, VOISINS ", shares, wifi_was ? " (WIFI CONNECTE)" : "");
-    xo_netlog_line(line);
-    publish();
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before anything changes. */
-        step();
-        xo_delay_ms(1);
-    }
-    if (wifi_was) xo_wifi_disconnect();
-    u32 code = xo_usb_storage_fast(&report, 1);
-    xo_ehci_last(&last);
-    if (shares && !was_fast) {
-        /* The ordinary controller finds its devices again. */
-        for (u32 i = 0; i < 2500u; ++i) {
-            step();
-            xo_delay_ms(1);
-        }
-    }
-    u32 n = put(line, 0, "CLE RAPIDE : RESULTAT ");
-    n = put_hex(line, n, code, 2);
-    n = put(line, n, " ETAPE ");
-    n = put_hex(line, n, report.stage_code, 4);
-    n = put(line, n, " CONTROLEUR ");
-    n = put_hex(line, n, report.controller, 1);
-    n = put(line, n, " PRISES ");
-    n = put_hex(line, n, report.plugs, 1);
-    n = put(line, n, " RAPIDES ");
-    n = put_hex(line, n, report.fast_plugs, 1);
-    n = put(line, n, " PAQUET ");
-    n = put_hex(line, n, report.packet, 4);
-    n = put(line, n, " VOISINS ");
-    put_hex(line, n, report.shares, 1);
-    xo_netlog_line(line);
-    n = put(line, 0, "CLE RAPIDE : COMMANDE ");
-    n = put_hex(line, n, last.command, 8);
-    n = put(line, n, " ETAT ");
-    n = put_hex(line, n, last.status, 8);
-    n = put(line, n, " PRISE ");
-    n = put_hex(line, n, last.port, 8);
-    n = put(line, n, " TRANSFERT ");
-    put_hex(line, n, last.token, 8);
-    xo_netlog_line(line);
-    /* The description registers of the two high-speed functions, read
-     * only: bit 4 of the second word says whether the controller may use
-     * memory at all. */
-    for (u32 i = 0; i < 2u; ++i) {
-        u32 place = i ? 0xd0129000u : 0xd0121000u;
-        n = put(line, 0, "CLE RAPIDE : CONTROLEUR ");
-        n = put_hex(line, n, i, 1);
-        n = put(line, n, " IDENTITE ");
-        n = put_hex(line, n, xo_mmio_read32le(place), 8);
-        n = put(line, n, " REGLAGE ");
-        put_hex(line, n, xo_mmio_read32le(place + 4u), 8);
-        xo_netlog_line(line);
-    }
-    if (code == XO_FAST_OK || code == XO_FAST_ALREADY) {
-        xo_console_color(XO_GREEN);
-        xo_console_puts(code == XO_FAST_OK ? "LA CLE EST PASSEE EN HAUTE VITESSE, JUSQU'A L'EXTINCTION.\n"
-                                           : "LA CLE EST DEJA EN HAUTE VITESSE.\n");
-        xo_console_color(XO_WHITE);
-        speed_line("HAUTE VITESSE : ", 256);
-        speed_line("HAUTE VITESSE : ", 4096);
-    } else {
-        xo_console_color(XO_AMBER);
-        if (code == XO_FAST_NO_KEY) {
-            xo_console_puts("PAS DE CLE USB LISIBLE.\n");
-        } else if (code == XO_FAST_SHARED) {
-            xo_console_puts("LA CLE PARTAGE SON CONTROLEUR : RIEN N'A CHANGE.\n");
-        } else if (code == XO_FAST_START) {
-            xo_console_puts("LE CONTROLEUR RAPIDE N'EST PAS DANS L'ETAT ATTENDU (");
-            console_hex(report.stage_code, 4);
-            xo_console_puts(").\nLA CLE RESTE A VITESSE NORMALE.\n");
-        } else if (code == XO_FAST_NO_DEVICE) {
-            xo_console_puts("AUCUN APPAREIL A HAUTE VITESSE N'A ETE VU SUR CE CONTROLEUR.\n");
-            xo_console_puts("LA CLE REVIENT A VITESSE NORMALE.\n");
-        } else {
-            xo_console_puts("LA CLE N'A PAS REPONDU COMME ATTENDU (");
-            console_hex(report.stage_code, 4);
-            xo_console_puts(").\nELLE REVIENT A VITESSE NORMALE.\n");
-        }
-        xo_console_color(XO_WHITE);
-        /* The ordinary controller finds the key again at its next look. */
-        for (u32 i = 0; i < 1500u && !was_fast; ++i) {
-            step();
-            xo_delay_ms(1);
-        }
-    }
-    if (wifi_was) {                             /* As at start: the remembered network, from the key. */
-        wifi_reconnect();
-        log_number(line, "CLE RAPIDE : WIFI REVENU ", xo_wifi_online(), "");
-        xo_netlog_line(line);
-    }
-    xo_console_color(XO_GREY);
-    xo_console_puts("\nB : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    xo_menu_input(0);
-}
-
 /* ---- a USB keyboard ----
  * Arrows, Enter and Escape do what the cross, A and B do. On the pages
  * where a text is typed, letters go straight into the text, Enter
@@ -5580,9 +5560,9 @@ static void fast_key(void) {
 static u32 caps_lock;
 
 static void press_for(u32 buttons) {
-    if (!loop.remote_until) loop.remote_started = 1;
-    loop.remote_buttons = buttons;
-    loop.remote_until = loop.uptime_ms + 60u;
+    if (!loop.near_until) loop.remote_started = 1;
+    loop.near_buttons = buttons;
+    loop.near_until = loop.uptime_ms + 60u;
     loop.remote_changed = 1;
 }
 
@@ -5592,9 +5572,7 @@ static struct xo_key_repeat key_repeat;
 static void one_key(u32 usage, u32 modifiers, u32 repeated) {
     char line[XO_NETLOG_WIDTH];
     u32 key = xo_keymap(usage, modifiers, caps_lock);
-    u32 typing = !loop.app_running
-              && (xo_menu_screen() == XO_MENU_KEYBOARD || xo_menu_screen() == XO_MENU_WIFI_PASSWORD
-                  || xo_menu_screen() == XO_MENU_RENAME);
+    u32 typing = !loop.app_running && xo_menu_typing();     /* V1.34.0: a text asked too. */
     if (!typing) dead_accent = 0;
     /* Kept down, a key types again and the arrows move again; the keys
      * that validate or leave act once. */
@@ -6026,6 +6004,7 @@ static u32 picture_progress(void) {
 
 /* Displays the picture chosen in the file browser until B is pressed. */
 static void view_picture(void) {
+    game_picture_settle();                      /* V1.27.0: one decoding at a time. */
     u32 problem = 0;
     struct xo_fat *fs = xo_disk_current(&problem);
     const struct xo_fat_entry *file = xo_files_selected();
@@ -6062,12 +6041,22 @@ static void view_picture(void) {
     xo_files_after_picture(error == XO_IMAGE_CANCELLED ? 0 : error);
 }
 
+/* V1.22.0: a program's save is beside it; one started from the folder APP
+ * whose save is not there finds it at the key's root, where saves were
+ * before (the user's records stay where they are: never moved or copied). */
+static u32 save_folder(struct xo_fat *fs, const char *save) {
+    u8 probe[4];
+    u32 length = 0, here = opened[serving].directory;
+    if (here && xo_save_read(fs, here, save, probe, 0, &length) == XO_SAVE_ABSENT) return 0;
+    return here;
+}
+
 static u32 api_save_read(void *out, u32 capacity) {
     u32 problem = 0, length = 0;
     const char *save = save_of(serving);
     struct xo_fat *fs = save ? xo_disk_volume(&problem) : 0;
     if (!fs) return 0;
-    if (xo_save_read(fs, opened[serving].directory, save, out, capacity, &length)) return 0;
+    if (xo_save_read(fs, save_folder(fs, save), save, out, capacity, &length)) return 0;
     return length < capacity ? length : capacity;
 }
 
@@ -6076,7 +6065,7 @@ static u32 api_save_write(const void *data, u32 bytes) {
     const char *save = save_of(serving);
     struct xo_fat *fs = save ? xo_disk_volume(&problem) : 0;
     if (!fs) return 0;
-    return xo_save_write(fs, opened[serving].directory, save, data, bytes, xo_disk_write) == XO_SAVE_OK;
+    return xo_save_write(fs, save_folder(fs, save), save, data, bytes, xo_disk_write) == XO_SAVE_OK;
 }
 
 _Static_assert(XO_COLOR_WHITE == XO_WHITE && XO_COLOR_TITLE == XO_TITLE
@@ -6161,6 +6150,8 @@ static struct xo_fat *document_volume(void) {
     if (document.source == XO_DISK_KEY)
         return document.generation == xo_usb_storage_generation() ? xo_disk_volume(&problem) : 0;
     if (document.source == XO_DISK_HARD) return xo_disk_hard_document(&problem);
+    if (document.source == XO_DISK_NAS)          /* V1.36.0: the drive, while the same names hold. */
+        return document.generation == xo_nas_generation(&nas) ? nas_volume_get(&problem) : 0;
     if (document.source != xo_disk_source()) return 0;
     struct xo_fat *fs = xo_disk_current(&problem);
     return fs && document.mounts == xo_disk_mounts() ? fs : 0;
@@ -6176,6 +6167,12 @@ static u32 api_doc_name(char *name, u32 capacity) {
 
 static u32 api_doc_read(u32 offset, void *out, u32 bytes) {
     u32 done = 0;
+    if (document.memory) {                      /* V1.26.0: a game out of its .zip, from memory. */
+        if (!out || !document.given || document.program != serving || offset >= document.size) return 0;
+        if (bytes > document.size - offset) bytes = document.size - offset;
+        for (u32 i = 0; i < bytes; ++i) ((u8 *)out)[i] = document.memory[offset + i];
+        return bytes;
+    }
     struct xo_fat *fs = out ? document_volume() : 0;
     if (!fs || offset >= document.size) return 0;
     if (bytes > document.size - offset) bytes = document.size - offset;
@@ -6263,7 +6260,7 @@ static u32 same_name(const char *a, const char *b) {
 static struct xo_fat_entry doc_list[16];
 
 static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {
-    struct xo_fat *fs = name && where ? document_volume() : 0;
+    struct xo_fat *fs = name && where && !document.game ? document_volume() : 0;     /* V1.26.0: a game has none. */
     u32 count = 0, current = 0xffffffffu, target, found = 0;
     if (!fs) return 0;
     for (u32 pass = 0; pass < 2u && !found; ++pass) {
@@ -6274,7 +6271,7 @@ static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {
             if (xo_fat_list(fs, document.folder, skip, doc_list, 16u, &got, &more) || !got) break;
             for (u32 i = 0; i < got && !found; ++i) {
                 const struct xo_fat_entry *f = &doc_list[i];
-                if (f->directory || !xo_files_playable(f->name)) continue;
+                if (f->directory || !(document.video ? xo_files_watchable(f->name) : xo_files_playable(f->name))) continue;
                 if (!pass && f->cluster == document.cluster && f->size == document.size && same_name(f->name, document.name))
                     current = index;
                 if (pass && index == target) {
@@ -6302,6 +6299,63 @@ static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {
     return api_doc_name(name, capacity);
 }
 
+/* ---- V1.32.0 (the user's "il faut pouvoir enregistrer l'etat du jeu quand on le quitte"): services of version
+ * 16, for the emulator given a game of the section Jeux (document.game) and no other program: its state and its
+ * battery memory, on the key beside the game's console, Games\<its place>\Saves\<its file's name>.sta and .srm
+ * (names the kernel makes, xo_games_save_name: the program never names a file), each written whole in place of
+ * the one before (xo_disk_key_replace). A state is given back only when the game was started to take it up
+ * (document.resume). The journal never names a game. ---- */
+static u32 game_files_here(u32 kind) {
+    u32 program = serving;
+    return program < XO_PROGRAMS && document.game && document.program == program && document.saves
+           && kind <= XO_GAME_BATTERY && document.source == XO_DISK_KEY
+           && document.generation == xo_usb_storage_generation();
+}
+
+static u32 api_game_store(u32 kind, u32 data, u32 bytes) {
+    char line[XO_NETLOG_WIDTH], folder[XO_FAVORITE_PLACE + 16u], name[XO_FAT_NAME_BYTES];
+    if (!game_files_here(kind) || !data || !bytes || bytes > XO_GAME_STORE_MOST) return 1;
+    u8 *copy = xo_heap_take(bytes, XO_OWNER_KERNEL);
+    if (!copy) return 2;
+    const u8 *from = (const u8 *)data;
+    for (u32 i = 0; i < bytes; ++i) copy[i] = from[i];      /* The writer reads it back over itself. */
+    u32 n = text_in(folder, 0, sizeof(folder), "Games/");
+    n = text_in(folder, n, sizeof(folder), document.save_place);
+    text_in(folder, n, sizeof(folder), "/Saves");
+    xo_games_save_name(document.save_file, kind == XO_GAME_STATE ? ".sta" : ".srm", name, sizeof(name));
+    u32 written = 0, start = timebase_low();
+    u32 code = xo_disk_key_replace(folder, name, copy, bytes, fatx_stamp(), &written);
+    u32 ms = (timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u);
+    xo_heap_give(copy);
+    n = put(line, 0, kind == XO_GAME_STATE ? "JEUX : ETAT DU JEU " : "JEUX : MEMOIRE DU JEU ");
+    n = put(line, n, code ? "NON GARDE, CODE " : "GARDE, ");
+    n = put_dec(line, n, code ? code : bytes);
+    if (!code) {
+        n = put(line, n, " OCTETS EN ");
+        n = put_dec(line, n, ms);
+        put(line, n, " MS");
+    }
+    xo_netlog_line(line);
+    return code;
+}
+
+static u32 api_game_fetch(u32 kind, u32 out, u32 room) {
+    u32 problem = 0, cluster = 0, size = 0, done = 0;
+    if (!game_files_here(kind) || !out || !room || (kind == XO_GAME_STATE && !document.resume)) return 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    if (!game_kept(fs, document.saves, document.save_file, kind, &cluster, &size) || !size || size > room) return 0;
+    if (xo_fat_read(fs, cluster, size, 0, (u8 *)out, size, &done) || done != size) return 0;
+    return size;
+}
+
+static u32 api_game_store_own(u32 kind, const void *data, u32 bytes) { return api_game_store(kind, (u32)data, bytes); }
+static u32 api_game_fetch_own(u32 kind, void *out, u32 room) { return api_game_fetch(kind, (u32)out, room); }
+
+/* V1.25.0: as the table has it, for a program on the kernel's own thread. */
+static u32 api_film_show_own(const u32 *points, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height) {
+    return api_film_show((u32)points, width, height, pitch, shown_width, shown_height);
+}
+
 static struct xo_api api = {
     XO_API_VERSION, 0, 0, api_clear, xo_console_goto, xo_console_color, xo_console_puts,
     xo_console_dec, xo_console_hex, api_pad, api_sleep_ms, api_uptime_ms, api_file_read,
@@ -6310,7 +6364,9 @@ static struct xo_api api = {
     api_memory_take, api_memory_give,
     api_g3d_start, api_g3d_mesh, api_g3d_draw, api_g3d_show, api_g3d_end,
     0, no_task_start, no_task, no_task, api_player_pad, api_mouse,
-    api_doc_name, api_doc_read, api_sound_pcm, api_sound_waiting, api_orders, api_doc_next
+    api_doc_name, api_doc_read, api_sound_pcm, api_sound_waiting, api_orders, api_doc_next,
+    api_net_open, api_net_state, api_net_send, api_net_receive, api_net_close, api_net_random, api_clock_utc,
+    api_film_show_own, api_game_store_own, api_game_fetch_own
 };
 
 /* ---- a program on another processor thread (docs/COEURS.md) ----
@@ -6328,11 +6384,16 @@ enum {
     CALL_G3D_SHOW, CALL_G3D_END,
     CALL_PLAYER_PAD = XO_REQUEST_PLAYER_PAD, CALL_MOUSE,          /* V1.14.0: as the requests are numbered. */
     CALL_DOC_NAME, CALL_DOC_READ, CALL_SOUND_PCM, CALL_SOUND_WAITING,       /* V1.15.0. */
-    CALL_ORDERS, CALL_DOC_NEXT                                              /* V1.17.0. */
+    CALL_ORDERS, CALL_DOC_NEXT,                                             /* V1.17.0. */
+    CALL_NET_OPEN, CALL_NET_STATE, CALL_NET_SEND, CALL_NET_RECEIVE, CALL_NET_CLOSE, CALL_NET_RANDOM,
+    CALL_CLOCK,                                                             /* V1.21.0. */
+    CALL_FILM_SHOW,                                                         /* V1.25.0. */
+    CALL_GAME_STORE, CALL_GAME_FETCH                                        /* V1.32.0. */
 };
 
 /* Runs on the program's thread. No answer means "stop": the program is
  * left at once, on its own thread, as if it had returned. */
+ONE_COPY
 static u32 relay(u32 call, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) {
     u32 values[XO_SMP_ASK_VALUES] = {a, b, c, d, e, f}, answer = 0, program = program_of(xo_cpu_thread());
     if (!xo_smp_ask(program, call, values, &answer)) {
@@ -6345,7 +6406,8 @@ static u32 relay(u32 call, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) {
 static void remote_clear(void) { relay(CALL_CLEAR, 0, 0, 0, 0, 0, 0); }
 static void remote_locate(u32 row, u32 column) { relay(CALL_LOCATE, row, column, 0, 0, 0, 0); }
 static void remote_color(u32 index) { relay(CALL_COLOR, index, 0, 0, 0, 0, 0); }
-static void remote_puts(const char *text) { relay(CALL_PUTS, (u32)text, 0, 0, 0, 0, 0); }
+/* V1.23.4: with how much of it may be read: all of it for a program with all rights (its own word). */
+static void remote_puts(const char *text) { relay(CALL_PUTS, (u32)text, 0xffffffffu, 0, 0, 0, 0); }
 static void remote_dec(u32 value) { relay(CALL_DEC, value, 0, 0, 0, 0, 0); }
 static void remote_hex(u32 value) { relay(CALL_HEX, value, 0, 0, 0, 0, 0); }
 static u32 remote_pad(struct xo_pad_state *state) { return relay(CALL_PAD, (u32)state, 0, 0, 0, 0, 0); }
@@ -6402,6 +6464,25 @@ static u32 remote_doc_next(int step, char *name, u32 capacity, u32 *where) {
     return relay(CALL_DOC_NEXT, (u32)step, (u32)name, capacity, (u32)where, 0, 0);
 }
 
+static u32 remote_net_open(const char *host, u32 port) { return relay(CALL_NET_OPEN, (u32)host, port, 0, 0, 0, 0); }
+static u32 remote_net_state(u32 c) { return relay(CALL_NET_STATE, c, 0, 0, 0, 0, 0); }
+static u32 remote_net_send(u32 c, const void *data, u32 bytes) {
+    return relay(CALL_NET_SEND, c, (u32)data, bytes, 0, 0, 0);
+}
+static u32 remote_net_receive(u32 c, void *out, u32 capacity) {
+    return relay(CALL_NET_RECEIVE, c, (u32)out, capacity, 0, 0, 0);
+}
+static void remote_net_close(u32 c) { relay(CALL_NET_CLOSE, c, 0, 0, 0, 0, 0); }
+static u32 remote_net_random(void *out, u32 bytes) { return relay(CALL_NET_RANDOM, (u32)out, bytes, 0, 0, 0, 0); }
+static u32 remote_clock(void) { return relay(CALL_CLOCK, 0, 0, 0, 0, 0, 0); }
+static u32 remote_film_show(const u32 *points, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height) {
+    return relay(CALL_FILM_SHOW, (u32)points, width, height, pitch, shown_width, shown_height);
+}
+static u32 remote_game_store(u32 kind, const void *data, u32 bytes) {
+    return relay(CALL_GAME_STORE, kind, (u32)data, bytes, 0, 0, 0);
+}
+static u32 remote_game_fetch(u32 kind, void *out, u32 room) { return relay(CALL_GAME_FETCH, kind, (u32)out, room, 0, 0, 0); }
+
 static struct xo_api remote_api = {
     XO_API_VERSION, 0, 0, remote_clear, remote_locate, remote_color, remote_puts,
     remote_dec, remote_hex, remote_pad, remote_sleep, remote_uptime, remote_file_read,
@@ -6410,7 +6491,9 @@ static struct xo_api remote_api = {
     remote_save_write, remote_memory_take, remote_memory_give,
     remote_g3d_start, remote_g3d_mesh, remote_g3d_draw, remote_g3d_show, remote_g3d_end,
     0, no_task_start, no_task, no_task, remote_player_pad, remote_mouse,
-    remote_doc_name, remote_doc_read, remote_sound_pcm, remote_sound_waiting, remote_orders, remote_doc_next
+    remote_doc_name, remote_doc_read, remote_sound_pcm, remote_sound_waiting, remote_orders, remote_doc_next,
+    remote_net_open, remote_net_state, remote_net_send, remote_net_receive, remote_net_close, remote_net_random,
+    remote_clock, remote_film_show, remote_game_store, remote_game_fetch
 };
 
 /* Runs on thread 0: one request of the program, with the real service. */
@@ -6419,7 +6502,7 @@ static u32 serve(u32 call, const u32 *v) {
     case CALL_CLEAR: api_clear(); return 0;
     case CALL_LOCATE: xo_console_goto(v[0], v[1]); return 0;
     case CALL_COLOR: xo_console_color(v[0]); return 0;
-    case CALL_PUTS: xo_console_puts((const char *)v[0]); return 0;
+    case CALL_PUTS: xo_console_puts_most((const char *)v[0], v[1]); return 0;   /* V1.23.4: never past what was checked. */
     case CALL_DEC: xo_console_dec(v[0]); return 0;
     case CALL_HEX: xo_console_hex(v[0]); return 0;
     case CALL_PAD: return api_pad((struct xo_pad_state *)v[0]);
@@ -6453,6 +6536,16 @@ static u32 serve(u32 call, const u32 *v) {
     case CALL_SOUND_WAITING: return api_sound_waiting();
     case CALL_ORDERS: return api_orders();
     case CALL_DOC_NEXT: return api_doc_next((int)v[0], (char *)v[1], v[2], (u32 *)v[3]);
+    case CALL_NET_OPEN: return api_net_open((const char *)v[0], v[1]);
+    case CALL_NET_STATE: return api_net_state(v[0]);
+    case CALL_NET_SEND: return api_net_send(v[0], (const void *)v[1], v[2]);
+    case CALL_NET_RECEIVE: return api_net_receive(v[0], (void *)v[1], v[2]);
+    case CALL_NET_CLOSE: api_net_close(v[0]); return 0;
+    case CALL_NET_RANDOM: return api_net_random((void *)v[0], v[1]);
+    case CALL_CLOCK: return api_clock_utc();
+    case CALL_FILM_SHOW: return api_film_show(v[0], v[1], v[2], v[3], v[4], v[5]);
+    case CALL_GAME_STORE: return api_game_store(v[0], v[1], v[2]);
+    case CALL_GAME_FETCH: return api_game_fetch(v[0], v[1], v[2]);
     default: return 0;
     }
 }
@@ -6480,7 +6573,12 @@ _Static_assert(XO_REQUEST_CLEAR == CALL_CLEAR && XO_REQUEST_LOCATE == CALL_LOCAT
                && XO_REQUEST_PLAYER_PAD == CALL_PLAYER_PAD && XO_REQUEST_MOUSE == CALL_MOUSE
                && XO_REQUEST_DOC_NAME == CALL_DOC_NAME && XO_REQUEST_DOC_READ == CALL_DOC_READ
                && XO_REQUEST_SOUND_PCM == CALL_SOUND_PCM && XO_REQUEST_SOUND_WAITING == CALL_SOUND_WAITING
-               && XO_REQUEST_ORDERS == CALL_ORDERS && XO_REQUEST_DOC_NEXT == CALL_DOC_NEXT,
+               && XO_REQUEST_ORDERS == CALL_ORDERS && XO_REQUEST_DOC_NEXT == CALL_DOC_NEXT
+               && XO_REQUEST_NET_OPEN == CALL_NET_OPEN && XO_REQUEST_NET_STATE == CALL_NET_STATE
+               && XO_REQUEST_NET_SEND == CALL_NET_SEND && XO_REQUEST_NET_RECEIVE == CALL_NET_RECEIVE
+               && XO_REQUEST_NET_CLOSE == CALL_NET_CLOSE && XO_REQUEST_NET_RANDOM == CALL_NET_RANDOM
+               && XO_REQUEST_CLOCK == CALL_CLOCK && XO_REQUEST_FILM_SHOW == CALL_FILM_SHOW
+               && XO_REQUEST_GAME_STORE == CALL_GAME_STORE && XO_REQUEST_GAME_FETCH == CALL_GAME_FETCH,
                "requests of a program without rights");
 
 u32 xo_user_service(u32 *request) {
@@ -6617,7 +6715,8 @@ static u32 user_member(void *argument) {
         xo_cpu_hdec_set(0x7fffffffu);
         xo_cpu_dec_set(XO_IRQ_PERIOD);
         user_stage[thread] = USER_INSIDE;
-        u32 result = programs[program].stop ? 0xffffffffu : xo_user_call(task.entry, task.stack);
+        u32 vector = programs[program].vector;
+        u32 result = programs[program].stop ? 0xffffffffu : xo_user_call(task.entry, task.stack, vector);
         user_stage[thread] = USER_OUT;
         u32 fault = result == XO_USER_FAULT || result == XO_USER_INTERRUPTED ? result : 0;
         if (fault) programs[program].stop = 1;  /* The whole program ends, and its other tasks. */
@@ -6634,7 +6733,7 @@ static u32 user_job(void *argument) {
     u32 program = (u32)argument, thread = xo_cpu_thread();
     user_ready(thread, program);
     user_stage[thread] = USER_INSIDE;
-    u32 result = xo_user_call(programs[program].entry, XO_APP_USER_SHIFT + XO_APP_END);
+    u32 result = xo_user_call(programs[program].entry, XO_APP_USER_SHIFT + XO_APP_END, programs[program].vector);
     user_stage[thread] = USER_OUT;
     /* Its tasks end with it: their timers look at `stop`. Should one
      * not stop, nothing is put back (it may be on this core), and thread 0
@@ -6718,6 +6817,7 @@ static u32 user_start(u32 program, u32 entry, u32 tasks) {
     if (!irq_active) return 0;
     programs[program].stop = 0;
     programs[program].entry = entry;
+    programs[program].vector = xo_app_needs(program) >= XO_API_VECTOR;   /* V1.20.0. */
     xo_user_reset(program);
     if (xo_vm_user_map(program, XO_APP_USER_SHIFT + XO_APP_BASE, base, bytes, XO_VM_CACHED)) return 0;
     for (u32 i = 0; i < 4u; ++i) top[i] = 0;    /* The end of the program's stack chain. */
@@ -6798,8 +6898,9 @@ static u32 panel(struct xo_shell_panel *p, u32 helper) {
     struct xo_shell_status status;
     if (!display || !hidden_image() || !p || !p->count) return 0;
     u32 count = p->count < XO_SHELL_PANEL_CHOICES ? p->count : XO_SHELL_PANEL_CHOICES;
-    if (chip_ui.on && !chip_ui.lost && !ui.app) {
-        /* The chip drew the menu into the image shown: the hidden one follows first (as ui_goodbye). */
+    if ((chip_ui.on && !chip_ui.lost && !ui.app) || film.on) {
+        /* The chip drew the menu into the image shown: the hidden one follows first (as ui_goodbye).
+         * V1.25.0: a film's picture too. */
         xo_dma_sync((const void *)video.base, video.bytes);
         xo_spread_copy((volatile u32 *)XO_BACK_BASE, (const u32 *)video.base, words);
     }
@@ -6961,7 +7062,7 @@ static void user_lost_measures(u32 program) {
 enum { PANEL_RESUME, PANEL_STOP, PANEL_KEEP, PANEL_SWITCH, PANEL_PAUSE, PANEL_NEXT, PANEL_PREVIOUS };
 
 /* V1.17.0: the program holding the document (LECTEUR.XOA). */
-static u32 media_program(u32 program) { return program < XO_PROGRAMS && document.given && document.program == program; }
+static u32 media_program(u32 program) { return program < XO_PROGRAMS && document.given && document.program == program && !document.game; }
 
 /* V1.18.0: what the guide's panel says is open: the song and its place in
  * its folder, or the program (in front, or waiting behind the menu). */
@@ -7002,7 +7103,43 @@ static void panel_choice(struct xo_shell_panel *p, u32 *means, const char *text,
  * put aside. */
 static u32 keepable(u32 program) {
     return program < XO_PROGRAMS && opened[program].protected && opened[program].helper
-        && display && ui.on && hidden_image() && !g3d.on;
+        && display && ui.on && hidden_image();
+}
+
+/* V1.23.0 (the video player's pictures drawn by the chip, the user's "oui pour les deux"): a program sent
+ * behind lets go of the chip's 3D first, as its g3d_end would; its g3d_ calls then answer 0 ("3D is over")
+ * and it goes on with the gfx_ ones. Its picture is written whole when it comes back. */
+static void g3d_let_go(void) {
+    if (!g3d.on) return;
+    g3d.on = 0;
+    xo_xe_scene_end();
+    xo_gfx_touch_all();
+}
+
+/* V1.19.0: what the guide's panel calls going to another: a song's, or a film's (VIDEO.XOA). */
+static const char *media_next(void) { return document.video ? "Vid\xe9o suivante" : "Morceau suivant"; }
+static const char *media_previous(void) {
+    return document.video ? "Vid\xe9o pr\xe9" "c\xe9" "dente" : "Morceau pr\xe9" "c\xe9" "dent";
+}
+
+/* V1.27.0 (the user's "la fenetre de fermeture d'une app ne me plait pas ils faudrais plustot une fenetre
+ * style popup avec souhaiter vous vraiment quiter cette application, jeux"): "Arrêter" asks first, in the
+ * panel's own window: the question, what would be quit, "Non" chosen at first. 1 only for "Oui". */
+static u32 quit_confirmed(u32 program, u32 helper) {
+    struct xo_shell_panel p;
+    u32 means[XO_SHELL_PANEL_CHOICES], game = document.given && document.program == program && document.game;
+    u32 media = media_program(program);
+    p.count = 0;
+    panel_choice(&p, means, game ? "Non, reprendre le jeu" : media ? "Non, garder le lecteur" : "Non, reprendre l'application",
+                 XO_ICON_PLAY, 0);
+    p.danger = p.count;
+    panel_choice(&p, means, game ? "Oui, quitter le jeu" : media ? "Oui, arr\xeater le lecteur" : "Oui, quitter l'application",
+                 XO_ICON_POWER, 1);
+    p.icon = XO_ICON_QUESTION;                  /* The question on two lines: the small one, then the big one. */
+    put(p.label, 0, media ? "Souhaitez-vous vraiment arr\xeater" : "Souhaitez-vous vraiment quitter");
+    put(p.name, 0, game ? "ce jeu ?" : media ? "le lecteur ?" : "cette application ?");
+    u32 chosen = panel(&p, helper);
+    return chosen && means[chosen - 1u];
 }
 
 static u32 program_panel(u32 program, u32 helper) {
@@ -7012,8 +7149,8 @@ static u32 program_panel(u32 program, u32 helper) {
     panel_choice(&p, means, media ? "Reprendre le lecteur" : "Reprendre le programme", XO_ICON_PLAY, PANEL_RESUME);
     if (media) {                                /* V1.17.0: the player's own orders. */
         panel_choice(&p, means, "Pause ou reprise", XO_ICON_PAUSE, PANEL_PAUSE);
-        panel_choice(&p, means, "Morceau suivant", XO_ICON_NEXT, PANEL_NEXT);
-        panel_choice(&p, means, "Morceau pr\xe9" "c\xe9" "dent", XO_ICON_PREVIOUS, PANEL_PREVIOUS);
+        panel_choice(&p, means, media_next(), XO_ICON_NEXT, PANEL_NEXT);
+        panel_choice(&p, means, media_previous(), XO_ICON_PREVIOUS, PANEL_PREVIOUS);
     }
     if (keepable(program) && opened[other].state == OPEN_KEPT)
         panel_choice(&p, means, "Passer \xe0 l'autre programme", XO_ICON_PROGRAMS, PANEL_SWITCH);
@@ -7030,14 +7167,35 @@ static void serve_behind(void);
 
 /* `leave`: PANEL_KEEP or PANEL_SWITCH when the user sent it behind, and it
  * did not end; else PANEL_RESUME, and the result is its end. */
+/* V1.32.0: an emulator of the section Jeux that knows version 16 keeps its state before it ends. */
+static u32 game_keeps(u32 program) {
+    return program < XO_PROGRAMS && document.game && document.program == program && xo_app_needs(program) >= 16u;
+}
+
 static u32 attend_program(u32 program, u32 helper, u32 *leave) {
-    u32 result = 0, served = 0, stopping = 0, stop_since = 0, guide_before = 1;
+    u32 result = 0, served = 0, stopping = 0, stop_since = 0, guide_before = 1, quit_asked = 0, quit_since = 0;
     *leave = PANEL_RESUME;
     for (;;) {
         u32 call = 0, values[XO_SMP_ASK_VALUES];
         if (xo_smp_asked(program, &call, values)) {
             serving = program;
-            xo_smp_answer(program, serve(call, values));
+            /* V1.23.2 (the user's "les vidéos doivent être très fluides"; on the console the video player
+             * waited 16 ms a picture here, for the screen's blank and the copy): showing the image is
+             * answered before it is done. It takes nothing from the program and gives nothing back: only
+             * the kernel's two images are read and written. The program goes on meanwhile; whatever it
+             * asks next waits, as before, until the image is shown, so the order of its requests and the
+             * pace a game takes from the screen stay the same. Answered once: by then the program may
+             * already have written its next request, which must not be answered unserved. */
+            u32 early = call == CALL_GFX_PRESENT;
+            if (early) xo_smp_answer(program, 0);
+            /* V1.25.0: a film's picture too, once the chip is the program's: "taken" (1) before it is
+             * shown; a refusal after that is told at the next one (film.broken). */
+            if (call == CALL_FILM_SHOW && film.on) {
+                xo_smp_answer(program, 1);
+                early = 1;
+            }
+            u32 answer = serve(call, values);
+            if (!early) xo_smp_answer(program, answer);
             /* A program that never stops asking must not starve the kernel. */
             if (++served % 256u) continue;
         }
@@ -7047,14 +7205,29 @@ static u32 attend_program(u32 program, u32 helper, u32 *leave) {
         u32 guide = (pad_buttons() & XO_PAD_GUIDE) != 0;
         if (guide && !guide_before && !loop.app_stop) {
             u32 chosen = program_panel(program, helper);
-            if (chosen == PANEL_STOP) loop.app_stop = 1;
+            if (chosen == PANEL_STOP && quit_confirmed(program, helper)) {                      /* V1.27.0. */
+                if (game_keeps(program) && !quit_asked) {   /* V1.32.0: its state kept first, then it ends. */
+                    opened[program].orders = XO_ORDER_QUIT;
+                    quit_asked = 1;
+                    quit_since = loop.uptime_ms;
+                    xo_netlog_line("JEUX : LE JEU GARDE SA PARTIE, PUIS FINIT");
+                } else {
+                    loop.app_stop = 1;
+                }
+            }
             if (chosen >= PANEL_PAUSE) opened[program].orders = XO_ORDER_PAUSE + (chosen - PANEL_PAUSE);
             if (chosen == PANEL_KEEP || chosen == PANEL_SWITCH) {
+                g3d_let_go();                   /* V1.23.0: never behind with the chip. */
+                film_let_go();                  /* V1.25.0. */
                 *leave = chosen;                /* It goes behind (serve_behind). */
                 return 0;
             }
         }
         guide_before = guide;
+        if (quit_asked && !loop.app_stop && loop.uptime_ms - quit_since >= 15000u) {
+            xo_netlog_line("JEUX : LE JEU N'A PAS FINI SEUL EN 15 S : ARRETE");
+            loop.app_stop = 1;
+        }
         if (loop.app_stop) {
             xo_smp_ask_stop(program, 1);
             programs[program].stop = 1;
@@ -7167,6 +7340,7 @@ static void bring_back(u32 program) {
  * still run, and the file browser says how it ended. */
 static void program_ended(u32 program, u32 result) {
     u32 helper = opened[program].helper, protected = opened[program].protected, at_fault = helper;
+    xo_smp_hold(helper, 0);                     /* V1.23.8: its end is read: its thread is anybody's again. */
     /* Lost, it may still run: what it uses stays as it is. */
     if (protected && helper && result != 0xfffffffeu) {
         u32 thread = team_close(program), code = 0;
@@ -7184,6 +7358,7 @@ static void program_ended(u32 program, u32 result) {
         }
     }
     loop.app_running = 0;
+    xo_sock_close_all(&socks, program + 1u);    /* V1.21.0: its connections let go. */
     /* A stop asked was for this program, and it is over. Left set, it closed
      * the menu's panel at its first turn (seen on the console with M67). */
     loop.app_stop = 0;
@@ -7197,7 +7372,9 @@ static void program_ended(u32 program, u32 result) {
     opened[program].aside = 0;
     opened[program].save[0] = 0;            /* No program, no save file. */
     u32 media = document.given && document.program == program;
+    u32 game = media && document.game;          /* V1.26.0. */
     if (media) document.given = 0;          /* V1.15.0: nor document. */
+    if (game) document_forget();
     api_gfx_end();                          /* Whatever the program left behind. */
     xo_sound_stop();
     pcm_reset();
@@ -7206,9 +7383,25 @@ static void program_ended(u32 program, u32 result) {
     /* Buttons still held when the program ends must be released first. */
     xo_menu_input(0);
     xo_menu_files();                        /* It may have been brought back from another page. */
-    /* V1.15.0: the player left as it should: straight back to the list. */
-    if (media && !result) xo_files_after_picture(0);
-    else xo_files_resume(opened[program].name, 0, result == 0xfffffffeu ? 0xffffffffu : result);
+    /* V1.15.0: the player left as it should: straight back to the list. V1.27.0 (the user's "la fenetre de
+     * fermeture d'une app ne me plait pas"): any program that ended by itself, or that the user stopped (once
+     * asked, quit_confirmed), goes straight back where it was started: its section, its list, its folder;
+     * the page says what went wrong only (a fault, a program lost). Its result goes to the journal. */
+    u32 well = result < XO_FILES_WAITING || result == 0xffffffffu;
+    if (well) {
+        char said[XO_NETLOG_WIDTH];
+        u32 n = put(said, 0, "PROGRAMME FINI, RESULTAT ");
+        put_hex(said, n, result, 8);
+        xo_netlog_line(said);
+        if (!game) {
+            xo_files_after_picture(0);
+            if (xo_files_direct()) xo_menu_sections();
+        }
+        if (face.frames) xo_shell_note(game ? "Jeu ferm\xe9" : "Application ferm\xe9" "e", XO_ICON_POWER, loop.uptime_ms);
+    } else {
+        xo_files_resume(opened[program].name, 0, result == 0xfffffffeu ? 0xffffffffu : result);
+    }
+    if (game && well) xo_menu_game_list_again();    /* V1.26.0: a game left as it should: its list. */
     if (protected && helper && result == XO_USER_FAULT) {
         /* What the program did, as the processor reported it. */
         char line[XO_NETLOG_WIDTH];
@@ -7341,7 +7534,7 @@ static u32 behind_may(u32 call) {
  * kernel's own players run outside this loop: it waits meanwhile. */
 static u32 media_behind_may(u32 call) {
     return call == CALL_SOUND_PCM || call == CALL_SOUND_WAITING || call == CALL_DOC_NAME || call == CALL_DOC_READ
-        || call == CALL_DOC_NEXT || call == CALL_ORDERS || call == CALL_PAD
+        || call == CALL_DOC_NEXT || call == CALL_ORDERS || call == CALL_PAD || call == CALL_MOUSE
         || (call >= CALL_GFX_START && call <= CALL_GFX_END);
 }
 
@@ -7357,6 +7550,12 @@ static void serve_aside(u32 program) {
     if (program >= XO_PROGRAMS) return;
     u32 media = media_program(program);
     for (u32 turn = 0; turn < (media ? 8u : 1u); ++turn) {
+        /* V1.25.0: the one behind is never made to wait for a film's picture: "not taken" (the chip was let
+         * go when it went behind); it draws with gfx_blit, which is let go too. */
+        if (xo_smp_asked(program, &call, values) && call == CALL_FILM_SHOW) {
+            xo_smp_answer(program, 0);
+            continue;
+        }
         if (!xo_smp_asked(program, &call, values) || !(behind_may(call) || (media && media_behind_may(call)))) return;
         if (call == CALL_SLEEP) {
             u32 ms = values[0] > 60000u ? 60000u : values[0];      /* As api_sleep_ms. */
@@ -7369,9 +7568,10 @@ static void serve_aside(u32 program) {
             xo_smp_answer(program, 0);
             continue;
         }
-        if (media && call == CALL_PAD) {
+        if (media && (call == CALL_PAD || call == CALL_MOUSE)) {       /* V1.22.0: its mouse too, empty. */
             u8 *state = (u8 *)values[0];
-            for (u32 i = 0; state && i < sizeof(struct xo_pad_state); ++i) state[i] = 0;
+            u32 bytes = call == CALL_PAD ? sizeof(struct xo_pad_state) : sizeof(struct xo_app_mouse);
+            for (u32 i = 0; state && i < bytes; ++i) state[i] = 0;
             xo_smp_answer(program, 0);
             continue;
         }
@@ -7499,6 +7699,10 @@ static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 
     opened[program].helper = helper;
     if (helper) {
         char line[XO_NETLOG_WIDTH];
+        /* V1.23.8 (the review of 7 December 2026): its thread is its own until its end is read
+         * (program_ended). One that ended behind the menu left a free thread, given to the next band of
+         * the interface, whose result took the place of the program's: a fault went for a plain end. */
+        xo_smp_hold(helper, 1);
         log_number(line, protected ? "PROGRAMME : SANS DROITS, LANCE SUR LE FIL " : "PROGRAMME : LANCE SUR LE FIL ", helper, "");
         xo_netlog_line(line);
         if (protected && xo_app_tasks(program)) {
@@ -7527,14 +7731,19 @@ static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 
  * The journal does not name it. */
 static void open_media(void) {
     u32 problem = 0;
+    if (document.game) document_forget();     /* V1.26.0: a game waiting behind has read its own. */
     const struct xo_fat_entry *file = xo_files_selected();
     struct xo_fat *key = xo_disk_volume(&problem);
     struct xo_fat_entry player;
     u32 waiting = waiting_program();
     if (file && !file->directory && document.given && waiting < XO_PROGRAMS && document.program == waiting) {
+        if (document.video) {                   /* V1.19.0: VIDEO.XOA waits behind with its film. */
+            xo_files_after_picture(XO_FILES_PLAYER_BUSY);
+            return;
+        }
         /* V1.17.0: the player waiting behind plays this one instead. */
         document.source = xo_disk_source();
-        document.generation = xo_usb_storage_generation();
+        document.generation = document.source == XO_DISK_NAS ? xo_nas_generation(&nas) : xo_usb_storage_generation();
         document.mounts = xo_disk_mounts();
         document.cluster = file->cluster;
         document.size = file->size;
@@ -7548,18 +7757,19 @@ static void open_media(void) {
         front(waiting, 0);
         return;
     }
-    if (!file || file->directory || !key || xo_app_find(key, 0, "LECTEUR.XOA", &player)) {
+    u32 where = 0;                              /* V1.22.0: PULSAR.XOA, in APP or at the root. */
+    if (!file || file->directory || !key || xo_app_locate(key, "PULSAR.XOA", &player, &where)) {
         if (file && !file->directory && xo_wav_is(file->name)) {
             play_file();                        /* V1.17.0: a WAV, by the kernel's own player. */
             return;
         }
-        xo_netlog_line("LECTEUR : LECTEUR.XOA ABSENT DE LA CLE");
+        xo_netlog_line("LECTEUR : PULSAR.XOA ABSENT DE LA CLE");
         xo_files_after_picture(XO_FILES_NO_PLAYER);
         return;
     }
     document.given = 0;                         /* Given by run_program, to the place it takes. */
     document.source = xo_disk_source();
-    document.generation = xo_usb_storage_generation();
+    document.generation = document.source == XO_DISK_NAS ? xo_nas_generation(&nas) : xo_usb_storage_generation();
     document.mounts = xo_disk_mounts();
     document.cluster = file->cluster;
     document.size = file->size;
@@ -7567,8 +7777,63 @@ static void open_media(void) {
     document.place = document.places = 0;
     put(document.name, 0, file->name);
     if (document.source == XO_DISK_HARD) xo_disk_hard_forget();       /* V1.17.1: mounted afresh. */
-    xo_netlog_line("LECTEUR : UN SON EST DONNE A LECTEUR.XOA");
-    run_program(key, &player, XO_DISK_KEY, 0, 1);
+    document.video = 0;
+    xo_netlog_line("LECTEUR : UN SON EST DONNE A PULSAR.XOA");
+    run_program(key, &player, XO_DISK_KEY, where, 1);
+}
+
+/* V1.19.0: a film of the browser (MP4, MKV, WEBM, AVI, MOV, MPG, TS) opened
+ * with VIDEO.XOA, the program at the root of the key (docs/LECTEUR-VIDEO.md),
+ * which is given it as its document, as LECTEUR.XOA is given a sound
+ * (open_media): that file only, read only, wherever it is. The journal does
+ * not name it. While the sound player waits behind with its sound, a film
+ * is refused (one document at a time), and the other way round. */
+static void open_video(void) {
+    u32 problem = 0;
+    if (document.game) document_forget();     /* V1.26.0. */
+    const struct xo_fat_entry *file = xo_files_selected();
+    struct xo_fat *key = xo_disk_volume(&problem);
+    struct xo_fat_entry player;
+    u32 waiting = waiting_program();
+    if (file && !file->directory && document.given && waiting < XO_PROGRAMS && document.program == waiting) {
+        if (!document.video) {                  /* LECTEUR.XOA waits behind with its sound. */
+            xo_files_after_picture(XO_FILES_PLAYER_BUSY);
+            return;
+        }
+        document.source = xo_disk_source();     /* The video player waiting behind plays this one instead. */
+        document.generation = document.source == XO_DISK_NAS ? xo_nas_generation(&nas) : xo_usb_storage_generation();
+        document.mounts = xo_disk_mounts();
+        document.cluster = file->cluster;
+        document.size = file->size;
+        document.folder = xo_files_directory();
+        document.place = document.places = 0;
+        put(document.name, 0, file->name);
+        if (document.source == XO_DISK_HARD) xo_disk_hard_forget();
+        opened[waiting].orders = XO_ORDER_NEW;
+        xo_netlog_line("VIDEO : UN AUTRE FILM EST DONNE AU LECTEUR QUI ATTENDAIT");
+        bring_back(waiting);
+        front(waiting, 0);
+        return;
+    }
+    u32 where = 0;                              /* V1.22.0: CINEMA.XOA, in APP or at the root. */
+    if (!file || file->directory || !key || xo_app_locate(key, "CINEMA.XOA", &player, &where)) {
+        xo_netlog_line("VIDEO : CINEMA.XOA ABSENT DE LA CLE");
+        xo_files_after_picture(XO_FILES_NO_VIDEO_PLAYER);
+        return;
+    }
+    document.given = 0;                         /* Given by run_program, to the place it takes. */
+    document.source = xo_disk_source();
+    document.generation = document.source == XO_DISK_NAS ? xo_nas_generation(&nas) : xo_usb_storage_generation();
+    document.mounts = xo_disk_mounts();
+    document.cluster = file->cluster;
+    document.size = file->size;
+    document.folder = xo_files_directory();
+    document.place = document.places = 0;
+    put(document.name, 0, file->name);
+    if (document.source == XO_DISK_HARD) xo_disk_hard_forget();
+    document.video = 1;
+    xo_netlog_line("VIDEO : UN FILM EST DONNE A CINEMA.XOA");
+    run_program(key, &player, XO_DISK_KEY, where, 1);
 }
 
 /* Guide button in the menu while a program waits: back to it, or stop it. */
@@ -7581,8 +7846,8 @@ static void kept_panel(void) {
     panel_choice(&p, means, media ? "Revenir au lecteur" : "Revenir au programme", XO_ICON_PLAY, 1u);
     if (media) {                                /* V1.17.0: the player's, while it plays behind. */
         panel_choice(&p, means, "Pause ou reprise", XO_ICON_PAUSE, 2u);
-        panel_choice(&p, means, "Morceau suivant", XO_ICON_NEXT, 3u);
-        panel_choice(&p, means, "Morceau pr\xe9" "c\xe9" "dent", XO_ICON_PREVIOUS, 4u);
+        panel_choice(&p, means, media_next(), XO_ICON_NEXT, 3u);
+        panel_choice(&p, means, media_previous(), XO_ICON_PREVIOUS, 4u);
     }
     p.danger = p.count;
     panel_choice(&p, means, media ? "Arr\xeater le lecteur" : "Arr\xeater le programme", XO_ICON_POWER, media ? 5u : 2u);
@@ -7597,15 +7862,10 @@ static void kept_panel(void) {
     if (chosen == 1u) {
         bring_back(program);
         front(program, 0);
-    } else if (chosen == 2u) {
+    } else if (chosen == 2u && quit_confirmed(program, 0)) {      /* V1.27.0: asked first. */
         front(program, 1);
     }
 }
-
-static struct {
-    u32 tried;                                  /* 1: done; 2: refused, nothing written. */
-    u32 before, during, after;                  /* The address the chip gave at each moment. */
-} flip;
 
 /* ---- the graphics chip, read only (docs/PUCE-GRAPHIQUE.md) ----
  * Where the image shown is, and how often the screen starts a new one:
@@ -7628,26 +7888,6 @@ static const char *video_said(u32 code) {
            : code == XO_XENOS_FLASH ? "CETTE CARTE DEMANDERAIT DE LIRE LA NAND : RIEN ECRIT"
            : code == XO_XENOS_FAILED ? "LIBXENON N'A PAS FINI"
            : code == XO_XENOS_TROUBLE ? "FAIT, AVEC DES INCIDENTS" : "REFUSE";
-}
-
-static void video_result(void) {
-    xo_console_color(video_report.code ? XO_AMBER : XO_GREEN);
-    xo_console_puts("\nECRAN PREPARE PAR XENONOS : ");
-    xo_console_puts(video_said(video_report.code));
-    if (video_report.mode) {
-        xo_console_puts(", MODE ");
-        xo_console_puts(video_report.mode);
-    }
-    xo_console_color(XO_WHITE);
-    xo_console_puts("\n  ");
-    xo_console_dec(video_report.writes);
-    xo_console_puts(" ECRITURES, ");
-    xo_console_dec(video_report.messages);
-    xo_console_puts(" MESSAGES, ");
-    xo_console_dec(video_report.refused);
-    xo_console_puts(" REFUSES, ");
-    xo_console_dec(video_report.stuck);
-    xo_console_puts(" ATTENTES COUPEES\n");
 }
 
 static void video_log_screen(const char *what, const struct xo_gpu_screen *s) {
@@ -7706,24 +7946,6 @@ static void video_log(u32 code) {
     video_log_screen("ECRAN : APRES, IMAGE ", &video_after);
 }
 
-static void video_trial(void) {
-    if (programs_open() || loop.remote_until) {
-        xo_netlog_line(loop.remote_until ? "ECRAN : ESSAI REFUSE (APPUI VENU DU PC)"
-                                         : "ECRAN : ESSAI REFUSE (UN PROGRAMME EST OUVERT)");
-        gpu_page();
-        return;
-    }
-    xo_netlog_line("ECRAN : PREPARATION PAR XENONOS (LIBXENON), L'IMAGE VA S'ETEINDRE");
-    u32 served = devices.one[DEVICE_SCREEN].on != 0;
-    device_leave(DEVICE_SCREEN, DEVICE_LEFT_TRIAL);     /* V1.9.0: its blank let go while the screen is prepared, */
-    loop.working++;                             /* The pad's buttons wait. */
-    u32 code = video_prepare();
-    loop.working--;
-    video_log(code);
-    if (served && smcserve.on) devices.pending = 1;     /* and joined again after, from the main loop. */
-    gpu_page();
-}
-
 /* M119: once xenos_init has set the screen at power-on, the ten registers
  * the entry read (arch/powerpc/video_capture.S) are read again, the same
  * places, in the same order; nothing is written. */
@@ -7740,170 +7962,6 @@ static void video_read_again(struct xo_video_snapshot *s) {
     s->start_y = xo_mmio_read32be(SCREEN_REGISTERS + 0x30u);
     s->width = xo_mmio_read32be(SCREEN_REGISTERS + 0x34u);
     s->height = xo_mmio_read32be(SCREEN_REGISTERS + 0x38u);
-}
-
-static void gpu_page(void) {
-    char line[XO_NETLOG_WIDTH];
-    struct xo_gpu_screen shown;
-    struct xo_gpu_count count;
-    xo_gpu_screen(&shown);
-    u32 start = timebase_low(), now = start;
-    xo_gpu_count_start(&count, xo_gpu_in_blank(), start);
-    while (now - start < XO_TIMEBASE_HZ) {          /* One second, as tight as it goes. */
-        u32 blank = xo_gpu_in_blank();
-        now = timebase_low();
-        xo_gpu_count_sample(&count, blank, now);
-    }
-    clock();
-    u32 rate = xo_gpu_count_rate(&count, XO_TIMEBASE_HZ), share = xo_gpu_count_blank_share(&count);
-    if (!rate) present_sync = 0;                    /* Nothing to wait for. */
-    u32 same = shown.surface == video.base && shown.width == video.width && shown.height == video.height;
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("PUCE GRAPHIQUE\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("IMAGE AFFICHEE, D'APRES LA PUCE :\n  ADRESSE ");
-    console_hex(shown.surface, 8);
-    xo_console_puts(", ");
-    xo_console_dec(shown.width);
-    xo_console_puts(" X ");
-    xo_console_dec(shown.height);
-    xo_console_puts(", LIGNES DE ");
-    xo_console_dec(shown.pitch);
-    xo_console_puts(" POINTS\n");
-    xo_console_color(same ? XO_GREEN : XO_AMBER);
-    xo_console_puts(same ? "  C'EST BIEN L'IMAGE DANS LAQUELLE LE NOYAU DESSINE.\n"
-                         : "  CE N'EST PAS CE QUE LE NOYAU A RELEVE AU DEMARRAGE.\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("\nRETOUR D'IMAGE, OBSERVE PENDANT UNE SECONDE :\n");
-    if (rate) {
-        xo_console_puts("  ");
-        xo_console_dec(rate / 10u);
-        xo_console_putc(',');
-        xo_console_dec(rate % 10u);
-        xo_console_puts(" IMAGES PAR SECONDE\n  ENTRE DEUX IMAGES : ");
-        xo_console_dec(share);
-        xo_console_puts(" MILLIEMES DU TEMPS\n");
-    } else {
-        xo_console_color(XO_AMBER);
-        xo_console_puts(count.blanks ? "  UN SEUL RETOUR VU : PAS DE MESURE.\n"
-                                     : "  LE SIGNAL N'A PAS BOUGE : PAS DE MESURE.\n");
-        xo_console_color(XO_WHITE);
-    }
-    xo_console_puts("  LECTURES : ");
-    xo_console_dec(count.samples);
-    xo_console_puts(", RETOURS VUS : ");
-    xo_console_dec(count.blanks);
-    xo_console_color(present_sync ? XO_GREEN : XO_WHITE);
-    xo_console_puts("\n\nATTENDRE LE RETOUR POUR MONTRER UN DESSIN : ");
-    xo_console_puts(present_sync ? "OUI\n" : present_failed ? "NON (SIGNAL PERDU)\n" : "NON\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("  ATTENTES : ");
-    xo_console_dec(present_waits);
-    xo_console_color(XO_GREY);
-    xo_console_puts("\n\nCETTE PAGE LIT LA PUCE ; START, BACK ET A Y ECRIVENT.\n");
-    if (video_tried) video_result();
-    if (flip.tried) {
-        u32 good = flip.during == XO_BACK_BASE && flip.after == flip.before;
-        xo_console_color(XO_WHITE);
-        xo_console_puts("\nESSAI D'UNE AUTRE IMAGE : PENDANT ");
-        console_hex(flip.during, 8);
-        xo_console_puts(", APRES ");
-        console_hex(flip.after, 8);
-        xo_console_color(good ? XO_GREEN : XO_AMBER);
-        xo_console_puts(flip.tried == 2u ? "\n  RIEN N'A ETE ECRIT : LA PUCE N'AFFICHAIT PAS L'IMAGE ATTENDUE.\n"
-                        : good ? "\n  LA PUCE A PRIS L'AUTRE IMAGE, PUIS EST REVENUE.\n"
-                               : "\n  LA PUCE N'A PAS FAIT CE QUI ETAIT DEMANDE.\n");
-        xo_console_color(XO_GREY);
-    }
-    xo_console_puts("\nX : MESURER  Y : ATTENTE  START : AUTRE IMAGE (3 S)\n");
-    xo_console_puts("A : PREPARER L'ECRAN SANS XELL (ESSAI)\n");
-    xo_console_puts("BACK : LA 3D, ETAPE PAR ETAPE     B : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    u32 n = put(line, 0, "PUCE GRAPHIQUE : IMAGE ");
-    n = put_hex(line, n, shown.surface, 8);
-    n = put(line, n, " ");
-    n = put_hex(line, n, shown.width, 4);
-    n = put(line, n, " ");
-    n = put_hex(line, n, shown.height, 4);
-    n = put(line, n, " ");
-    n = put_hex(line, n, shown.pitch, 4);
-    n = put(line, n, same ? " IDENTIQUE" : " DIFFERENTE");
-    xo_netlog_line(line);
-    log_number(line, "PUCE GRAPHIQUE : DIXIEMES D'IMAGE PAR SECONDE ", rate, "");
-    xo_netlog_line(line);
-    log_number(line, "PUCE GRAPHIQUE : RETOURS VUS ", count.blanks, "");
-    xo_netlog_line(line);
-    log_number(line, "PUCE GRAPHIQUE : LECTURES ", count.samples, "");
-    xo_netlog_line(line);
-    log_number(line, "PUCE GRAPHIQUE : MILLIEMES ENTRE DEUX IMAGES ", share, "");
-    xo_netlog_line(line);
-    log_number(line, "PUCE GRAPHIQUE : ATTENTES ", present_waits, present_sync ? " (ATTENTE ALLUMEE)" : " (ATTENTE ETEINTE)");
-    xo_netlog_line(line);
-    xo_menu_input(0);
-}
-
-/* START on that page: the first write to the chip (docs/PUCE-GRAPHIQUE.md),
- * decided by the user on 2026-11-30. For three seconds the chip is told to
- * show the hidden image, in which a green band was drawn and never copied
- * to the screen; then it is told to show the usual image again, whatever
- * happened. Nothing is written when the chip does not show what the kernel
- * believes it shows. */
-static void gpu_flip(void) {
-    char line[XO_NETLOG_WIDTH];
-    struct xo_gpu_screen usual, other;
-    xo_gpu_screen(&usual);
-    flip.before = usual.surface;
-    flip.during = flip.after = 0;
-    if (!hidden_image() || !ui.on || usual.surface != video.base || usual.width != video.width
-        || usual.height != video.height || usual.pitch != video.pitch) {
-        flip.tried = 2;
-        xo_netlog_line("PUCE GRAPHIQUE : AUTRE IMAGE, RIEN ECRIT (IMAGE INATTENDUE)");
-        gpu_page();
-        return;
-    }
-    u32 n = put(line, 0, "PUCE GRAPHIQUE : AUTRE IMAGE, DE ");
-    n = put_hex(line, n, usual.surface, 8);
-    n = put(line, n, " VERS ");
-    put_hex(line, n, XO_BACK_BASE, 8);
-    xo_netlog_line(line);
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before anything is written. */
-        step();
-        xo_delay_ms(1);
-    }
-    /* What only the hidden image holds: seen on the screen, it proves that
-     * the chip shows that image, since nothing copies it. */
-    xo_gfx_fill(0, 0, video.width & ~31u, 96, 0x00008000u);
-    xo_gfx_text(64, 30, 4, 0x00ffffffu, 0x00008000u, "IMAGE CACHEE, MONTREE PAR LA PUCE");
-    xo_flush_framebuffer(XO_BACK_BASE, video.bytes);
-    other.surface = XO_BACK_BASE;
-    other.pitch = usual.pitch;
-    other.width = usual.width;
-    other.height = usual.height;
-    xo_gpu_wait_blank(timebase_low, XO_TIMEBASE_HZ / 25u);
-    flip.during = xo_gpu_show(&other);
-    xo_delay_ms(3000);
-    xo_gpu_wait_blank(timebase_low, XO_TIMEBASE_HZ / 25u);
-    flip.after = xo_gpu_show(&usual);
-    flip.tried = 1;
-    clock();
-    n = put(line, 0, "PUCE GRAPHIQUE : AUTRE IMAGE, PENDANT ");
-    n = put_hex(line, n, flip.during, 8);
-    n = put(line, n, " APRES ");
-    put_hex(line, n, flip.after, 8);
-    xo_netlog_line(line);
-    ui.face = FACE_NONE;                        /* The band goes: everything is drawn again. */
-    xo_gfx_touch_all();
-    gpu_page();
-}
-
-/* Y on that page: drawings wait for the blank, or no longer do. The page
- * measures again, and refuses when the signal does not move. */
-static void gpu_sync(void) {
-    present_sync = !present_sync;
-    present_misses = present_failed = 0;
-    gpu_page();
 }
 
 /* ---- 3D, step by step (docs/3D.md) ----
@@ -7939,10 +7997,6 @@ static struct xo_draw_report draw_report;
 static u32 xe_ran, xe_last;                     /* Something was run; what the last run returned. */
 static u32 edram_ran;
 static u32 draw_ran;                            /* 4, 5 or 6: the step the drawing report is about. */
-static struct {
-    u32 done, seen, moved;                      /* Images finished; with a drawing in the middle; where the middle changed. */
-    u32 missed, ms;                             /* Screen images that never came; how long it all took. */
-} cube;
 
 /* A block of the distributor that starts on a multiple of `align`. */
 static u8 *xe_take(u32 bytes, u32 align) {
@@ -7956,103 +8010,6 @@ static u32 blank_begins(void) {
     while (xo_gpu_in_blank())
         if (timebase_low() - start > XO_TIMEBASE_HZ / 25u) return 0;
     return xo_gpu_wait_blank(timebase_low, XO_TIMEBASE_HZ / 25u);
-}
-
-/* Step 6: the example's loop, one turn of it for each image of the screen.
- * A turn begun as the screen ends an image is copied to the image shown
- * before the screen gets there. A screen signal that does not move is
- * waited for a few times, then no longer. The cube carries the hidden
- * image, where the kernel's page is and where the chip draws nothing: the
- * image shown, which the example uses, is drawn into at every turn and soon
- * holds nothing but the clear colour (seen on the console with M52). */
-static void gpu3d_cube(void) {
-    u32 poses = xo_xe_cube_poses(), last = 0;
-    cube.done = cube.seen = cube.moved = cube.missed = 0;
-    for (u32 turn = 0; turn < poses; ++turn) {
-        if (cube.missed < 8u && !blank_begins()) cube.missed++;
-        if (xo_xe_cube(turn, XO_DRAW_COLOR, XO_BACK_BASE, (volatile u32 *)XO_BACK_BASE, &draw_report)) break;
-        cube.done++;
-        if (draw_report.centre != draw_report.corner) cube.seen++;
-        if (turn && draw_report.centre != last) cube.moved++;
-        last = draw_report.centre;
-    }
-}
-
-/* Steps 4, 5 and 6. Nothing is sent when the chip does not show the image
- * the kernel draws in. */
-static void gpu3d_draw(void) {
-    char line[XO_NETLOG_WIDTH];
-    struct xo_gpu_screen shown;
-    u32 which = !xo_xe_cleared() ? 4u : !xo_xe_drawn() ? 5u : 6u, n;
-    u32 fifth = which == 5u;
-    xo_gpu_screen(&shown);
-    draw_ran = which;
-    if (!hidden_image() || !ui.on || shown.surface != video.base || shown.width != video.width
-        || shown.height != video.height || shown.pitch != video.pitch) {
-        draw_report.code = XO_DRAW_NOT_READY;
-        draw_report.line = draw_report.frames = draw_report.points = draw_report.same = 0;
-        xo_netlog_line("3D : DESSIN, RIEN ENVOYE (IMAGE INATTENDUE)");
-        return;
-    }
-    if (!draw_block) draw_block = xe_take(XO_DRAW_MEMORY_BYTES, XO_DRAW_MEMORY_ALIGN);
-    if (which == 6u) {
-        n = put(line, 0, "3D : ETAPE 6, LE CUBE QUI TOURNE, IMAGES ");
-        put_hex(line, n, xo_xe_cube_poses(), 4);
-    } else if (fifth) {
-        put(line, 0, "3D : ETAPE 5, UN TRIANGLE");
-    } else {
-        n = put(line, 0, "3D : ETAPE 4, EFFACER L'ECRAN, BLOC ");
-        n = put_hex(line, n, (u32)draw_block, 8);
-        n = put(line, n, " IMAGE ");
-        put_hex(line, n, shown.surface, 8);
-    }
-    xo_netlog_line(line);
-    for (u32 i = 0; i < 300u; ++i) {            /* The journal leaves before the chip is touched. */
-        step();
-        xo_delay_ms(1);
-    }
-    u32 started = loop.uptime_ms;
-    if (which == 6u) gpu3d_cube();
-    else if (fifth) xo_xe_triangle(XO_DRAW_COLOR, &draw_report);
-    else xo_xe_clear(draw_block, (u32)draw_block, &shown, (volatile u32 *)video.base, XO_DRAW_COLOR, &draw_report);
-    clock();
-    u32 took = loop.uptime_ms - started;
-    if (which == 6u) cube.ms = took;
-    else xo_delay_ms(XO_DRAW_SHOWN_MS);         /* What the chip drew stays long enough to be seen. */
-    clock();
-    n = put(line, 0, which == 6u ? "3D : ETAPE 6, RESULTAT " : fifth ? "3D : ETAPE 5, RESULTAT " : "3D : ETAPE 4, RESULTAT ");
-    n = put_hex(line, n, draw_report.code, 2);
-    n = put(line, n, " LIGNE ");
-    n = put_hex(line, n, draw_report.line, 8);
-    n = put(line, n, " IMAGES ");
-    put_hex(line, n, draw_report.frames, 4);
-    xo_netlog_line(line);
-    n = put(line, 0, "3D : AVANT ");
-    n = put_hex(line, n, draw_report.before, 8);
-    n = put(line, n, " COIN ");
-    n = put_hex(line, n, draw_report.corner, 8);
-    n = put(line, n, " MILIEU ");
-    n = put_hex(line, n, draw_report.centre, 8);
-    n = put(line, n, " POINTS ");
-    n = put_hex(line, n, draw_report.same, 2);
-    n = put(line, n, "/");
-    put_hex(line, n, draw_report.points, 2);
-    xo_netlog_line(line);
-    if (which == 6u) {
-        n = put(line, 0, "3D : CUBE, IMAGES FAITES ");
-        n = put_hex(line, n, cube.done, 4);
-        n = put(line, n, " AVEC DESSIN ");
-        n = put_hex(line, n, cube.seen, 4);
-        n = put(line, n, " CHANGEES ");
-        n = put_hex(line, n, cube.moved, 4);
-        n = put(line, n, " RETOURS MANQUES ");
-        put_hex(line, n, cube.missed, 2);
-        xo_netlog_line(line);
-    }
-    log_number(line, "3D : DESSIN, DUREE EN MS ", took, "");
-    xo_netlog_line(line);
-    ui.face = FACE_NONE;                        /* The chip's drawing goes: everything is drawn again. */
-    xo_gfx_touch_all();
 }
 
 /* ---- step 7: 3D for a program of the key ----
@@ -8113,6 +8070,7 @@ static u32 api_g3d_start(u32 rgb) {
     struct xo_gpu_screen shown;
     u32 code, n;
     if (g3d.on || !display || !hidden_image()) return 0;
+    film_let_go();                              /* V1.25.0: one user of the chip at a time. */
     if (!chip_shows_ours(&shown)) {
         xo_netlog_line("3D : PROGRAMME, RIEN ENVOYE (IMAGE INATTENDUE)");
         return 0;
@@ -8156,20 +8114,8 @@ static u32 api_g3d_start(u32 rgb) {
 #define CHIP_EIGHTH 0x3e000000u                 /* 0.125 */
 #define CHIP_RED 0x0000ff80u                    /* Red, half transparent (the image's word: blue, green, red, alpha). */
 /* libxenon's example's corners: place, normal, tangent, one unused, where in the picture. */
-static const u32 chip_whole[48] = {
-    CHIP_MINUS_ONE, CHIP_MINUS_ONE, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, 0, CHIP_ONE,
-    CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, 0, 0,
-    CHIP_ONE, CHIP_ONE, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, CHIP_ONE, 0,
-    CHIP_ONE, CHIP_MINUS_ONE, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, CHIP_ONE, CHIP_ONE,
-};
 /* A square over the middle (a quarter of the image each way), carrying the
  * picture's top left eighth, where the half-transparent red is. */
-static const u32 chip_middle[48] = {
-    CHIP_MINUS_QUARTER, CHIP_MINUS_QUARTER, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, 0, CHIP_EIGHTH,
-    CHIP_MINUS_QUARTER, CHIP_QUARTER, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, 0, 0,
-    CHIP_QUARTER, CHIP_QUARTER, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, CHIP_EIGHTH, 0,
-    CHIP_QUARTER, CHIP_MINUS_QUARTER, 0, 0, 0, CHIP_MINUS_ONE, CHIP_ONE, 0, 0, 0, CHIP_EIGHTH, CHIP_EIGHTH,
-};
 static const unsigned short chip_square[6] = {0, 1, 2, 0, 2, 3};
 /* Both of the example's matrices left as they are (identity), and its light. */
 static const u32 chip_pose[32] = {
@@ -8178,6 +8124,7 @@ static const u32 chip_pose[32] = {
 };
 static const u32 chip_light[4] = {0, 0, CHIP_MINUS_ONE, 0};
 
+#ifndef XO_CRASH_TEST
 /* A point of an image the chip wrote, as memory holds it. */
 static u32 chip_point(u32 base, u32 x, u32 y) {
     volatile u32 *at = (volatile u32 *)base + xo_video_offset(x, y, video.pitch);
@@ -8194,116 +8141,128 @@ static u32 chip_gap(u32 a, u32 b) {
     }
     return most;
 }
+#endif
 
-/* Half of a and half of b, colour by colour (what the transparency should give). */
-static u32 chip_half(u32 a, u32 b) {
-    u32 out = 0;
-    for (u32 shift = 8u; shift < 32u; shift += 8u) out |= ((((a >> shift) & 0xffu) + ((b >> shift) & 0xffu)) / 2u) << shift;
-    return out;
+/* ---- V1.24.0 (the user's "Oui commence", 8 December 2026: the video by the chip, step 1) ----
+ * A trial of the Workshop, before the video player asks the chip for anything: a film's picture of its
+ * own size, enlarged and smoothed by the chip into the image shown, as the interface's background has
+ * been at every image since V1.8.0. Only what the interface already sends goes to the chip
+ * (xo_xe_scene_picture, xo_xe_scene_draw, xo_xe_scene_show_into: libxenon's code, kernel/xe_draw.c); what
+ * is new is the picture: of the screen's size (a 720p film, nothing to enlarge), then 720 x 576 (a row
+ * of 736 points for 720 shown, bars beside it). Each is first drawn into the hidden image and read
+ * back (its three plain squares, the bars, its three points alone), then shown FILM_TRIAL_IMAGES times
+ * with a bar that moves, each image at the screen's blank; the journal says how long the processor
+ * took to draw, to empty its cache, and the chip to show. Never at power-on, never from a press sent by
+ * the PC, never with a program open. */
+#define FILM_TRIAL_IMAGES 250u
+static u32 film_quad[48];
+
+/* ---- V1.25.0 (the user's "fais ça en même temps", 8 December 2026: the video by the chip, step 2) ----
+ * film_show for programs (services of version 15, include/xo_app.h): a picture of the program's own, in
+ * the screen's layout, put on the screen by the chip as the trial above did (1.06 ms an image on the
+ * console, against 9 to 10 ms of copying by the processor). Only what the interface already sends goes to
+ * the chip. The chip is taken at the first picture (chip_scene: the journal first), only on a console
+ * where the interface's own check passed at this power-on (chip_ui.checked: its half point is known);
+ * a refusal of the chip ends it for this program (film.broken): it draws with gfx_blit again. Let go
+ * when the program goes behind the menu, starts 3D, gives the image back or ends. A picture shown at
+ * its own size is not smoothed (seen on the console with V1.24.0: smoothed, it is not sharp to the
+ * point); the processor's cache is emptied before the chip reads. */
+static void film_let_go(void) {
+    if (!film.on) return;
+    film.on = 0;
+    xo_xe_scene_picture(0, 0, 0, 0, 0);
+    xo_xe_scene_end();
+    xo_gfx_touch_all();                         /* The hidden image is no longer what the screen shows. */
 }
 
-static void chip_ui_trial(void) {
+static u32 film_stop(const char *why, u32 code) {
     char line[XO_NETLOG_WIDTH];
-    struct xo_gpu_screen shown;
-    if (programs_open() || loop.remote_until || g3d.on || !display || !hidden_image()) {
-        xo_netlog_line(loop.remote_until ? "PUCE POUR L'INTERFACE : REFUSE (APPUI VENU DU PC)"
-                                         : "PUCE POUR L'INTERFACE : REFUSE (UN PROGRAMME OU PAS D'IMAGE CACHEE)");
-        return;
-    }
-    if (!chip_shows_ours(&shown)) {
-        xo_netlog_line("PUCE POUR L'INTERFACE : RIEN ENVOYE (IMAGE INATTENDUE)");
-        return;
-    }
-    u32 *carried = xo_heap_take(video.bytes, XO_OWNER_KERNEL);       /* A multiple of 64 KiB. */
-    if (!carried) {
-        xo_netlog_line("PUCE POUR L'INTERFACE : PAS DE MEMOIRE POUR L'IMAGE A PORTER");
-        return;
-    }
-    loop.working++;                             /* The pad's buttons wait. */
-    api_gfx_start(0x000000u);                   /* The interface leaves the image alone meanwhile. */
-    /* The carried the chip carries: the interface's background (its
-     * gradient), and the half-transparent red in its top left eighth. */
-#ifndef XO_CRASH_TEST                           /* The interface does not draw meanwhile: its background is free. */
-    struct xo_canvas canvas;
-    if (!xo_canvas_begin(&canvas, &video, (volatile u32 *)carried)) {
-        xo_backdrop_prepare(&ui_backdrop, video.width, video.height, 0, XO_BACKDROP_STILL);
-        xo_backdrop_rows(&canvas, &ui_backdrop, 0, video.height);
-    }
-#endif
-    for (u32 y = 0; y < video.height / 8u; ++y)
-        for (u32 x = 0; x < video.width / 8u; ++x) carried[xo_video_offset(x, y, video.pitch)] = CHIP_RED;
-    xo_flush_framebuffer((u32)carried, video.bytes);
-    xo_netlog_line(xo_xe_edram_ready() ? "PUCE POUR L'INTERFACE : LA PUCE EST DEJA EN ROUTE"
-                                        : "PUCE POUR L'INTERFACE : MISE EN ROUTE DE LA PUCE (ETAPES 1 A 3)");
-    u32 code = chip_scene(&shown, 0xff000000u);
-    u32 whole = code ? 0 : xo_xe_scene_mesh(chip_whole, 4, chip_square, 6);
-    u32 middle = whole ? xo_xe_scene_mesh(chip_middle, 4, chip_square, 6) : 0;
-    u32 n = put(line, 0, "PUCE POUR L'INTERFACE : DEPART ");
-    n = put_hex(line, n, code, 2);
-    n = put(line, n, " FORMES ");
-    put_dec(line, n, whole + middle);
-    xo_netlog_line(line);
-    u32 gap = 0xffu, centre = 0, under = 0, expected = 0, ms = 0, images = 0;
-    if (middle) {
-        /* 1: the background alone, compared at nine points. */
-        xo_xe_scene_draw(whole, chip_pose, chip_light, (u32)carried);
-        code = xo_xe_scene_show_into(0xff000000u, XO_BACK_BASE, &draw_report);
-        gap = 0;
-        for (u32 j = 1; !code && j <= 3u; ++j)
-            for (u32 i = 1; i <= 3u; ++i) {
-                u32 x = video.width * i / 4u, y = video.height * j / 4u;
-                u32 d = chip_gap(chip_point(XO_BACK_BASE, x, y), carried[xo_video_offset(x, y, video.pitch)]);
-                if (d > gap) gap = d;
-            }
-        under = carried[xo_video_offset(video.width / 2u, video.height / 2u, video.pitch)];
-        expected = chip_half(under, CHIP_RED);
-        /* 2: the half-transparent red over it; then thirty such images, timed. */
-        u32 started = timebase_low();
-        for (u32 k = 0; !code && k < 31u; ++k) {
-            if (k == 1u) started = timebase_low();
-            xo_xe_scene_draw(whole, chip_pose, chip_light, (u32)carried);
-            xo_xe_scene_blend(1);
-            xo_xe_scene_draw(middle, chip_pose, chip_light, (u32)carried);
-            xo_xe_scene_blend(0);
-            code = xo_xe_scene_show_into(0xff000000u, XO_BACK_BASE, &draw_report);
-            if (!k) centre = chip_point(XO_BACK_BASE, video.width / 2u, video.height / 2u);
-            else if (!code) images++;
-        }
-        ms = (timebase_low() - started) / (XO_TIMEBASE_HZ / 1000u);
-        xo_gfx_touch_all();
-        api_gfx_present();                      /* What the chip made, on the screen. */
-        for (u32 i = 0; i < 3000u; ++i) xo_delay_ms(1);
-    }
-    xo_xe_scene_end();
-    xo_heap_give(carried);
-    n = put(line, 0, "PUCE POUR L'INTERFACE : RESULTAT ");
+    u32 n = put(line, 0, "VIDEO PAR LA PUCE : ");
+    n = put(line, n, why);
+    n = put(line, n, ", CODE ");
     n = put_hex(line, n, code, 2);
     n = put(line, n, " LIGNE ");
     n = put_hex(line, n, draw_report.line, 8);
-    n = put(line, n, ", FOND : ECART AU PLUS ");
-    put_dec(line, n, gap);
+    n = put(line, n, " IMAGES ");
+    put_dec(line, n, film.images);
     xo_netlog_line(line);
-    n = put(line, 0, "PUCE POUR L'INTERFACE : MILIEU ");
-    n = put_hex(line, n, centre, 8);
-    n = put(line, n, " ATTENDU ");
-    n = put_hex(line, n, expected, 8);
-    n = put(line, n, " (FOND ");
-    n = put_hex(line, n, under, 8);
-    put(line, n, ")");
+    film_let_go();
+    film.broken = 1;
+    return 0;
+}
+
+static u32 film_start(void) {
+    char line[XO_NETLOG_WIDTH];
+    struct xo_gpu_screen shown;
+    if (!chip_ui.checked) {
+        xo_netlog_line("VIDEO PAR LA PUCE : NON (LA PUCE N'A PAS ETE VERIFIEE POUR L'INTERFACE)");
+        film.broken = 1;
+        return 0;
+    }
+    if (!chip_shows_ours(&shown)) {
+        xo_netlog_line("VIDEO PAR LA PUCE : RIEN ENVOYE (IMAGE INATTENDUE)");
+        film.broken = 1;
+        return 0;
+    }
+    xo_netlog_line(xo_xe_edram_ready() ? "VIDEO PAR LA PUCE : LA PUCE EST DEJA EN ROUTE"
+                                        : "VIDEO PAR LA PUCE : MISE EN ROUTE DE LA PUCE (ETAPES 1 A 3)");
+    u32 code = chip_scene(&shown, 0xff000000u);
+    u32 n = put(line, 0, "VIDEO PAR LA PUCE : DEPART ");
+    n = put_hex(line, n, code, 2);
+    n = put(line, n, " LIGNE ");
+    put_hex(line, n, draw_report.line, 8);
     xo_netlog_line(line);
-    xo_netlog_line(!centre ? "PUCE POUR L'INTERFACE : TRANSPARENCE NON MESUREE"
-                   : chip_gap(centre, expected) <= 8u ? "PUCE POUR L'INTERFACE : TRANSPARENCE OUI"
-                   : chip_gap(centre, CHIP_RED) <= 8u ? "PUCE POUR L'INTERFACE : TRANSPARENCE NON (ROUGE PLEIN)"
-                   : chip_gap(centre, under) <= 8u ? "PUCE POUR L'INTERFACE : TRANSPARENCE NON (ROUGE INVISIBLE)"
-                                                    : "PUCE POUR L'INTERFACE : TRANSPARENCE AUTRE (VOIR LES NOMBRES)");
-    n = put(line, 0, "PUCE POUR L'INTERFACE : ");
-    n = put_dec(line, n, images);
-    n = put(line, n, " IMAGES EN ");
-    n = put_dec(line, n, ms);
-    put(line, n, " MS");
-    xo_netlog_line(line);
-    api_gfx_end();                              /* The interface draws again, whole. */
-    loop.working--;
+    film.images = film.mesh = film.shown_width = film.shown_height = 0;
+    if (code) {
+        film.broken = 1;
+        return 0;
+    }
+    film.on = 1;
+    return 1;
+}
+
+static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height) {
+    /* V1.26.1 (XNES on the console: 8.6 ms an image to enlarge and copy it): enlarged, not smoothed. */
+    u32 sharp = shown_width & XO_FILM_SHARP;
+    shown_width &= ~XO_FILM_SHARP;
+    /* Checked again here, whoever asks (a program with all rights too). */
+    if (!may_draw() || g3d.on || film.broken || !display || !hidden_image()) return 0;
+    if (!points || (points & 0xfffu) || width < 16u || width > 1920u || height < 16u || height > 1088u
+        || pitch < width || pitch > 2048u || (pitch & 31u) || !shown_width || !shown_height
+        || shown_width > video.width || shown_height > video.height)
+        return 0;
+    if (!film.on && !film_start()) return 0;
+    if (!film.mesh || shown_width != film.shown_width || shown_height != film.shown_height) {
+        xo_film_corners(film_quad, shown_width, shown_height, video.width, video.height, chip_ui.shift);
+        film.mesh = xo_xe_scene_mesh(film_quad, 4, chip_square, 6);
+        film.shown_width = shown_width;
+        film.shown_height = shown_height;
+        if (!film.mesh) return film_stop("ARRET (PLUS DE PLACE POUR UNE AUTRE TAILLE)", 0xf2u);
+        char line[XO_NETLOG_WIDTH];
+        u32 n = put(line, 0, "VIDEO PAR LA PUCE : IMAGE ");
+        n = put_dec(line, n, width);
+        n = put(line, n, "X");
+        n = put_dec(line, n, height);
+        n = put(line, n, " PAS ");
+        n = put_dec(line, n, pitch);
+        n = put(line, n, ", MISE A ");
+        n = put_dec(line, n, shown_width);
+        n = put(line, n, "X");
+        n = put_dec(line, n, shown_height);
+        put(line, n, shown_width == width && shown_height == height ? ", SANS LISSAGE" : sharp ? ", NETTE" : ", LISSEE");
+        xo_netlog_line(line);
+    }
+    xo_flush_framebuffer(points, pitch * 4u * ((height + 31u) & ~31u));
+    if (present_sync) present_wait();
+    u32 smooth = !sharp && (shown_width != width || shown_height != height), code;
+    if (!xo_xe_scene_picture(points, width, height, pitch, smooth)
+        || !xo_xe_scene_draw(film.mesh, chip_pose, chip_light, points))
+        code = 0xf1u;
+    else
+        code = xo_xe_scene_show_into(0xff000000u, (u32)video.base, &draw_report);
+    if (code) return film_stop("ARRET", code);
+    film.images++;
+    return 1;
 }
 
 #ifndef XO_CRASH_TEST
@@ -8325,7 +8284,6 @@ static void chip_ui_trial(void) {
  * back after, from the main menu. Réglages › Avancé switches it off. */
 static u32 chip_ui_quad[48];
 static const unsigned short chip_ui_square[6] = {0, 1, 2, 0, 2, 3};
-
 
 /* The whole image as the example's corners, moved by half a point left and
  * up (shift 1) or not: which of the two lays a picture point on a point of
@@ -8453,7 +8411,9 @@ static void chip_ui_boot(void) {
         xo_menu_set_chip(0, 0);
         return;
     }
-    if (programs_open() || g3d.on || !display || !hidden_image() || !ui.on) {
+    /* V1.24.1: under the logo too, where the interface has not started yet: the chip's start empties the
+     * image shown (the screen went black for a moment once the menu was there). */
+    if (programs_open() || g3d.on || !display || !hidden_image() || (!ui.on && !boot_screen_on)) {
         xo_netlog_line("INTERFACE PAR LA PUCE : PAS MAINTENANT (UN PROGRAMME OU PAS D'IMAGE CACHEE)");
         xo_menu_set_chip(1, 0);
         return;
@@ -8471,7 +8431,8 @@ static void chip_ui_boot(void) {
     chip_ui.target = (u32)video.base;
     xo_netlog_line(xo_xe_edram_ready() ? "INTERFACE PAR LA PUCE : LA PUCE EST DEJA EN ROUTE"
                                        : "INTERFACE PAR LA PUCE : MISE EN ROUTE DE LA PUCE (ETAPES 1 A 3)");
-    u32 code = chip_scene(&shown, 0xff000000u);
+    boot_screen_say("PUCE GRAPHIQUE");          /* V1.24.1: under the logo, in its own colour, not black. */
+    u32 code = chip_scene(&shown, boot_screen_on ? chip_color(BOOT_GROUND_RGB) : 0xff000000u);
     u32 n = put(line, 0, "INTERFACE PAR LA PUCE : DEPART ");
     n = put_hex(line, n, code, 2);
     n = put(line, n, " LIGNE ");
@@ -8490,6 +8451,7 @@ static void chip_ui_boot(void) {
         return;
     }
     chip_ui.on = 1;
+    chip_ui.checked = 1;
     chip_ui.lost = chip_ui.face_ready = 0;
     face.pending = 1;
     xo_netlog_line("INTERFACE PAR LA PUCE : OUI");
@@ -8577,215 +8539,6 @@ static u32 api_g3d_show(void) {
 
 static void api_g3d_end(void) {
     if (g3d.on) g3d_leave();
-}
-
-static void gpu3d_page(u32 run) {
-    char line[XO_NETLOG_WIDTH];
-    if (run) chip_ui.lost = 1;                  /* V1.8.0: the steps of the page take the chip. */
-    if (run && xo_xe_edram_ready()) {
-        gpu3d_draw();
-    } else if (run && xo_xe_settled()) {
-        /* Step 3. The chip's number decides some of what libxenon does:
-         * without it, nothing is tried. */
-        if (!hardware.gpu) xo_hardware_read(&hardware, cpu_version());
-        if (!edram_block) edram_block = xe_take(XO_EDRAM_MEMORY_BYTES, XO_EDRAM_MEMORY_ALIGN);
-        u32 n = put(line, 0, "3D : ETAPE 3, MEMOIRE D'IMAGE, BLOC ");
-        n = put_hex(line, n, (u32)edram_block, 8);
-        n = put(line, n, " PUCE ");
-        put_hex(line, n, hardware.gpu, 4);
-        xo_netlog_line(line);
-        for (u32 i = 0; i < 300u; ++i) {        /* The journal leaves before the chip is touched. */
-            step();
-            xo_delay_ms(1);
-        }
-        u32 started = loop.uptime_ms;
-        xo_xe_edram(hardware.gpu ? edram_block : 0, (u32)edram_block, hardware.gpu, &edram_report);
-        edram_ran = 1;
-        clock();
-        n = put(line, 0, "3D : ETAPE 3, RESULTAT ");
-        n = put_hex(line, n, edram_report.code, 2);
-        n = put(line, n, " LIGNE ");
-        n = put_hex(line, n, edram_report.line, 8);
-        n = put(line, n, " NUMERO ");
-        n = put_hex(line, n, edram_report.id, 8);
-        n = put(line, n, " LECTURES ");
-        put_hex(line, n, edram_report.reads, 8);
-        xo_netlog_line(line);
-        log_number(line, "3D : ETAPE 3, DUREE EN MS ", loop.uptime_ms - started, "");
-        xo_netlog_line(line);
-    } else if (run) {
-        u32 first = !xo_xe_on(), n;
-        if (first && !xe_block) xe_block = xe_take(XO_XE_MEMORY_BYTES, XO_XE_MEMORY_ALIGN);
-        if (first) {
-            n = put(line, 0, "3D : ETAPE 1, MEMOIRE ");
-            put_hex(line, n, (u32)xe_block, 8);
-            edram_ran = draw_ran = 0;           /* A new start: what was reported belongs to the one before. */
-        } else {
-            put(line, 0, "3D : ETAPE 2, REGLAGES DE DEPART");
-        }
-        xo_netlog_line(line);
-        for (u32 i = 0; i < 300u; ++i) {        /* The journal leaves before the chip is touched. */
-            step();
-            xo_delay_ms(1);
-        }
-        xe_last = first ? xo_xe_start(xe_block, (u32)xe_block, &xe_report) : xo_xe_settings(&xe_report);
-        xe_ran = 1;
-        clock();
-        n = put(line, 0, "3D : RESULTAT ");
-        n = put_hex(line, n, xe_last, 2);
-        n = put(line, n, " DETAIL ");
-        n = put_hex(line, n, xe_report.detail, 8);
-        n = put(line, n, " CONTROLE ");
-        n = put_hex(line, n, xe_report.check, 8);
-        n = put(line, n, " ETAPES ");
-        n = put_hex(line, n, xo_xe_on(), 1);
-        n = put_hex(line, n, xo_xe_settled(), 1);
-        put_hex(line, n, xo_xe_edram_ready(), 1);
-        xo_netlog_line(line);
-        n = put(line, 0, "3D : REVENU ");
-        n = put_hex(line, n, xe_report.scratch, 8);
-        n = put(line, n, " ALLERS-RETOURS ");
-        n = put_hex(line, n, xe_report.trips, 4);
-        n = put(line, n, " POINTEURS ");
-        n = put_hex(line, n, xe_report.written, 4);
-        n = put(line, n, " ");
-        put_hex(line, n, xe_report.read, 8);
-        xo_netlog_line(line);
-    }
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("LA 3D, ETAPE PAR ETAPE\n\n");
-    xo_console_color(xo_xe_on() ? XO_GREEN : XO_WHITE);
-    xo_console_puts("1. METTRE EN ROUTE LA FILE DE COMMANDES DE LA PUCE : ");
-    xo_console_puts(xo_xe_on() ? "FAITE\n" : "PAS FAITE\n");
-    xo_console_color(xo_xe_settled() ? XO_GREEN : XO_WHITE);
-    xo_console_puts("2. LUI ENVOYER SES REGLAGES DE DEPART (1472 MOTS) : ");
-    xo_console_puts(xo_xe_settled() ? "FAITE\n" : "PAS FAITE\n");
-    xo_console_color(xo_xe_edram_ready() ? XO_GREEN : XO_WHITE);
-    xo_console_puts("3. REGLER ET VERIFIER SA MEMOIRE D'IMAGE : ");
-    xo_console_puts(xo_xe_edram_ready() ? "FAITE\n" : "PAS FAITE\n");
-    xo_console_color(xo_xe_cleared() ? XO_GREEN : XO_WHITE);
-    xo_console_puts("4. EFFACER L'ECRAN PAR LA PUCE : ");
-    xo_console_puts(xo_xe_cleared() ? "FAITE\n" : "PAS FAITE\n");
-    xo_console_color(xo_xe_drawn() ? XO_GREEN : XO_WHITE);
-    xo_console_puts("5. DESSINER UN TRIANGLE : ");
-    xo_console_puts(xo_xe_drawn() ? "FAITE\n" : "PAS FAITE\n");
-    xo_console_color(xo_xe_turned() ? XO_GREEN : XO_WHITE);
-    xo_console_puts("6. FAIRE TOURNER LE CUBE : ");
-    xo_console_puts(xo_xe_turned() ? "FAITE\n" : "PAS FAITE\n");
-    xo_console_color(XO_WHITE);
-    if (xe_ran && xe_last) {
-        xo_console_color(XO_AMBER);
-        xo_console_puts(xe_last == XO_XE_MEMORY ? "\nPAS DE MEMOIRE POUR LA PUCE : RIEN N'A ETE ECRIT.\n"
-                        : xe_last == XO_XE_BUSY ? "\nLA PUCE ETAIT OCCUPEE : RIEN N'A ETE ECRIT.\n"
-                                                : "\nLA PUCE S'EST ARRETEE EN CHEMIN.\n");
-        xo_console_puts("POINT ");
-        xo_console_dec(xe_last);
-        xo_console_puts(", DETAIL ");
-        console_hex(xe_report.detail, 8);
-        xo_console_puts(", REVENU ");
-        console_hex(xe_report.scratch, 8);
-        xo_console_puts("\nX REPART DE L'ETAPE 1.\n");
-        xo_console_color(XO_WHITE);
-    } else if (xe_ran) {
-        xo_console_puts("\nCONTROLE AVANT DEPART : ");
-        console_hex(xe_report.check, 8);
-        xo_console_puts(" (ATTENDU : F00 DEDANS)\n");
-    }
-    if (edram_ran) {
-        xo_console_puts("MEMOIRE D'IMAGE : NUMERO ");
-        console_hex(edram_report.id, 8);
-        xo_console_puts(", ");
-        xo_console_dec(edram_report.reads);
-        xo_console_puts(" LECTURES\n");
-        if (edram_report.code) {
-            static const char *const why[] = {"", "RIEN N'A ETE ECRIT (ETAPES 1 ET 2, BLOC OU PUCE INCONNUE)",
-                                              "UN CONTROLE DE LA REFERENCE A ECHOUE", "LA REFERENCE ABANDONNE ICI",
-                                              "QUATRE ESSAIS, AUCUN BON", "LA PUCE NE REPOND PLUS",
-                                              "UNE ATTENTE NE FINIT PAS"};
-            xo_console_color(XO_AMBER);
-            xo_console_puts("  ARRET ");
-            xo_console_dec(edram_report.code);
-            xo_console_puts(" : ");
-            xo_console_puts(edram_report.code < 7u ? why[edram_report.code] : "");
-            xo_console_puts("\n  LIGNE (OU REGISTRE) : ");
-            xo_console_dec(edram_report.line);
-            xo_console_puts(" = ");
-            console_hex(edram_report.line, 8);
-            xo_console_putc('\n');
-            xo_console_color(XO_WHITE);
-        }
-    }
-    if (draw_ran && draw_report.code) {
-        static const char *const why[] = {"", "RIEN N'A ETE ENVOYE (IMAGE OU MEMOIRE INATTENDUE)",
-                                          "UN CONTROLE DE LA REFERENCE A ECHOUE", "LA REFERENCE ABANDONNE ICI",
-                                          "LA REFERENCE ABANDONNE ICI", "LA PUCE NE REPOND PLUS",
-                                          "PLUS DE PLACE POUR DESSINER"};
-        xo_console_color(XO_AMBER);
-        xo_console_puts(draw_ran == 6u ? "ETAPE 6, ARRET " : draw_ran == 5u ? "ETAPE 5, ARRET " : "ETAPE 4, ARRET ");
-        xo_console_dec(draw_report.code);
-        xo_console_puts(" : ");
-        xo_console_puts(draw_report.code < 7u ? why[draw_report.code] : "");
-        xo_console_puts("\n  LIGNE : ");
-        xo_console_dec(draw_report.line);
-        if (draw_ran == 6u) {
-            xo_console_puts(", APRES ");
-            xo_console_dec(cube.done);
-            xo_console_puts(" IMAGES");
-        }
-        xo_console_putc('\n');
-        xo_console_color(XO_WHITE);
-    } else if (draw_ran == 6u) {
-        u32 good = cube.done == xo_xe_cube_poses() && cube.seen == cube.done && cube.moved;
-        xo_console_color(good ? XO_GREEN : XO_AMBER);
-        xo_console_puts("CUBE : ");
-        xo_console_dec(cube.done);
-        xo_console_puts(" IMAGES SUR ");
-        xo_console_dec(xo_xe_cube_poses());
-        xo_console_puts(" EN ");
-        xo_console_dec(cube.ms);
-        xo_console_puts(" MS\n  DESSIN AU MILIEU SUR ");
-        xo_console_dec(cube.seen);
-        xo_console_puts(", CHANGE ");
-        xo_console_dec(cube.moved);
-        xo_console_puts(good ? " FOIS : LE CUBE A TOURNE\n" : " FOIS : INATTENDU\n");
-        if (cube.missed) {
-            xo_console_puts("  RETOURS D'IMAGE MANQUES : ");
-            xo_console_dec(cube.missed);
-            xo_console_putc('\n');
-        }
-        xo_console_color(XO_WHITE);
-    } else if (draw_ran == 4u) {
-        u32 good = draw_report.same == draw_report.points && draw_report.corner != draw_report.before;
-        xo_console_color(good ? XO_GREEN : XO_AMBER);
-        xo_console_puts("IMAGE RELUE : ");
-        xo_console_dec(draw_report.same);
-        xo_console_puts(" POINTS SUR ");
-        xo_console_dec(draw_report.points);
-        xo_console_puts(" ONT LA MEME VALEUR\n  AVANT ");
-        console_hex(draw_report.before, 8);
-        xo_console_puts(", APRES ");
-        console_hex(draw_report.corner, 8);
-        xo_console_puts(good ? " : LA PUCE A EFFACE L'ECRAN\n" : " : PAS CE QUI ETAIT ATTENDU\n");
-        xo_console_color(XO_WHITE);
-    } else if (draw_ran == 5u) {
-        u32 good = draw_report.centre != draw_report.corner;
-        xo_console_color(good ? XO_GREEN : XO_AMBER);
-        xo_console_puts("IMAGE RELUE : FOND ");
-        console_hex(draw_report.corner, 8);
-        xo_console_puts(", MILIEU DU TRIANGLE ");
-        console_hex(draw_report.centre, 8);
-        xo_console_puts(good ? "\n  LE MILIEU DIFFERE DU FOND : UN DESSIN EST LA\n"
-                             : "\n  LE MILIEU EST COMME LE FOND : RIEN N'A ETE DESSINE\n");
-        xo_console_color(XO_WHITE);
-    }
-    xo_console_color(XO_GREY);
-    xo_console_puts("\n7. LA 3D POUR LES PROGRAMMES : LANCER CUBE3D.XOA DEPUIS LA CLE\n");
-    xo_console_puts("L'IMAGE CHANGE 4 SECONDES AUX ETAPES 4 ET 5, 10 A L'ETAPE 6.\n");
-    xo_console_puts("\nX : ETAPE SUIVANTE (PUIS LE CUBE A NOUVEAU)     B : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-    xo_menu_input(0);
 }
 
 /* ---- the system management controller, listened to (docs/ALIMENTATION.md) ----
@@ -8980,12 +8733,12 @@ static const char *copy_folder;
 static const struct xo_disk_many *copy_many_now;    /* V1.8.0: which file of how many. */
 
 static void copy_screen(u32 done, u32 size) {
-    u32 big = size >= 10u * 1048576u;
+    u32 big = size >= 10u * 1048576u, key = xo_disk_source() == XO_DISK_HARD;   /* V1.31.0: onto the key. */
     xo_console_home();
     xo_console_color(XO_TITLE);
-    xo_console_puts("COPIE SUR LE DISQUE DUR\n\n");
+    xo_console_puts(key ? "COPIE SUR LA CLE USB\n\n" : "COPIE SUR LE DISQUE DUR\n\n");
     xo_console_color(XO_WHITE);
-    xo_console_puts("VERS XENONOS");
+    xo_console_puts(key ? "VERS CLE USB" : "VERS XENONOS");
     if (copy_folder[0]) {
         xo_console_putc('/');
         xo_console_puts(copy_folder);
@@ -9034,11 +8787,15 @@ static void hdd_copy(void) {
     u32 track = xo_disk_source() == XO_DISK_DISC && xo_disk_audio();
     u32 size = 0;
     for (u32 i = 0; i < count; ++i) size += xo_disk_copy_size(&list[i]);
-    xo_netlog_line(xo_disk_source() == XO_DISK_KEY ? "DISQUE DUR : COPIE DEPUIS LA CLE USB"
+    u32 to_key = xo_disk_source() == XO_DISK_HARD;  /* V1.31.0: from the hard disk onto the key. */
+    u32 key_before[3], key_after[3];
+    xo_disk_key_counts(key_before);
+    xo_netlog_line(to_key ? "CLE USB : COPIE DEPUIS LE DISQUE DUR"
+                   : xo_disk_source() == XO_DISK_KEY ? "DISQUE DUR : COPIE DEPUIS LA CLE USB"
                    : rip ? "DISQUE DUR : COPIE DE TOUT LE CD, EN WAV"
                    : track ? "DISQUE DUR : COPIE D'UNE PISTE DU CD, EN WAV" : "DISQUE DUR : COPIE DEPUIS LE DISQUE");
-    u32 n = put(line, 0, "DISQUE DUR : COPIE CONFIRMEE VERS XENONOS");
-    if (copy_folder[0]) {
+    u32 n = put(line, 0, to_key ? "CLE USB : COPIE CONFIRMEE" : "DISQUE DUR : COPIE CONFIRMEE VERS XENONOS");
+    if (copy_folder[0] && !to_key) {
         n = put(line, n, "/");
         n = put(line, n, copy_folder);
     }
@@ -9060,8 +8817,8 @@ static void hdd_copy(void) {
     u32 written = many.written, stopped = many.stopped;
     xo_hdd_waits(waits_after);
     copy_many_now = 0;
-    n = put(line, 0, code ? "DISQUE DUR : COPIE ARRETEE, CODE "
-                   : stopped ? "DISQUE DUR : COPIE ARRETEE PAR B, EN COURS RENDU" : "DISQUE DUR : COPIE FAITE");
+    n = put(line, 0, to_key ? "CLE USB : " : "DISQUE DUR : ");
+    n = put(line, n, code ? "COPIE ARRETEE, CODE " : stopped ? "COPIE ARRETEE PAR B, EN COURS RENDU" : "COPIE FAITE");
     if (code) n = put_dec(line, n, code);
     n = put(line, n, ", ");
     n = put_dec(line, n, many.done);
@@ -9077,7 +8834,17 @@ static void hdd_copy(void) {
     xo_netlog_line(line);
     /* How fast, and how the driver waited (M93). */
     u32 seconds = (loop.uptime_ms - start) / 1000u;
-    n = put(line, 0, "DISQUE DUR : ");
+    if (to_key) {                               /* V1.31.1: what the key was sent. */
+        xo_disk_key_counts(key_after);
+        n = put(line, 0, "CLE USB : ECRITURES ");
+        n = put_dec(line, n, key_after[0] - key_before[0]);
+        n = put(line, n, ", DONT EN SERIE ");
+        n = put_dec(line, n, key_after[1] - key_before[1]);
+        n = put(line, n, ", VIDAGES ");
+        put_dec(line, n, key_after[2] - key_before[2]);
+        xo_netlog_line(line);
+    }
+    n = put(line, 0, to_key ? "CLE USB : " : "DISQUE DUR : ");
     n = put_dec(line, n, written / 2u / (seconds ? seconds : 1u));
     n = put(line, n, " KO/S ECRITS, ATTENTES ");
     n = put_dec(line, n, waits_after[0] - waits_before[0]);
@@ -9099,14 +8866,22 @@ static void hdd_copy(void) {
 
 static void change_log(const char *what, u32 code, u32 written);
 
+/* V1.31.0: where the browser's commands write: the key while it is shown, else the hard disk. */
+static void place_line(const char *what) {
+    char line[XO_NETLOG_WIDTH];
+    u32 n = put(line, 0, xo_disk_source() == XO_DISK_KEY ? "CLE USB : " : "DISQUE DUR : ");
+    put(line, n, what);
+    xo_netlog_line(line);
+}
+
 /* V1.8.0 (the user's request): a new folder inside XENONOS, confirmed on screen. */
 static void hdd_new_folder(void) {
     const char *path = xo_files_new_folder();
     u32 written = 0, code = XO_DISK_PROGRAM_OPEN;
     if (programs_open() || !path) {
-        xo_netlog_line("DISQUE DUR : NOUVEAU DOSSIER, RIEN FAIT (UN PROGRAMME EST OUVERT)");
+        place_line("NOUVEAU DOSSIER, RIEN FAIT (UN PROGRAMME EST OUVERT)");
     } else {
-        xo_netlog_line("DISQUE DUR : NOUVEAU DOSSIER CONFIRME");
+        place_line("NOUVEAU DOSSIER CONFIRME");
         code = xo_disk_new_folder(path, fatx_stamp(), &written);
         change_log("NOUVEAU DOSSIER", code, written);
     }
@@ -9169,14 +8944,15 @@ static void net_page(void) {
         xo_console_puts("\nINTERNET : FERME. RIEN NE SORT DE LA MAISON.\n");
     } else {
         xo_console_color(XO_WHITE);
-        xo_console_puts("\nINTERNET : OUVERT A LA MANETTE, POUR UN SEUL NOM :\n");
-        xo_console_puts("  GNUDB.GNUDB.ORG (LES TITRES DES CD)\n");
-        if (inet.state == XO_INET_DONE && inet.found) {            /* M104: the name, then the page. */
+        xo_console_puts("\nINTERNET : OUVERT. LE NOYAU N'Y DEMANDE QUE DEUX NOMS :\n");
+        xo_console_puts("  GNUDB.GNUDB.ORG (LES TITRES DES CD), POOL.NTP.ORG (L'HEURE)\n");
+        xo_console_puts(net_time.known ? "  HEURE : PRISE SUR INTERNET\n" : "  HEURE : CELLE DE LA CONSOLE\n");
+        if (inet.state == XO_INET_DONE && inet.found && !inet.timing) {    /* M104: the name, then the page. */
             xo_console_puts("  ADRESSE : ");
             console_address(inet.found);
             xo_console_puts(inet_route == 1u ? " (PAR LE CABLE)\n" : " (PAR LE WIFI)\n");
         }
-        if (inet.state == XO_INET_DONE && inet.page.status) {
+        if (inet.state == XO_INET_DONE && inet.page.status && !inet.timing) {
             xo_console_puts("  PAGE : HTTP ");
             xo_console_dec(inet.page.status);
             xo_console_puts(", ");
@@ -9406,7 +9182,7 @@ static void disc_measure(void) {
  * program open. The journal never names the file nor the folders. */
 static void change_log(const char *what, u32 code, u32 written) {
     char line[XO_NETLOG_WIDTH];
-    u32 n = put(line, 0, "DISQUE DUR : ");
+    u32 n = put(line, 0, xo_disk_source() == XO_DISK_KEY ? "CLE USB : " : "DISQUE DUR : ");     /* V1.31.0. */
     n = put(line, n, what);
     n = put(line, n, code ? " ARRETE, CODE " : " FAIT");
     if (code) n = put_dec(line, n, code);
@@ -9420,9 +9196,9 @@ static void hdd_delete(void) {
     const char *path = xo_files_target();
     u32 written = 0, code = XO_DISK_PROGRAM_OPEN;
     if (programs_open() || !path) {
-        xo_netlog_line("DISQUE DUR : EFFACEMENT, RIEN FAIT (UN PROGRAMME EST OUVERT)");
+        place_line("EFFACEMENT, RIEN FAIT (UN PROGRAMME EST OUVERT)");
     } else {
-        xo_netlog_line("DISQUE DUR : EFFACEMENT CONFIRME");
+        place_line("EFFACEMENT CONFIRME");
         code = xo_disk_delete(path, &written);
         change_log("EFFACEMENT", code, written);
     }
@@ -9433,9 +9209,9 @@ static void hdd_move(void) {
     const char *path = xo_files_target(), *folder = xo_files_destination();
     u32 written = 0, code = XO_DISK_PROGRAM_OPEN;
     if (programs_open() || !path || !folder) {
-        xo_netlog_line("DISQUE DUR : DEPLACEMENT, RIEN FAIT (UN PROGRAMME EST OUVERT)");
+        place_line("DEPLACEMENT, RIEN FAIT (UN PROGRAMME EST OUVERT)");
     } else {
-        xo_netlog_line("DISQUE DUR : DEPLACEMENT CONFIRME");
+        place_line("DEPLACEMENT CONFIRME");
         code = xo_disk_move(path, folder, &written);
         change_log("DEPLACEMENT", code, written);
     }
@@ -9450,7 +9226,7 @@ static u32 tree_previous;
 static void tree_screen(u32 done, u32 total) {
     xo_console_home();
     xo_console_color(XO_TITLE);
-    xo_console_puts("EFFACEMENT SUR LE DISQUE DUR\n\n");
+    xo_console_puts(xo_disk_source() == XO_DISK_KEY ? "EFFACEMENT SUR LA CLE USB\n\n" : "EFFACEMENT SUR LE DISQUE DUR\n\n");
     xo_console_color(XO_WHITE);
     xo_console_dec(done);
     xo_console_puts(" SUR ");
@@ -9476,17 +9252,17 @@ static void hdd_delete_all(void) {
     const char *path = xo_files_target();
     u32 written = 0, deleted = 0, total = xo_files_erase_total(), code = XO_DISK_PROGRAM_OPEN, start = loop.uptime_ms;
     if (programs_open() || !path || !total) {
-        xo_netlog_line("DISQUE DUR : EFFACEMENT D'UN DOSSIER PLEIN, RIEN FAIT (PROGRAMME OUVERT)");
+        place_line("EFFACEMENT D'UN DOSSIER PLEIN, RIEN FAIT (PROGRAMME OUVERT)");
     } else {
         loop.working++;                         /* The pad's buttons go to it only (B). */
-        log_number(line, "DISQUE DUR : EFFACEMENT D'UN DOSSIER PLEIN CONFIRME, ", total, " ENTREES");
-        xo_netlog_line(line);
+        log_number(line, "EFFACEMENT D'UN DOSSIER PLEIN CONFIRME, ", total, " ENTREES");
+        place_line(line);
         tree_previous = 0xffffu;                /* An A still held from the confirmation stops nothing. */
         tree_screen(0, total);
         code = xo_disk_delete_tree(path, tree_tick, &deleted, &written);
         loop.working--;
-        u32 n = put(line, 0, code == XO_FATXW_STOPPED ? "DISQUE DUR : EFFACEMENT ARRETE PAR B"
-                         : code ? "DISQUE DUR : EFFACEMENT ARRETE, CODE " : "DISQUE DUR : EFFACEMENT FAIT");
+        u32 n = put(line, 0, code == XO_FATXW_STOPPED ? "EFFACEMENT ARRETE PAR B"
+                         : code ? "EFFACEMENT ARRETE, CODE " : "EFFACEMENT FAIT");
         if (code && code != XO_FATXW_STOPPED) n = put_dec(line, n, code);
         n = put(line, n, ", ");
         n = put_dec(line, n, deleted);
@@ -9495,7 +9271,7 @@ static void hdd_delete_all(void) {
         n = put(line, n, " SECTEURS EN ");
         n = put_dec(line, n, (loop.uptime_ms - start) / 1000u);
         put(line, n, " S");
-        xo_netlog_line(line);
+        place_line(line);
     }
     xo_files_after_delete_all(code, written, deleted);
 }
@@ -9505,9 +9281,9 @@ static void hdd_rename(void) {
     const char *path = xo_files_target(), *name = xo_files_new_name();
     u32 written = 0, code = XO_DISK_PROGRAM_OPEN;
     if (programs_open() || !path || !name) {
-        xo_netlog_line("DISQUE DUR : RENOMMAGE, RIEN FAIT (UN PROGRAMME EST OUVERT)");
+        place_line("RENOMMAGE, RIEN FAIT (UN PROGRAMME EST OUVERT)");
     } else {
-        xo_netlog_line("DISQUE DUR : RENOMMAGE CONFIRME");
+        place_line("RENOMMAGE CONFIRME");
         code = xo_disk_rename(path, name, &written);
         change_log("RENOMMAGE", code, written);
     }
@@ -9517,7 +9293,7 @@ static void hdd_rename(void) {
 static void clock_log(void) {
     char line[XO_NETLOG_WIDTH], text[CLOCK_TEXT];
     u32 code = clock_text(text, 0);
-    u32 n = put(line, 0, "HORLOGE : ");
+    u32 n = put(line, 0, "HORLOGE DE LA CONSOLE : ");     /* V1.30.0: its own, never written (not the Internet's). */
     if (code) {
         n = put(line, n, "PAS DE REPONSE ");
         put_hex(line, n, code, 2);
@@ -9622,11 +9398,6 @@ static void reserve_boot(void) {
     n = put(line, n, " MOTS NON VIDES AU DEPART ");
     put_hex(line, n, reserve_dirty, 8);
     xo_netlog_line(line);
-}
-
-static u32 reserve_changed(void) {
-    xo_dma_sync(__reserve_start, reserve_bytes());
-    return xo_watch_changed(__reserve_start, reserve_bytes() / 4u);
 }
 
 _Static_assert(XO_KERNEL_END == XO_APP_BASE, "the programs' area follows the kernel's window");
@@ -9756,190 +9527,6 @@ static void survey_log(u32 whole);
 #define HD_ROWS ((HD_HEIGHT + 31u) & ~31u)       /* The image is in tiles of 32 lines. */
 #define HD_BYTES (HD_WIDTH * 4u * HD_ROWS)
 #define HD_EDRAM_BYTES (10u << 20)
-static struct {
-    u32 ran, edid_code, edid_bytes, image_mb, above_mb, above_clean, watched, us_720, us_1080, us_half;
-    struct xo_edid_modes tv;
-} hd;
-static struct xo_canvas hd_canvas;
-
-/* The background of `width` x `height` drawn into `pixels` by thread 0, in microseconds; 0 if refused. */
-static u32 hd_draw_us(u32 width, u32 height, volatile u32 *pixels) {
-    struct xo_video_config config = {(u32)(__UINTPTR_TYPE__)pixels, width, height, (width + 31u) & ~31u, 0};
-    config.bytes = config.pitch * 4u * ((height + 31u) & ~31u);
-    if (xo_canvas_begin(&hd_canvas, &config, pixels)) return 0;
-    xo_backdrop_prepare(&ui_backdrop, width, height, loop.uptime_ms, xo_menu_backdrop());
-    u32 start = timebase_low();
-    xo_backdrop_rows(&hd_canvas, &ui_backdrop, 0, height);
-    u32 us = (timebase_low() - start) * 10u / (XO_TIMEBASE_HZ / 100000u);
-    return us ? us : 1u;
-}
-
-static void hd_log(void) {
-    char line[XO_NETLOG_WIDTH];
-    u32 n;
-    if (hd.edid_code) {
-        n = put(line, 0, hd.edid_bytes ? "1080 : TELEVISEUR, EDID ILLISIBLE, CODE " : "1080 : TELEVISEUR, PAS D'EDID (CABLE NON HDMI ?)");
-        if (hd.edid_bytes) put_dec(line, n, hd.edid_code);
-        xo_netlog_line(line);
-    } else {
-        n = put(line, 0, "1080 : TELEVISEUR, PREFERE ");
-        n = put_dec(line, n, hd.tv.pref_width);
-        n = put(line, n, "X");
-        n = put_dec(line, n, hd.tv.pref_height);
-        n = put(line, n, hd.tv.pref_interlaced ? "I " : " ");
-        n = put_dec(line, n, hd.tv.pref_hz);
-        n = put(line, n, " HZ, HORLOGE MAX ");
-        n = put_dec(line, n, hd.tv.max_mhz);
-        put(line, n, " MHZ");
-        xo_netlog_line(line);
-        n = put(line, 0, "1080 : TELEVISEUR, 1080P60 ");
-        n = put(line, n, hd.tv.p1080_60 ? "OUI" : "NON");
-        n = put(line, n, ", 1080P50 ");
-        n = put(line, n, hd.tv.p1080_50 ? "OUI" : "NON");
-        n = put(line, n, ", 1080P24 ");
-        n = put(line, n, hd.tv.p1080_24 ? "OUI" : "NON");
-        n = put(line, n, ", 1080I ");
-        n = put(line, n, hd.tv.i1080 ? "OUI" : "NON");
-        n = put(line, n, ", 720P ");
-        put(line, n, hd.tv.p720 ? "OUI" : "NON");
-        xo_netlog_line(line);
-    }
-    n = put(line, 0, "1080 : MEMOIRE, ");
-    n = put_dec(line, n, hd.image_mb);
-    n = put(line, n, " MO A L'ADRESSE DE L'ECRAN, ");
-    n = put_dec(line, n, hd.above_mb);
-    n = put(line, n, " AU-DESSUS, JAMAIS CHANGES : ");
-    put(line, n, !hd.watched ? "PAS ENCORE REGARDE" : hd.above_clean ? "OUI" : "NON");
-    xo_netlog_line(line);
-    n = put(line, 0, "1080 : PROCESSEUR (1 FIL), FOND 720 ");
-    n = put_dec(line, n, hd.us_720 / 1000u);
-    n = put(line, n, " MS, 1080 ");
-    n = put_dec(line, n, hd.us_1080 / 1000u);
-    n = put(line, n, " MS, DEMI 1080 ");
-    n = put_dec(line, n, hd.us_half / 1000u);
-    put(line, n, " MS");
-    xo_netlog_line(line);
-    xo_netlog_line(HD_WIDTH * 4u * HD_HEIGHT <= HD_EDRAM_BYTES ? "1080 : PUCE, UNE IMAGE 1080 TIENT DANS SES 10 MO : OUI"
-                                                                : "1080 : PUCE, UNE IMAGE 1080 TIENT DANS SES 10 MO : NON");
-    xo_netlog_line("1080 : REGLAGES DU 1080P : CEUX DU TABLEAU DE BORD (RELEVE)");
-    survey_log(1);                              /* V1.11.0: the survey again, whole. */
-}
-
-static void hd_page(void) {
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("LE 1080 : ESSAIS (L'ECRAN NE CHANGE PAS)\n\n");
-    xo_console_color(XO_WHITE);
-    if (hd.ran == 2u) {
-        xo_console_puts("UN PROGRAMME EST OUVERT : RIEN N'EST ESSAYE.\n");
-    } else if (hd.ran == 3u) {
-        xo_console_puts("PAS ASSEZ DE MEMOIRE LIBRE : RIEN N'EST MESURE.\n");
-    } else {
-        xo_console_color(hd.edid_code ? XO_AMBER : hd.tv.p1080_60 || hd.tv.p1080_50 ? XO_GREEN : XO_AMBER);
-        xo_console_puts("TELEVISEUR : ");
-        if (hd.edid_code) {
-            xo_console_puts(hd.edid_bytes ? "SA DESCRIPTION EST ILLISIBLE\n" : "PAS DE DESCRIPTION (CABLE NON HDMI ?)\n");
-        } else {
-            xo_console_puts("PREFERE ");
-            xo_console_dec(hd.tv.pref_width);
-            xo_console_putc('X');
-            xo_console_dec(hd.tv.pref_height);
-            xo_console_puts(hd.tv.pref_interlaced ? "I A " : " A ");
-            xo_console_dec(hd.tv.pref_hz);
-            xo_console_puts(" HZ\n  1080P : ");
-            xo_console_puts(hd.tv.p1080_60 && hd.tv.p1080_50 ? "OUI (60 ET 50 HZ)" : hd.tv.p1080_60 ? "OUI (60 HZ)"
-                            : hd.tv.p1080_50 ? "OUI (50 HZ)" : "NON");
-            xo_console_puts("   1080I : ");
-            xo_console_puts(hd.tv.i1080 ? "OUI" : "NON");
-            xo_console_puts("   720P : ");
-            xo_console_puts(hd.tv.p720 ? "OUI\n" : "NON\n");
-        }
-        xo_console_color(hd.watched && hd.above_clean ? XO_GREEN : XO_AMBER);
-        xo_console_puts("MEMOIRE : ");
-        xo_console_dec(hd.image_mb);
-        xo_console_puts(" MO POUR UNE IMAGE 1080, DONT ");
-        xo_console_dec(hd.above_mb);
-        xo_console_puts(" AU-DESSUS\n  ");
-        xo_console_puts(!hd.watched ? "PAS ENCORE REGARDES\n" : hd.above_clean ? "JAMAIS CHANGES DEPUIS L'ALLUMAGE : LIBRES\n"
-                                                                    : "DEJA CHANGES : QUELQU'UN S'EN SERT\n");
-        xo_console_color(XO_WHITE);
-        xo_console_puts("PROCESSEUR (1 FIL), LE FOND ANIME :\n  720 LIGNES ");
-        xo_console_dec(hd.us_720 / 1000u);
-        xo_console_puts(" MS   1080 LIGNES ");
-        xo_console_dec(hd.us_1080 / 1000u);
-        xo_console_puts(" MS   DEMI 1080 ");
-        xo_console_dec(hd.us_half / 1000u);
-        xo_console_puts(" MS\n");
-        xo_console_color(XO_GREEN);
-        xo_console_puts("PUCE : UNE IMAGE 1080 TIENT DANS SES 10 MO : OUI\n\n");
-        xo_console_color(survey_ok ? XO_GREEN : XO_GREY);
-        xo_console_puts("RELEVE DU DEMARRAGE : ");
-        if (survey_ok) {
-            xo_console_puts("ECRAN ");
-            xo_console_dec(survey_gpu(0x6584u) >> 16);
-            xo_console_putc('X');
-            xo_console_dec(survey_gpu(0x6584u) & 0xffffu);
-            xo_console_puts(", DANS LE JOURNAL\n");
-        } else {
-            xo_console_puts("AUCUN (ECRAN DEJA PRET AU DEPART)\n");
-        }
-        xo_console_color(XO_WHITE);
-        xo_console_puts("LE 1080P : LES REGLAGES DU TABLEAU DE BORD DE CETTE CONSOLE\n");
-        xo_console_puts("(LE RELEVE). A L'ESSAIE ; SANS A DANS LES 15 S, LE 720P REVIENT.\n");
-    }
-    if (hd_try.kept) {
-        xo_console_color(XO_GREEN);
-        xo_console_puts("\nL'ECRAN EST EN 1080P JUSQU'A L'EXTINCTION.\n");
-    }
-    xo_console_color(XO_GREY);
-    xo_console_puts("\nA : ESSAYER LE 1080P     X : REFAIRE     B : RETOUR\n");
-    xo_console_clear_below();
-    xo_console_color(XO_WHITE);
-    publish();
-}
-
-static void hd_trial(void) {
-    hd.ran = 1;
-    if (programs_open()) {
-        hd.ran = 2;
-        xo_netlog_line("1080 : RIEN ESSAYE (UN PROGRAMME EST OUVERT)");
-        hd_page();
-        return;
-    }
-    xo_netlog_line("1080 : ESSAIS (L'ECRAN NE CHANGE PAS)");
-    u32 bytes = 0;
-    const u8 *edid = xo_xenos_edid(&bytes);
-    hd.edid_bytes = edid ? bytes : 0u;
-    hd.edid_code = edid ? xo_edid_read(edid, bytes, &hd.tv) : XO_EDID_SHORT;
-    /* Memory: at the screen's place (libxenon's), whole megabytes. */
-    hd.image_mb = (HD_BYTES + 0xfffffu) >> 20;
-    u32 today_mb = (video.bytes + 0xfffffu) >> 20;
-    hd.above_mb = hd.image_mb > today_mb ? hd.image_mb - today_mb : 0u;
-    hd.watched = top.passes != 0;
-    hd.above_clean = 1;
-    for (u32 mb = today_mb; mb < hd.image_mb; ++mb) {
-        u32 chunk = (video.base - XO_HEAP_END) / 0x100000u + mb;
-        if (video.base < XO_HEAP_END || chunk >= TOP_CHUNKS || top.changed_at[chunk]) hd.above_clean = 0;
-    }
-    /* The processor, into a piece of the distributor given back at once. */
-    volatile u32 *piece = (volatile u32 *)xo_heap_take(HD_BYTES, XO_OWNER_KERNEL);
-    if (!piece) {
-        hd.ran = 3;
-        xo_netlog_line("1080 : PAS ASSEZ DE MEMOIRE LIBRE, RIEN MESURE");
-        hd_page();
-        return;
-    }
-    loop.working++;                             /* The pad's buttons wait. */
-    hd.us_720 = hd_draw_us(1280u, 720u, piece);
-    step();
-    hd.us_1080 = hd_draw_us(HD_WIDTH, HD_HEIGHT, piece);
-    step();
-    hd.us_half = hd_draw_us(HD_WIDTH / 2u, HD_HEIGHT / 2u, piece);
-    loop.working--;
-    xo_heap_give((void *)piece);
-    hd_log();
-    hd_page();
-}
 
 /* V1.12.0 (the user's decision of 6 December 2026, "Oui, écris l'essai"):
  * the 1080p's trial (xo_xenos_hd, kernel/xenos_init.c: libxenon's own way
@@ -9994,13 +9581,8 @@ static void hd_screen_again(u32 served) {
  * trials again), or Réglages › Résolution. */
 static void hd_page_after(void) {
     xo_menu_set_resolution(hd_try.kept, hd_wanted);
-    if (hd_try.from_settings) {
-        xo_menu_resolution_page();
-        publish();
-    } else {
-        xo_menu_hd_page();
-        hd_trial();
-    }
+    xo_menu_resolution_page();                  /* V1.35.0: Réglages › Résolution only (the Workshop is gone). */
+    publish();
 }
 
 /* V1.13.0 (M143, the user's "ok pour le correctif", 6 December 2026): the
@@ -10156,6 +9738,7 @@ static void hd_boot(void) {
         return;
     }
     xo_netlog_line("1080P : AU DEMARRAGE (REGLAGES, SECOURS : LB + RB + B TENUS 3 S)");
+    boot_screen_say("ECRAN EN 1080P");          /* V1.23.9: under the logo. */
     u32 served = devices.one[DEVICE_SCREEN].on != 0;
     device_leave(DEVICE_SCREEN, DEVICE_LEFT_TRIAL);
     chip_ui.lost = 1;
@@ -10239,7 +9822,7 @@ static void pointer_click(void) {
         if (ahead <= XO_MENU_SECTIONS / 2u) pointer_queue(XO_PAD_RB, ahead);
         else pointer_queue(XO_PAD_LB, XO_MENU_SECTIONS - ahead);
     } else if (kind == XO_SHELL_HIT_CARD) {
-        u32 now = xo_menu_selection();
+        u32 now = xo_menu_screen() == XO_MENU_PLATFORM ? xo_menu_page_row() : xo_menu_selection();     /* V1.33.0. */
         if (index > now) pointer_queue(XO_PAD_RIGHT, index - now);
         else pointer_queue(XO_PAD_LEFT, now - index);
         pointer_queue(XO_PAD_A, 1);
@@ -10255,6 +9838,9 @@ static void pointer_click(void) {
  * two any more, only the answer of the one before (loop.action): a click's
  * presses are all given before the next image, the row opens at once. */
 static void pointer_feed(void) {
+    /* V1.23.4 (the review of 7 December 2026): a long operation takes no press, and none is kept for
+     * after it: clicks made during a copy were played once it ended, A included, on another page. */
+    if (loop.working) pointer.count = 0;
     if (!pointer.count || loop.action || loop.app_running || loop.working || ui.app) return;
     u32 button = pointer.queue[pointer.head];
     pointer.head = (pointer.head + 1u) % POINTER_QUEUE;
@@ -10291,7 +9877,19 @@ static void pointer_turn(void) {
         publish();
     }
     if (m.changed) {
-        int x = (int)pointer.x + m.dx, y = (int)pointer.y + m.dy;
+        /* V1.30.0 (the user's "pour la souris pouvoir changer la vitesse de déplacement et si clic droit ou
+         * gauche"): its moves made half, as they are, 1.5 or twice as long (in quarters, what is left kept for
+         * the next one); the main button the right one for the left hand: the two swapped, for the menu and
+         * for the programs alike. */
+        static const int quarters[XO_MOUSE_SPEEDS] = {2, 4, 6, 8};
+        int q = quarters[xo_menu_mouse_speed() < XO_MOUSE_SPEEDS ? xo_menu_mouse_speed() : 1u];
+        pointer.rest_x += m.dx * q;
+        pointer.rest_y += m.dy * q;
+        int dx = pointer.rest_x / 4, dy = pointer.rest_y / 4;
+        pointer.rest_x -= dx * 4;
+        pointer.rest_y -= dy * 4;
+        if (xo_menu_mouse_left_handed()) m.buttons = (m.buttons & ~3u) | ((m.buttons & 1u) << 1) | ((m.buttons & 2u) >> 1);
+        int x = (int)pointer.x + dx, y = (int)pointer.y + dy;
         int most_x = video.width ? (int)video.width - 1 : 1279, most_y = video.height ? (int)video.height - 1 : 719;
         x = x < 0 ? 0 : x > most_x ? most_x : x;
         y = y < 0 ? 0 : y > most_y ? most_y : y;
@@ -10306,6 +9904,8 @@ static void pointer_turn(void) {
             publish();
         } else if (loop.app_running) {
             pointer.app_wheel += m.wheel;      /* For the program (api_mouse). */
+        } else if (loop.working) {
+            pointer.wheel = 0;                  /* V1.23.4: nothing queued while a long operation runs. */
         } else {
             if (pressed & 1u) pointer_click();
             if (pressed & 2u) pointer_queue(XO_PAD_B, 1);
@@ -10319,202 +9919,6 @@ static void pointer_turn(void) {
     pointer_feed();
 }
 #endif
-
-/* On the console's own memory: pieces are taken, filled, read back and
- * given back. Returns the number of things that went wrong. */
-static u32 heap_trial(u32 *takes, u32 *gives) {
-    static const u32 sizes[3] = {0x00100000u, 0x00010000u, 0x01000000u};
-    void *piece[3] = {0, 0, 0};
-    struct xo_heap_state before, after;
-    u32 wrong = 0;
-    *takes = *gives = 0;
-    xo_heap_state(&before);
-    for (u32 i = 0; i < 3u; ++i) {
-        piece[i] = xo_heap_take(sizes[i], XO_OWNER_TRIAL);
-        if (!piece[i]) {
-            wrong++;
-            continue;
-        }
-        (*takes)++;
-        if (xo_heap_size(piece[i]) != sizes[i] || (i && piece[i] <= piece[i - 1u])) wrong++;
-        volatile u32 *words = (volatile u32 *)piece[i];
-        u32 count = sizes[i] / 4u, mark = (u32)piece[i] ^ 0x5a5a5a5au;
-        for (u32 k = 0; k < count; ++k) words[k] = mark + k;
-        for (u32 k = 0; k < count; ++k)
-            if (words[k] != mark + k) {
-                wrong++;
-                break;
-            }
-        step();
-    }
-    /* The hole left by the middle piece is the first place that fits. */
-    if (piece[1] && !xo_heap_give(piece[1])) {
-        (*gives)++;
-        void *again = xo_heap_take(sizes[1], XO_OWNER_TRIAL);
-        if (again) (*takes)++;
-        if (again != piece[1]) wrong++;
-        piece[1] = again;
-    }
-    for (u32 i = 0; i < 3u; ++i) {
-        if (!piece[i]) continue;
-        if (xo_heap_give(piece[i])) wrong++;
-        else (*gives)++;
-    }
-    if (xo_heap_give_all(XO_OWNER_TRIAL)) wrong++;  /* Nothing may be left. */
-    xo_heap_state(&after);
-    if (after.taken != before.taken || after.pieces != before.pieces) wrong++;
-    return wrong;
-}
-
-static void memory_mib(u32 bytes) {
-    xo_console_dec(bytes >> 20);
-    xo_console_puts(" MO");
-}
-
-static void memory_page(u32 trial) {
-    char line[XO_NETLOG_WIDTH];
-    struct xo_heap_state heap;
-    u32 takes = 0, gives = 0, wrong = 0, tried = trial && xo_heap_is_open();
-    if (tried) wrong = heap_trial(&takes, &gives);
-    xo_heap_state(&heap);
-    xo_console_home();
-    xo_console_color(XO_TITLE);
-    xo_console_puts("MEMOIRE DE LA CONSOLE\n\n");
-    xo_console_color(XO_WHITE);
-    xo_console_puts("512 MO D'APRES LE MODELE : RIEN NE PERMET DE LA MESURER.\n");
-    for (u32 i = 0; i < xo_zones_count(); ++i) {
-        const struct xo_zone *zone = xo_zones_at(i);
-        xo_console_color(zone->kind == XO_ZONE_HEAP ? XO_GREEN : zone->kind == XO_ZONE_KEPT ? XO_GREY : XO_WHITE);
-        console_hex(zone->base, 8);
-        xo_console_puts("  ");
-        memory_mib(zone->bytes);
-        xo_console_puts("  ");
-        xo_console_puts(zone->name);
-        xo_console_putc('\n');
-        u32 n = put(line, 0, "MEMOIRE : ZONE ");
-        n = put_hex(line, n, zone->base, 8);
-        n = put(line, n, " ");
-        n = put_hex(line, n, zone->bytes, 8);
-        n = put(line, n, " ");
-        put(line, n, zone->name);
-        xo_netlog_line(line);
-    }
-    xo_console_color(XO_WHITE);
-    xo_console_puts("SANS EMPLOI : ");
-    memory_mib(xo_zones_unclaimed());
-    xo_console_puts("     IMAGE A L'ECRAN : ");
-    console_hex(video.base, 8);
-    xo_console_putc('\n');
-    u32 changed = reserve_changed(), n_line;
-    xo_console_color(reserve_dirty || changed ? XO_RED : XO_GREEN);
-    xo_console_puts("NOYAU : ");
-    xo_console_dec(reserve_bytes() / 1024u);
-    xo_console_puts(" KO DE LIBRES, ");
-    if (reserve_dirty || changed) {
-        xo_console_puts("ABIMES : ");
-        xo_console_dec(reserve_dirty);
-        xo_console_puts(" AU DEPART, ");
-        xo_console_dec(changed);
-        xo_console_puts(" DEPUIS\n");
-    } else {
-        xo_console_puts("INTACTS\n");
-    }
-    xo_console_color(XO_WHITE);
-    n_line = put(line, 0, "NOYAU : RESERVE, OCTETS ");
-    n_line = put_hex(line, n_line, reserve_bytes(), 8);
-    n_line = put(line, n_line, " NON VIDES AU DEPART ");
-    n_line = put_hex(line, n_line, reserve_dirty, 8);
-    n_line = put(line, n_line, " CHANGES DEPUIS ");
-    put_hex(line, n_line, changed, 8);
-    xo_netlog_line(line);
-    if (zones_problem) {
-        xo_console_color(XO_RED);
-        xo_console_puts("CARTE INCOHERENTE (");
-        console_hex(zones_problem, 4);
-        xo_console_puts(") : RIEN N'EST DISTRIBUE.\n");
-    } else {
-        xo_console_puts("DISTRIBUTION : ");
-        memory_mib(heap.total - heap.taken);
-        xo_console_puts(" LIBRES, ");
-        xo_console_dec(heap.pieces);
-        xo_console_puts(" MORCEAUX PRIS, MAXIMUM ");
-        memory_mib(heap.peak);
-        xo_console_putc('\n');
-    }
-    if (tried) {
-        xo_console_color(wrong ? XO_RED : XO_GREEN);
-        xo_console_puts("ESSAI : ");
-        xo_console_dec(takes);
-        xo_console_puts(" PRISES, ");
-        xo_console_dec(gives);
-        xo_console_puts(" RENDUES, ");
-        xo_console_dec(wrong);
-        xo_console_puts(wrong == 1u ? " ERREUR\n" : " ERREURS\n");
-        u32 n = put(line, 0, "MEMOIRE : ESSAI DE DISTRIBUTION, PRISES ");
-        n = put_hex(line, n, takes, 2);
-        n = put(line, n, " RENDUES ");
-        n = put_hex(line, n, gives, 2);
-        n = put(line, n, " ERREURS ");
-        put_hex(line, n, wrong, 2);
-        xo_netlog_line(line);
-    }
-    xo_console_color(XO_WHITE);
-    xo_console_puts("HAUT DE LA MEMOIRE (REGARDE SEULEMENT) : ");
-    xo_console_dec(top.looked);
-    xo_console_puts(" MO, ");
-    xo_console_dec(top.changed);
-    xo_console_puts(" CHANGES EN ");
-    xo_console_dec(top.passes);
-    xo_console_puts(" PASSAGES\n");
-    xo_console_color(XO_GREY);
-    xo_console_puts("\nX : ESSAI MEMOIRE   Y : ESSAI DISTRIBUTION   B : RETOUR\n");
-    xo_console_color(XO_WHITE);
-    xo_console_clear_below();
-#ifndef XO_CRASH_TEST
-    /* M126: the page's description: the map, the distributor, the top. */
-    char text[64], name[48];
-    u32 n;
-    xo_view_begin(XO_VIEW_INFO, XO_ICON_MEMORY, "M\xe9moire de la console");
-    xo_view_place("512 Mo d'apr\xe8s le mod\xe8le : rien ne permet de la mesurer.");
-    for (u32 i = 0; i < xo_zones_count() && i < XO_VIEW_ROWS - 2u; ++i) {
-        const struct xo_zone *zone = xo_zones_at(i);
-        xo_french_line(zone->name, name, sizeof(name), 1);
-        n = put_dec(text, 0, zone->bytes >= 0x100000u ? zone->bytes >> 20 : zone->bytes >> 10);
-        put(text, n, zone->bytes >= 0x100000u ? " Mo" : " Ko");
-        xo_view_row(zone->kind == XO_ZONE_HEAP ? XO_ICON_CHECK : zone->kind == XO_ZONE_KERNEL ? XO_ICON_CPU
-                    : zone->kind == XO_ZONE_IMAGES || zone->kind == XO_ZONE_KEPT ? XO_ICON_DESKTOP : XO_ICON_MEMORY,
-                    name, text, 0);
-    }
-    if (!zones_problem) {
-        n = put_dec(text, 0, heap.taken >> 20);
-        n = put(text, n, " Mo sur ");
-        n = put_dec(text, n, heap.total >> 20);
-        put(text, n, " Mo");
-        xo_view_gauge("Distribu\xe9" "e", heap.taken >> 20, heap.total >> 20, text, 0);
-    } else {
-        xo_view_line("Carte incoh\xe9rente : rien n'est distribu\xe9.", XO_TONE_ALERT);
-    }
-    n = put_dec(text, 0, reserve_bytes() / 1024u);
-    put(text, n, reserve_dirty || changed ? " Ko, ab\xeem\xe9s" : " Ko, intacts");
-    xo_view_gauge("R\xe9serve du noyau", reserve_bytes() / 1024u, (XO_KERNEL_END - XO_KERNEL_BASE) / 1024u, text,
-                  reserve_dirty || changed);
-    n = put_dec(text, 0, top.changed);
-    n = put(text, n, top.changed == 1u ? " Mo chang\xe9 sur " : " Mo chang\xe9s sur ");
-    n = put_dec(text, n, top.looked);
-    put(text, n, " Mo");
-    xo_view_gauge("Haut, regard\xe9 seulement", top.changed, top.looked ? top.looked : 1u, text, 0);
-    if (tried) {
-        n = put(text, 0, "Essai de distribution : ");
-        n = put_dec(text, n, wrong);
-        put(text, n, wrong == 1u ? " erreur." : " erreurs.");
-        xo_view_line(text, wrong ? XO_TONE_ALERT : XO_TONE_GOOD);
-    }
-    xo_view_key(XO_BUTTON_X, "Essai m\xe9moire");
-    xo_view_key(XO_BUTTON_Y, "Essai distribution");
-    xo_view_key(XO_BUTTON_B, "Retour");
-#endif
-    xo_menu_input(0);
-}
 
 /* M113: what the loader left (today XeLL), read once at power-on and written
  * to the journal; nothing is written anywhere (kernel/leftover.c,
@@ -10708,17 +10112,37 @@ static void boot_log(void) {
  * Meanwhile the console's text is held: kept, still sent to the journal,
  * not drawn. A crash screen starts the console again and shows; a failed
  * memory self-test shows its text at once, without the logo. */
-#define BOOT_STEPS 6u
-static u32 boot_screen_on;
+#define BOOT_STEPS 11u                          /* V1.23.9, V1.24.1: five before the loop, five in it, the last. */
+static const char *boot_label = "DEMARRAGE";
+static u32 boot_whole, boot_steps_done;
 
 static void boot_screen_show(u32 done) {
     if (!boot_screen_on) return;
-    if (xo_boot_screen(&video, (volatile u32 *)video.base, done, BOOT_STEPS, done == 0u, "DEMARRAGE")) {
+    boot_steps_done = done;
+    if (xo_boot_screen(&video, (volatile u32 *)video.base, done, BOOT_STEPS, done == 0u || boot_whole, boot_label)) {
         boot_screen_on = 0;                     /* Too small an image: the text, as before M122. */
         xo_console_hold(0);
     }
+    boot_whole = 0;
     xo_flush_framebuffer(video.base, video.bytes);
 }
+
+/* V1.23.9: what the start-up is doing, under the bar (32 characters at most), while the logo shows. */
+static void boot_screen_say(const char *label) {
+    if (!boot_screen_on || label == boot_label) return;
+    boot_label = label;
+    boot_whole = 1;
+    boot_screen_show(boot_steps_done);
+}
+
+/* V1.24.1: the whole logo again, after something else wrote the image shown (the chip's start). */
+#ifndef XO_CRASH_TEST                           /* That build never starts the chip. */
+static void boot_screen_again(void) {
+    if (!boot_screen_on) return;
+    boot_whole = 1;
+    boot_screen_show(boot_steps_done);
+}
+#endif
 
 static void boot_screen_start(void) {
     if (!display || xenonos_mailbox.selftest_error) return;
@@ -10731,10 +10155,98 @@ static void boot_screen_end(void) {
     if (!boot_screen_on) return;
     boot_screen_show(BOOT_STEPS);
     boot_screen_on = 0;
+#ifndef XO_CRASH_TEST
+    xo_menu_deaf(0);                            /* V1.23.9: the menu hears again. */
+#endif
     ui_draw(1);                                 /* The launcher takes the screen at once, */
     if (!ui.on) xo_console_hold(0);             /* else the text, as before M122. */
     publish();
 }
+
+/* V1.23.9 (the user's request of 8 December 2026). Until then the logo left as soon as the kernel's own
+ * start was over, two seconds after power-on, and the rest was done under the menu: the key taken by the
+ * fast controller (three seconds without a pad), the Wi-Fi joined again (the console answered nothing
+ * for some seconds), then the 1080p (the screen went black for a moment). All of it now happens under
+ * the logo, which says what is being done; the menu comes once, ready. The same steps, by the same
+ * functions, in the same order: only what the screen shows meanwhile changes, and the menu is deaf.
+ * LB + RB + B held 3 s still brings the 720p back (hd_escape_turn).
+ * boot_screen_wait: before the loop; the logo stays when there is something to wait for.
+ * boot_screen_turn: each turn of the loop; the bar moves with each step done, and the logo leaves when
+ * all are, when no key was seen after BOOT_KEY_WAIT_MS (nothing to read, nothing to join), or at
+ * BOOT_SCREEN_MOST_MS at the latest (each step gives up by itself at 20 s).
+ * V1.24.1 (seen on the console with V1.24.0: the menu at 14 s, then the screen black for a moment): that
+ * was never the 1080p but the chip started for the interface (its start empties the image shown). It is
+ * the fifth step now, under the logo: the menu's first image is the chip's. Switched off in Réglages,
+ * it is not waited for. */
+#define BOOT_KEY_WAIT_MS 6000u
+#define BOOT_SCREEN_MOST_MS 20000u
+static void boot_screen_wait(void) {
+#ifndef XO_CRASH_TEST
+    if (boot_screen_on && loop.usb_running) {
+        xo_menu_deaf(1);
+        return;
+    }
+#endif
+    boot_screen_end();
+}
+
+#ifndef XO_CRASH_TEST
+static void boot_screen_turn(void) {
+    if (!boot_screen_on) return;
+    u32 done = loop.fast_auto_done + face.settings_done + hd_try.boot_done + loop.wifi_auto_done
+               + (chip_ui.tried || (face.settings_done && !chip_ui.wanted) ? 1u : 0u);
+    /* V1.25.1 (the menu came at 16 s on the console): when each step was first seen done, for the journal:
+     * what is worth shortening is decided on these numbers, not guessed. */
+    static u32 seen_at[7];
+    const u32 now_done[7] = {loop.fast_auto_done, face.settings_done, loop.wifi_auto_done, hd_try.boot_done, chip_ui.tried,
+                             vm_boot_done, smcserve_boot_done};
+    for (u32 i = 0; i < 7u; ++i)
+        if (now_done[i] && !seen_at[i]) seen_at[i] = loop.uptime_ms ? loop.uptime_ms : 1u;
+    /* V1.26.1: the longest turn of the loop under the logo and when it ended: a step that holds the console
+     * shows there, whatever it is. */
+    static u32 turn_before, turn_noted, turn_longest, turn_longest_end;
+    if (turn_noted && loop.uptime_ms - turn_before > turn_longest) {
+        turn_longest = loop.uptime_ms - turn_before;
+        turn_longest_end = loop.uptime_ms;
+    }
+    turn_before = loop.uptime_ms;
+    turn_noted = 1;
+    if (done < 5u && loop.uptime_ms < BOOT_SCREEN_MOST_MS
+        && (xo_usb_storage_blocks() || loop.uptime_ms < BOOT_KEY_WAIT_MS)) {
+        if (5u + done != boot_steps_done) boot_screen_show(5u + done);
+        return;
+    }
+    char line[XO_NETLOG_WIDTH];
+    u32 n = put(line, 0, "DEMARRAGE : CLE ");
+    n = put_dec(line, n, seen_at[0]);
+    n = put(line, n, " REGLAGES ");
+    n = put_dec(line, n, seen_at[1]);
+    n = put(line, n, " WIFI ");
+    n = put_dec(line, n, seen_at[2]);
+    n = put(line, n, " 1080P ");
+    n = put_dec(line, n, seen_at[3]);
+    n = put(line, n, " PUCE ");
+    n = put_dec(line, n, seen_at[4]);
+    put(line, n, " MS");
+    xo_netlog_line(line);
+    n = put(line, 0, "DEMARRAGE : TRADUCTION ");
+    n = put_dec(line, n, seen_at[5]);
+    n = put(line, n, " ALIMENTATION ");
+    n = put_dec(line, n, seen_at[6]);
+    n = put(line, n, ", TOUR LE PLUS LONG ");
+    n = put_dec(line, n, turn_longest);
+    n = put(line, n, " MS FINI A ");
+    put_dec(line, n, turn_longest_end);
+    xo_netlog_line(line);
+    n = put(line, 0, "DEMARRAGE : LE MENU PREND L'ECRAN A ");
+    n = put_dec(line, n, loop.uptime_ms);
+    n = put(line, n, " MS, ETAPES FAITES ");
+    n = put_dec(line, n, done);
+    put(line, n, " SUR 5");
+    xo_netlog_line(line);
+    boot_screen_end();
+}
+#endif
 
 __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
     u32 msr;
@@ -10848,7 +10360,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
     xo_dvd_on_idle(disc_idle);                  /* M100: the kernel lives while the drive makes it wait. */
     xo_usb_storage_on_turn(usb_storage_turn);   /* V1.6.0: the Wi-Fi drained between two commands of the key. */
     xo_wifi_on_frame(inet_wifi_frame);          /* M103: the way out's answers by the Wi-Fi. */
-    boot_screen_end();                          /* M122: the launcher, or the text. */
+    boot_screen_wait();                         /* M122: the launcher, or the text; V1.23.9: once all is ready. */
     __asm__ volatile("sync" ::: "memory");
     u32 guide_before = 1;
     for (;;) {
@@ -10893,16 +10405,19 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             publish();
         }
         /* Translation on for thread 0 (row 4, M70): once, when the timer, the
-         * fast key and the Wi-Fi have had their turn, from the main menu. */
+         * fast key and the Wi-Fi have had their turn, from the main menu.
+         * V1.26.1: the floors of 8, 10 and 12 s were for a menu already shown; under
+         * the logo (boot_screen_on) the translation, the controller's service and the
+         * chip follow at once, in the same order (the menu came at 16.6 s with V1.26.0). */
         if (!vm_boot_done && irq_tried && loop.fast_auto_done && loop.wifi_auto_done && !action
-            && xo_menu_screen() == XO_MENU_MAIN && loop.uptime_ms >= 8000u) {
+            && xo_menu_screen() == XO_MENU_MAIN && (loop.uptime_ms >= 8000u || boot_screen_on)) {
             vm_boot();
             publish();
         }
         /* The system controller served by interrupt (row 1, M79): once, after
          * the translation's turn, from the main menu. */
         if (!smcserve_boot_done && vm_boot_done && !action && xo_menu_screen() == XO_MENU_MAIN
-            && loop.uptime_ms >= 10000u) {
+            && (loop.uptime_ms >= 10000u || boot_screen_on)) {
             smcserve_boot();
             publish();
         }
@@ -10925,8 +10440,9 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         /* V1.8.0: the chip for the interface, once the rest has had its turn
          * and the settings were read; again after another user of the chip. */
         if (!chip_ui.tried && smcserve_boot_done && face.settings_done && !action && xo_menu_screen() == XO_MENU_MAIN
-            && !programs_open() && !g3d.on && loop.uptime_ms >= 12000u) {
+            && !programs_open() && !g3d.on && (loop.uptime_ms >= 12000u || boot_screen_on)) {
             chip_ui_boot();
+            boot_screen_again();                /* V1.24.1: the chip's start emptied the image: the logo again. */
             publish();
         }
         if (chip_ui.on && chip_ui.lost && !action && !g3d.on && !ui.app && xo_menu_screen() == XO_MENU_MAIN
@@ -10941,6 +10457,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             if (xo_disk_volume(&problem)) {
                 face.settings_done = 1;
                 settings_load();
+                nas_load();                         /* V1.36.0: NAS.SAV. */
             } else if (loop.uptime_ms >= 20000u) {
                 face.settings_done = 1;
             }
@@ -10951,12 +10468,21 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             loop.wifi_auto_tried = loop.uptime_ms;
             if (xo_disk_volume(&problem)) {
                 loop.wifi_auto_done = 1;
+                u32 joining_from = timebase_low();      /* V1.27.0: the longest turn under the logo (7.5 s). */
                 wifi_reconnect();
+                char said[XO_NETLOG_WIDTH];
+                log_number(said, "DEMARRAGE : WIFI RETROUVE EN MS ", (timebase_low() - joining_from) / (XO_TIMEBASE_HZ / 1000u), "");
+                xo_netlog_line(said);
                 publish();
             } else if (loop.uptime_ms >= 20000u) {
                 loop.wifi_auto_done = 1;                 /* No key: nothing to reconnect with. */
             }
         }
+#ifndef XO_CRASH_TEST
+        boot_screen_turn();                     /* V1.23.9: the logo until the key, the 1080p and the Wi-Fi are done. */
+#endif
+        game_picture_turn();                    /* V1.27.0: the chosen game's picture. */
+        net_time_turn();                        /* V1.29.0: Internet at power-on, and the time. */
         /* M107: the Wi-Fi lost by itself is joined again: never in a program,
          * a long operation or the Wi-Fi's own pages; on the menu or the
          * network's page, when its time has come. */
@@ -10976,10 +10502,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             power_page(0);
             publish();
         }
-        if (action == XO_ACTION_FAULT) {
-            publish();
-            xo_crash_test_trap();
-        } else if (action == XO_ACTION_POWER_OFF) {
+        if (action == XO_ACTION_POWER_OFF) {
 #ifndef XO_CRASH_TEST
             ui_goodbye();                       /* M125: the screen goes dark first. */
 #endif
@@ -10995,6 +10518,9 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         } else if (action == XO_ACTION_MEDIA) {
             open_media();
             publish();
+        } else if (action == XO_ACTION_VIDEO) {
+            open_video();
+            publish();
         } else if (action == XO_ACTION_PICTURE) {
             view_picture();
             publish();
@@ -11004,79 +10530,11 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         } else if (action == XO_ACTION_SOUND_FILE) {
             play_file();
             publish();
-        } else if (action == XO_ACTION_SOUND) {
-            sound_test();
-            publish();
-        } else if (action == XO_ACTION_CORES) {
-            cores_test();
-            publish();
-        } else if (action == XO_ACTION_HARDWARE) {
-            hardware_page();
-            publish();
-        } else if (action == XO_ACTION_VM_PAGE || action == XO_ACTION_VM_STEP) {
-            vm_page(action == XO_ACTION_VM_STEP);
-            publish();
-        } else if (action == XO_ACTION_COPIES_PAGE || action == XO_ACTION_COPIES_TRIAL
-                   || action == XO_ACTION_COPIES_SWITCH) {
-            copies_page(action == XO_ACTION_COPIES_TRIAL ? 1u : action == XO_ACTION_COPIES_SWITCH ? 2u : 0);
-            publish();
-        } else if (action == XO_ACTION_GPU3D_PAGE || action == XO_ACTION_GPU3D_STEP) {
-            gpu3d_page(action == XO_ACTION_GPU3D_STEP);
-            publish();
-        } else if (action == XO_ACTION_GPU_FLIP) {
-            chip_ui.lost = 1;                   /* V1.8.0: the image shown changes hands; looked at again after. */
-            gpu_flip();
-            publish();
-        } else if (action == XO_ACTION_SOUND_TRIAL) {
-            hdmi_sound_trial();                 /* Confirmed on screen (M116). */
-            publish();
-        } else if (action == XO_ACTION_ATA_ASK) {
-            xo_menu_ask_ata();                  /* M114: asked before anything is written. */
-            publish();
-        } else if (action == XO_ACTION_ATA_TRIAL) {
-            ata_trial();                        /* Confirmed on screen (M114). */
-            publish();
-        } else if (action == XO_ACTION_VIDEO_ASK) {
-            xo_menu_ask_video();                /* M111: asked before anything is written. */
-            publish();
-        } else if (action == XO_ACTION_VIDEO_TRIAL) {
-            chip_ui.lost = 1;                   /* V1.8.0: the screen prepared again; looked at again after. */
-            video_trial();                      /* Confirmed on screen (M111). */
-            publish();
-        } else if (action == XO_ACTION_CHIP_UI) {
-            chip_ui_trial();                    /* Confirmed on screen (M127). */
-            publish();
-        } else if (action == XO_ACTION_DISC_IRQ) {
-            disc_trial_run();                   /* Confirmed on screen (M128). */
-            publish();
         } else if (action == XO_ACTION_LEDS) {
             leds_set(xo_menu_led_choice());     /* M129: the row A was pressed on. */
             publish();
         } else if (action == XO_ACTION_BACKUP) {
             backup_run();                       /* M130: after its warning, A. */
-            publish();
-        } else if (action == XO_ACTION_GPU_SYNC) {
-            gpu_sync();
-            publish();
-        } else if (action == XO_ACTION_GPU_PAGE) {
-            gpu_page();
-            publish();
-        } else if (action == XO_ACTION_POWER_PAGE) {
-            power_page(1);
-            publish();
-        } else if (action == XO_ACTION_MEMORY || action == XO_ACTION_HEAP_TRIAL) {
-            memory_page(action == XO_ACTION_HEAP_TRIAL);
-            publish();
-        } else if (action == XO_ACTION_RAM_TEST) {
-            ram_test();
-            publish();
-        } else if (action == XO_ACTION_IRQ_TEST) {
-            irq_test();
-            publish();
-        } else if (action == XO_ACTION_SIGNAL) {
-            smcserve_stop(SMCSERVE_TRIAL);      /* Each trial sets the level itself. */
-            signal_trial();
-            processor_page(0);
             publish();
         } else if (action == XO_ACTION_NET_PAGE) {
             net_page();                         /* M101. */
@@ -11087,8 +10545,57 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         } else if (action == XO_ACTION_PROGRAM) {
             xo_files_open_program(xo_menu_program());
             publish();
+        } else if (action == XO_ACTION_GAMES) {
+            games_scan();                       /* V1.26.0. */
+            publish();
+        } else if (action == XO_ACTION_GAME) {
+            xo_files_open_game(xo_menu_game_folder(), xo_menu_game());
+            publish();
+        } else if (action == XO_ACTION_CONSOLE) {
+            games_open(xo_menu_console());      /* V1.26.0. */
+            publish();
+        } else if (action == XO_ACTION_MEDIA_PLACES) {
+            /* V1.28.0: on the hard disk, on the key, or both (a choice). */
+            u32 kind = xo_menu_media_kind(), places = xo_files_media_places(kind);
+            if (places == (XO_MEDIA_HARD | XO_MEDIA_KEY)) {
+                xo_menu_media_choice(places);
+            } else {
+                xo_menu_files();
+                xo_files_open_media(kind, places == XO_MEDIA_KEY ? XO_MEDIA_KEY : XO_MEDIA_HARD);
+            }
+            publish();
+        } else if (action == XO_ACTION_MEDIA_OPEN) {
+            xo_files_open_media(xo_menu_media_kind(), xo_menu_media_place());
+            publish();
+        } else if (action == XO_ACTION_GAME_CARD) {
+            game_card();
+            publish();
+        } else if (action == XO_ACTION_GAME_PLAY) {
+            game_play();
+            publish();
+        } else if (action == XO_ACTION_FAVORITES) {
+            favorites_open();                   /* V1.32.0. */
+            publish();
+        } else if (action == XO_ACTION_GAME_FAVORITE) {
+            favorite_toggle();
+            publish();
+        } else if (action == XO_ACTION_NAS_TEXT) {
+            nas_answer();                       /* V1.36.0: the network drive. */
+            publish();
+        } else if (action == XO_ACTION_NAS_FORGET) {
+            nas_forget();
+            publish();
+        } else if (action == XO_ACTION_NAS_OPEN) {
+            nas_open();
+            publish();
         } else if (action == XO_ACTION_SETTINGS) {
-            settings_save();
+            /* V1.29.0: Internet at power-on is the user's, from his pad: a press sent by the PC changes nothing. */
+            if (loop.remote_until && xo_menu_net_boot() != net_boot_kept) {
+                xo_menu_set_net_boot(net_boot_kept);
+                xo_netlog_line("INTERNET AU DEMARRAGE : REFUSE (APPUI VENU DU PC)");
+            } else {
+                settings_save();
+            }
             publish();
         } else if (action == XO_ACTION_SYSTEM_PAGE) {
             system_page();
@@ -11097,6 +10604,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             inet_note = 0;
             if (inet.open) {                    /* M103: closed at once. */
                 xo_inet_close(&inet);
+                xo_socks_switch(&socks, 0);     /* V1.21.0: the programs' connections too. */
                 inet_route = 0;
                 xo_netlog_line("INTERNET : FERME");
                 net_page();
@@ -11150,29 +10658,6 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             xo_wifi_renew();
             net_page();
             publish();
-        } else if (action == XO_ACTION_BRIDGE) {
-            bridge_page();
-            publish();
-        } else if (action == XO_ACTION_CLOCK) {
-            smcserve_stop(SMCSERVE_TRIAL);
-            clock_trial();
-            bridge_page();
-            publish();
-        } else if (action == XO_ACTION_BRIDGE_ORIENT) {
-            smcserve_stop(SMCSERVE_TRIAL);      /* Thread 0 holds everything back meanwhile. */
-            bridge_orient();
-            bridge_page();
-            publish();
-        } else if (action == XO_ACTION_HDD_LOOK) {
-            smcserve_stop(SMCSERVE_TRIAL);      /* Thread 0 holds everything back meanwhile. */
-            hdd_look();
-            bridge_page();
-            publish();
-        } else if (action == XO_ACTION_HDD_IRQ) {
-            smcserve_stop(SMCSERVE_TRIAL);      /* Each trial sets the level itself. */
-            hdd_trial();
-            bridge_page();
-            publish();
         } else if (action == XO_ACTION_DISC_MEASURE) {
             disc_measure();                     /* Read only (M98). */
             publish();
@@ -11191,15 +10676,9 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         } else if (action == XO_ACTION_HDD_COPY) {
             hdd_copy();                         /* Confirmed on screen (M92). */
             publish();
-        } else if (action == XO_ACTION_HD_TRIAL) {
+        } else if (action == XO_ACTION_HD_KEEP || action == XO_ACTION_HD_BACK) {
 #ifndef XO_CRASH_TEST
-            hd_try.from_settings = 0;           /* V1.14.0: the Workshop's trial is never kept for the power-ons. */
-            hd_trial();                         /* V1.10.0: Réglages › Atelier. */
-#endif
-        } else if (action == XO_ACTION_HD_SET || action == XO_ACTION_HD_KEEP || action == XO_ACTION_HD_BACK) {
-#ifndef XO_CRASH_TEST
-            if (action == XO_ACTION_HD_SET) hd_set();           /* V1.12.0: the 1080p's trial. */
-            else if (!hd_try.on) hd_trial();                    /* Nothing under way: the page again. */
+            if (!hd_try.on) hd_page_after();                    /* Nothing under way: the page again. */
             else if (action == XO_ACTION_HD_KEEP) hd_keep();
             else hd_back("B");
 #endif
@@ -11226,41 +10705,6 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             publish();
         } else if (action == XO_ACTION_HDD_HOME) {
             hdd_home();                         /* Confirmed on screen (M88). */
-            publish();
-        } else if (action == XO_ACTION_HDD_SERVE) {
-            if (smcserve.hdd_on) smcserve_hdd_stop();
-            else smcserve_hdd_start(0);
-            power_page(1);
-            publish();
-        } else if (action == XO_ACTION_SMC_SERVE) {
-            if (smcserve.on) smcserve_stop(SMCSERVE_ASKED);
-            else smcserve_start();
-            power_page(1);
-            publish();
-        } else if (action == XO_ACTION_SMC) {
-            smcserve_stop(SMCSERVE_TRIAL);
-            smcirq.ran = 3;                     /* The page says what to do while the screen stands still. */
-            power_page(0);
-            publish();
-            smc_trial();
-            power_page(1);
-            publish();
-        } else if (action == XO_ACTION_SLEEP) {
-            sleep_test();
-            publish();
-        } else if (action == XO_ACTION_USB_FAST) {
-            fast_key();
-            publish();
-        } else if (action == XO_ACTION_REST) {
-            xo_smp_rest_set(!xo_smp_rest_on());
-            xo_console_color(XO_GREY);
-            xo_console_puts(xo_smp_rest_on() ? "REPOS DES FILS : OUI\n" : "REPOS DES FILS : NON\n");
-            xo_console_color(XO_WHITE);
-            publish();
-        } else if (action == XO_ACTION_WIFI) {
-            u32 was = xo_wifi_online();
-            xo_wifi_report(1);
-            wifi_rejoin_later(was);             /* V1.5.4: the trial leaves the link on purpose. */
             publish();
         } else if (action == XO_ACTION_WIFI_SCAN) {
             u32 was = xo_wifi_online();

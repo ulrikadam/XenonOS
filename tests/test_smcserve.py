@@ -19,6 +19,7 @@ import unittest
 from pathlib import Path
 
 from native_video import find_zig
+from parties import part
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
@@ -319,7 +320,7 @@ def build(name="smcserve", change=None):
     start = main.index("u8 xo_irq_frames[")
     interrupt = main[start:main.index(NL + "}" + NL, main.index("void xo_interrupt(u32 vector, u32 *frame) {")) + 3]
     start = main.index("/* Row 1 of the processor's table, step 5")
-    serve = main[start:main.index("static void processor_page(u32 settle) {", start)]
+    serve = main[start:main.index("/* ---- the front's lights (M129, V1.4.0) ----", start)]   # V1.35.0: the pages went with the Workshop
     out = ROOT / "build/host-tests"
     out.mkdir(parents=True, exist_ok=True)
     source, program = out / (name + ".c"), out / (name + ".exe")
@@ -549,16 +550,31 @@ class ServeTests(unittest.TestCase):
         self.assertEqual((r["started"], r["refused"], r["wrong"], r["stops"], r["restored"], r["level"]),
                          (0, 1, 0, 0, 0, 0x7c), r)
 
+    # V1.21.1: the loop in four parts (tests/parties.py), each a test that another process may run.
+    PARTS = 4
+
+    def rules_taken_out(self, number):
+        for name, *change in part(FAULTS, number, self.PARTS):
+            self.assertFalse(all_good(build("smcserve_fault", change)), name)
+
     def test_each_rule_taken_out_is_noticed(self):
         self.assertTrue(all_good(self.program))
-        for name, *change in FAULTS:
-            self.assertFalse(all_good(build("smcserve_fault", change)), name)
+        self.rules_taken_out(0)
+
+    def test_each_rule_taken_out_is_noticed_2(self):
+        self.rules_taken_out(1)
+
+    def test_each_rule_taken_out_is_noticed_3(self):
+        self.rules_taken_out(2)
+
+    def test_each_rule_taken_out_is_noticed_4(self):
+        self.rules_taken_out(3)
 
 
 class FormTests(unittest.TestCase):
     def block(self):
         start = MAIN.index("/* Row 1 of the processor's table, step 5")
-        return MAIN[start:MAIN.index("static void processor_page(u32 settle) {", start)]
+        return MAIN[start:MAIN.index("/* ---- the front's lights (M129, V1.4.0) ----", start)]   # V1.35.0
 
     def test_nothing_is_sent_to_the_controller(self):
         block = self.block()
@@ -578,28 +594,20 @@ class FormTests(unittest.TestCase):
         self.assertIn("xo_mmio_write32le(SMC_IRQ_ACK, state);       /* Acknowledged, as Linux does, */" + NL
                       + "        (void)xo_mmio_read32le(SMC_IRQ_STATE);", block)
 
-    def test_by_its_switch_and_once_at_power_on(self):
-        # The switch, smcserve_boot and, since M128, the drive's trial giving back what ran before it.
-        self.assertEqual(MAIN.count("smcserve_start();"), 3)
-        run = function(MAIN, "static void disc_trial_run(void) {")
-        self.assertIn("    if (service) {                              /* As it ran before: as Y, then LB, would start"
-                      " it again. */" + NL + "        smcserve_start();" + NL + "        if (joined) smcserve_hdd_start(0);",
-                      run)
+    def test_once_at_power_on(self):
+        # V1.35.0 (the Workshop gone, the user's "Tout l'Atelier"): no switch, no trial any more: smcserve_boot only.
+        self.assertEqual(MAIN.count("smcserve_start();"), 1)
         self.assertEqual(MAIN.count("smcserve_boot();"), 1)
         self.assertIn("if (!smcserve_boot_done && vm_boot_done && !action && xo_menu_screen() == XO_MENU_MAIN" + NL
-                      + "            && loop.uptime_ms >= 10000u) {", MAIN)
+                      + "            && (loop.uptime_ms >= 10000u || boot_screen_on)) {", MAIN)
         boot = function(MAIN, "static void smcserve_boot(void) {")
         self.assertLess(boot.index("smcserve_boot_done = 1;"), boot.index("smcserve_start();"))
         self.assertLess(boot.index("programs_open()"), boot.index("smcserve_start();"))
-        self.assertIn("} else if (action == XO_ACTION_SMC_SERVE) {" + NL + "            if (smcserve.on) smcserve_stop("
-                      "SMCSERVE_ASKED);" + NL + "            else smcserve_start();", MAIN)
-        menu = (ROOT / "kernel/menu.c").read_text(encoding="utf-8")
-        self.assertIn("if (pressed & XO_PAD_Y) return XO_ACTION_SMC_SERVE;", menu)
+        self.assertNotIn("XO_ACTION_SMC_SERVE", (ROOT / "kernel/menu.c").read_text(encoding="utf-8"))
 
-    def test_the_disk_by_lb_and_once_at_power_on(self):
-        self.assertEqual(MAIN.count("smcserve_hdd_start(0);"), 2)          # LB; the drive's trial, if it was joined.
+    def test_the_disk_once_at_power_on(self):
         self.assertEqual(MAIN.count("smcserve_hdd_start(1);"), 1)          # smcserve_boot, right after the service.
-        self.assertEqual(MAIN.count("smcserve_hdd_start("), 4)
+        self.assertEqual(MAIN.count("smcserve_hdd_start("), 2)             # And its definition.
         boot = function(MAIN, "static void smcserve_boot(void) {")
         self.assertLess(boot.index("programs_open()"), boot.index("smcserve_start();"))
         self.assertLess(boot.index("smcserve_start();"), boot.index("smcserve_hdd_start(1);"))
@@ -623,12 +631,6 @@ class FormTests(unittest.TestCase):
         step = function(MAIN, "static void step(void) {")
         self.assertLess(step.index("smcserve_turn();"), step.index("smc_listen();"))
         self.assertIn("if (!smcserve.on) xo_smc_poll();", function(MAIN, "static void smc_listen(void) {"))
-
-    def test_each_trial_stops_it_first(self):
-        for action in ("XO_ACTION_SIGNAL", "XO_ACTION_CLOCK", "XO_ACTION_SMC"):
-            branch = MAIN[MAIN.index("} else if (action == %s) {" % action):]
-            branch = branch[:branch.index("} else if", 10)]
-            self.assertIn("smcserve_stop(SMCSERVE_TRIAL);", branch.split(NL)[1], action)
 
 
 if __name__ == "__main__":

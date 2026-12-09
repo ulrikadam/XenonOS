@@ -47,6 +47,7 @@ from pathlib import Path
 
 from hdd_sim import SECTOR, FatxImage
 from native_video import FatEntry, find_zig, load_renderer
+from parties import part
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "kernel/fatx_write.c"
@@ -1879,10 +1880,25 @@ class WriterTests(unittest.TestCase):
     def test_a_tree_with_a_chain_shared_outside(self):
         self.assertIsNone(scenario_tree_shared(self.lib))
 
+    # V1.21.1: the loop in four parts (tests/parties.py), each a test that another process may run.
+    PARTS = 4
+
+    def rules_taken_out(self, number):
+        for name, *change in part(FAULTS, number, self.PARTS):
+            self.assertFalse(all_good(build(change)), name)
+
     def test_each_rule_taken_out_is_noticed(self):
         self.assertTrue(all_good(self.lib))
-        for name, *change in FAULTS:
-            self.assertFalse(all_good(build(change)), name)
+        self.rules_taken_out(0)
+
+    def test_each_rule_taken_out_is_noticed_2(self):
+        self.rules_taken_out(1)
+
+    def test_each_rule_taken_out_is_noticed_3(self):
+        self.rules_taken_out(2)
+
+    def test_each_rule_taken_out_is_noticed_4(self):
+        self.rules_taken_out(3)
 
 
 class KernelTests(unittest.TestCase):

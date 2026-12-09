@@ -22,6 +22,42 @@ garanties du noyau ne valent pas pour lui. Le noyau prévient et demande
 une confirmation de plus avant de le lancer. Dans tous les cas, ne lancer
 que des programmes dont on connaît la source.
 
+## Le dossier APP, les noms et les icônes (V1.22.0, jalon M154)
+
+Le 7 décembre 2026, l'utilisateur : « il faut leur trouver un nom », « pour
+la hiérarchie dans la clé il faut un dossier APP (tous les .XOA) et l'onglet
+programme les voit tout seul », « si possible un picto (icon) des
+programmes ».
+
+- **Les noms** : le lecteur de sons s'appelle **Pulsar** (`PULSAR.XOA`,
+  `LECTEUR.XOA` avant), le lecteur vidéo **Cinéma** (`CINEMA.XOA`,
+  `VIDEO.XOA` avant), le navigateur **Boussole** (`BOUSSOLE.XOA`,
+  `NAVIGUE.XOA` avant), les noms qu'il a choisis. Leurs dossiers de sources
+  ne changent pas (`apps/lecteur`, `apps/video`, `apps/navigue`) : une ligne
+  `nom` de leur `sources.txt` donne le nom du fichier (`scripts/build.py`,
+  `sdk/xoa.py`).
+- **Le dossier `APP`** à la racine de la clé : l'onglet **Programmes** y
+  cherche les `.XOA` d'abord, puis à la racine (un programme du même nom
+  n'est montré qu'une fois), dix au plus (huit avant). Le noyau y cherche
+  aussi Pulsar et Cinéma quand un son ou un film est ouvert. Un programme
+  lit ses fichiers à côté de lui (`CACERT.PEM` pour Boussole, `LISEZMOI.TXT`
+  pour Bonjour, `ETOILE.BMP` et `TETE.BMP` pour Comète, `LIVRE.TXT` pour
+  Chrono). Sa **sauvegarde** est cherchée à côté de lui, puis à la racine de
+  la même clé : les `.SAV` restent où ils étaient (le record de Comète n'est
+  ni déplacé ni copié).
+- **Les icônes** : chaque programme porte dans son fichier une section
+  `.xo_icone` jamais chargée en mémoire : « XOIC », la version 1, les côtés
+  96 et 40 (ceux des icônes des cartes du menu), le nom qu'il se donne
+  (« Cinéma », avec son accent, 24 octets en Latin-1) et son icône aux deux
+  tailles en 16 niveaux, d'une seule couleur comme celles du noyau (le menu
+  la teinte). `scripts/make_icones.py` les dessine (des cercles, des traits,
+  des polygones : une onde pour Pulsar, un clap pour Cinéma, une boussole,
+  une comète, un cube, un chronomètre, une bulle, un bouclier, une liste)
+  et écrit le `icone.c` de chaque programme, jamais à la main. Le noyau la
+  lit sur la clé (`kernel/app.c`, `xo_app_icon` : chaque place et chaque
+  longueur vérifiées avant lecture) dans 54 Ko empruntés une fois au
+  distributeur ; un programme sans elle garde l'icône habituelle.
+
 ## Format d'un programme
 
 - Fichier ELF32 PowerPC gros-boutiste, extension `.XOA`, lié avec
@@ -154,7 +190,7 @@ donnée), même pendant leurs tâches : le noyau y écrit seulement.
 
 ### Version 11 : le document et le son du programme (V1.15.0)
 
-Pour [LECTEUR.XOA](LECTEUR.md), le premier à s'en servir.
+Pour [Pulsar](LECTEUR.md) (`LECTEUR.XOA` alors), le premier à s'en servir.
 
 | Service | Rôle |
 | --- | --- |
@@ -187,7 +223,7 @@ avertissements), précédés au besoin d'une ligne `options`
 
 ### Version 12 : les ordres du bouton GUIDE, les autres sons du dossier (V1.17.0)
 
-Pour [LECTEUR.XOA](LECTEUR.md) encore.
+Pour [Pulsar](LECTEUR.md) encore.
 
 | Service | Rôle |
 | --- | --- |
@@ -198,8 +234,32 @@ Ils ne servent qu'au programme qui tient le document. **Derrière le
 menu**, ce programme-là reçoit aussi une réponse pour son son, son
 document, ses ordres, sa manette (qui ne dit rien) et son dessin (laissé
 de côté), jusqu'à huit demandes par tour ([PROTECTION.md](PROTECTION.md)) :
-il peut continuer de jouer. `kernel/user.c` vérifie le pas (−1, 0 ou 1), la
+il peut continuer de jouer ; depuis V1.22.0 sa souris aussi (elle ne dit rien). `kernel/user.c` vérifie le pas (−1, 0 ou 1), la
 place (1 à 4 096 octets), les adresses et l'alignement de `où`.
+
+### Version 13 : l'unité vectorielle (V1.20.0)
+
+Aucun service nouveau : un programme sans droits qui demande la version 13
+(`#define XO_APP_VECTOR 1`) a l'unité vectorielle du processeur, ses 128
+registres vidés au départ ([PROTECTION.md](PROTECTION.md)). La construction
+refuse les instructions AltiVec que le Xenon n'a pas. Pour
+[Cinéma](LECTEUR-VIDEO.md) (`VIDEO.XOA` alors).
+
+### Version 14 : Internet (V1.21.0)
+
+Seulement quand Internet a été ouvert à la manette, seulement vers des
+adresses publiques ([RESEAU.md](RESEAU.md)). Pour
+[Boussole](NAVIGATEUR.md) (`NAVIGUE.XOA` alors).
+
+| Service | Rôle |
+| --- | --- |
+| `net_open(hôte, port)` | cherche le nom (ou prend l'adresse écrite) et ouvre une connexion TCP ; rend son numéro (1 à 4), 0 si les quatre sont prises |
+| `net_state(c)` | `XO_NET_FINDING`, `_CONNECTING`, `_OPEN`, `_ENDED` (l'autre côté a fini), puis, quand c'est fini, pourquoi : `_CLOSED` (Internet fermé), `_NO_WAY`, `_BAD_NAME`, `_NO_SUCH_NAME`, `_NO_ADDRESS`, `_NAME_FAILED`, `_REFUSED`, `_NO_ANSWER`, `_CUT` |
+| `net_send(c, octets, combien)` | prend ce qui tient (64 Kio au plus par appel) et rend combien |
+| `net_receive(c, où, place)` | copie ce qui est arrivé, rend combien (0 : rien pour l'instant) |
+| `net_close(c)` | la laisse : doucement si tout a été lu et l'autre côté a fini, sinon tout de suite |
+| `net_random(où, combien)` | des octets imprévisibles (256 au plus) |
+| `clock_utc()` | l'heure de la console, en secondes depuis 1970 (0 : inconnue) |
 
 ### Version 9 : tâches sur plusieurs fils (M63)
 
@@ -241,7 +301,8 @@ quelques limites :
   `WIFI.SAV` n'est jamais la sauvegarde d'un programme (ces deux règles
   valent pour tous les programmes) ;
 - au plus 64 morceaux de mémoire prêtés à la fois ;
-- pas de calcul vectoriel ;
+- pas de calcul vectoriel, sauf pour un programme qui demande la version
+  13 (V1.20.0, `#define XO_APP_VECTOR 1` : voir `sdk/LISEZMOI.md`) ;
 - un résultat de `0xfffffff0` ou plus devient `0xffffffef` ;
 - il peut attendre derrière un autre programme (M67). Il ne le voit pas,
   sinon que sa prochaine demande attend, puis trouve l'écran comme il
@@ -360,5 +421,7 @@ l'exemple fourni : texte, heure, boutons, lecture de `LISEZMOI.TXT`.
   ne lit ses fichiers que sur le support d'où il a été lancé. Depuis
   V1.17.0, celui qui tient le document (le lecteur) a aussi son son, son
   document et ses ordres (version 12).
+- Depuis V1.21.0 (version 14), un programme atteint Internet, quand
+  l'utilisateur l'a ouvert à la manette ; jamais le réseau de la maison.
 - La zone `0x00400000`–`0x007fffff` est supposée libre : le noyau n'y met
   rien, mais son contenu laissé par le chargeur XeLL n'a pas été examiné.

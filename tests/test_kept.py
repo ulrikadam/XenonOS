@@ -71,6 +71,8 @@ static u32 rnd(u32 n) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 
 static struct { u32 app_running, app_remote, app_stop, app_lost, uptime_ms; } loop;
 static struct { u32 on, app, face; } ui = {1, 0, 0};
 static struct { u32 on, stale; } g3d;
+static struct { u32 on; } film;                     /* V1.25.0: no film by the chip here (tests/test_v1250.py). */
+static void film_let_go(void) {}
 static struct { u32 width, height, bytes; } video = {64, 32, 64 * 32 * 4};
 static u32 display = 1;
 volatile struct xo_mailbox xenonos_mailbox;
@@ -95,6 +97,7 @@ static struct model {
     u32 source, generation, save;
     u32 team, ended, given;
     u32 call, sleep_ms, asked_at, behind_ask, served;   /* Its request; its wait begun behind; served, not yet answered. */
+    u32 early;                                      /* V1.23.2: the image, answered and not shown yet. */
     char name[16];
 } m[XO_PROGRAMS];
 static u32 versions, console_owner, console_version, sound_owner, g3d_owner;
@@ -137,7 +140,7 @@ static void new_request(u32 p) {
     x->call = opened[p].state == OPEN_KEPT && rnd(4) ? quiet[rnd(7)] : !rnd(4) ? CALL_SLEEP : 1u + rnd(CALL_G3D_END);
     x->sleep_ms = rnd(300);
     x->asked_at = loop.uptime_ms;
-    x->behind_ask = x->served = 0;
+    x->behind_ask = x->served = x->early = 0;
 }
 
 /* ---- time, and what the programs and the user do meanwhile */
@@ -197,16 +200,26 @@ u32 xo_smp_busy(void) {
     }
     return mask;
 }
+/* V1.23.8: a program's thread is held from its start until its end is read: free, it was given to another
+ * job, whose result took the place of the program's. */
+static u32 held_threads;
+void xo_smp_hold(u32 thread, u32 on) {
+    if (!thread) return;                            /* On the kernel's own thread: nothing to hold. */
+    MUST(thread < 6u);
+    if (on) MUST(!(held_threads >> thread & 1u));   /* Never two programs' at once. */
+    held_threads = on ? held_threads | (1u << thread) : held_threads & ~(1u << thread);
+}
 u32 xo_smp_done(u32 helper, u32 *result) {
     u32 p = of_thread(helper);
     MUST(p < XO_PROGRAMS);
+    if (!(held_threads >> helper & 1u)) FAIL("the end of program %u is read on a thread anybody could have taken", p);
     if (m[p].alive) return 0;
     *result = m[p].result;
     return 1;
 }
 u32 xo_smp_asked(u32 p, u32 *call, u32 *values) {
     MUST(p < XO_PROGRAMS && (opened[p].state == OPEN_FRONT || opened[p].state == OPEN_KEPT));
-    if (!m[p].alive || !m[p].asking || asked_stop[p]) return 0;
+    if (!m[p].alive || !m[p].asking || asked_stop[p] || m[p].early) return 0;
     *call = m[p].call;                              /* The same until it is answered. */
     if (opened[p].state == OPEN_KEPT && m[p].call == CALL_SLEEP) m[p].behind_ask = 1;     /* Its wait has begun behind. */
     for (u32 i = 0; i < XO_SMP_ASK_VALUES; ++i) values[i] = i ? 0 : m[p].sleep_ms;
@@ -220,6 +233,13 @@ void xo_smp_answer(u32 p, u32 answer) {
     if (behind) {
         if (last_behind_turn[p] == turn + 1u) FAIL("program %u answered twice in one turn behind", p);
         last_behind_turn[p] = turn + 1u;
+    }
+    if (!x->served && x->call == CALL_GFX_PRESENT && !behind) {
+        /* V1.23.2: the one in front is answered before its image is shown, once; the image comes next. */
+        if (x->early) FAIL("program %u's image answered twice", p);
+        MUST(opened[p].state == OPEN_FRONT && p == serving);
+        x->early = 1;
+        return;
     }
     if (!x->served) {                               /* A wait that ends: nothing to serve. */
         if (x->call != CALL_SLEEP) FAIL("program %u answered for request %u without being served", p, x->call);
@@ -321,6 +341,9 @@ void xo_spread_fill(volatile u32 *to, u32 words, u32 value) {
 }
 u32 xo_app_base(u32 p) { return p ? XO_APP_SECOND : XO_APP_BASE; }
 u32 xo_app_tasks(u32 p) { return m[p].tasks; }
+u32 xo_app_needs(u32 p) { (void)p; return 12; }                /* V1.20.0. */
+static int socks;                                             /* V1.21.0: the connections, not modelled. */
+#define xo_sock_close_all(n, owner) ((void)(n), (void)(owner))
 
 /* ---- the screen, the text and the sound */
 u32 xo_console_cols(void) { return 64; }
@@ -342,6 +365,7 @@ void xo_console_bring(const struct xo_console_kept *in) {
 static void publish(void) {}
 static void api_gfx_present(void) {}
 void xo_gfx_touch_all(void) {}
+void xo_xe_scene_end(void) {}                   /* V1.23.0: a program sent behind lets go of the chip. */
 static void api_gfx_end(void) { ui.app = 0; g3d.on = 0; }
 void xo_sound_stop(void) { sound_owner = 0; }
 void xo_netlog_line(const char *line) { MUST(strlen(line) < XO_NETLOG_WIDTH); }
@@ -374,6 +398,10 @@ void xo_files_resume(const char *name, u32 failed, u32 code) {
 }
 u32 xo_menu_input(const struct xo_pad_state *pad) { (void)pad; return 0; }
 void xo_menu_files(void) { menu_files = 1; }
+void xo_menu_game_list_again(void) {}            /* V1.26.0: no game here. */
+void xo_menu_sections(void) {}                   /* V1.27.0: started from the browser here. */
+u32 xo_files_direct(void) { return 0; }
+static struct { u32 frames; } face;              /* V1.27.0: no note drawn here. */
 /* V1.15.0: the player and its document are not this model's; LECTEUR.XOA is never found. */
 static void pcm_reset(void) {}
 struct xo_fat *xo_disk_volume(u32 *problem) { if (problem) *problem = 0; return &volume; }
@@ -382,7 +410,8 @@ u32 xo_app_find(struct xo_fat *fs, u32 directory_cluster, const char *name, stru
     return 1;
 }
 u32 xo_disk_mounts(void) { return 0; }
-void xo_files_after_picture(u32 problem) { (void)problem; kernel_text(); }
+/* V1.27.0: a program that ended as it should goes straight back to the list: its outcome too. */
+void xo_files_after_picture(u32 problem) { (void)problem; resumed_failed = resumed_code = 0; ++resumed; kernel_text(); }
 /* V1.17.0: a WAV without LECTEUR.XOA goes to the kernel's player; none here. */
 u32 xo_wav_is(const char *name) { (void)name; return 0; }
 static void play_file(void) {}
@@ -412,6 +441,8 @@ static u32 serve(u32 call, const u32 *values) {
     if (m[p].drawing && (!ui.app || back[0] != sig(p, m[p].image)))
         FAIL("program %u finds another picture: %08x, not %08x", p, back[0], sig(p, m[p].image));
     if (!m[p].drawing) MUST(!ui.app);
+    if (call == CALL_GFX_PRESENT && !m[p].early) FAIL("program %u's image shown before it is answered", p);
+    if (call != CALL_GFX_PRESENT && m[p].early) FAIL("program %u answered early for request %u", p, call);
     if (m[p].wrote && (console_owner != 1u + p || console_version != m[p].text))
         FAIL("program %u finds another text: %x %u, not its own %u", p, console_owner, console_version, m[p].text);
     MUST(sound_owner == 0 || sound_owner == 1u + p);
@@ -432,6 +463,7 @@ static u32 serve(u32 call, const u32 *values) {
     case 6: if (g3d.on && !rnd(2)) g3d.on = 0; break;
     default: break;
     }
+    if (m[p].early) m[p].served = m[p].asking = m[p].early = 0;     /* V1.23.2: answered before; over now. */
     return 1;
 }
 
@@ -446,6 +478,13 @@ static u32 panel(struct xo_shell_panel *p_, u32 helper) {
     const char *const *choices = p_->choices;
     u32 count = p_->count;
     MUST(line1[0] && p_->label[0] && count >= 2 && count <= 3 && p_->danger == count - 1u);
+    if (!strncmp(choices[0], "Non, ", 5)) {                     /* V1.27.0: "Arrêter" asks first. */
+        MUST(count == 2 && !strcmp(choices[1], "Oui, quitter l'application")
+             && !strcmp(p_->label, "Souhaitez-vous vraiment quitter") && !strcmp(line1, "cette application ?"));
+        u32 yes = rnd(4) != 0, q = helper ? serving : waiting();
+        if (!yes && q < XO_PROGRAMS) m[q].stop_wanted = 0;      /* "Non": it goes on. */
+        return yes ? 2u : 1u;
+    }
     if (!strcmp(choices[0], "Revenir au programme")) {          /* In the menu. */
         u32 k = waiting(), c = rnd(3);
         MUST(count == 2 && !strcmp(choices[1], "Arr\xeater le programme") && !helper && k < XO_PROGRAMS);
@@ -455,7 +494,7 @@ static u32 panel(struct xo_shell_panel *p_, u32 helper) {
         if (c == 2) m[k].stop_wanted = 1;
         return c;
     }
-    u32 p = serving, other = p ^ 1u, may = m[p].protected && m[p].thread && !g3d.on;
+    u32 p = serving, other = p ^ 1u, may = m[p].protected && m[p].thread;      /* V1.23.0: in 3D too. */
     MUST(opened[p].state == OPEN_FRONT && helper == m[p].thread);
     MUST(!strcmp(choices[0], "Reprendre le programme") && !strcmp(choices[count - 1u], "Arr\xeater le programme"));
     if (count != (may ? 3u : 2u)) FAIL("program %u: %u choices, protected %u, 3D %u", p, count, m[p].protected, g3d.on);
@@ -622,9 +661,13 @@ int main(int argc, char **argv) {
 }
 '''
 
-QUICK = ("its sound goes on", "its text not kept", "its picture not brought back", "3D put behind",
+QUICK = ("its sound goes on", "its text not kept", "its picture not brought back", "3D kept behind",
          "all rights beside another", "a stop left for the menu", "the one behind answered for the screen")
 FAULTS = [
+    # V1.23.2: the image of the one in front is answered before it is shown, and only once.
+    ("the image never answered", "            if (early) xo_smp_answer(program, 0);" + chr(10), ""),
+    ("the image answered again after", "            if (!early) xo_smp_answer(program, answer);", "            xo_smp_answer(program, answer);"),
+    ("everything answered before it is done", "u32 early = call == CALL_GFX_PRESENT;", "u32 early = 1;"),
     ("its sound goes on", "    xo_sound_stop();                            /* Only the one in front is heard. */\n", ""),
     ("its text not kept", "    xo_console_keep((struct xo_console_kept *)aside);\n", ""),
     ("its text not brought back", "        xo_console_bring((const struct xo_console_kept *)aside);\n", ""),
@@ -633,7 +676,8 @@ FAULTS = [
     ("the image not given back to it", "            ui.app = 1;\n            xo_gfx_touch_all();", "            xo_gfx_touch_all();"),
     ("the image kept from the kernel", "    ui.app = 0;\n    ui.face = 0;                                /* The kernel's page is drawn again, whole. */",
      "    ui.face = 0;                                /* The kernel's page is drawn again, whole. */"),
-    ("3D put behind", "&& display && ui.on && hidden_image() && !g3d.on;", "&& display && ui.on && hidden_image();"),
+    ("3D kept behind", "                g3d_let_go();                   /* V1.23.0: never behind with the chip. */\n", ""),
+    ("3D refused behind", "&& display && ui.on && hidden_image();", "&& display && ui.on && hidden_image() && !g3d.on;"),
     ("all rights put behind", "return program < XO_PROGRAMS && opened[program].protected && opened[program].helper",
      "return program < XO_PROGRAMS && opened[program].helper"),
     ("all rights beside another", "if (!error && entry < XO_APP_USER_SHIFT && others) error = XO_APP_NOT_ALONE;", ""),
@@ -641,6 +685,8 @@ FAULTS = [
      ";"),
     ("files on any disc", "return program < XO_PROGRAMS && opened[program].source == xo_disk_source()", "return program < XO_PROGRAMS"),
     ("a save on any key", "        || opened[program].generation != xo_usb_storage_generation()) return 0;", ") return 0;"),
+    ("its thread free for anybody while it is open", "        xo_smp_hold(helper, 1);\n", ""),
+    ("its thread held after its end", "    xo_smp_hold(helper, 0);                     /* V1.23.8: its end is read: its thread is anybody's again. */\n", ""),
     ("its screen kept for ever", "    if (opened[program].aside) xo_heap_give(opened[program].aside);\n", ""),
     ("a stop from the menu that answers first", "            xo_smp_ask_stop(program, 1);        /* Before anything it asked is looked at. */\n", ""),
     ("given back while a thread runs", "        if (opened[program].state != OPEN_LOST || (xo_smp_busy() >> opened[program].lost & 1u)) continue;",
@@ -655,8 +701,8 @@ FAULTS = [
      "        xenonos_mailbox.stage = 5;\n        xo_menu_input(0);\n        xo_menu_files();"),
     ("a lost one never comes back", "        if (opened[program].lost) continue;\n        if (programs[program].running) user_end(program);",
      "        if (1) continue;\n        if (programs[program].running) user_end(program);"),
-    ("the one sent behind answered", "            if (chosen == PANEL_KEEP || chosen == PANEL_SWITCH) {\n                *leave = chosen;",
-     "            if (0) {\n                *leave = chosen;"),
+    ("the one sent behind answered", "            if (chosen == PANEL_KEEP || chosen == PANEL_SWITCH) {\n                g3d_let_go();",
+     "            if (0) {\n                g3d_let_go();"),
     ("a stop left for the menu", "    loop.app_stop = 0;\n    if (opened[program].lost) {", "    if (opened[program].lost) {"),
     ("the one behind answered for the screen", "    return call == CALL_UPTIME || call == CALL_SLEEP ||",
      "    return call != 0u || call == CALL_SLEEP ||"),
@@ -672,6 +718,13 @@ FAULTS = [
     ("the one behind answered twice a turn", "        serve_behind();                         /* One answer a turn at most for the other one. */\n",
      "        serve_behind();\n        serve_behind();\n"),
 ]
+
+
+NAS_STUB = """/* V1.36.0: the network drive, absent here. */
+__attribute__((unused)) static struct { u32 none; } nas;
+__attribute__((unused)) static u32 xo_nas_generation(const void *drive) { (void)drive; return 0; }
+__attribute__((unused)) static struct xo_fat *nas_volume_get(u32 *problem) { if (problem) *problem = 0; return 0; }
+"""
 
 
 def function(text, name):
@@ -696,9 +749,9 @@ def build(name, change=None):
     start = main.index("enum { OPEN_NONE")
     records = main[start:main.index("    return opened[program].save;" + NL + "}" + NL, start) + 36] + NL
     start = main.index("/* What the panel of a program in front offers. */")
-    kernel = main[start:main.index("/* Loads the program chosen in the file browser and runs it to its end. */", start)]
+    kernel = NAS_STUB + main[start:main.index("/* Loads the program chosen in the file browser and runs it to its end. */", start)]
     start = main.index("/* ---- a program in front, and one that waits")
-    kernel += main[start:main.index("static struct {" + NL + "    u32 tried;", start)]
+    kernel += main[start:main.index("/* ---- the graphics chip, read only (docs/PUCE-GRAPHIQUE.md) ----", start)]   # V1.35.0
     out = ROOT / "build/host-tests"
     out.mkdir(parents=True, exist_ok=True)
     source, program = out / (name + ".c"), out / (name + ".exe")
@@ -718,9 +771,14 @@ def play(program, rounds=3000, seed=1):
     return result.returncode, result.stdout
 
 
+# V1.23.0: since a program in 3D may be sent behind too, the turns go other ways; this rule's fault shows
+# itself later (3.2 million turns), so it is given more of them.
+LONGER = {"any wait ended when brought back": 400000}
+
+
 def try_fault(number):
     name, *change = FAULTS[number]
-    return name, play(build("kept_fault%d" % number, change), rounds=20000)
+    return name, play(build("kept_fault%d" % number, change), rounds=LONGER.get(name, 20000))
 
 
 @unittest.skipUnless(os.name == "nt", "a Windows program")
@@ -761,9 +819,10 @@ class FormTests(unittest.TestCase):
         one behind, once at each turn of attend_program and of the menu (V1.17.0: and
         of the guide's panel and the picture shown, through serve_media; serve_aside
         answers, the player's pad and drawing too); bring_back ends a wait begun behind."""
-        self.assertEqual(MAIN.count("xo_smp_answer("), 6)
+        self.assertEqual(MAIN.count("xo_smp_answer("), 9)        # V1.23.2: the image, answered before it is shown;
+                                                                 # V1.25.0: a film's picture taken, and refused behind.
         behind = function(MAIN, "static void serve_aside(u32 program) {")
-        self.assertEqual(behind.count("xo_smp_answer("), 4)
+        self.assertEqual(behind.count("xo_smp_answer("), 5)       # V1.25.0: a film's picture, never waited for.
         self.assertEqual(function(MAIN, "static void bring_back(u32 program) {").count("xo_smp_answer("), 1)
         self.assertEqual(len(re.findall(r"\bserve_behind\(\);", MAIN)), 3)
         self.assertEqual(len(re.findall(r"\bserve_media\(\);", MAIN)), 2)

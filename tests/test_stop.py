@@ -31,6 +31,7 @@ typedef unsigned int u32;
 typedef unsigned long long u64;
 #define XO_SMP_ASK_VALUES 6u
 #define XO_PAD_GUIDE 0x400u
+#define CALL_GFX_PRESENT 13u                      /* V1.23.2: answered before it is done; never asked here. */
 enum { LOST_PROGRAM, LOST_TASK, LOST_MEMBER };
 static struct { u32 uptime_ms, app_stop, app_lost; } loop;
 static struct { u32 stop; } programs[2];
@@ -69,7 +70,15 @@ enum { XO_ORDER_NONE, XO_ORDER_PAUSE };         /* V1.17.0: the player's orders,
 static struct { u32 orders; } opened[2];
 static u32 choice = PANEL_STOP;
 static u32 program_panel(u32 p, u32 helper) { if (p != PROGRAM || helper != 3u) exit(7); return choice; }
+static u32 quit_confirmed(u32 p, u32 helper) { (void)p; (void)helper; return 1; }     /* V1.27.0: "Oui". */
 static void serve_behind(void) {}                  /* No other program here (tests/test_kept.py). */
+static void g3d_let_go(void) {}                    /* V1.23.0: no 3D here (tests/test_kept.py). */
+#define CALL_FILM_SHOW 999u                        /* V1.25.0: never asked here (tests/test_v1250.py). */
+static u32 game_keeps(u32 p) { (void)p; return 0; }      /* V1.32.0: no game here (tests/test_v1320.py). */
+#define XO_ORDER_QUIT 5u
+static void xo_netlog_line(const char *line) { (void)line; }
+static struct { u32 on; } film;
+static void film_let_go(void) {}
 static void xo_smp_ask_stop(u32 p, u32 stop) {
     if (p != PROGRAM) exit(7);
     if (stop && !asked_to_stop) { asked_to_stop = 1; asked_us = now_us; }

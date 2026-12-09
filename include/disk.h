@@ -13,6 +13,8 @@
 #define XO_DISK_HARD_ERROR 105u
 #define XO_DISK_DISC_STOPPED 106u   /* M100: B stopped the reading of the disc. */
 #define XO_DISK_DISC_CHANGED 107u   /* M100: the disc changed, or the tray moved: read it again. */
+#define XO_DISK_NO_NAS 108u         /* V1.36.0: no network drive given (Réglages › Réseau). */
+#define XO_DISK_NAS_PROBLEM 400u    /* V1.36.0: + an XO_SMB_* result (include/smb.h). */
 
 /* The FAT32 volume of the attached USB key, mounted on first use and again
  * whenever the key changes. Returns 0 when there is none; *problem then
@@ -22,7 +24,12 @@ struct xo_fat *xo_disk_volume(u32 *problem);
  * (0, the default) or the disc in the drive (1). Choosing the disc reads
  * it afresh the next time it is needed. Everything else in the kernel
  * (saved networks, saves) keeps using the key through xo_disk_volume. */
-enum { XO_DISK_KEY, XO_DISK_DISC, XO_DISK_HARD };
+enum { XO_DISK_KEY, XO_DISK_DISC, XO_DISK_HARD, XO_DISK_NAS };
+/* V1.36.0: the network drive's volume (include/nas.h), the caller's: signed in when needed; 0 with *problem
+ * when it cannot be (XO_DISK_NO_NAS, XO_DISK_NAS_PROBLEM + a result); and why its last listing failed. */
+typedef struct xo_fat *(*xo_disk_nas_volume)(u32 *problem);
+void xo_disk_set_nas(xo_disk_nas_volume get, u32 (*why)(void));
+u32 xo_disk_nas_why(void);
 void xo_disk_select(u32 source);
 u32 xo_disk_source(void);
 /* 1 for anything but the key: nothing can be written there. */
@@ -150,6 +157,29 @@ struct xo_disk_many {
 u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *folder, u32 rip, u32 stamp,
                       xo_disk_tick tick, struct xo_disk_many *r);
 u32 xo_disk_home_folders(struct xo_fat_entry *out, u32 most);
+
+/* V1.31.0 (the user's decision, "Oui, continue"): the same commands on the USB key (kernel/fat_write.c). While
+ * the key is shown, xo_disk_delete, _move, _rename, _new_folder, _survey and _delete_tree write on it, `path` from
+ * its root ("Games/A/b.nes", "" the root itself); while the hard disk is shown, xo_disk_copy and
+ * xo_disk_copy_many copy its files onto the key (`folder` from the key's root, "" the root; 0: by its kind,
+ * xo_disk_copy_folder). Nothing protected is ever touched (xo_fatw_protected). The key's root first (its
+ * cluster 0, named "CLE USB"), then the folders directly at its root that are not protected, `most` in all at
+ * most; 0: the key not read. */
+#define XO_DISK_COPY_HARD_ERROR 103u    /* The hard disk could not be read: everything given back. */
+u32 xo_disk_key_folders(struct xo_fat_entry *out, u32 most);
+/* 1 when a key is plugged in and its FAT32 volume read (the copy onto it is offered). */
+u32 xo_disk_key_ready(void);
+/* V1.31.1: since power-on, the WRITE (10) commands sent to the key by its writer, those of them by runs (left
+ * in the key's cache), and the SYNCHRONIZE CACHE commands (each single write has its own). For the journal. */
+void xo_disk_key_counts(u32 *out);
+/* V1.32.0: a file of the key written whole in place of the one there (the favourites, a game's state): the
+ * folder `folder` (made when it is not there; its parent must be), then `name` + ".new" written (`data`, `bytes`:
+ * read back over itself), the old `name` deleted, the new one renamed `name`. A cut leaves the old file, or the
+ * new one under its ".new" name (readers take it when `name` is missing). Through the key's writer: nothing
+ * protected. An XO_FATXW_* code; the sectors written. */
+u32 xo_disk_key_replace(const char *folder, const char *name, u8 *data, u32 bytes, u32 stamp, u32 *written);
+/* 1 when an entry of the key, by its path from the root, may be changed (nothing protected). */
+u32 xo_disk_key_changeable(const char *path);
 
 /* The reading speed of the disc in the drive (M98): `file` read from its
  * start, `most` bytes at most, `per_command` sectors a READ (1, or up to

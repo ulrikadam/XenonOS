@@ -46,6 +46,93 @@ u32 xo_app_find(struct xo_fat *fs, u32 directory, const char *name, struct xo_fa
     }
 }
 
+u32 xo_app_folder(struct xo_fat *fs, u32 *cluster) {
+    struct xo_fat_entry page[8];
+    if (!fs || !cluster) return 0;
+    for (u32 skip = 0; skip < 4096u;) {
+        u32 count = 0, more = 0;
+        if (xo_fat_list(fs, 0, skip, page, 8, &count, &more)) return 0;
+        for (u32 i = 0; i < count; ++i) {
+            const char *n = page[i].name;
+            if (page[i].directory && upper(n[0]) == 'A' && upper(n[1]) == 'P' && upper(n[2]) == 'P' && !n[3]) {
+                *cluster = page[i].cluster;
+                return 1;
+            }
+        }
+        if (!more || !count) return 0;
+        skip += count;
+    }
+    return 0;
+}
+
+u32 xo_app_folder_in(struct xo_fat *fs, u32 parent, const char *name, u32 *cluster) {
+    struct xo_fat_entry page[8];
+    if (!fs || !name || !cluster) return 0;
+    for (u32 skip = 0; skip < 4096u;) {
+        u32 count = 0, more = 0;
+        if (xo_fat_list(fs, parent, skip, page, 8, &count, &more)) return 0;
+        for (u32 i = 0; i < count; ++i) {
+            u32 k = 0;
+            if (!page[i].directory) continue;
+            while (k + 1u < XO_FAT_NAME_BYTES && name[k] && upper(page[i].name[k]) == upper(name[k])) ++k;
+            if (!name[k] && !page[i].name[k]) {
+                *cluster = page[i].cluster;
+                return 1;
+            }
+        }
+        if (!more || !count) return 0;
+        skip += count;
+    }
+    return 0;
+}
+
+u32 xo_app_locate(struct xo_fat *fs, const char *name, struct xo_fat_entry *out, u32 *directory) {
+    u32 app = 0;
+    if (!directory) return 1;
+    if (xo_app_folder(fs, &app) && !xo_app_find(fs, app, name, out)) {
+        *directory = app;
+        return 0;
+    }
+    *directory = 0;
+    return xo_app_find(fs, 0, name, out);
+}
+
+/* Everything comes from the key: each place and length is checked against
+ * the file before it is read, the sections' table is read where the
+ * pictogram goes (at most XO_APP_ICON_BYTES), and only a section of the
+ * exact size, name and header is taken. */
+u32 xo_app_icon(struct xo_fat *fs, const struct xo_fat_entry *file, u8 *out) {
+    u8 head[52];
+    u32 done = 0, size = file ? file->size : 0;
+    if (!fs || !out || size < 52u || xo_fat_read(fs, file->cluster, size, 0, head, 52u, &done) || done != 52u) return 0;
+    if (head[0] != 0x7fu || head[1] != 'E' || head[2] != 'L' || head[3] != 'F' || head[4] != 1u || head[5] != 2u) return 0;
+    u32 table = be32(head + 32), each = be16(head + 46), count = be16(head + 48), names = be16(head + 50);
+    if (each != 40u || !count || count > XO_APP_ICON_BYTES / 40u || names >= count || table > size
+        || count * 40u > size - table)
+        return 0;
+    if (xo_fat_read(fs, file->cluster, size, table, out, count * 40u, &done) || done != count * 40u) return 0;
+    u32 words = be32(out + names * 40u + 16u), words_size = be32(out + names * 40u + 20u);
+    if (words > size || words_size > size - words) return 0;
+    for (u32 i = 0; i < count; ++i) {
+        const u8 *s = out + i * 40u;
+        u32 name = be32(s), at = be32(s + 16), bytes = be32(s + 20);
+        u8 seen[10];
+        if (bytes != XO_APP_ICON_BYTES || at > size || bytes > size - at || name >= words_size || words_size - name < 10u)
+            continue;
+        if (xo_fat_read(fs, file->cluster, size, words + name, seen, 10u, &done) || done != 10u) continue;
+        static const u8 wanted[10] = ".xo_icone";
+        u32 same = 1;
+        for (u32 k = 0; k < 10u; ++k) same &= seen[k] == wanted[k];
+        if (!same) continue;
+        if (xo_fat_read(fs, file->cluster, size, at, out, XO_APP_ICON_BYTES, &done) || done != XO_APP_ICON_BYTES) return 0;
+        if (out[0] != 'X' || out[1] != 'O' || out[2] != 'I' || out[3] != 'C' || out[4] != 1u || out[5] != 96u
+            || out[6] != 40u || out[7] != 0u || out[8u + XO_APP_ICON_LABEL - 1u] != 0u)
+            return 0;
+        return 1;
+    }
+    return 0;
+}
+
 struct segment { u32 offset, address, file_bytes, memory_bytes; };
 
 static u32 fetch(struct xo_fat *fs, const struct xo_fat_entry *file, u32 offset, u8 *out, u32 bytes) {
@@ -63,11 +150,16 @@ static u32 tasks[XO_PROGRAMS];
 
 u32 xo_app_tasks(u32 program) { return program < XO_PROGRAMS ? tasks[program] : 0; }
 
+static u32 needs[XO_PROGRAMS];                 /* V1.20.0: from 13, the vector unit. */
+
+u32 xo_app_needs(u32 program) { return program < XO_PROGRAMS ? needs[program] : 0; }
+
 u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 program, u32 *entry) {
     u8 head[52u + MAX_SEGMENTS * 32u];
     struct segment load[MAX_SEGMENTS];
     if (program >= XO_PROGRAMS) return XO_APP_BAD_ARGUMENT;
     tasks[program] = 0;
+    needs[program] = 0;
     if (!fs || !file || !entry || file->directory) return XO_APP_BAD_ARGUMENT;
     *entry = 0;
     if (file->size < 52u + 32u || file->size > IMAGE_END - XO_APP_BASE) return XO_APP_NOT_PROGRAM;
@@ -145,6 +237,7 @@ u32 xo_app_load(struct xo_fat *fs, const struct xo_fat_entry *file, u32 program,
     }
     /* That word was zero, "reserved", before version 9. */
     if (shift) tasks[program] = be32(header + 12) < XO_TASKS_MOST ? be32(header + 12) : XO_TASKS_MOST;
+    needs[program] = be32(header + 4);
     *entry = start + shift;                 /* XO_APP_USER_SHIFT or above: to be run without rights. */
     return XO_APP_OK;
 }

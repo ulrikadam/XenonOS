@@ -142,6 +142,27 @@ u32 xo_team_may(u32 program, u32 thread, u32 request) {
     case XO_REQUEST_MOUSE:
     case XO_REQUEST_SLEEP:
     case XO_REQUEST_UPTIME:
+    /* V1.23.0 (the user's "Oui, sans les noms", 7 December 2026, for the video player's decoding on several
+     * threads): what takes data only, never a name nor a structure the kernel would read twice, and changes
+     * no page: the sound to play, how much is left, the picture to show and the 3D object to draw (numbers),
+     * a piece of the document copied into the program's memory, the guide's orders, the console's text (only
+     * shown and sent to the journal: the player's measures). A task can at most spoil what its own program
+     * sends; a name (a file, a save, a site) still waits, as WIFI.SAV's reason says. */
+    case XO_REQUEST_CLEAR:
+    case XO_REQUEST_LOCATE:
+    case XO_REQUEST_COLOR:
+    case XO_REQUEST_PUTS:
+    case XO_REQUEST_DEC:
+    case XO_REQUEST_HEX:
+    case XO_REQUEST_SOUND_PCM:
+    case XO_REQUEST_SOUND_WAITING:
+    case XO_REQUEST_GFX_BLIT:
+    case XO_REQUEST_GFX_PRESENT:
+    case XO_REQUEST_DOC_READ:
+    case XO_REQUEST_ORDERS:
+    case XO_REQUEST_G3D_DRAW:
+    case XO_REQUEST_G3D_SHOW:
+    case XO_REQUEST_FILM_SHOW:                  /* V1.25.0: numbers; the picture is read by the chip, never by the kernel. */
         return 1;
     default:
         return 0;

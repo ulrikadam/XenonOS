@@ -152,7 +152,7 @@ Avant M124, la police Cascadia Mono de Windows avait été essayée : sa
 licence, dans la version livrée avec Windows, est celle de Microsoft et
 non la SIL OFL ; elle n'est donc utilisée nulle part.
 
-## Les décodeurs de LECTEUR.XOA (V1.15.0)
+## Les décodeurs de Pulsar, PULSAR.XOA (LECTEUR.XOA de V1.15.0 à V1.21.1)
 
 Le lecteur de sons (`apps/lecteur`, `docs/LECTEUR.md`) contient trois
 décodeurs écrits par d'autres, **copiés sans aucune modification** dans
@@ -208,3 +208,56 @@ Le lecteur emprunte aussi au noyau ses décodeurs PNG et JPEG
 (`kernel/png.c`, `kernel/jpeg.c`, propres à XenonOS) pour les pochettes, et
 ses lettres sont celles de l'interface (Aileron, CC0, ci-dessus), à d'autres
 tailles (`scripts/make_lecteur_assets.py`).
+
+## Le lecteur vidéo, Cinéma : CINEMA.XOA (VIDEO.XOA de V1.19.0 à V1.21.1)
+
+Ajouté dans la nuit du 6 au 7 décembre 2026, avec l'accord de l'utilisateur
+(« FFmpeg 9.1 », choisi parmi les propositions), **copié sans aucune
+modification** dans `apps/video/third_party/ffmpeg/` : 755 fichiers de
+**FFmpeg 9.1** (`ffmpeg-9.1.tar.xz`, ffmpeg.org, 12 557 532 octets, SHA-256
+`1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`) : les
+fichiers C que le lecteur compile et les en-têtes qu'ils incluent, avec
+`LICENSE.md`, `COPYING.LGPLv2.1`, `CREDITS` et `RELEASE`. L'empreinte de
+chacun est dans `apps/video/third_party/FFMPEG-9.1-SHA256.txt`, vérifiée par
+`tests/test_v1190.py`. Depuis V1.20.0, un fichier de plus de la même
+archive, `libavutil/ppc/float_dsp_altivec.c` (le calcul vectoriel des
+nombres à virgule), lui aussi inchangé.
+
+Licence : **GNU LGPL version 2.1 ou suivante** (texte complet dans
+`third_party/ffmpeg/COPYING.LGPLv2.1`), compatible avec la GPL-2.0 de
+XenonOS. FFmpeg a été configuré sans `--enable-gpl` ni `--enable-version3` :
+aucune de ses parties GPL ou (L)GPL version 3 n'est utilisée. Copyright des
+auteurs de FFmpeg (`CREDITS`, et l'en-tête de chaque fichier).
+
+Ce qui est à XenonOS dans `apps/video/` : le lecteur lui-même, sa petite
+bibliothèque C, `ffstubs.c`, et `ffconfig/`, écrit par le `configure` de
+FFmpeg puis retouché par nous (la ligne de configuration sans les chemins
+du PC, deux réglages coupés, la variante pour les essais sur PC). Ses lettres
+sont celles de l'interface (Aileron, CC0, ci-dessus), à d'autres tailles
+(`scripts/make_video_assets.py`). Les vidéos d'essai (`tests/videos`) et de
+démonstration sont faites par `scripts/make_video_samples.py` à partir de la
+mire et des sons de synthèse de FFmpeg : aucune œuvre de personne.
+
+## Le navigateur, Boussole : BOUSSOLE.XOA (NAVIGUE.XOA de V1.21.0 à V1.21.1)
+
+Ajouté dans la nuit du 6 au 7 décembre 2026, avec l'accord de l'utilisateur
+(« Oui, après la vidéo »), **copié sans aucune modification** dans
+`apps/navigue/third_party/bearssl/` : **BearSSL 0.6** (`bearssl-0.6.tar.gz`,
+bearssl.org, 765 094 octets, SHA-256
+`6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14`), de
+Thomas Pornin, sous **licence MIT** (`third_party/bearssl/LICENSE.txt`) :
+ses fichiers `src/` et `inc/`, `LICENSE.txt` et `README.txt`, 294 en tout,
+l'empreinte de chacun dans `apps/navigue/third_party/BEARSSL-0.6-SHA256.txt`,
+vérifiée par `tests/test_navigue.py`. Le navigateur prend aussi la petite
+bibliothèque C et le dessin du lecteur vidéo (code de XenonOS). Les
+certificats d'essai (`tests/navigue/`) sont faits par
+`tests/navigue/make_certs.sh` : des clés d'essai, qui ne protègent rien.
+**`CACERT.PEM`**, la liste des autorités de certification de Mozilla telle
+que le projet curl la publie (`https://curl.se/ca/cacert.pem`), sous
+**Mozilla Public License 2.0** (dite dans son en-tête) : téléchargée le 7
+décembre 2026 avec l'accord de l'utilisateur (« Oui, télécharge-le »),
+**sans modification** : données de Mozilla du 3 décembre 2026, 113
+autorités, 189 475 octets, SHA-256
+`e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12`, la même
+que `https://curl.se/ca/cacert.pem.sha256`. Elle est dans le zip de la clé,
+pas dans les sources ; une version plus récente se prend au même endroit.

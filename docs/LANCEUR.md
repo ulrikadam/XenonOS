@@ -96,6 +96,31 @@ chaque changement (`panel` dans `kernel/main.c`, `xo_shell_panel` dans
 d'abord. Trois pictogrammes nouveaux (pause, suivant, précédent) ne sont
 faits qu'en petite taille, pour la réserve du noyau.
 
+### Quitter : la question, puis le retour direct (V1.27.0)
+
+La demande (8 décembre 2026) : « la fenêtre de fermeture d'une app ne me
+plaît pas, il faudrait plutôt une fenêtre style popup avec : souhaitez-vous
+vraiment quitter cette application, jeux, etc. ».
+
+- **« Arrêter le programme »** (ou le lecteur), dans le panneau d'un
+  programme au premier plan comme dans celui d'un programme qui attend
+  derrière le menu, ne l'arrête plus tout de suite : la même fenêtre pose
+  la question, « Souhaitez-vous vraiment quitter cette application ? »
+  (« ce jeu ? » pour un jeu lancé depuis l'onglet Jeux, « arrêter le
+  lecteur ? » pour Pulsar et Cinéma). **« Non »** est choisi d'abord : A
+  sur « Non », B ou le bouton guide reprennent le programme ; seul A sur
+  « Oui, quitter » l'arrête (`quit_confirmed` dans `kernel/main.c`).
+- **La page « Programme terminé, résultat N » a disparu** : un programme
+  qui finit de lui-même, ou que l'utilisateur a arrêté, ramène tout de
+  suite là où il avait été lancé : sa section (Programmes, Jeux), la liste
+  des jeux de sa console, ou son dossier dans Fichiers ; une petite note
+  dit « Application fermée » ou « Jeu fermé ». Son résultat va au journal
+  (« PROGRAMME FINI, RESULTAT ... »). Une page ne reste que pour ce qui
+  s'est mal passé : un programme arrêté pour une faute, un programme qui ne
+  répond plus.
+- Un programme qui se ferme lui-même par ses propres touches (XNES : LB et
+  RB ensemble) ne passe pas par le panneau : il ne pose pas la question.
+
 ## Le volet système (M35)
 
 ![Le volet système (simulation sur PC)](images/volet.png)

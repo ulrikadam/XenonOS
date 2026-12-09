@@ -134,13 +134,11 @@ class SourceTests(unittest.TestCase):
 
 
 class FormTests(unittest.TestCase):
-    def test_from_the_question_only_never_from_the_pc_never_at_power_on(self):
-        self.assertEqual(MAIN.count("hd_set();"), 2)                # V1.14.0: and from Reglages, Resolution.
+    def test_from_resolution_only_never_from_the_pc_never_at_power_on(self):
+        # V1.35.0 (the Workshop gone): from Réglages › Affichage › Résolution only.
+        self.assertEqual(MAIN.count("hd_set();"), 1)
         self.assertIn("hd_set();", function(MAIN, "static void resolution_choose(void) {"))
-        self.assertIn("if (action == XO_ACTION_HD_SET) hd_set();", MAIN)
-        self.assertEqual(MENU.count("return XO_ACTION_HD_SET;"), 1)
-        ask = MENU[MENU.index("    case XO_MENU_ASK_HD:                                /* V1.12.0. */\n        if"):]
-        self.assertLess(ask.index("return XO_ACTION_HD_SET;"), ask.index("    case XO_MENU_HD_KEEP:"))
+        self.assertNotIn("XO_ACTION_HD_SET", MENU)
         hd_set = function(MAIN, "static void hd_set(void) {")
         self.assertLess(hd_set.index("if (loop.remote_until || programs_open()) {"), hd_set.index("xo_xenos_hd("))
         self.assertLess(hd_set.index('xo_netlog_line("1080P : ESSAI,'), hd_set.index("xo_xenos_hd("))
@@ -167,55 +165,8 @@ class FormTests(unittest.TestCase):
 
     def test_the_version(self):                     # Since V1.13.0 (M143): tests/test_v1130.py.
         version = (ROOT / "include/version.h").read_text(encoding="utf-8")
-        self.assertIn('#define XO_VERSION "V1.18.0"', version)
-        self.assertIn('#define XO_VERSION_MILESTONE "M150"', version)
-
-
-@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
-class MenuTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.lib = load_renderer()
-
-    def setUp(self):
-        s, c = snapshot(1280, 720, 1280), Config()
-        self.assertEqual(self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c)), 0)
-        self.buf = (ctypes.c_uint32 * (c.bytes // 4))()
-        self.assertEqual(self.lib.xo_console_init(ctypes.byref(c), self.buf, c.bytes, BACKGROUND), 0)
-        self.sim = Simulator(self.lib.xo_test_pool())
-        self.hooks = (READ_HOOK(self.sim.read), WRITE_HOOK(self.sim.write), DELAY_HOOK(self.sim.delay))
-        self.lib.xo_test_set_hooks(*(ctypes.cast(h, ctypes.c_void_p) for h in self.hooks))
-        self.info = MenuInfo(0, 0x1000, 0, c)
-        self.lib.xo_menu_start(ctypes.byref(self.info))
-
-    def lines(self):
-        return [line for line in screen_text(self.lib)[:-1] if line]
-
-    def press(self, buttons=0):
-        state = PadState(1, buttons, 0, 0, 0, 0, 0, 0)
-        action = self.lib.xo_menu_input(ctypes.byref(state))
-        state.buttons = 0
-        self.lib.xo_menu_input(ctypes.byref(state))
-        return action
-
-    def test_the_question_then_the_page_to_keep_it(self):
-        menu_goto(self.press, self.lines, "ATELIER")
-        self.press(A)
-        for _ in range(12):
-            if "> LE 1080 (ESSAIS, L'ECRAN NE CHANGE PAS)" in self.lines():
-                break
-            self.press(DOWN)
-        self.assertEqual(self.press(A), action_number("XO_ACTION_HD_TRIAL"))
-        self.assertEqual(self.press(A), 0)                                      # The question first.
-        self.assertEqual(self.lines()[0], "ESSAYER LE 1080P ?")
-        self.assertEqual(self.lines()[-1], "A : ESSAYER     B : ANNULER")
-        self.assertEqual(self.press(B), action_number("XO_ACTION_HD_TRIAL"))   # Back to the 1080's page.
-        self.assertEqual(self.press(A), 0)
-        self.assertEqual(self.press(A), action_number("XO_ACTION_HD_SET"))
-        self.assertEqual(self.press(A), action_number("XO_ACTION_HD_KEEP"))
-        self.assertEqual(self.press(B), action_number("XO_ACTION_HD_BACK"))
-        self.lib.xo_menu_hd_page()
-        self.assertEqual(self.press(X), action_number("XO_ACTION_HD_TRIAL"))
+        self.assertIn('#define XO_VERSION "V1.36.0"', version)
+        self.assertIn('#define XO_VERSION_MILESTONE "M167"', version)
 
 
 if __name__ == "__main__":

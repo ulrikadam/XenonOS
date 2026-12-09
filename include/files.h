@@ -24,13 +24,22 @@ void xo_files_open(void);
 void xo_files_open_disc(void);
 /* The same browser on the internal hard disk, read only (docs/DISQUE-DUR.md). */
 void xo_files_open_hard(void);
+void xo_files_open_nas(void);                   /* V1.36.0: the network drive (read only). */
 /* M124: the browser on the key at its root's program `name`, its launch
  * already asked; 1 when found, else 0 (the root's list is shown). */
 u32 xo_files_open_program(const char *name);
+/* V1.26.0: the same for a game: the program `name` of the folder `folder` of the key's folder Games. */
+u32 xo_files_open_game(const char *folder, const char *name);
+/* V1.27.0: 1 when the browser was opened by a section's card (B goes back to the section). */
+u32 xo_files_direct(void);
 /* M125: the browser on the hard disk's XENONOS/`name` (Multimédia), B there
  * leaving it; 1 when shown, else the disk's problem or a page saying the
  * folder is not there yet (B leaves it too). */
 u32 xo_files_open_hard_folder(const char *name);
+/* V1.28.0: Multimédia's kind (0 images, 1 music, 2 videos): where it is (1 the hard disk's XENONOS folder,
+ * 2 the key's root, both or none), and opened there (B leaves the browser). */
+u32 xo_files_media_places(u32 kind);
+u32 xo_files_open_media(u32 kind, u32 place);
 /* Returns 1 when the user left the browser (BACK at the top level), 2 when
  * the user confirmed the launch of the selected program, 3 when the user
  * opened a picture (BMP, PNG, JPEG) that the caller should display, 4 when
@@ -97,10 +106,13 @@ void xo_files_resume(const char *name, u32 failed, u32 code);
 /* After a picture or a sound: back to the list, or a message when
  * `problem` is an XO_IMAGE_* error code or one of these. */
 enum { XO_FILES_PICTURE_UNSUPPORTED = 7, XO_FILES_PICTURE_MEMORY, XO_FILES_SOUND_BAD,
-       XO_FILES_SOUND_UNSUPPORTED, XO_FILES_TOO_BIG, XO_FILES_NO_MEMORY, XO_FILES_NO_PLAYER };
+       XO_FILES_SOUND_UNSUPPORTED, XO_FILES_TOO_BIG, XO_FILES_NO_MEMORY, XO_FILES_NO_PLAYER,
+       XO_FILES_NO_VIDEO_PLAYER, XO_FILES_PLAYER_BUSY };      /* V1.19.0 */
 void xo_files_after_picture(u32 problem);
 /* V1.17.0: 1 for a sound LECTEUR.XOA plays (MP3, AAC, FLAC, OGG, AIFF, WAV...). */
 u32 xo_files_playable(const char *name);
+/* V1.19.0: 1 for a film VIDEO.XOA plays (MP4, MKV, WEBM, AVI, MOV, MPG, TS...). */
+u32 xo_files_watchable(const char *name);
 
 /* V1.8.0: what a copy takes: the marked files (and whether it is the whole
  * CD), else the file under the cursor; their number, 0 when none. The

@@ -95,7 +95,7 @@ class FilesTests(unittest.TestCase):
         self.plug(tree)
         self.boot()
         names = b"COMETE.XOA".ljust(16, b"\0")
-        self.lib.xo_menu_set_programs(names, 1)
+        self.lib.xo_menu_set_programs(names, None, None, 1)
         menu_goto(self.press, self.lines, "LANCER COMETE")
         state = PadState(1, A, 0, 0, 0, 0, 0, 0)
         self.assertEqual(self.lib.xo_menu_input(ctypes.byref(state)), 64)      # XO_ACTION_PROGRAM: the caller opens it.
@@ -287,11 +287,12 @@ class FilesTests(unittest.TestCase):
 
     def test_files_of_a_kind_not_read_yet_say_so(self):
         # V1.15.0: an MP3 goes to LECTEUR.XOA (tests/test_v1150.py); V1.16.0: an M4A too; a WMA is still not read.
-        self.plug({"Chanson.wma": b"ID3" + bytes(300), "FILM.MP4": bytes(10), "Notice.pdf": b"%PDF-1.4",
+        # V1.19.0: an MP4 goes to VIDEO.XOA (tests/test_v1190.py); a WMV is still not read.
+        self.plug({"Chanson.wma": b"ID3" + bytes(300), "FILM.WMV": bytes(10), "Notice.pdf": b"%PDF-1.4",
                    "NOTES.MP3.TXT": b"du texte", "sans point": b"du texte aussi"})
         self.boot()
         self.open_browser()
-        for name, said in (("Chanson.wma", "SON WMA"), ("FILM.MP4", "VIDEO"), ("Notice.pdf", "DOCUMENT PDF")):
+        for name, said in (("Chanson.wma", "SON WMA"), ("FILM.WMV", "VIDEO WMV"), ("Notice.pdf", "DOCUMENT PDF")):
             self.press(A)
             self.assertEqual(self.lines()[0], name)
             self.assertEqual(self.lines()[2:], [said, "XENONOS NE SAIT PAS ENCORE LIRE CE GENRE DE FICHIER.",
@@ -438,8 +439,14 @@ class FilesTests(unittest.TestCase):
             self.lib.xo_files_after_picture(code)
             self.assertEqual(self.lines()[1], text)
         self.lib.xo_files_after_picture(13)                          # V1.15.0: no player on the key.
-        self.assertEqual(self.lines()[1:3], ["CE SON SE LIT AVEC LECTEUR.XOA,", "A COPIER A LA RACINE DE LA CLE USB."])
-        self.lib.xo_files_after_picture(14)                          # Unknown: back to the list.
+        self.assertEqual(self.lines()[1:3], ["CE SON SE LIT AVEC PULSAR.XOA,", "A COPIER DANS LE DOSSIER APP DE LA CLE USB."])
+        self.lib.xo_files_after_picture(14)                          # V1.19.0: no video player on the key.
+        self.assertEqual(self.lines()[1:3], ["CETTE VIDEO SE LIT AVEC CINEMA.XOA,",
+                                             "A COPIER DANS LE DOSSIER APP DE LA CLE USB."])
+        self.lib.xo_files_after_picture(15)                          # V1.19.0: the other player waits behind.
+        self.assertEqual(self.lines()[1:3], ["UN AUTRE LECTEUR ATTEND DERRIERE LE MENU :",
+                                             "ARRETEZ-LE D'ABORD (BOUTON GUIDE)."])
+        self.lib.xo_files_after_picture(16)                          # Unknown: back to the list.
         self.assertEqual(self.lines()[0], "FICHIERS DE LA CLE USB")
 
     def test_paging_through_a_large_folder(self):

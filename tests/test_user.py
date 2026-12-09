@@ -104,7 +104,13 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(["XO_REQUEST_" + c[5:] for c in calls], NAMES[1:29] + ["XO_REQUEST_PLAYER_PAD", "XO_REQUEST_MOUSE",
                                                                   "XO_REQUEST_DOC_NAME", "XO_REQUEST_DOC_READ",
                                                                   "XO_REQUEST_SOUND_PCM", "XO_REQUEST_SOUND_WAITING",
-                                                                  "XO_REQUEST_ORDERS", "XO_REQUEST_DOC_NEXT"])
+                                                                  "XO_REQUEST_ORDERS", "XO_REQUEST_DOC_NEXT",
+                                                                  "XO_REQUEST_NET_OPEN", "XO_REQUEST_NET_STATE",
+                                                                  "XO_REQUEST_NET_SEND", "XO_REQUEST_NET_RECEIVE",
+                                                                  "XO_REQUEST_NET_CLOSE", "XO_REQUEST_NET_RANDOM",
+                                                                  "XO_REQUEST_CLOCK",      # V1.21.0.
+                                                                  "XO_REQUEST_FILM_SHOW",   # V1.25.0.
+                                                                  "XO_REQUEST_GAME_STORE", "XO_REQUEST_GAME_FETCH"])  # V1.32.0.
 
     def test_what_the_kernel_answers_itself_and_what_is_unknown_never_pass(self):
         for number in (NUMBER["EXIT"], NUMBER["INFO"], NUMBER["MEMORY_TAKE"], NUMBER["MEMORY_GIVE"], 29, 63, 65,
@@ -121,7 +127,7 @@ class RequestTests(unittest.TestCase):
     def test_every_address_is_turned_into_its_place_and_no_other_value_changes(self):
         self.put(LOW + 0x100, b"LISEZMOI.TXT\0")
         name, place = LOW + 0x100, BASE + 0x100
-        self.assertEqual(self.check("PUTS", name), [place, 0, 0, 0, 0, 0])
+        self.assertEqual(self.check("PUTS", name), [place, 12, 0, 0, 0, 0])      # V1.23.4: with its length.
         self.assertEqual(self.check("PAD", LOW + 0x200), [BASE + 0x200, 0, 0, 0, 0, 0])
         self.assertEqual(self.check("FILE_READ", name, 77, LOW + 0x301, 99), [place, 77, BASE + 0x301, 99, 0, 0])
         self.assertEqual(self.check("GFX_BLIT", 1, 2, 32, 16, LOW + 0x400), [1, 2, 32, 16, BASE + 0x400, 0])
@@ -328,9 +334,9 @@ class FormTests(unittest.TestCase):
     def test_thread_0_is_given_its_table_before_it_translates(self):
         """Missing in M57 and M58: thread 0's table was empty, and the trial
         of step 1 would have ended on the report."""
-        trial = self.between("static void vm_trial(void) {", "static void vm_page(")
+        trial = self.between("static void vm_trial(void) {", "\n}\n")          # V1.35.0: at power-on only.
         self.assertLess(trial.index("xo_vm_kernel_table(0);"), trial.index("xo_vm_trial("))
-        switch = self.between("static void vm_switch(void) {", "static void vm_page(")
+        switch = self.between("static void vm_switch(void) {", "\n}\n")
         self.assertLess(switch.index("xo_vm_kernel_table(0);"), switch.index("xo_vm_enter();"))
 
     def test_every_request_is_checked_before_it_is_relayed(self):
@@ -348,7 +354,8 @@ class FormTests(unittest.TestCase):
 
     def test_a_program_starts_without_vectors_and_with_empty_registers(self):
         call = self.entry[self.entry.index("\nxo_user_call:"):self.entry.index(".size xo_user_call")]
-        self.assertRegex(call, r"lis 6, 0x0200\n\s*andc 5, 5, 6\n\s*mtsrr1 5")
+        self.assertRegex(call, r"lis 6, 0x0200\n\s*andc 5, 5, 6\n\s*cmplwi 10, 0\n\s*beq 1f\n")   # V1.20.0.
+        self.assertRegex(call, r"\n1:\n\s*mtsrr1 5")
         self.assertRegex(call, r"lfd 0, xo_user_zero@l\(5\)\n\s*mtfsf 0xff, 0")
         for register in range(1, 32): self.assertRegex(call, r"\n\s*fmr %d, 0\n" % register)
         self.assertIn("mtcrf 0xff, 0", call)
@@ -385,7 +392,12 @@ class FormTests(unittest.TestCase):
         for name in ("api_save_read", "api_save_write"):
             body = self.between("static u32 %s(" % name, "\n}")
             self.assertIn("const char *save = save_of(serving);", body)
-            self.assertIn("opened[serving].directory, save,", body)
+            self.assertIn("save_folder(fs, save), save,", body)
+        # V1.22.0: beside the program, else at the root of the same key; nowhere else.
+        folder = self.between("static u32 save_folder(struct xo_fat *fs, const char *save) {", "\n}")
+        self.assertIn("here = opened[serving].directory", folder)
+        self.assertIn("== XO_SAVE_ABSENT) return 0;", folder)
+        self.assertIn("return here;", folder)
         for name in ("api_file_read", "api_image_load"):
             body = self.between("static u32 %s(" % name, "\n}")
             self.assertIn("files_here(serving) ? xo_disk_current(&problem) : 0;", body)

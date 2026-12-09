@@ -41,8 +41,8 @@ No Xbox SDK, no libxenon, no C library: a program only talks to the kernel.
 
 ## 2. Install the kit
 
-1. Unzip `XenonOS-SDK-v1.18.0.zip` anywhere. Open a terminal in the folder
-   `XenonOS-SDK-v1.18.0` (on Windows: in the Explorer, *File › Open Windows
+1. Unzip `XenonOS-SDK-v1.36.0.zip` anywhere. Open a terminal in the folder
+   `XenonOS-SDK-v1.36.0` (on Windows: in the Explorer, *File › Open Windows
    PowerShell*, or type `powershell` in the address bar).
 2. Fetch the compiler:
 
@@ -118,9 +118,11 @@ python xoa.py save MONJEU
 writes `build/MONJEU.SAV`: 512 zero bytes. XenonOS never creates a file on
 the key; it only rewrites a save that is already there.
 
-**4. Copy to the key.** Copy `MONJEU.XOA` (and, **the first time only**,
-`MONJEU.SAV`) to the root of the USB key. Copying the blank save again later
-would erase what the program saved.
+**4. Copy to the key.** Copy `MONJEU.XOA` to the folder `APP` of the USB key
+(since XenonOS V1.22.0; the root works too) and, **the first time only**,
+`MONJEU.SAV` to the root of the key (a program finds its save beside it, else
+at the root). Copying the blank save again later would erase what the
+program saved.
 
 **5. Start it on the console.** Plug the key in and start XenonOS. In the
 section **Programmes**, choose *Lancer MONJEU.XOA* and press A, then A again
@@ -392,9 +394,64 @@ between three tasks.
 ### The document and the guide's orders (versions 11 and 12)
 
 `doc_name`, `doc_read`, `orders` and `doc_next` serve the program XenonOS
-gives a file opened in its browser: today only `LECTEUR.XOA`, the sound
-player, at the key's root. Other programs get no document: `doc_name`
-returns 0.
+gives a file opened in its browser: today `PULSAR.XOA`, the sound
+player, and `CINEMA.XOA`, the video player (`LECTEUR.XOA` and `VIDEO.XOA`
+before V1.22.0), in the key's folder `APP` or at its root. Other
+programs get no document: `doc_name` returns 0.
+
+### The vector unit (version 13)
+
+Since XenonOS V1.20.0 a program may compute with the processor's vector
+unit (AltiVec, 16 bytes at a time). It says so before
+`#include "xo_app.h"`:
+
+```c
+#define XO_APP_VECTOR 1
+#include "xo_app.h"
+#include <altivec.h>
+```
+
+Its files are then built with `-maltivec` and the processor's floating
+point, without the compiler vectorizing on its own: only what the code
+writes (`vector float`, `vec_madd`, `vec_perm`...) is vector code. It needs
+version 13: an older XenonOS refuses it instead of stopping at its first
+vector instruction. Its 128 vector registers are empty when it starts; a
+service may change v0 to v19, as any function call.
+
+**The Xenon does not have every AltiVec instruction**: it lacks the integer
+multiplications (`vec_mladd`, `vec_msum`, `vec_mule`, `vec_mulo`,
+`vec_madds`, `vec_mradds`), the sums across (`vec_sums`, `vec_sum4s`,
+`vec_sum2s`) and the data streams (`vec_dst`, `vec_dss`). The tool refuses
+a program that holds one and says which, where and in which function. To
+multiply, go through floating point (`vec_ctf`, `vec_madd`, `vec_cts`).
+Files of others are built with `-maltivec` only when their `options` line
+says so.
+
+### The Internet (version 14)
+
+Since XenonOS V1.21.0 a program may open TCP connections to the Internet,
+**only while the user has opened the Internet from the pad** (Network,
+"Ouvrir Internet"; closed at every power-on) and only to public addresses
+(never the home network). Nothing waits: the program looks at the state
+between two images.
+
+```c
+u32 c = api->net_open("example.com", 80);      /* 0: all four in use */
+/* then, at each image: */
+switch (api->net_state(c)) {
+case XO_NET_FINDING: case XO_NET_CONNECTING: break;            /* wait */
+case XO_NET_OPEN: api->net_send(c, request, length); break;    /* returns what it took */
+case XO_NET_ENDED: break;                                      /* the other side is done */
+default: /* XO_NET_CLOSED, _NO_SUCH_NAME, _REFUSED...: over, and why */ break;
+}
+u32 n = api->net_receive(c, buffer, sizeof(buffer));           /* 0: nothing now */
+api->net_close(c);
+```
+
+`net_random` gives unpredictable bytes (for keys), `clock_utc` the time
+(seconds since 1970, 0 unknown). XenonOS only carries the bytes: what goes
+out is what the program gives. For HTTPS, see the browser (`apps/navigue`,
+BearSSL).
 
 ### Everything at a glance
 
@@ -411,6 +468,8 @@ returns 0.
 | 10 | `player_pad`, `mouse` | V1.14.0 |
 | 11 | `doc_name`, `doc_read`, `sound_pcm`, `sound_waiting` | V1.15.0 |
 | 12 | `orders`, `doc_next` | V1.17.0 |
+| 13 | no new service: the vector unit (`XO_APP_VECTOR`) | V1.20.0 |
+| 14 | `net_open`, `net_state`, `net_send`, `net_receive`, `net_close`, `net_random`, `clock_utc` | V1.21.0 |
 
 `include/xo_app.h` describes each one in its comments: it is the reference.
 
@@ -486,6 +545,24 @@ tiers third_party/lib/tables.c
 with the flags of the last `options` line (an `-I` path is taken from the
 program's folder). `noyau` lines name a file built with every warning, as
 the program's own. Check the licence of what you bring in.
+
+Two more lines (since V1.19.0) serve large programs:
+
+- `inclure FOLDER`: a folder of headers for **every** file of the program,
+  its own too (searched as the system's: their warnings do not count), so
+  that `main.c` can include the headers of a library brought by `tiers`
+  lines;
+- `lien WORDS`: more options for the link, for example `lien --gc-sections`,
+  which leaves out whatever nothing calls (with `-ffunction-sections
+  -fdata-sections` in the `options` line).
+
+`VIDEO.XOA`, XenonOS's video player, uses them for the some 340 FFmpeg files
+it builds (in XenonOS's sources, `apps/video/sources.txt`).
+
+Since V1.22.0, `nom NAME` gives the program's file name (`NAME.XOA`, 1 to 8
+letters, digits, `-` or `_`) when it is not its folder's: XenonOS's sound
+player, video player and browser are built from `apps/lecteur`, `apps/video`
+and `apps/navigue` as `PULSAR.XOA`, `CINEMA.XOA` and `BOUSSOLE.XOA`.
 
 ## 8. When something goes wrong
 

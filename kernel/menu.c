@@ -1,3 +1,5 @@
+#include "games.h"
+#include "keymap.h"                     /* V1.30.0: Réglages › Langue et région. */
 #include "menu.h"
 #include "files.h"
 #include "usb.h"
@@ -22,10 +24,19 @@
  * straight back to the section from a page a card opened. What an entry
  * does: */
 enum {
-    DO_PAD, DO_WORKSHOP, DO_FAULT, DO_KEY, DO_DISC, DO_HARD, DO_SOUND, DO_WIFI_TEST, DO_WIFI_SCAN, DO_KEYBOARD,
-    DO_FORGET, DO_CORES, DO_OFF, DO_PROGRAMS, DO_PROGRAM, DO_NETWORK, DO_BACKDROP, DO_MOTION, DO_SYSTEM, DO_ABOUT,
-    DO_INFO, DO_SOUND_ASK, DO_HARD_IMAGES, DO_HARD_MUSIC, DO_HARD_VIDEOS, DO_ACCENT, DO_REST, DO_CHIP_UI,
-    DO_DISC_IRQ, DO_ADVANCED, DO_LEDS, DO_BACKUP, DO_CHIP_DRAW, DO_DEVICE_IRQ, DO_HD, DO_RESOLUTION
+    DO_PAD, DO_KEY, DO_DISC, DO_HARD, DO_WIFI_SCAN, DO_KEYBOARD,
+    DO_FORGET, DO_OFF, DO_PROGRAMS, DO_PROGRAM, DO_NETWORK, DO_BACKDROP, DO_MOTION, DO_SYSTEM, DO_ABOUT,
+    DO_HARD_IMAGES, DO_HARD_MUSIC, DO_HARD_VIDEOS, DO_ACCENT, DO_REST,
+    DO_ADVANCED, DO_LEDS, DO_BACKUP, DO_CHIP_DRAW, DO_DEVICE_IRQ, DO_RESOLUTION,
+                                               /* V1.24.0 */
+    DO_GAME, DO_CONSOLE,                                /* V1.26.0 */
+    DO_GROUP_NETWORK, DO_GROUP_DISPLAY, DO_GROUP_LOOK, DO_GROUP_LANGUAGE, DO_GROUP_PADS,  /* V1.28.0 */
+    DO_LANGUAGE,
+    DO_NET_BOOT,                                        /* V1.29.0 */
+    DO_TIMEZONE, DO_KEYMAP, DO_MOUSE_SPEED, DO_MOUSE_HAND,  /* V1.30.0 */
+    DO_PLATFORM, DO_HOMEBREW, DO_FAVORITES,             /* V1.32.0 */
+    DO_GROUP_NAS, DO_NAS, DO_NAS_ADDRESS, DO_NAS_SHARE, DO_NAS_USER, DO_NAS_PASSWORD, DO_NAS_OPEN,
+    DO_NAS_FORGET                                       /* V1.36.0 */
 };
 struct entry {
     const char *text;           /* On the text screen: what the PC reads. */
@@ -46,49 +57,85 @@ static const struct section sections[XO_MENU_SECTIONS] = {
         {"ETEINDRE LA CONSOLE", "\xc9teindre", XO_ICON_POWER, DO_OFF}}},
     {"PROGRAMMES", "Programmes", 1, {                   /* Then the programs found on the key. */
         {"TOUS LES FICHIERS DE LA CLE", "Tous les fichiers", XO_ICON_FOLDER, DO_KEY}}},
-    {"MULTIMEDIA", "Multim\xe9" "dia", 5, {             /* M125: the hard disk's folders first. */
-        {"IMAGES DU DISQUE DUR", "Images", XO_ICON_IMAGE, DO_HARD_IMAGES},
-        {"MUSIQUE DU DISQUE DUR", "Musique", XO_ICON_MUSIC, DO_HARD_MUSIC},
-        {"VIDEOS DU DISQUE DUR", "Vid\xe9os", XO_ICON_VIDEO, DO_HARD_VIDEOS},
+    /* V1.26.0 (the user's "il faudra un nouvel onglet Jeux"): the games found in the key's folder Games. */
+    {"JEUX", "Jeux", 1, {
+        {"TOUS LES FICHIERS DE LA CLE", "Tous les fichiers", XO_ICON_FOLDER, DO_KEY}}},
+    {"MULTIMEDIA", "Multim\xe9" "dia", 6, {             /* M125: the hard disk's folders first. */
+        /* V1.28.0: each looked for on the hard disk and on the key (xo_menu_media_choice). */
+        {"IMAGES DU DISQUE DUR ET DE LA CLE", "Images", XO_ICON_IMAGE, DO_HARD_IMAGES},
+        {"MUSIQUE DU DISQUE DUR ET DE LA CLE", "Musique", XO_ICON_MUSIC, DO_HARD_MUSIC},
+        {"VIDEOS DU DISQUE DUR ET DE LA CLE", "Vid\xe9os", XO_ICON_VIDEO, DO_HARD_VIDEOS},
         {"CD ET DVD", "CD et DVD", XO_ICON_DISC, DO_DISC},
-        {"FICHIERS DE LA CLE USB", "Cl\xe9 USB", XO_ICON_USB, DO_KEY}}},
-    {"FICHIERS", "Fichiers", 3, {
+        {"FICHIERS DE LA CLE USB", "Cl\xe9 USB", XO_ICON_USB, DO_KEY},
+        {"LECTEUR RESEAU (NAS)", "Lecteur r\xe9seau", XO_ICON_NETWORK, DO_NAS}}},          /* V1.36.0. */
+    {"FICHIERS", "Fichiers", 4, {
         {"FICHIERS DE LA CLE USB", "Cl\xe9 USB", XO_ICON_USB, DO_KEY},
         {"FICHIERS DU DISQUE DUR", "Disque dur", XO_ICON_HARDDISK, DO_HARD},
-        {"FICHIERS DU DISQUE", "Disque", XO_ICON_DISC, DO_DISC}}},
-    {"RESEAU", "R\xe9seau", 4, {
-        {"ETAT DU RESEAU", "R\xe9seau", XO_ICON_NETWORK, DO_NETWORK},
-        {"RESEAUX WIFI", "R\xe9seaux Wi-Fi", XO_ICON_WIFI, DO_WIFI_SCAN},
-        {"ESSAI DU MODULE WIFI", "Module Wi-Fi", XO_ICON_GLOBE, DO_WIFI_TEST},
-        {"OUBLIER LES RESEAUX WIFI", "Oublier", XO_ICON_FORGET, DO_FORGET}}},
-    {"REGLAGES", "R\xe9glages", 9, {
-        {"FOND ANIME", "Fond anim\xe9", XO_ICON_SPARKLES, DO_BACKDROP},
-        {"ANIMATIONS DES PAGES", "Animations", XO_ICON_PLAY, DO_MOTION},
-        {"COULEUR DE L'INTERFACE", "Couleur", XO_ICON_PALETTE, DO_ACCENT},
-        {"VEILLE", "Veille", XO_ICON_MOON, DO_REST},
-        {"RESOLUTION", "R\xe9solution", XO_ICON_IMAGE, DO_RESOLUTION},          /* V1.14.0. */
-        {"ESSAI DE LA MANETTE", "Manette", XO_ICON_GAMEPAD, DO_PAD},
-        {"ESSAI DU CLAVIER", "Clavier", XO_ICON_KEYBOARD, DO_KEYBOARD},
-        {"ATELIER", "Atelier", XO_ICON_TOOL, DO_WORKSHOP},
+        {"FICHIERS DU DISQUE", "Disque", XO_ICON_DISC, DO_DISC},
+        {"FICHIERS DU LECTEUR RESEAU", "Lecteur r\xe9seau", XO_ICON_NETWORK, DO_NAS}}},  /* V1.36.0. */
+    /* V1.28.0 (the user's "l'onglet Réseau me dérange : ses paramètres devraient se trouver dans Réglages ›
+     * Réseau", "il faut revoir tout l'onglet Réglages avec des sous-menus (Réseau, Affichage, Son, Paramètres
+     * linguistiques, Personnalisation, etc.)"): Réglages holds sub-menus (groups, below), then the Workshop
+     * and Avancé as before. */
+    {"REGLAGES", "R\xe9glages", 6, {
+        {"RESEAU", "R\xe9seau", XO_ICON_NETWORK, DO_GROUP_NETWORK},
+        {"AFFICHAGE", "Affichage", XO_ICON_IMAGE, DO_GROUP_DISPLAY},          /* Pictograms the cards have big. */
+        {"PERSONNALISATION", "Personnalisation", XO_ICON_PALETTE, DO_GROUP_LOOK},
+        {"LANGUE ET REGION", "Langue et r\xe9gion", XO_ICON_GLOBE, DO_GROUP_LANGUAGE},          /* V1.30.0. */
+        {"MANETTE, CLAVIER ET SOURIS", "Manette", XO_ICON_GAMEPAD, DO_GROUP_PADS},       /* "Clavier, souris" under. */
         {"AVANCE", "Avanc\xe9", XO_ICON_CPU, DO_ADVANCED}}},           /* M129: the console itself. */
     {"SYSTEME", "Syst\xe8me", 3, {
         {"MATERIEL ET TEMPERATURES", "Mat\xe9riel", XO_ICON_CPU, DO_SYSTEM},
         {"A PROPOS", "\xc0 propos", XO_ICON_INFO, DO_ABOUT},
         {"ETEINDRE LA CONSOLE", "\xc9teindre", XO_ICON_POWER, DO_OFF}}},
 };
-/* The Workshop: the trials (Réglages, Atelier). */
-static const struct entry workshop[] = {
-    {"INFORMATIONS ET ESSAIS", "Informations et essais", XO_ICON_INFO, DO_INFO},
-    {"ESSAI DES COEURS", "Essai des coeurs", XO_ICON_CPU, DO_CORES},
-    {"ESSAI DE L'ECRAN D'ERREUR", "Essai de l'\xe9" "cran d'erreur", XO_ICON_ALERT, DO_FAULT},
-    {"ESSAI DU SON", "Essai du son", XO_ICON_VOLUME, DO_SOUND},     /* M125: from Multimédia. */
-    {"SON SANS XELL (ESSAI)", "Son sans XeLL (essai)", XO_ICON_VOLUME, DO_SOUND_ASK},
-    {"ESSAI DU MODULE WIFI", "Essai du module Wi-Fi", XO_ICON_WIFI, DO_WIFI_TEST},
-    {"LA PUCE POUR L'INTERFACE (ESSAI)", "La puce pour l'interface (essai)", XO_ICON_DESKTOP, DO_CHIP_UI},  /* M127. */
-    {"LE LECTEUR PAR INTERRUPTION (ESSAI)", "Le lecteur par interruption (essai)", XO_ICON_DISC, DO_DISC_IRQ},  /* M128. */
-    {"LE 1080 (ESSAIS, L'ECRAN NE CHANGE PAS)", "Le 1080 (essais, l'\xe9" "cran ne change pas)", XO_ICON_DESKTOP, DO_HD},  /* V1.10.0. */
+/* V1.28.0: Réglages' sub-menus, in the order of DO_GROUP_NETWORK and after. */
+#define GROUP_MOST 6u
+struct group {
+    const char *text, *label, *place;
+    u8 icon, count;
+    struct entry entry[GROUP_MOST];
 };
-#define WORKSHOP_COUNT (sizeof(workshop) / sizeof(workshop[0]))
+static const struct group groups[] = {
+    {"RESEAU", "R\xe9seau", "Le r\xe9seau de la console : son \xe9tat, Internet, le Wi-Fi.", XO_ICON_NETWORK, 5, {
+        {"ETAT DU RESEAU", "\xc9tat du r\xe9seau", XO_ICON_NETWORK, DO_NETWORK},
+        {"INTERNET AU DEMARRAGE", "Internet au d\xe9marrage", XO_ICON_GLOBE, DO_NET_BOOT},     /* V1.29.0. */
+        {"RESEAUX WIFI", "R\xe9seaux Wi-Fi", XO_ICON_WIFI, DO_WIFI_SCAN},
+        {"OUBLIER LES RESEAUX WIFI", "Oublier les r\xe9seaux Wi-Fi", XO_ICON_FORGET, DO_FORGET},
+        {"LECTEUR RESEAU (NAS)", "Lecteur r\xe9seau (NAS)", XO_ICON_FOLDER, DO_GROUP_NAS}}},      /* V1.36.0. */
+
+    {"AFFICHAGE", "Affichage", "L'\xe9" "cran : sa r\xe9solution, sa veille.", XO_ICON_DESKTOP, 2, {
+        {"RESOLUTION", "R\xe9solution", XO_ICON_IMAGE, DO_RESOLUTION},          /* V1.14.0. */
+        {"VEILLE", "Veille", XO_ICON_MOON, DO_REST}}},
+    {"PERSONNALISATION", "Personnalisation", "L'allure de l'interface.", XO_ICON_PALETTE, 3, {
+        {"FOND ANIME", "Fond anim\xe9", XO_ICON_SPARKLES, DO_BACKDROP},
+        {"ANIMATIONS DES PAGES", "Animations des pages", XO_ICON_PLAY, DO_MOTION},
+        {"COULEUR DE L'INTERFACE", "Couleur de l'interface", XO_ICON_PALETTE, DO_ACCENT}}},
+    /* V1.30.0: Langue et région; Manette, clavier et souris. */
+    {"LANGUE ET REGION", "Langue et r\xe9gion", "La langue, l'heure du pays, le clavier. Gauche et droite : changer.",
+     XO_ICON_GLOBE, 3, {
+        {"LANGUE DE L'INTERFACE", "Langue de l'interface", XO_ICON_GLOBE, DO_LANGUAGE},
+        {"FUSEAU HORAIRE", "Fuseau horaire", XO_ICON_GLOBE, DO_TIMEZONE},
+        {"LANGUE DU CLAVIER", "Langue du clavier", XO_ICON_KEYBOARD, DO_KEYMAP}}},
+    {"MANETTE, CLAVIER ET SOURIS", "Manette, clavier et souris", "Les essayer ; la souris \xe0 sa main. Gauche et "
+     "droite : changer.", XO_ICON_GAMEPAD, 4, {
+        {"ESSAI DE LA MANETTE", "Essai de la manette", XO_ICON_GAMEPAD, DO_PAD},
+        {"ESSAI DU CLAVIER", "Essai du clavier", XO_ICON_KEYBOARD, DO_KEYBOARD},
+        {"VITESSE DE LA SOURIS", "Vitesse de la souris", XO_ICON_PLAY, DO_MOUSE_SPEED},
+        {"BOUTON PRINCIPAL DE LA SOURIS", "Bouton principal de la souris", XO_ICON_CHECK, DO_MOUSE_HAND}}},
+    /* V1.36.0 (the user's "un module pour lire les lecteurs réseau, NAS, etc.", then "SMB", "garder sur la
+     * clé"): what to reach and how; opened from Réseau, or by Fichiers and Multimédia when none is given. */
+    {"LECTEUR RESEAU", "Lecteur r\xe9seau", "Un dossier partag\xe9 d'un NAS ou d'un PC (SMB), en lecture seule.",
+     XO_ICON_NETWORK, 6, {
+        {"ADRESSE DU NAS", "Adresse du NAS", XO_ICON_NETWORK, DO_NAS_ADDRESS},
+        {"DOSSIER PARTAGE", "Dossier partag\xe9", XO_ICON_FOLDER, DO_NAS_SHARE},
+        {"UTILISATEUR", "Utilisateur", XO_ICON_INFO, DO_NAS_USER},
+        {"MOT DE PASSE", "Mot de passe", XO_ICON_KEYBOARD, DO_NAS_PASSWORD},
+        {"OUVRIR LE LECTEUR RESEAU", "Ouvrir le lecteur r\xe9seau", XO_ICON_FOLDER, DO_NAS_OPEN},
+        {"OUBLIER LE LECTEUR RESEAU", "Oublier le lecteur r\xe9seau", XO_ICON_FORGET, DO_NAS_FORGET}}},
+};
+#define GROUP_COUNT (sizeof(groups) / sizeof(groups[0]))
+#define NAS_GROUP GROUP_COUNT                   /* V1.36.0: the last one, opened from Réseau (menu.group). */
 /* Réglages › Avancé (M129, the user's request, "tweets sauf si ta une
  * meilleure idée"): the console itself. The lights first; the fans wait. */
 static const struct entry advanced[] = {
@@ -119,22 +166,237 @@ static const char *const rest_label[XO_MENU_RESTS] = {"5 min", "15 min", "Jamais
 static struct {
     struct xo_menu_info info;
     u32 screen, selection, previous, shown_buttons, list_row;
-    u32 section, workshop_row, advanced_row, led_row;
+    u32 section, advanced_row, led_row;
     u32 resolution_row, resolution_now, resolution_kept;   /* V1.14.0: 0 720p, 1 1080p. */
     u32 chip_wanted, chip_on;                   /* V1.8.0: the interface drawn by the chip. */
     u32 devices_wanted, devices_joined;         /* V1.9.0: the devices served by interrupt. */
     u32 programs, program;                      /* Found at the key's root; the one chosen. */
     char program_name[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_NAME];
-    char program_label[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_NAME];
+    char program_label[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_LABEL];
+    const u8 *program_picture[XO_MENU_PROGRAMS_MOST];             /* V1.22.0. */
     char program_text[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_NAME + 8u];
+    u32 games, game;                            /* V1.26.0: found in the key's folder Games; the one chosen. */
+    char game_name[XO_MENU_PROGRAMS_MOST][XO_MENU_PROGRAM_NAME];
+    char game_folder[XO_MENU_PROGRAMS_MOST][XO_MENU_GAME_FOLDER];
+    char game_label[XO_MENU_PROGRAMS_MOST][XO_MENU_GAME_FOLDER];
+    const u8 *game_picture[XO_MENU_PROGRAMS_MOST];
+    char game_text[XO_MENU_PROGRAMS_MOST][XO_MENU_GAME_FOLDER + 8u];
+    u32 consoles, console;                      /* V1.26.0: found in Games\Emulator; the one chosen. */
+    char console_label[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL];
+    char console_text[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL];
+    char console_detail[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL];     /* V1.27.0: "365 jeux". */
+    /* V1.32.0: each console's platform ("" none) and HomeBrew's; the cards before the games (a favourites' card,
+     * a platform's: its first console, a console's); HomeBrew's card; a platform's page and its rows (a
+     * platform: its first console; a console). */
+    char console_maker[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL];
+    u8 console_homebrew[XO_MENU_CONSOLES_MOST];
+    u32 tops, homebrew, favorites;
+    u8 top_what[XO_MENU_CONSOLES_MOST + 1u], top_index[XO_MENU_CONSOLES_MOST + 1u];
+    char top_text[XO_MENU_CONSOLES_MOST + 1u][XO_MENU_CONSOLE_LABEL];
+    char top_detail[XO_MENU_CONSOLES_MOST + 1u][XO_MENU_CONSOLE_LABEL];
+    char homebrew_text[XO_MENU_CONSOLE_LABEL], homebrew_detail[XO_MENU_CONSOLE_LABEL];
+    u32 page_homebrew, page_maker, page_row, page_back, page_count, from_page;
+    u8 page_what[XO_MENU_CONSOLES_MOST], page_index[XO_MENU_CONSOLES_MOST];
+    char page_text[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL], page_detail[XO_MENU_CONSOLES_MOST][XO_MENU_CONSOLE_LABEL];
+    const u8 *marks;                            /* The list's favourites (the caller's). */
+    /* V1.33.0: the logos (the caller's): each console's, its platform's, HomeBrew's; width | height << 16. */
+    const u32 *console_logo[XO_MENU_CONSOLES_MOST], *maker_logo[XO_MENU_CONSOLES_MOST], *homebrew_logo;
+    u32 console_logo_size[XO_MENU_CONSOLES_MOST], maker_logo_size[XO_MENU_CONSOLES_MOST], homebrew_logo_size;
+    char page_heading[XO_MENU_CONSOLE_LABEL * 2u];
+    u32 saved, fresh;                           /* The card's game has a state; X asked for a new game. */
+    const char *rows, *rows_heading;            /* V1.26.0: a console's games (the caller's), their step. */
+    u32 rows_stride, rows_count, row;
+    /* V1.34.0: the search: the rows found (the caller's room), where the cursor is among those shown. */
+    u32 *found;
+    u32 found_most, found_count, at, searching, text_for, text_back;
+    char search[XO_MENU_SEARCH_BYTES];
+    /* V1.36.0: the network drive as shown (the caller's copy); what was typed for it, until taken. */
+    char nas_address[16], nas_share[64], nas_user[64];
+    u32 nas_password, nas_ready, nas_from_network, answer_for;
+    char answer[XO_KEYBOARD_MAX + 1u];
+    const char *card_heading, *card_place, *card_lines, *card_note;
+    u32 card_count;
+    const u32 *picture;                         /* V1.27.0: the picture of the row picture_row (the caller's). */
+    u32 picture_row, picture_width, picture_height, picture_state;
+    u32 side_row, side_count;                   /* V1.27.0: the lines under it, for the row side_row. */
+    char side[XO_MENU_SIDE_LINES][XO_MENU_CARD_WIDTH];
     u32 backdrop, motion, accent, rest;
-    u32 from_workshop;                          /* Its questions come back to it. */
+    u32 group, group_row;                       /* V1.28.0: the sub-menu of Réglages open + 1 (0: none); its row. */
+    u32 net_boot;                               /* V1.29.0: Internet opened at power-on (the caller keeps it). */
+    u32 timezone, mouse_speed, left_handed;     /* V1.30.0: kept by the caller too. */
+    u32 media_kind, media_places, media_row;    /* V1.28.0: Multimédia's kind asked, where it is, the row chosen. */
     u32 key_absent;                             /* The caller's word: the key's cards greyed. */
-} menu = {.motion = 1};
+} menu = {.motion = 1, .net_boot = 1, .mouse_speed = 1};
+
+#define GAME_ROWS 14u                    /* V1.26.0: a console's games on one page. */
+/* V1.34.0: the rows shown (those found while searching), and the game of the one shown at `k`. */
+static u32 shown_rows(void) { return menu.searching ? menu.found_count : menu.rows_count; }
+static u32 real_row(u32 k) { return !menu.searching ? k : k < menu.found_count ? menu.found[k] : 0u; }
+enum { TOP_FAVORITES, TOP_PLATFORM, TOP_CONSOLE };      /* V1.32.0 */
+/* V1.26.0: the games of Games shown after the consoles, as many as the section has room for (V1.32.0: after
+ * the cards before them, before HomeBrew's). */
+static u32 games_shown(void) { return 0; }            /* V1.33.0: inside HomeBrew's card. */
+static u32 homebrew_card(void) { return menu.homebrew || menu.games; }
 
 static u32 entry_count(u32 s) {
     if (s >= XO_MENU_SECTIONS) return 0;
-    return sections[s].count + (s == XO_MENU_SECTION_PROGRAMS ? menu.programs : 0u);
+    return sections[s].count + (s == XO_MENU_SECTION_PROGRAMS ? menu.programs : 0u)
+           + (s == XO_MENU_SECTION_GAMES ? menu.tops + games_shown() + homebrew_card() : 0u);
+}
+
+/* ---- V1.32.0: platforms ---- */
+static u32 any_case(const char *a, const char *b) {
+    u32 k = 0;
+    for (; a[k] && b[k]; ++k) {
+        u32 x = (u8)a[k], y = (u8)b[k];
+        if ((x >= 'a' && x <= 'z' ? x - 32u : x) != (y >= 'a' && y <= 'z' ? y - 32u : y)) return 0;
+    }
+    return !a[k] && !b[k];
+}
+
+static u32 words(char *out, u32 n, const char *text) {
+    while (text && *text && n + 1u < XO_MENU_CONSOLE_LABEL) out[n++] = *text++;
+    out[n] = 0;
+    return n;
+}
+
+static u32 number(char *out, u32 n, u32 value) {
+    char digits[10];
+    u32 d = 0;
+    do {
+        digits[d++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value && d < 10u);
+    while (d && n + 1u < XO_MENU_CONSOLE_LABEL) out[n++] = digits[--d];
+    out[n] = 0;
+    return n;
+}
+
+/* V1.34.0: the same for an array of `room` bytes. */
+static u32 text_in(char *out, u32 room, u32 n, const char *text) {
+    while (text && *text && n + 1u < room) out[n++] = *text++;
+    out[n] = 0;
+    return n;
+}
+
+static u32 number_in(char *out, u32 room, u32 n, u32 value) {
+    char digits[10];
+    u32 d = 0;
+    do {
+        digits[d++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value && d < 10u);
+    while (d && n + 1u < room) out[n++] = digits[--d];
+    out[n] = 0;
+    return n;
+}
+
+/* The first console of the platform of console `c` (the same folder, the same side: Emulator or HomeBrew). */
+static u32 platform_first(u32 c) {
+    for (u32 k = 0; k < c; ++k)
+        if (menu.console_homebrew[k] == menu.console_homebrew[c] && menu.console_maker[k][0]
+            && any_case(menu.console_maker[k], menu.console_maker[c]))
+            return k;
+    return c;
+}
+
+static u32 platform_consoles(u32 c) {
+    u32 count = 0;
+    for (u32 k = 0; k < menu.consoles; ++k)
+        count += menu.console_homebrew[k] == menu.console_homebrew[c] && menu.console_maker[k][0]
+                 && any_case(menu.console_maker[k], menu.console_maker[c]);
+    return count;
+}
+
+/* "NINTENDO : 2 CONSOLES" and "2 consoles". */
+static void platform_words(u32 c, char *text, char *detail) {
+    char plain[XO_MENU_CONSOLE_LABEL];
+    u32 count = platform_consoles(c);
+    xo_games_plain(menu.console_maker[c], plain, sizeof(plain));
+    u32 n = words(text, 0, plain);
+    n = words(text, n, " : ");
+    n = number(text, n, count);
+    words(text, n, count == 1u ? " CONSOLE" : " CONSOLES");
+    n = number(detail, 0, count);
+    words(detail, n, count == 1u ? " console" : " consoles");
+}
+
+static void tops_make(void) {
+    menu.tops = menu.homebrew = 0;
+    if (menu.favorites) {
+        u32 n = words(menu.top_text[0], 0, "FAVORIS : ");
+        n = number(menu.top_text[0], n, menu.favorites);
+        words(menu.top_text[0], n, menu.favorites == 1u ? " JEU" : " JEUX");
+        n = number(menu.top_detail[0], 0, menu.favorites);
+        words(menu.top_detail[0], n, menu.favorites == 1u ? " jeu" : " jeux");
+        menu.top_what[0] = TOP_FAVORITES;
+        menu.tops = 1;
+    }
+    for (u32 c = 0; c < menu.consoles; ++c) {
+        if (menu.console_homebrew[c]) {
+            menu.homebrew++;
+            continue;
+        }
+        if (menu.tops + 2u >= XO_MENU_ENTRIES_MOST) continue;   /* Room for HomeBrew's card and the files. */
+        if (menu.console_maker[c][0] && platform_first(c) != c) continue;
+        u32 t = menu.tops++;
+        menu.top_index[t] = (u8)c;
+        menu.top_what[t] = menu.console_maker[c][0] ? TOP_PLATFORM : TOP_CONSOLE;
+        if (menu.top_what[t] == TOP_PLATFORM) platform_words(c, menu.top_text[t], menu.top_detail[t]);
+    }
+    /* V1.33.0: "1 jeu, 2 consoles". */
+    u32 n = words(menu.homebrew_text, 0, "HOMEBREW : "), d = 0;
+    if (menu.games) {
+        n = number(menu.homebrew_text, n, menu.games);
+        n = words(menu.homebrew_text, n, menu.games == 1u ? " JEU" : " JEUX");
+        d = number(menu.homebrew_detail, 0, menu.games);
+        d = words(menu.homebrew_detail, d, menu.games == 1u ? " jeu" : " jeux");
+    }
+    if (menu.homebrew || !menu.games) {
+        if (menu.games) {
+            n = words(menu.homebrew_text, n, ", ");
+            d = words(menu.homebrew_detail, d, ", ");
+        }
+        n = number(menu.homebrew_text, n, menu.homebrew);
+        words(menu.homebrew_text, n, menu.homebrew == 1u ? " CONSOLE" : " CONSOLES");
+        d = number(menu.homebrew_detail, d, menu.homebrew);
+        words(menu.homebrew_detail, d, menu.homebrew == 1u ? " console" : " consoles");
+    }
+}
+
+/* A platform's page: its consoles; HomeBrew's (page_maker 0): its platforms, and its consoles without one. */
+static void page_make(void) {
+    u32 maker = menu.page_maker ? menu.page_maker - 1u : 0u;
+    menu.page_count = 0;
+    /* V1.33.0: HomeBrew's page: the XenonOS games of Games first. */
+    for (u32 g = 0; menu.page_homebrew && !menu.page_maker && g < menu.games && menu.page_count < XO_MENU_CONSOLES_MOST; ++g) {
+        u32 r = menu.page_count++;
+        menu.page_what[r] = 2u;
+        menu.page_index[r] = (u8)g;
+        words(menu.page_text[r], 0, menu.game_text[g]);
+        words(menu.page_detail[r], 0, "Jeu XenonOS");
+    }
+    for (u32 c = 0; c < menu.consoles && menu.page_count < XO_MENU_CONSOLES_MOST; ++c) {
+        if (menu.console_homebrew[c] != menu.page_homebrew) continue;
+        u32 r = menu.page_count, platform = 0;
+        if (menu.page_maker) {
+            if (maker >= menu.consoles || !menu.console_maker[c][0] || !any_case(menu.console_maker[c], menu.console_maker[maker]))
+                continue;
+        } else if (menu.console_maker[c][0]) {
+            if (platform_first(c) != c) continue;
+            platform = 1;
+        }
+        menu.page_what[r] = (u8)platform;
+        menu.page_index[r] = (u8)c;
+        if (platform) {
+            platform_words(c, menu.page_text[r], menu.page_detail[r]);
+        } else {
+            words(menu.page_text[r], 0, menu.console_text[c]);
+            words(menu.page_detail[r], 0, menu.console_detail[c]);
+        }
+        menu.page_count++;
+    }
+    if (menu.page_row >= menu.page_count) menu.page_row = 0;
 }
 
 /* The entry, or 0. In the programs' section the programs come first. */
@@ -148,8 +410,127 @@ static const struct entry *entry_of(u32 s, u32 i, struct entry *spare) {
         return spare;
     }
     if (s == XO_MENU_SECTION_PROGRAMS) i -= menu.programs;
+    if (s == XO_MENU_SECTION_GAMES && i < menu.tops) {      /* V1.26.0: the consoles first (V1.32.0: platforms), */
+        u32 c = menu.top_index[i];
+        spare->icon = menu.top_what[i] == TOP_FAVORITES ? XO_ICON_SPARKLES : XO_ICON_GAMEPAD;
+        spare->what = menu.top_what[i] == TOP_FAVORITES ? DO_FAVORITES : menu.top_what[i] == TOP_PLATFORM ? DO_PLATFORM
+                                                                                                      : DO_CONSOLE;
+        spare->text = menu.top_what[i] == TOP_CONSOLE ? menu.console_text[c] : menu.top_text[i];
+        spare->label = menu.top_what[i] == TOP_FAVORITES ? "Favoris"
+                       : menu.top_what[i] == TOP_PLATFORM ? menu.console_maker[c] : menu.console_label[c];
+        return spare;
+    }
+    if (s == XO_MENU_SECTION_GAMES) i -= menu.tops;
+    if (s == XO_MENU_SECTION_GAMES && i < games_shown()) {  /* then the games, as the programs. */
+        spare->text = menu.game_text[i];
+        spare->label = menu.game_label[i];
+        spare->icon = XO_ICON_GAMEPAD;
+        spare->what = DO_GAME;
+        return spare;
+    }
+    if (s == XO_MENU_SECTION_GAMES) i -= games_shown();
+    if (s == XO_MENU_SECTION_GAMES && homebrew_card() && i == 0) {  /* V1.32.0: HomeBrew, after the games. */
+        spare->text = menu.homebrew_text;
+        spare->label = "HomeBrew";
+        spare->icon = XO_ICON_GAMEPAD;
+        spare->what = DO_HOMEBREW;
+        return spare;
+    }
+    if (s == XO_MENU_SECTION_GAMES && homebrew_card()) i -= 1u;
     return &sections[s].entry[i];
 }
+
+static void game_picture_view(void);
+
+/* V1.30.0: the time zones (include/menu.h). */
+static const struct xo_timezone zones[XO_TIMEZONES] = {
+    {"PARIS, BRUXELLES (UTC+1)", "Paris, Bruxelles (UTC+1)", 60, XO_SUMMER_EUROPE},
+    {"LONDRES, LISBONNE (UTC)", "Londres, Lisbonne (UTC)", 0, XO_SUMMER_EUROPE},
+    {"ATHENES, HELSINKI (UTC+2)", "Ath\xe8nes, Helsinki (UTC+2)", 120, XO_SUMMER_EUROPE},
+    {"TEMPS UNIVERSEL (UTC)", "Temps universel (UTC)", 0, XO_SUMMER_NONE},
+    {"MONTREAL, NEW YORK (UTC-5)", "Montr\xe9" "al, New York (UTC-5)", -300, XO_SUMMER_AMERICA},
+    {"GUADELOUPE, MARTINIQUE (UTC-4)", "Guadeloupe, Martinique (UTC-4)", -240, XO_SUMMER_NONE},
+    {"GUYANE (UTC-3)", "Guyane (UTC-3)", -180, XO_SUMMER_NONE},
+    {"MAYOTTE (UTC+3)", "Mayotte (UTC+3)", 180, XO_SUMMER_NONE},
+    {"LA REUNION (UTC+4)", "La R\xe9union (UTC+4)", 240, XO_SUMMER_NONE},
+    {"NOUVELLE-CALEDONIE (UTC+11)", "Nouvelle-Cal\xe9" "donie (UTC+11)", 660, XO_SUMMER_NONE},
+    {"POLYNESIE (UTC-10)", "Polyn\xe9sie (UTC-10)", -600, XO_SUMMER_NONE},
+};
+static const char *const keymap_label[XO_KEYMAP_LAYOUTS] = {
+    "AZERTY France", "AZERTY Belgique", "QWERTY \xc9tats-Unis", "QWERTY Royaume-Uni", "QWERTZ Allemagne",
+    "QWERTY Espagne", "QWERTY Italie"};
+static const char *const speed_text[XO_MOUSE_SPEEDS] = {"LENTE", "NORMALE", "RAPIDE", "TRES RAPIDE"};
+static const char *const speed_label[XO_MOUSE_SPEEDS] = {"Lente", "Normale", "Rapide", "Tr\xe8s rapide"};
+
+const struct xo_timezone *xo_menu_timezone_info(u32 zone) { return &zones[zone < XO_TIMEZONES ? zone : 0u]; }
+u32 xo_menu_timezone(void) { return menu.timezone; }
+u32 xo_menu_mouse_speed(void) { return menu.mouse_speed; }
+u32 xo_menu_mouse_left_handed(void) { return menu.left_handed; }
+
+/* V1.28.0: a setting's value as the text screen writes it, and as it is drawn; 0 when it has none. */
+static const char *value_text(u32 what) {
+    if (what == DO_NAS_ADDRESS) return menu.nas_address[0] ? menu.nas_address : "AUCUNE";      /* V1.36.0. */
+    if (what == DO_NAS_SHARE) return menu.nas_share[0] ? menu.nas_share : "AUCUN";
+    if (what == DO_NAS_USER) return menu.nas_user[0] ? menu.nas_user : "INVITE";
+    if (what == DO_NAS_PASSWORD) return menu.nas_password ? "GARDE" : "AUCUN";
+    if (what == DO_TIMEZONE) return zones[menu.timezone].text;                 /* V1.30.0. */
+    if (what == DO_KEYMAP) return xo_keymap_name(xo_keymap_selected());
+    if (what == DO_MOUSE_SPEED) return speed_text[menu.mouse_speed];
+    if (what == DO_MOUSE_HAND) return menu.left_handed ? "DROIT" : "GAUCHE";
+    if (what == DO_LANGUAGE) return "FRANCAIS";
+    return what == DO_BACKDROP ? backdrop_text[menu.backdrop] : what == DO_MOTION ? (menu.motion ? "OUI" : "NON")
+         : what == DO_ACCENT ? accent_text[menu.accent] : what == DO_REST ? rest_text[menu.rest]
+         : what == DO_RESOLUTION ? (menu.resolution_now ? "1080P" : "720P") : what == DO_LANGUAGE ? "CHOISIE"
+         : what == DO_NET_BOOT ? (menu.net_boot ? "OUI" : "NON") : 0;
+}
+static const char *value_label(u32 what) {
+    if (what == DO_NAS_ADDRESS) return menu.nas_address[0] ? menu.nas_address : "Aucune";     /* V1.36.0. */
+    if (what == DO_NAS_SHARE) return menu.nas_share[0] ? menu.nas_share : "Aucun";
+    if (what == DO_NAS_USER) return menu.nas_user[0] ? menu.nas_user : "Invit\xe9";
+    if (what == DO_NAS_PASSWORD) return menu.nas_password ? "Gard\xe9" : "Aucun";
+    if (what == DO_TIMEZONE) return zones[menu.timezone].label;                /* V1.30.0. */
+    if (what == DO_KEYMAP) return keymap_label[xo_keymap_selected() % XO_KEYMAP_LAYOUTS];
+    if (what == DO_MOUSE_SPEED) return speed_label[menu.mouse_speed];
+    if (what == DO_MOUSE_HAND) return menu.left_handed ? "Droit" : "Gauche";
+    if (what == DO_LANGUAGE) return "Fran\xe7" "ais";
+    return what == DO_BACKDROP ? backdrop_label[menu.backdrop] : what == DO_MOTION ? (menu.motion ? "Oui" : "Non")
+         : what == DO_ACCENT ? accent_label[menu.accent] : what == DO_REST ? rest_label[menu.rest]
+         : what == DO_RESOLUTION ? (menu.resolution_now ? "1080p" : "720p") : what == DO_LANGUAGE ? "Choisie"
+         : what == DO_NET_BOOT ? (menu.net_boot ? "Oui" : "Non") : 0;
+}
+
+/* V1.30.0: a setting one step on (`forward`) or back; 1 when it is one, then the caller keeps it. */
+static u32 cycle(u32 what, u32 forward) {
+    u32 step;
+    switch (what) {
+    case DO_BACKDROP: step = forward ? 1u : XO_BACKDROP_STYLES - 1u; menu.backdrop = (menu.backdrop + step) % XO_BACKDROP_STYLES; return 1;
+    case DO_MOTION: menu.motion = !menu.motion; return 1;
+    case DO_ACCENT: step = forward ? 1u : XO_MENU_ACCENTS - 1u; menu.accent = (menu.accent + step) % XO_MENU_ACCENTS; return 1;
+    case DO_REST: step = forward ? 1u : XO_MENU_RESTS - 1u; menu.rest = (menu.rest + step) % XO_MENU_RESTS; return 1;
+    case DO_NET_BOOT: menu.net_boot = !menu.net_boot; return 1;
+    case DO_TIMEZONE: step = forward ? 1u : XO_TIMEZONES - 1u; menu.timezone = (menu.timezone + step) % XO_TIMEZONES; return 1;
+    case DO_KEYMAP:
+        step = forward ? 1u : XO_KEYMAP_LAYOUTS - 1u;
+        xo_keymap_select((xo_keymap_selected() + step) % XO_KEYMAP_LAYOUTS);
+        return 1;
+    case DO_MOUSE_SPEED:
+        step = forward ? 1u : XO_MOUSE_SPEEDS - 1u;
+        menu.mouse_speed = (menu.mouse_speed + step) % XO_MOUSE_SPEEDS;
+        return 1;
+    case DO_MOUSE_HAND: menu.left_handed = !menu.left_handed; return 1;
+    default: return 0;
+    }
+}
+
+void xo_menu_set_region(u32 zone, u32 keyboard, u32 mouse_speed, u32 left_handed) {
+    menu.timezone = zone < XO_TIMEZONES ? zone : 0u;
+    xo_keymap_select(keyboard < XO_KEYMAP_LAYOUTS ? keyboard : 0u);
+    menu.mouse_speed = mouse_speed < XO_MOUSE_SPEEDS ? mouse_speed : 1u;
+    menu.left_handed = left_handed == 1u;
+}
+
+/* V1.28.0: where a page opened from a sub-menu of Réglages goes back to: that sub-menu. */
+static u32 home(void) { return menu.group ? XO_MENU_GROUP : XO_MENU_MAIN; }
 
 static void title(const char *text) {
     xo_console_home();
@@ -168,55 +549,11 @@ static void hint(const char *text) {
     xo_console_clear_below();
 }
 
-static void hex4(u32 value) {
-    for (u32 shift = 16; shift;) {
-        shift -= 4;
-        xo_console_putc("0123456789ABCDEF"[(value >> shift) & 15u]);
-    }
-}
-
-/* One line per identified USB device, with what the kernel makes of it. */
-static void usb_inventory(void) {
-    u32 listed = 0;
-    xo_console_color(XO_TITLE);
-    xo_console_puts("\nAPPAREILS USB\n");
-    for (u32 c = 0; c < xo_usb_controllers(); ++c) {
-        for (u32 p = 0; p < xo_usb_ports(c); ++p) {
-            struct xo_usb_identity d;
-            if (!xo_usb_identity(c, p, &d)) continue;
-            listed++;
-            xo_console_color(XO_WHITE);
-            xo_console_puts("USB");
-            xo_console_dec(c);
-            xo_console_puts(" PORT ");
-            xo_console_dec(p + 1u);
-            xo_console_puts(" : ");
-            hex4(d.vendor);
-            xo_console_putc(':');
-            hex4(d.product);
-            xo_console_color(XO_GREY);
-            /* 045E:0765 is the identifier published for the Slim's internal
-             * Wi-Fi module; the kernel has no driver for it. */
-            xo_console_puts(d.kind == XO_USB_KEY ? "  CLE USB"
-                            : d.kind == XO_USB_PAD ? "  MANETTE FILAIRE"
-                            : d.kind == XO_USB_PAD_RECEIVER ? "  RECEPTEUR DES MANETTES"
-                            : d.kind == XO_USB_KEYBOARD ? "  CLAVIER"
-                            : (d.vendor == 0x045eu && d.product == 0x0765u) ? "  MODULE WIFI (NON GERE)"
-                            : "  NON GERE");
-            xo_console_putc('\n');
-        }
-    }
-    if (!listed) {
-        xo_console_color(XO_GREY);
-        xo_console_puts("AUCUN APPAREIL IDENTIFIE\n");
-    }
-    xo_console_color(XO_WHITE);
-}
-
 static void show(u32 screen) {
     menu.screen = screen;
     switch (screen) {
     case XO_MENU_MAIN: {
+        menu.group = 0;                                 /* V1.28.0: the sections: no sub-menu open. */
         title("XENONOS " XO_VERSION);
         xo_console_color(XO_TITLE);
         xo_console_puts(sections[menu.section].text);
@@ -227,7 +564,7 @@ static void show(u32 screen) {
         xo_console_puts(sections[(menu.section + 1u) % XO_MENU_SECTIONS].text);
         xo_console_puts("\n\n");
         struct entry spare;
-        u32 count = entry_count(menu.section), sound = 0;
+        u32 count = entry_count(menu.section);
         for (u32 i = 0; i < XO_MENU_ENTRIES_MOST; ++i) {
             const struct entry *e = entry_of(menu.section, i, &spare);
             if (e) {
@@ -246,33 +583,65 @@ static void show(u32 screen) {
                     xo_console_puts(" : ");
                     xo_console_puts(rest_text[menu.rest]);
                 }
-                if (i == menu.selection && e->what == DO_SOUND) sound = 1;
             }
             xo_console_putc('\n');
         }
         (void)count;
-        hint(sound ? "LB RB : SECTIONS   A : OUVRIR   X : SON SANS XELL (ESSAI)"
-                   : "LB RB : SECTIONS   CROIX : CHOISIR   A : OUVRIR");
+        hint("LB RB : SECTIONS   CROIX : CHOISIR   A : OUVRIR");
         break;
     }
-    case XO_MENU_WORKSHOP:
-        title("ATELIER");
-        xo_console_puts("LES ESSAIS DES JALONS PASSES, POUR LES REFAIRE.\n\n");
-        for (u32 i = 0; i < WORKSHOP_COUNT; ++i) {
-            xo_console_color(i == menu.workshop_row ? XO_TITLE : XO_WHITE);
-            xo_console_puts(i == menu.workshop_row ? "> " : "  ");
-            xo_console_puts(workshop[i].text);
+    case XO_MENU_GROUP: {                               /* V1.28.0: a sub-menu of Réglages. */
+        const struct group *g = &groups[menu.group ? menu.group - 1u : 0u];
+        title(g->text);
+        xo_view_begin(XO_VIEW_LIST, g->icon, g->label);
+        xo_view_place(g->place);
+        for (u32 i = 0; i < g->count; ++i) {
+            const struct entry *e = &g->entry[i];
+            const char *value = value_text(e->what);
+            xo_console_color(i == menu.group_row ? XO_TITLE : XO_WHITE);
+            xo_console_puts(i == menu.group_row ? "> " : "  ");
+            xo_console_puts(e->text);
+            if (value) {
+                xo_console_puts(" : ");
+                xo_console_puts(value);
+            }
             xo_console_putc('\n');
+            const char *label = value_label(e->what);
+            xo_view_row(e->icon, e->label, label ? label : "", i == menu.group_row ? XO_VIEW_CHOSEN : 0u);
+        }
+        if (menu.group - 1u == DO_GROUP_LANGUAGE - DO_GROUP_NETWORK && menu.group_row == 0u) {
+            xo_console_puts("\nL'ANGLAIS VIENDRA PLUS TARD.\n");
+            xo_view_line("L'anglais viendra plus tard.", XO_TONE_DIM);
         }
         hint("CROIX : CHOISIR   A : OUVRIR   B : RETOUR");
-        xo_view_begin(XO_VIEW_LIST, XO_ICON_TOOL, "Atelier");       /* M125: the page's description. */
-        xo_view_place("Les essais des jalons pass\xe9s, pour les refaire.");
-        for (u32 i = 0; i < WORKSHOP_COUNT; ++i)
-            xo_view_row(workshop[i].icon, workshop[i].label, "", i == menu.workshop_row ? XO_VIEW_CHOSEN : 0u);
         xo_view_key(XO_BUTTON_CROSS, "Choisir");
         xo_view_key(XO_BUTTON_A, "Ouvrir");
         xo_view_key(XO_BUTTON_B, "Retour");
         break;
+    }
+    case XO_MENU_MEDIA_CHOICE: {                        /* V1.28.0: on the hard disk and on the key. */
+        static const char *const kind_text[XO_MEDIA_KINDS] = {"IMAGES", "MUSIQUE", "VIDEOS"};
+        static const char *const kind_label[XO_MEDIA_KINDS] = {"Images", "Musique", "Vid\xe9os"};
+        static const char *const place_text[2] = {"DISQUE DUR", "CLE USB"};
+        static const char *const place_label[2] = {"Disque dur", "Cl\xe9 USB"};
+        u32 kind = menu.media_kind < XO_MEDIA_KINDS ? menu.media_kind : 0u;
+        title(kind_text[kind]);
+        xo_console_puts("SUR LE DISQUE DUR ET SUR LA CLE USB.\n\n");
+        xo_view_begin(XO_VIEW_LIST, kind == 0u ? XO_ICON_IMAGE : kind == 1u ? XO_ICON_MUSIC : XO_ICON_VIDEO, kind_label[kind]);
+        xo_view_place("Sur le disque dur et sur la cl\xe9 USB.");
+        for (u32 i = 0; i < 2u; ++i) {
+            xo_console_color(i == menu.media_row ? XO_TITLE : XO_WHITE);
+            xo_console_puts(i == menu.media_row ? "> " : "  ");
+            xo_console_puts(place_text[i]);
+            xo_console_putc('\n');
+            xo_view_row(i ? XO_ICON_USB : XO_ICON_HARDDISK, place_label[i], "", i == menu.media_row ? XO_VIEW_CHOSEN : 0u);
+        }
+        hint("CROIX : CHOISIR   A : OUVRIR   B : RETOUR");
+        xo_view_key(XO_BUTTON_CROSS, "Choisir");
+        xo_view_key(XO_BUTTON_A, "Ouvrir");
+        xo_view_key(XO_BUTTON_B, "Retour");
+        break;
+    }
     case XO_MENU_ADVANCED:                              /* M129 (V1.4.0). */
         title("AVANCE");
         xo_console_puts("LES REGLAGES DE LA CONSOLE ELLE-MEME.\n\n");
@@ -369,47 +738,159 @@ static void show(u32 screen) {
         xo_view_line("le d\xe9marrage : la premi\xe8re partie de XeLL Reloaded.", XO_TONE_DIM);
         xo_view_key(XO_BUTTON_B, "Retour");
         break;
-    case XO_MENU_ASK_SOUND:
-        title("PREPARER LE SON SANS XELL ?");
-        xo_console_puts("XENONOS VA ALLUMER LUI-MEME LE SON DE L'HDMI, COMME LE CODE\n");
-        xo_console_puts("DE LIBXENON QUE XELL UTILISE : ONZE REGLAGES DE LA PUCE HDMI\n");
-        xo_console_puts("(SI L'ECRAN EST EN HDMI), PUIS LE MESSAGE 8D AU CONTROLEUR.\n\n");
-        xo_console_puts("ENSUITE LES QUATRE NOTES D'ESSAI. RIEN N'EST ECRIT DANS LA\n");
-        xo_console_puts("CONSOLE. SI LE SON DISPARAIT : ETEINS LA CONSOLE.\n");
-        hint("A : PREPARER     B : ANNULER");
-        break;
     case XO_MENU_PAD:
         title("ESSAI DE LA MANETTE");
         menu.shown_buttons = 0;
         hint("BACK ET START ENSEMBLE : RETOUR AU MENU");
         break;
-    case XO_MENU_INFO:
-        xo_console_home();
-        xo_screen_boot(menu.info.selftest_error, &menu.info.video, menu.info.msr, menu.info.pir);
-        usb_inventory();
-        hint("X : MATERIEL   Y : REPOS DES FILS   B : ATELIER");
+    case XO_MENU_GAME_LIST: {                           /* V1.26.0: a console's games. */
+        char plain[XO_MENU_CARD_WIDTH];
+        u32 total = shown_rows(), first = menu.at / GAME_ROWS * GAME_ROWS, shown = 0;
+        u32 pages = (total + GAME_ROWS - 1u) / GAME_ROWS;
+        xo_games_plain(menu.rows_heading ? menu.rows_heading : "", plain, sizeof(plain));
+        title(plain);
+        xo_view_begin(XO_VIEW_LIST, XO_ICON_GAMEPAD, menu.rows_heading ? menu.rows_heading : "");
+        /* "40 JEUX   PAGE 1 SUR 3"; while searching, what was typed, then "3 JEUX SUR 40". */
+        char place[100], line[100];
+        u32 n = 0, t = 0;
+        if (menu.searching) {
+            xo_games_plain(menu.search, plain, sizeof(plain));
+            t = text_in(line, sizeof(line), t, "RECHERCHE : ");
+            t = text_in(line, sizeof(line), t, plain);
+            line[t++] = '\n';
+            line[t] = 0;
+            xo_console_puts(line);
+            t = 0;
+            n = text_in(place, sizeof(place), n, "\xab ");
+            n = text_in(place, sizeof(place), n, menu.search);
+            n = text_in(place, sizeof(place), n, " \xbb : ");
+        }
+        t = number_in(line, sizeof(line), t, total);
+        t = text_in(line, sizeof(line), t, total == 1u ? " JEU" : " JEUX");
+        n = number_in(place, sizeof(place), n, total);
+        n = text_in(place, sizeof(place), n, total == 1u ? " jeu" : " jeux");
+        if (menu.searching) {
+            t = text_in(line, sizeof(line), t, " SUR ");
+            t = number_in(line, sizeof(line), t, menu.rows_count);
+            n = text_in(place, sizeof(place), n, " sur ");
+            n = number_in(place, sizeof(place), n, menu.rows_count);
+        }
+        if (pages > 1u) {                               /* V1.34.0: LB and RB go from page to page. */
+            t = text_in(line, sizeof(line), t, "   PAGE ");
+            t = number_in(line, sizeof(line), t, first / GAME_ROWS + 1u);
+            t = text_in(line, sizeof(line), t, " SUR ");
+            t = number_in(line, sizeof(line), t, pages);
+            n = text_in(place, sizeof(place), n, " \xb7 page ");
+            n = number_in(place, sizeof(place), n, first / GAME_ROWS + 1u);
+            n = text_in(place, sizeof(place), n, " sur ");
+            n = number_in(place, sizeof(place), n, pages);
+        }
+        xo_console_puts(line);
+        xo_console_puts("\n\n");
+        xo_view_place(place);
+        for (u32 k = first; k < total && shown < GAME_ROWS; ++k, ++shown) {
+            u32 i = real_row(k);
+            const char *label = menu.rows + i * menu.rows_stride;
+            u32 favorite = menu.marks && menu.marks[i];         /* V1.32.0. */
+            xo_games_plain(label, plain, sizeof(plain));
+            xo_console_color(i == menu.row ? XO_TITLE : XO_WHITE);
+            xo_console_puts(i == menu.row ? "> " : "  ");
+            if (favorite) xo_console_puts("* ");
+            xo_console_puts(plain);
+            xo_console_putc('\n');
+            xo_view_row(favorite ? XO_ICON_SPARKLES : XO_ICON_GAMEPAD, label, favorite ? "Favori" : "",
+                        i == menu.row ? XO_VIEW_CHOSEN : 0u);
+        }
+        xo_view_scroll(first, total, first + shown < total);
+        if (!total) {
+            xo_console_puts(menu.searching ? "AUCUN JEU NE CORRESPOND A LA RECHERCHE.\n" : "");
+            xo_view_empty(menu.searching ? "Aucun jeu ne correspond \xe0 la recherche." : "Aucun jeu dans ce dossier.");
+        }
+        if (total) {                                    /* V1.27.0: the chosen game's picture and its lines. */
+            game_picture_view();
+            for (u32 i = 0; menu.side_row == menu.row && i < menu.side_count; ++i)
+                xo_view_line(menu.side[i], i ? XO_TONE_DIM : XO_TONE_NORMAL);
+        }
+        xo_console_color(XO_GREY);                      /* V1.34.0, above the keys' line, which stays the last. */
+        xo_console_puts(menu.found ? "\nLB RB : PAGE   X : CHERCHER\n" : "\nLB RB : PAGE\n");
+        hint(menu.searching ? "A : FICHE   START : JOUER   Y : FAVORI   B : TOUTE LA LISTE"
+                            : "A : FICHE   START : JOUER   Y : FAVORI   B : RETOUR");
+        xo_view_key(XO_BUTTON_A, "Fiche");
+        xo_view_key(XO_BUTTON_START, "Jouer");
+        xo_view_key(XO_BUTTON_Y, "Favori");
+        if (menu.found) xo_view_key(XO_BUTTON_X, "Chercher");
+        xo_view_key(XO_VIEW_BUTTONS | 1u << XO_BUTTON_LB | 1u << XO_BUTTON_RB, "Page");
+        xo_view_key(XO_BUTTON_B, menu.searching ? "Toute la liste" : "Retour");
         break;
-    case XO_MENU_ASK_CHIP_UI:                           /* M127 (V1.2.0). */
-        title("ESSAYER LA PUCE POUR L'INTERFACE ?");
-        xo_console_puts("LA PUCE GRAPHIQUE EST MISE EN ROUTE COMME POUR LA 3D\n");
-        xo_console_puts("(ETAPES 1 A 3, SI CE N'EST PAS DEJA FAIT). ELLE DESSINE\n");
-        xo_console_puts("LE FOND DE L'INTERFACE DANS L'IMAGE CACHEE, PUIS UN CARRE\n");
-        xo_console_puts("TRANSPARENT PAR-DESSUS. LE RESULTAT RESTE TROIS SECONDES\n");
-        xo_console_puts("A L'ECRAN ; LE JOURNAL DIT CE QUE LA PUCE A FAIT.\n\n");
-        xo_console_puts("RIEN N'EST ECRIT DANS LA CONSOLE. SI L'ECRAN SE FIGE :\n");
-        xo_console_puts("ETEINS-LA AVEC SON BOUTON.\n");
-        hint("A : ESSAYER     B : ANNULER");
-        xo_view_begin(XO_VIEW_DIALOG, XO_ICON_DESKTOP, "Essayer la puce pour l'interface ?");
-        xo_view_line("La puce graphique est mise en route comme pour la 3D (\xe9tapes 1 \xe0 3, si ce n'est pas "
-                     "d\xe9j\xe0 fait). Elle dessine le fond de l'interface, puis un carr\xe9 transparent "
-                     "par-dessus.", XO_TONE_NORMAL);
-        xo_view_line("Le r\xe9sultat reste trois secondes \xe0 l'\xe9" "cran ; le journal dit ce que la puce a fait.",
-                     XO_TONE_NORMAL);
-        xo_view_line("Rien n'est \xe9" "crit dans la console. Si l'\xe9" "cran se fige : \xe9teins-la avec son bouton.",
-                     XO_TONE_ALERT);
-        xo_view_key(XO_BUTTON_A, "Essayer");
-        xo_view_key(XO_BUTTON_B, "Annuler");
+    }
+    case XO_MENU_GAME_CARD: {                           /* V1.26.0: a game's card. */
+        char plain[XO_MENU_CARD_WIDTH + 2u];
+        xo_games_plain(menu.card_heading ? menu.card_heading : "", plain, sizeof(plain));
+        title(plain);
+        xo_view_begin(XO_VIEW_TEXT, XO_ICON_GAMEPAD, menu.card_heading ? menu.card_heading : "");
+        xo_view_place(menu.card_place ? menu.card_place : "");
+        for (u32 i = 0; menu.card_lines && i < menu.card_count && i < XO_MENU_CARD_LINES; ++i) {
+            const char *line = menu.card_lines + i * XO_MENU_CARD_WIDTH;
+            xo_games_plain(line, plain, sizeof(plain));
+            xo_console_puts(plain);
+            xo_console_putc('\n');
+            xo_view_line(line, i < 2u ? XO_TONE_STRONG : XO_TONE_NORMAL);
+        }
+        if (menu.card_note) {
+            xo_games_plain(menu.card_note, plain, sizeof(plain));
+            xo_console_color(XO_AMBER);
+            xo_console_puts("\n");
+            xo_console_puts(plain);
+            xo_console_putc('\n');
+            xo_console_color(XO_WHITE);
+            xo_view_line("", XO_TONE_NORMAL);
+            xo_view_line(menu.card_note, XO_TONE_ALERT);
+        }
+        game_picture_view();                            /* V1.27.0. */
+        if (menu.saved) {                               /* V1.32.0: a game left with its state kept. */
+            xo_console_puts("\nPARTIE SAUVEGARDEE\n");
+            xo_view_line("Partie sauvegard\xe9" "e : A la reprend, X recommence.", XO_TONE_STRONG);
+            hint("A : REPRENDRE   X : NOUVELLE PARTIE   Y : FAVORI   B : RETOUR");
+            xo_view_key(XO_BUTTON_A, "Reprendre");
+            xo_view_key(XO_BUTTON_X, "Nouvelle partie");
+        } else {
+            hint("A : JOUER   Y : FAVORI   B : RETOUR");
+            xo_view_key(XO_BUTTON_A, "Jouer");
+        }
+        xo_view_key(XO_BUTTON_Y, "Favori");
+        xo_view_key(XO_BUTTON_B, "Retour");
         break;
+    }
+    case XO_MENU_PLATFORM: {                            /* V1.32.0: a platform's consoles, or HomeBrew's. */
+        char heading[XO_MENU_CONSOLE_LABEL * 2u], plain[XO_MENU_CONSOLE_LABEL * 2u];
+        u32 maker = menu.page_maker ? menu.page_maker - 1u : 0u;
+        page_make();
+        u32 n = words(heading, 0, menu.page_homebrew ? "HomeBrew" : "");
+        if (menu.page_maker && maker < menu.consoles) {
+            if (n) n = words(heading, n, " / ");
+            words(heading, n, menu.console_maker[maker]);
+        }
+        xo_games_plain(heading, plain, sizeof(plain));
+        title(plain);
+        words(menu.page_heading, 0, heading);           /* V1.33.0: the tiles' heading. */
+        xo_view_begin(XO_VIEW_LIST, XO_ICON_GAMEPAD, heading);
+        xo_view_place(menu.page_maker ? "Ses consoles" : "Ses plateformes");
+        for (u32 i = 0; i < menu.page_count; ++i) {
+            u32 c = menu.page_index[i];
+            xo_console_color(i == menu.page_row ? XO_TITLE : XO_WHITE);
+            xo_console_puts(i == menu.page_row ? "> " : "  ");
+            xo_console_puts(menu.page_text[i]);
+            xo_console_putc('\n');
+            xo_view_row(XO_ICON_GAMEPAD, xo_menu_page_label(i), menu.page_detail[i], i == menu.page_row ? XO_VIEW_CHOSEN : 0u);
+            (void)c;
+        }
+        if (!menu.page_count) xo_view_empty("Aucune console avec des jeux.");
+        hint("CROIX : CHOISIR   A : OUVRIR   B : RETOUR");   /* Drawn in tiles (kernel/shell.c, V1.33.0). */
+        xo_view_key(XO_BUTTON_CROSS, "Choisir");
+        xo_view_key(XO_BUTTON_A, "Ouvrir");
+        xo_view_key(XO_BUTTON_B, "Retour");
+        break;
+    }
     case XO_MENU_RESOLUTION: {                          /* V1.14.0 (the user's request: "un menu RESOLUTION"). */
         static const char *const text[2] = {"720P : LE MODE DE LIBXENON", "1080P : LE MODE DU TABLEAU DE BORD"};
         static const char *const label[2] = {"720p", "1080p"};
@@ -445,60 +926,8 @@ static void show(u32 screen) {
         xo_view_key(XO_BUTTON_B, "Retour");
         break;
     }
-    case XO_MENU_ASK_HD:                                /* V1.12.0. */
-        title("ESSAYER LE 1080P ?");
-        xo_console_puts("L'ECRAN PASSE EN 1920X1080, REGLE COMME LE TABLEAU DE BORD\n");
-        xo_console_puts("DE CETTE CONSOLE (LE RELEVE DU DEMARRAGE) ; L'IMAGE RESTE\n");
-        xo_console_puts("LA MEME, AGRANDIE PAR LA PUCE. L'ECRAN S'ETEINT UN INSTANT.\n\n");
-        xo_console_puts("SANS APPUI SUR A DANS LES 15 SECONDES QUI SUIVENT, LE 720P\n");
-        xo_console_puts("REVIENT TOUT SEUL, MEME SI L'ECRAN RESTE NOIR.\n");
-        hint("A : ESSAYER     B : ANNULER");
-        xo_view_begin(XO_VIEW_DIALOG, XO_ICON_DESKTOP, "Essayer le 1080p ?");
-        xo_view_line("L'\xe9" "cran passe en 1920x1080, r\xe9gl\xe9 comme le tableau de bord de cette console "
-                     "(le relev\xe9 du d\xe9marrage) ; l'image reste la m\xeame, agrandie par la puce.", XO_TONE_NORMAL);
-        xo_view_line("Sans appui sur A dans les 15 secondes qui suivent, le 720p revient tout seul, m\xeame si "
-                     "l'\xe9" "cran reste noir.", XO_TONE_ALERT);
-        xo_view_key(XO_BUTTON_A, "Essayer");
-        xo_view_key(XO_BUTTON_B, "Annuler");
-        break;
-    case XO_MENU_ASK_DISC_IRQ:                          /* M128 (V1.3.0). */
-        title("ESSAYER LE LECTEUR PAR INTERRUPTION ?");
-        xo_console_puts("LE LECTEUR DE DISQUE PREVIENT LUI-MEME LE PROCESSEUR LE\n");
-        xo_console_puts("TEMPS DE 9 COMMANDES : UNE IDENTIFICATION, PUIS 8 LECTURES\n");
-        xo_console_puts("(UN DISQUE DANS LE LECTEUR SI POSSIBLE). L'ECRAN PEUT\n");
-        xo_console_puts("S'ARRETER QUELQUES SECONDES, PUIS TOUT EST REMIS COMME\n");
-        xo_console_puts("AVANT ; LE JOURNAL DIT CE QUI EST VENU.\n\n");
-        xo_console_puts("RIEN N'EST ECRIT SUR LE DISQUE. SI L'ECRAN RESTE FIGE :\n");
-        xo_console_puts("ETEINS LA CONSOLE AVEC SON BOUTON.\n");
-        hint("A : ESSAYER     B : ANNULER");
-        xo_view_begin(XO_VIEW_DIALOG, XO_ICON_DISC, "Essayer le lecteur par interruption ?");
-        xo_view_line("Le lecteur de disque pr\xe9vient lui-m\xeame le processeur le temps de 9 commandes : une "
-                     "identification, puis 8 lectures (un disque dans le lecteur si possible).", XO_TONE_NORMAL);
-        xo_view_line("L'\xe9" "cran peut s'arr\xeater quelques secondes, puis tout est remis comme avant ; le "
-                     "journal dit ce qui est venu.", XO_TONE_NORMAL);
-        xo_view_line("Rien n'est \xe9" "crit sur le disque. Si l'\xe9" "cran reste fig\xe9 : \xe9teins la console "
-                     "avec son bouton.", XO_TONE_ALERT);
-        xo_view_key(XO_BUTTON_A, "Essayer");
-        xo_view_key(XO_BUTTON_B, "Annuler");
-        break;
-    case XO_MENU_ASK_FAULT:
-        title("ESSAI DE L'ECRAN D'ERREUR");
-        xo_console_puts("LE NOYAU VA EXECUTER UNE INSTRUCTION INVALIDE.\n");
-        xo_console_puts("UN ECRAN ROUGE DOIT APPARAITRE ; IL FAUDRA ENSUITE\n");
-        xo_console_puts("ETEINDRE LA CONSOLE AVEC SON BOUTON.\n");
-        hint("A : CONTINUER     B : ANNULER");
-        break;
     case XO_MENU_FILES:
         xo_files_open();
-        break;
-    case XO_MENU_ASK_WIFI:
-        title("ESSAI DU MODULE WIFI");
-        xo_console_puts("LE NOYAU VA DEMANDER SON ETAT AU MODULE WIFI INTERNE, PUIS\n");
-        xo_console_puts("LANCER SON MICROLOGICIEL S'IL NE TOURNE PAS ENCORE.\n");
-        xo_console_puts("RIEN N'EST ECRIT DANS LE MODULE : ETEINDRE LA CONSOLE LE\n");
-        xo_console_puts("REMET DANS SON ETAT D'ORIGINE.\n");
-        xo_console_puts("L'ECRAN PEUT RESTER FIGE UNE VINGTAINE DE SECONDES.\n");
-        hint("A : CONTINUER     B : ANNULER");
         break;
     case XO_MENU_KEYBOARD:
         xo_keyboard_open("ESSAI DU CLAVIER (RIEN N'EST GARDE NI TRANSMIS)", 8);
@@ -582,6 +1011,20 @@ void xo_menu_ask_ata(void) {
     hint("A : PREPARER     B : ANNULER");
 }
 u32 xo_menu_selection(void) { return menu.selection; }
+/* V1.28.0: Multimédia's kind asked; where it is, from the caller: both, a choice; else the caller opens it. */
+u32 xo_menu_media_kind(void) { return menu.media_kind; }
+/* V1.29.0: Réglages › Réseau › Internet au démarrage. */
+void xo_menu_set_net_boot(u32 on) {
+    menu.net_boot = on != 0;
+    if (menu.screen == XO_MENU_GROUP) show(XO_MENU_GROUP);
+}
+u32 xo_menu_net_boot(void) { return menu.net_boot; }
+void xo_menu_media_choice(u32 places) {
+    menu.media_places = places;
+    menu.media_row = 0;
+    show(XO_MENU_MEDIA_CHOICE);
+}
+u32 xo_menu_media_place(void) { return menu.media_row ? XO_MEDIA_KEY : XO_MEDIA_HARD; }
 u32 xo_menu_section(void) { return menu.section; }
 const char *xo_menu_section_label(u32 section) { return section < XO_MENU_SECTIONS ? sections[section].label : ""; }
 u32 xo_menu_entries(u32 section) { return entry_count(section); }
@@ -596,7 +1039,7 @@ u32 xo_menu_entry_ready(u32 section, u32 entry) {
     struct entry spare;
     const struct entry *e = entry_of(section, entry, &spare);
     if (!e) return 0;
-    return !menu.key_absent || (e->what != DO_KEY && e->what != DO_PROGRAM);
+    return !menu.key_absent || (e->what != DO_KEY && e->what != DO_PROGRAM && e->what != DO_GAME);
 }
 
 void xo_menu_set_key(u32 present) { menu.key_absent = present ? 0u : 1u; }
@@ -605,12 +1048,17 @@ const char *xo_menu_entry_detail(u32 section, u32 entry) {
     struct entry spare;
     const struct entry *e = entry_of(section, entry, &spare);
     if (!e) return 0;
-    if (e->what == DO_BACKDROP) return backdrop_label[menu.backdrop];
-    if (e->what == DO_MOTION) return menu.motion ? "Oui" : "Non";
-    if (e->what == DO_ACCENT) return accent_label[menu.accent];
-    if (e->what == DO_REST) return rest_label[menu.rest];
-    if (e->what == DO_RESOLUTION) return menu.resolution_now ? "1080p" : "720p";
+    if (value_label(e->what)) return value_label(e->what);
+    /* V1.28.0: Multimédia's three cards look in both places. */
+    if (e->what == DO_HARD_IMAGES || e->what == DO_HARD_MUSIC || e->what == DO_HARD_VIDEOS) return "Disque dur et cl\xe9";
+    if (e->what == DO_GROUP_PADS) return "Clavier, souris";                    /* V1.30.0. */
     if (!xo_menu_entry_ready(section, entry)) return "Pas de cl\xe9";
+    if (section == XO_MENU_SECTION_GAMES && entry < menu.tops) {          /* V1.27.0, V1.32.0. */
+        const char *detail = menu.top_what[entry] == TOP_CONSOLE ? menu.console_detail[menu.top_index[entry]]
+                                                                 : menu.top_detail[entry];
+        return detail[0] ? detail : 0;
+    }
+    if (e->what == DO_HOMEBREW) return menu.homebrew_detail;
     return 0;
 }
 
@@ -620,8 +1068,340 @@ u32 xo_menu_entry_icon(u32 section, u32 entry) {
     return e ? e->icon : XO_ICON_INFO;
 }
 
-/* "COMETE.XOA" -> label "Comete", text "LANCER COMETE". */
-void xo_menu_set_programs(const char *names, u32 count) {
+const u8 *xo_menu_entry_picture(u32 section, u32 entry, u32 size) {
+    const u8 *picture = section == XO_MENU_SECTION_PROGRAMS && entry < menu.programs ? menu.program_picture[entry]
+                        : section == XO_MENU_SECTION_GAMES && entry >= menu.tops && entry - menu.tops < games_shown()
+                          ? menu.game_picture[entry - menu.tops] : 0;
+    if (!picture) return 0;
+    if (size == 96u) return picture;
+    if (size == 40u) return picture + 96u * 96u / 2u;
+    return 0;
+}
+
+/* V1.26.0: the games of the key's folder Games. A game is shown under the name it gives itself, else
+ * under its folder's; on the text screen, "JOUER A " and its folder, in capitals. */
+void xo_menu_set_games(const char *names, const char *folders, const char *labels, const u8 *const *pictures, u32 count) {
+    if (count > XO_MENU_PROGRAMS_MOST) count = XO_MENU_PROGRAMS_MOST;
+    menu.games = 0;
+    for (u32 p = 0; names && folders && p < count; ++p) {
+        const char *name = names + p * XO_MENU_PROGRAM_NAME, *folder = folders + p * XO_MENU_GAME_FOLDER;
+        const char *own = labels ? labels + p * XO_MENU_PROGRAM_LABEL : 0, *verb = "JOUER A ";
+        u32 g = menu.games, k = 0, t = 0;
+        for (; k + 1u < XO_MENU_PROGRAM_NAME && name[k]; ++k) menu.game_name[g][k] = name[k];
+        menu.game_name[g][k] = 0;
+        for (k = 0; k + 1u < XO_MENU_GAME_FOLDER && folder[k]; ++k) menu.game_folder[g][k] = folder[k];
+        menu.game_folder[g][k] = 0;
+        if (!menu.game_name[g][0] || !menu.game_folder[g][0]) continue;
+        const char *shown = folder;             /* V1.33.0: "HomeBrew/<its folder>" shows its folder alone. */
+        for (k = 0; k + 1u < XO_MENU_GAME_FOLDER && folder[k]; ++k)
+            if (folder[k] == '/' && folder[k + 1u]) shown = folder + k + 1u;
+        for (k = 0; k + 1u < XO_MENU_GAME_FOLDER && shown[k]; ++k) menu.game_label[g][k] = shown[k];
+        menu.game_label[g][k] = 0;
+        if (own && own[0]) {
+            for (k = 0; k + 1u < XO_MENU_PROGRAM_LABEL && own[k]; ++k) menu.game_label[g][k] = own[k];
+            menu.game_label[g][k] = 0;
+        }
+        menu.game_picture[g] = pictures ? pictures[p] : 0;
+        while (verb[t]) {
+            menu.game_text[g][t] = verb[t];
+            t++;
+        }
+        for (k = 0; shown[k] && k + 1u < XO_MENU_GAME_FOLDER; ++k) {
+            char ch = shown[k];
+            menu.game_text[g][t++] = ch >= 'a' && ch <= 'z' ? (char)(ch - 32) : (ch >= 0x20 && ch <= 0x7e) ? ch : '?';
+        }
+        menu.game_text[g][t] = 0;
+        menu.games++;
+    }
+    tops_make();                                /* V1.33.0: HomeBrew's card counts them. */
+    if (menu.section == XO_MENU_SECTION_GAMES && menu.selection >= entry_count(menu.section)) menu.selection = 0;
+    if (menu.screen == XO_MENU_MAIN) show(XO_MENU_MAIN);
+}
+
+const char *xo_menu_game(void) { return menu.game < menu.games ? menu.game_name[menu.game] : ""; }
+
+/* V1.26.0: the consoles of Games\Emulator, before the games in the section Jeux. */
+void xo_menu_set_consoles(const char *labels, const char *texts, u32 count) {
+    if (count > XO_MENU_CONSOLES_MOST) count = XO_MENU_CONSOLES_MOST;
+    menu.consoles = 0;
+    for (u32 c = 0; labels && texts && c < count; ++c) {
+        u32 k = 0, d = 0;
+        const char *label = labels + c * XO_MENU_CONSOLE_LABEL;
+        /* V1.27.0: "Super Nintendo · 554 jeux" did not fit its card: the name, then the detail under it. */
+        for (; k + 1u < XO_MENU_CONSOLE_LABEL && label[k] && !(label[k] == ' ' && (u8)label[k + 1u] == 0xb7u); ++k)
+            menu.console_label[c][k] = label[k];
+        menu.console_label[c][k] = 0;
+        if (k + 2u < XO_MENU_CONSOLE_LABEL && label[k] == ' ' && (u8)label[k + 1u] == 0xb7u) {
+            for (k += 2u; k < XO_MENU_CONSOLE_LABEL && label[k] == ' '; ++k) {}
+            for (; k < XO_MENU_CONSOLE_LABEL && label[k] && d + 1u < XO_MENU_CONSOLE_LABEL; ++k)
+                menu.console_detail[c][d++] = label[k];
+        }
+        menu.console_detail[c][d] = 0;
+        k = 0;
+        for (k = 0; k + 1u < XO_MENU_CONSOLE_LABEL && texts[c * XO_MENU_CONSOLE_LABEL + k]; ++k)
+            menu.console_text[c][k] = texts[c * XO_MENU_CONSOLE_LABEL + k];
+        menu.console_text[c][k] = 0;
+        menu.console_maker[c][0] = 0;               /* V1.32.0: until xo_menu_set_console_places says. */
+        menu.console_homebrew[c] = 0;
+        menu.consoles++;
+    }
+    tops_make();
+    if (menu.section == XO_MENU_SECTION_GAMES && menu.selection >= entry_count(menu.section)) menu.selection = 0;
+    if (menu.screen == XO_MENU_MAIN) show(XO_MENU_MAIN);
+}
+
+u32 xo_menu_console(void) { return menu.console; }
+
+void xo_menu_set_console_places(const char *makers, const u8 *homebrew, u32 count) {
+    for (u32 c = 0; c < menu.consoles; ++c) {
+        u32 k = 0;
+        const char *maker = makers && c < count ? makers + c * XO_MENU_CONSOLE_LABEL : "";
+        for (; k + 1u < XO_MENU_CONSOLE_LABEL && maker[k]; ++k) menu.console_maker[c][k] = maker[k];
+        menu.console_maker[c][k] = 0;
+        menu.console_homebrew[c] = homebrew && c < count && homebrew[c] ? 1u : 0u;
+    }
+    tops_make();
+    if (menu.section == XO_MENU_SECTION_GAMES && menu.selection >= entry_count(menu.section)) menu.selection = 0;
+    if (menu.screen == XO_MENU_MAIN) show(XO_MENU_MAIN);
+    if (menu.screen == XO_MENU_PLATFORM) show(XO_MENU_PLATFORM);
+}
+
+void xo_menu_set_favorites(u32 count) {
+    menu.favorites = count;
+    tops_make();
+    if (menu.section == XO_MENU_SECTION_GAMES && menu.selection >= entry_count(menu.section)) menu.selection = 0;
+    if (menu.screen == XO_MENU_MAIN) show(XO_MENU_MAIN);
+}
+
+u32 xo_menu_game_fresh(void) { return menu.fresh; }
+
+/* ---- V1.33.0: the logos, the page's tiles ---- */
+void xo_menu_set_logos(const u32 *const *console_logos, const u32 *console_sizes, const u32 *const *maker_logos,
+                       const u32 *maker_sizes, u32 count) {
+    for (u32 c = 0; c < XO_MENU_CONSOLES_MOST; ++c) {
+        u32 here = c < count;
+        menu.console_logo[c] = here && console_logos && console_sizes ? console_logos[c] : 0;
+        menu.console_logo_size[c] = menu.console_logo[c] ? console_sizes[c] : 0u;
+        menu.maker_logo[c] = here && maker_logos && maker_sizes ? maker_logos[c] : 0;
+        menu.maker_logo_size[c] = menu.maker_logo[c] ? maker_sizes[c] : 0u;
+    }
+}
+
+void xo_menu_set_homebrew_logo(const u32 *points, u32 size) {
+    menu.homebrew_logo = points;
+    menu.homebrew_logo_size = points ? size : 0u;
+}
+
+static const u32 *logo_of(const u32 *points, u32 size, u32 *width, u32 *height) {
+    *width = size & 0xffffu;
+    *height = size >> 16;
+    return points && *width && *height ? points : 0;
+}
+
+const u32 *xo_menu_entry_logo(u32 section, u32 entry, u32 *width, u32 *height) {
+    *width = *height = 0;
+    if (section != XO_MENU_SECTION_GAMES) return 0;
+    if (entry < menu.tops) {
+        u32 c = menu.top_index[entry];
+        if (menu.top_what[entry] == TOP_PLATFORM) return logo_of(menu.maker_logo[c], menu.maker_logo_size[c], width, height);
+        if (menu.top_what[entry] == TOP_CONSOLE) return logo_of(menu.console_logo[c], menu.console_logo_size[c], width, height);
+        return 0;
+    }
+    if (homebrew_card() && entry == menu.tops) return logo_of(menu.homebrew_logo, menu.homebrew_logo_size, width, height);
+    return 0;
+}
+
+u32 xo_menu_page_count(void) { return menu.screen == XO_MENU_PLATFORM ? menu.page_count : 0u; }
+u32 xo_menu_page_row(void) { return menu.page_row; }
+const char *xo_menu_page_heading(void) { return menu.page_heading; }
+
+const char *xo_menu_page_label(u32 tile) {
+    if (tile >= menu.page_count) return "";
+    u32 k = menu.page_index[tile];
+    if (menu.page_what[tile] == 2u) return k < menu.games ? menu.game_label[k] : "";
+    if (k >= menu.consoles) return "";
+    return menu.page_what[tile] ? menu.console_maker[k] : menu.console_label[k];
+}
+
+const char *xo_menu_page_detail(u32 tile) { return tile < menu.page_count ? menu.page_detail[tile] : ""; }
+
+const u32 *xo_menu_page_logo(u32 tile, u32 *width, u32 *height) {
+    *width = *height = 0;
+    if (tile >= menu.page_count || menu.page_what[tile] == 2u) return 0;
+    u32 c = menu.page_index[tile];
+    if (c >= menu.consoles) return 0;
+    return menu.page_what[tile] ? logo_of(menu.maker_logo[c], menu.maker_logo_size[c], width, height)
+                                : logo_of(menu.console_logo[c], menu.console_logo_size[c], width, height);
+}
+
+const u8 *xo_menu_page_picture(u32 tile, u32 size) {
+    if (tile >= menu.page_count || menu.page_what[tile] != 2u || menu.page_index[tile] >= menu.games) return 0;
+    const u8 *picture = menu.game_picture[menu.page_index[tile]];
+    if (!picture) return 0;
+    return size == 96u ? picture : size == 40u ? picture + 96u * 96u / 2u : 0;
+}
+
+void xo_menu_game_list(const char *heading, const char *labels, u32 stride, u32 count, u32 first) {
+    xo_menu_game_list_marked(heading, labels, stride, count, first, 0);
+}
+
+void xo_menu_game_list_marked(const char *heading, const char *labels, u32 stride, u32 count, u32 first, const u8 *marks) {
+    menu.marks = marks;                         /* V1.32.0: the favourites, a byte a row (the caller's). */
+    menu.rows_heading = heading;
+    menu.rows = labels;
+    menu.rows_stride = stride;
+    menu.rows_count = labels && stride ? count : 0u;
+    menu.row = first < menu.rows_count ? first : 0u;
+    menu.at = menu.row;                         /* V1.34.0: a new list, no search. */
+    menu.searching = menu.found_count = 0;
+    menu.search[0] = 0;
+    show(XO_MENU_GAME_LIST);
+}
+
+/* ---- V1.34.0: a text asked with the keyboard on the screen; the search ---- */
+void xo_menu_set_search_room(u32 *room, u32 most) {
+    menu.found = room && most ? room : 0;
+    menu.found_most = menu.found ? most : 0u;
+    menu.searching = menu.found_count = 0;
+    menu.at = menu.row;
+}
+
+const char *xo_menu_search(void) { return menu.searching ? menu.search : ""; }
+
+static void text_into(char *to, const char *from, u32 size) {
+    u32 i = 0;
+    for (; from && from[i] && i + 1u < size; ++i) to[i] = from[i];
+    for (; i < size; ++i) to[i] = 0;
+}
+
+void xo_menu_set_nas(const char *address, const char *share, const char *user, u32 password, u32 ready) {
+    text_into(menu.nas_address, address, sizeof(menu.nas_address));
+    text_into(menu.nas_share, share, sizeof(menu.nas_share));
+    text_into(menu.nas_user, user, sizeof(menu.nas_user));
+    menu.nas_password = password != 0;
+    menu.nas_ready = ready != 0;
+    if (menu.screen == XO_MENU_GROUP && menu.group == NAS_GROUP) show(XO_MENU_GROUP);
+}
+
+u32 xo_menu_answer(char *out, u32 capacity) {
+    u32 what = menu.answer_for;
+    if (out && capacity) text_into(out, what ? menu.answer : "", capacity);
+    volatile char *wipe = menu.answer;          /* A password leaves the menu at once. */
+    for (u32 i = 0; i < sizeof(menu.answer); ++i) wipe[i] = 0;
+    menu.answer_for = XO_TEXT_NONE;
+    return what;
+}
+u32 xo_menu_text_for(void) { return menu.screen == XO_MENU_ASK_TEXT ? menu.text_for : XO_TEXT_NONE; }
+
+u32 xo_menu_typing(void) {
+    return menu.screen == XO_MENU_KEYBOARD || menu.screen == XO_MENU_WIFI_PASSWORD || menu.screen == XO_MENU_RENAME
+        || menu.screen == XO_MENU_ASK_TEXT;
+}
+
+/* The keyboard for `what`, starting from `preset`; done or not, back to the screen `back`. */
+static void ask_text(u32 what, const char *heading, const char *preset, u32 back) {
+    menu.text_for = what;
+    menu.text_back = back;
+    xo_keyboard_open(heading, 0);
+    xo_keyboard_accents(1);
+    if (preset && preset[0]) xo_keyboard_preset(preset);
+    menu.screen = XO_MENU_ASK_TEXT;             /* The keyboard drew itself. */
+}
+
+/* The rows whose name holds every word of `query`; an empty one: the whole list, the cursor on its game. */
+static void search_apply(const char *query) {
+    u32 k = 0, keep = menu.row;
+    for (; query[k] && k + 1u < XO_MENU_SEARCH_BYTES; ++k) menu.search[k] = query[k];
+    menu.search[k] = 0;
+    menu.searching = menu.found_count = 0;
+    menu.at = keep;
+    if (!k || !menu.found) {
+        menu.search[0] = 0;
+        return;
+    }
+    for (u32 i = 0; i < menu.rows_count && menu.found_count < menu.found_most; ++i)
+        if (xo_games_match(menu.rows + i * menu.rows_stride, menu.search)) menu.found[menu.found_count++] = i;
+    menu.searching = 1;
+    menu.at = 0;                                /* The first found; nothing found: the game chosen stays. */
+    if (menu.found_count) menu.row = menu.found[0];
+}
+
+static void search_clear(void) {
+    menu.searching = menu.found_count = 0;
+    menu.search[0] = 0;
+    menu.at = menu.row;                         /* The whole list, the cursor on the game it was on. */
+}
+
+u32 xo_menu_game_row(void) { return menu.row; }
+
+/* V1.34.0: the game shown `step` rows from the chosen one (those found while searching), or 0xffffffff. */
+u32 xo_menu_game_near(int step) {
+    int k = (int)menu.at + step;
+    return k < 0 || (u32)k >= shown_rows() ? 0xffffffffu : real_row((u32)k);
+}
+
+void xo_menu_game_list_again(void) { show(XO_MENU_GAME_LIST); }
+void xo_menu_sections(void) { show(XO_MENU_MAIN); }
+
+void xo_menu_game_card(const char *heading, const char *place, const char *lines, u32 count) {
+    xo_menu_game_card_saved(heading, place, lines, count, 0);
+}
+
+void xo_menu_game_card_saved(const char *heading, const char *place, const char *lines, u32 count, u32 saved) {
+    menu.saved = saved != 0;                    /* V1.32.0. */
+    menu.card_heading = heading;
+    menu.card_place = place;
+    menu.card_lines = lines;
+    menu.card_count = count;
+    menu.card_note = 0;
+    show(XO_MENU_GAME_CARD);
+}
+
+void xo_menu_game_note(const char *note) {
+    menu.card_note = note;
+    show(XO_MENU_GAME_CARD);
+}
+
+/* The chosen row's picture as the view shows it: waited for while it is another row's. */
+static void game_picture_view(void) {
+    if (menu.picture_row == menu.row && menu.picture_state)
+        xo_view_picture(menu.picture, menu.picture_width, menu.picture_height, menu.picture_state);
+    else
+        xo_view_picture(0, 0, 0, XO_VIEW_PICTURE_WAITING);
+}
+
+/* V1.27.0: its list or its card shown again at once, whichever row it is for: a picture forgotten (its memory
+ * given back) must leave the page that showed it. */
+static void game_again(u32 row) {
+    (void)row;
+    if (menu.screen == XO_MENU_GAME_LIST || menu.screen == XO_MENU_GAME_CARD) show(menu.screen);
+}
+
+void xo_menu_game_picture(u32 row, const u32 *points, u32 width, u32 height, u32 state) {
+    menu.picture_row = row;
+    menu.picture = points;
+    menu.picture_width = width;
+    menu.picture_height = height;
+    menu.picture_state = state;
+    game_again(row);
+}
+
+void xo_menu_game_side(u32 row, const char *lines, u32 count) {
+    menu.side_row = row;
+    menu.side_count = 0;
+    for (u32 i = 0; lines && i < count && i < XO_MENU_SIDE_LINES; ++i) {
+        u32 k = 0;
+        for (; k + 1u < XO_MENU_CARD_WIDTH && lines[i * XO_MENU_CARD_WIDTH + k]; ++k)
+            menu.side[i][k] = lines[i * XO_MENU_CARD_WIDTH + k];
+        menu.side[i][k] = 0;
+        menu.side_count++;
+    }
+    game_again(row);
+}
+const char *xo_menu_game_folder(void) { return menu.game < menu.games ? menu.game_folder[menu.game] : ""; }
+
+/* "COMETE.XOA" -> label "Comete" (or the name it gives itself), text "LANCER COMETE". */
+void xo_menu_set_programs(const char *names, const char *labels, const u8 *const *pictures, u32 count) {
     if (count > XO_MENU_PROGRAMS_MOST) count = XO_MENU_PROGRAMS_MOST;
     menu.programs = 0;
     for (u32 p = 0; names && p < count; ++p) {
@@ -639,6 +1419,12 @@ void xo_menu_set_programs(const char *names, u32 count) {
             menu.program_label[menu.programs][k] = (k && ch >= 'A' && ch <= 'Z') ? (char)(ch + 32) : ch;
         }
         menu.program_label[menu.programs][k] = 0;
+        const char *own = labels ? labels + p * XO_MENU_PROGRAM_LABEL : 0;
+        if (own && own[0]) {                    /* V1.22.0: "Cin\xe9ma", "Boussole"... */
+            for (k = 0; k + 1u < XO_MENU_PROGRAM_LABEL && own[k]; ++k) menu.program_label[menu.programs][k] = own[k];
+            menu.program_label[menu.programs][k] = 0;
+        }
+        menu.program_picture[menu.programs] = pictures ? pictures[p] : 0;
         const char *verb = "LANCER ";
         u32 t = 0;
         while (verb[t]) {
@@ -675,7 +1461,9 @@ u32 xo_menu_motion(void) { return menu.motion; }
 u32 xo_menu_private(void) {
     return menu.screen == XO_MENU_KEYBOARD || menu.screen == XO_MENU_WIFI_LIST
         || menu.screen == XO_MENU_WIFI_RESULT || menu.screen == XO_MENU_WIFI_PASSWORD || menu.screen == XO_MENU_RENAME
-        || menu.screen == XO_MENU_ASK_BACKUP || menu.screen == XO_MENU_BACKUP;     /* M130: never read from the PC. */
+        || menu.screen == XO_MENU_ASK_BACKUP || menu.screen == XO_MENU_BACKUP      /* M130: never read from the PC. */
+        || (menu.screen == XO_MENU_ASK_TEXT && menu.text_for >= XO_TEXT_NAS_ADDRESS)  /* V1.36.0: the NAS's. */
+        || (menu.screen == XO_MENU_GROUP && menu.group == NAS_GROUP);
 }
 u32 xo_menu_list_row(void) { return menu.list_row; }
 u32 xo_menu_led_choice(void) { return menu.led_row; }
@@ -696,7 +1484,7 @@ static u32 keyboard_keys(u32 pressed) {
 }
 
 /* Where a question, or the cores' page, goes back to. */
-static u32 back_screen(void) { return menu.from_workshop ? XO_MENU_WORKSHOP : XO_MENU_MAIN; }
+static u32 back_screen(void) { return home(); }
 
 static u32 open_entry(const struct entry *e) {
     switch (e->what) {
@@ -711,14 +1499,59 @@ static u32 open_entry(const struct entry *e) {
     case DO_HARD_IMAGES:
     case DO_HARD_MUSIC:
     case DO_HARD_VIDEOS:
-        menu.screen = XO_MENU_FILES;                    /* M125: B leaves from that folder. */
-        xo_files_open_hard_folder(e->what == DO_HARD_IMAGES ? "IMAGES" : e->what == DO_HARD_MUSIC ? "MUSIQUE" : "VIDEOS");
+        /* V1.28.0: the caller looks on the hard disk and on the key (xo_menu_media_choice). */
+        menu.media_kind = e->what == DO_HARD_IMAGES ? XO_MEDIA_IMAGES : e->what == DO_HARD_MUSIC ? XO_MEDIA_MUSIC : XO_MEDIA_VIDEOS;
+        return XO_ACTION_MEDIA_PLACES;
+    case DO_GROUP_NAS:                                  /* V1.36.0: from Réseau, back to it. */
+        menu.nas_from_network = menu.group == 1u;
+        menu.group = NAS_GROUP;
+        menu.group_row = 0;
+        show(XO_MENU_GROUP);
         return XO_ACTION_NONE;
-    case DO_SOUND:
-        return XO_ACTION_SOUND;                         /* Stays on the menu. */
-    case DO_CORES:
-        menu.screen = XO_MENU_CORES;                    /* The caller draws the page. */
-        return XO_ACTION_CORES;
+    case DO_NAS:                                        /* V1.36.0: its files, or what to reach first. */
+    case DO_NAS_OPEN:
+        if (!menu.nas_ready) {
+            if (e->what == DO_NAS) menu.nas_from_network = 0;
+            menu.group = NAS_GROUP;
+            menu.group_row = menu.nas_address[0] ? 1u : 0u;
+            show(XO_MENU_GROUP);
+            return XO_ACTION_NONE;
+        }
+        menu.screen = XO_MENU_FILES;                    /* The caller opens the browser there. */
+        return XO_ACTION_NAS_OPEN;
+    case DO_NAS_ADDRESS:
+        ask_text(XO_TEXT_NAS_ADDRESS, "ADRESSE DU NAS, EXEMPLE 192.168.1.20 (START : GARDER, B : ANNULER)",
+                 menu.nas_address, XO_MENU_GROUP);
+        return XO_ACTION_NONE;
+    case DO_NAS_SHARE:
+        ask_text(XO_TEXT_NAS_SHARE, "DOSSIER PARTAGE DU NAS (START : GARDER, B : ANNULER)", menu.nas_share,
+                 XO_MENU_GROUP);
+        return XO_ACTION_NONE;
+    case DO_NAS_USER:
+        ask_text(XO_TEXT_NAS_USER, "UTILISATEUR DU NAS, VIDE POUR INVITE (START : GARDER, B : ANNULER)",
+                 menu.nas_user, XO_MENU_GROUP);
+        return XO_ACTION_NONE;
+    case DO_NAS_PASSWORD:
+        ask_text(XO_TEXT_NAS_PASSWORD, "MOT DE PASSE DU NAS (START : GARDER, B : ANNULER)", "", XO_MENU_GROUP);
+        return XO_ACTION_NONE;
+    case DO_NAS_FORGET:
+        return XO_ACTION_NAS_FORGET;                    /* The caller forgets it, NAS.SAV too. */
+    case DO_GROUP_NETWORK:
+    case DO_GROUP_DISPLAY:
+    case DO_GROUP_LOOK:
+    case DO_GROUP_LANGUAGE:
+    case DO_GROUP_PADS:
+        menu.group = e->what - DO_GROUP_NETWORK + 1u;   /* V1.28.0. */
+        menu.group_row = 0;
+        show(XO_MENU_GROUP);
+        return XO_ACTION_NONE;
+    case DO_LANGUAGE:
+        show(home());                                   /* The only one, already chosen. */
+        return XO_ACTION_NONE;
+    case DO_NET_BOOT:                                   /* V1.29.0: the caller keeps it (REGLAGES.SAV). */
+        cycle(DO_NET_BOOT, 1);
+        show(home());
+        return XO_ACTION_SETTINGS;
     case DO_NETWORK:
         menu.screen = XO_MENU_NETWORK;                  /* The caller draws it (M101). */
         return XO_ACTION_NET_PAGE;
@@ -734,38 +1567,35 @@ static u32 open_entry(const struct entry *e) {
         menu.program = menu.selection;
         menu.screen = XO_MENU_FILES;                    /* The caller opens the browser on it. */
         return XO_ACTION_PROGRAM;
+    case DO_CONSOLE:                                    /* V1.26.0: the caller reads its games. */
+        menu.console = menu.selection < menu.tops ? menu.top_index[menu.selection] : 0u;
+        menu.from_page = 0;
+        return XO_ACTION_CONSOLE;
+    case DO_PLATFORM:                                   /* V1.32.0: its consoles. */
+    case DO_HOMEBREW:                                   /* V1.32.0: its platforms. */
+        menu.page_homebrew = e->what == DO_HOMEBREW;
+        menu.page_maker = e->what == DO_PLATFORM && menu.selection < menu.tops ? menu.top_index[menu.selection] + 1u : 0u;
+        menu.page_row = 0;
+        show(XO_MENU_PLATFORM);
+        return XO_ACTION_NONE;
+    case DO_FAVORITES:                                  /* V1.32.0: the caller lists them. */
+        menu.from_page = 0;
+        return XO_ACTION_FAVORITES;
+    case DO_GAME:                                       /* V1.26.0: the same, in the game's folder. */
+        menu.game = menu.selection - menu.tops;
+        menu.screen = XO_MENU_FILES;
+        return XO_ACTION_GAME;
     case DO_BACKDROP:
-        menu.backdrop = (menu.backdrop + 1u) % XO_BACKDROP_STYLES;
-        show(XO_MENU_MAIN);
-        return XO_ACTION_SETTINGS;                      /* The caller keeps it. */
     case DO_MOTION:
-        menu.motion = !menu.motion;
-        show(XO_MENU_MAIN);
-        return XO_ACTION_SETTINGS;
     case DO_ACCENT:
-        menu.accent = (menu.accent + 1u) % XO_MENU_ACCENTS;
-        show(XO_MENU_MAIN);
-        return XO_ACTION_SETTINGS;
     case DO_REST:
-        menu.rest = (menu.rest + 1u) % XO_MENU_RESTS;
-        show(XO_MENU_MAIN);
-        return XO_ACTION_SETTINGS;
-    case DO_WORKSHOP:
-        menu.workshop_row = 0;
-        show(XO_MENU_WORKSHOP);
-        return XO_ACTION_NONE;
-    case DO_SOUND_ASK:
-        show(XO_MENU_ASK_SOUND);
-        return XO_ACTION_NONE;
-    case DO_CHIP_UI:
-        show(XO_MENU_ASK_CHIP_UI);                      /* M127: the question first. */
-        return XO_ACTION_NONE;
-    case DO_DISC_IRQ:
-        show(XO_MENU_ASK_DISC_IRQ);                     /* M128: the question first. */
-        return XO_ACTION_NONE;
-    case DO_HD:
-        menu.screen = XO_MENU_HD;                       /* V1.10.0: the caller's page; nothing to ask, nothing changes. */
-        return XO_ACTION_HD_TRIAL;
+    case DO_TIMEZONE:                                   /* V1.30.0. */
+    case DO_KEYMAP:
+    case DO_MOUSE_SPEED:
+    case DO_MOUSE_HAND:
+        cycle(e->what, 1);
+        show(home());
+        return XO_ACTION_SETTINGS;                      /* The caller keeps it. */
     case DO_RESOLUTION:                                 /* V1.14.0. */
         menu.resolution_row = menu.resolution_now;
         show(XO_MENU_RESOLUTION);
@@ -790,10 +1620,8 @@ static u32 open_entry(const struct entry *e) {
         show(XO_MENU_ADVANCED);
         return XO_ACTION_DEVICE_IRQ;
     default:
-        show(e->what == DO_PAD ? XO_MENU_PAD : e->what == DO_INFO ? XO_MENU_INFO
-             : e->what == DO_FAULT ? XO_MENU_ASK_FAULT
+        show(e->what == DO_PAD ? XO_MENU_PAD
              : e->what == DO_KEY ? XO_MENU_FILES
-             : e->what == DO_WIFI_TEST ? XO_MENU_ASK_WIFI
              : e->what == DO_WIFI_SCAN ? XO_MENU_ASK_SCAN
              : e->what == DO_KEYBOARD ? XO_MENU_KEYBOARD
              : e->what == DO_FORGET ? XO_MENU_ASK_FORGET
@@ -815,8 +1643,15 @@ void xo_menu_hold(const struct xo_pad_state *pad) {
     menu.previous = now;
 }
 
+static u32 deaf;                                /* V1.23.9: the start-up screen still shows. */
+
+void xo_menu_deaf(u32 on) {
+    deaf = on != 0;
+    menu.previous = 0xffffffffu;
+}
+
 u32 xo_menu_input(const struct xo_pad_state *pad) {
-    if (!pad || !pad->connected) {
+    if (deaf || !pad || !pad->connected) {
         /* Everything counts as already held: after the pad comes back, a
          * button acts only once it has been released and pressed again. */
         menu.previous = 0xffffffffu;
@@ -837,6 +1672,7 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             menu.selection = 0;
             show(XO_MENU_MAIN);
             if (menu.section == XO_MENU_SECTION_PROGRAMS) return XO_ACTION_PROGRAMS;   /* The caller looks at the key. */
+            if (menu.section == XO_MENU_SECTION_GAMES) return XO_ACTION_GAMES;         /* V1.26.0: the same. */
         } else if (pressed & (XO_PAD_UP | STICK_UP | XO_PAD_LEFT)) {
             menu.selection = count ? (menu.selection + count - 1u) % count : 0;
             show(XO_MENU_MAIN);
@@ -847,15 +1683,45 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             struct entry spare;
             const struct entry *e = entry_of(menu.section, menu.selection, &spare);
             if (!e) break;
-            menu.from_workshop = 0;
-            if (pressed & XO_PAD_X) {
-                if (e->what == DO_SOUND) show(XO_MENU_ASK_SOUND);          /* M116: the question first. */
-                break;
-            }
+            if (pressed & XO_PAD_X) break;
             return open_entry(e);
         }
         break;
     }
+    case XO_MENU_GROUP: {                               /* V1.28.0. */
+        const struct group *g = &groups[menu.group ? menu.group - 1u : 0u];
+        if (pressed & (XO_PAD_UP | STICK_UP)) {
+            menu.group_row = (menu.group_row + g->count - 1u) % g->count;
+            show(XO_MENU_GROUP);
+        } else if (pressed & (XO_PAD_DOWN | STICK_DOWN)) {
+            menu.group_row = (menu.group_row + 1u) % g->count;
+            show(XO_MENU_GROUP);
+        } else if ((pressed & (XO_PAD_LEFT | XO_PAD_RIGHT))
+                   && cycle(g->entry[menu.group_row < g->count ? menu.group_row : 0u].what, (pressed & XO_PAD_RIGHT) != 0)) {
+            show(XO_MENU_GROUP);                        /* V1.30.0: left and right change a setting. */
+            return XO_ACTION_SETTINGS;
+        } else if (pressed & XO_PAD_A) {
+            return open_entry(&g->entry[menu.group_row < g->count ? menu.group_row : 0u]);
+        } else if ((pressed & XO_PAD_B) && menu.group == NAS_GROUP && menu.nas_from_network) {
+            menu.group = 1;                             /* V1.36.0: back to Réseau, on its row. */
+            menu.group_row = groups[0].count - 1u;
+            show(XO_MENU_GROUP);
+        } else if (pressed & XO_PAD_B) {
+            show(XO_MENU_MAIN);                         /* Back to Réglages, on the same card. */
+        }
+        break;
+    }
+    case XO_MENU_MEDIA_CHOICE:                          /* V1.28.0. */
+        if (pressed & (XO_PAD_UP | STICK_UP | XO_PAD_DOWN | STICK_DOWN)) {
+            menu.media_row ^= 1u;
+            show(XO_MENU_MEDIA_CHOICE);
+        } else if (pressed & XO_PAD_A) {
+            menu.screen = XO_MENU_FILES;                /* The caller opens the browser there. */
+            return XO_ACTION_MEDIA_OPEN;
+        } else if (pressed & XO_PAD_B) {
+            show(XO_MENU_MAIN);
+        }
+        break;
     case XO_MENU_ADVANCED:
         if (pressed & (XO_PAD_UP | STICK_UP)) {
             menu.advanced_row = (menu.advanced_row + ADVANCED_COUNT - 1u) % ADVANCED_COUNT;
@@ -893,20 +1759,6 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             show(XO_MENU_ADVANCED);
         }
         break;
-    case XO_MENU_WORKSHOP:
-        if (pressed & (XO_PAD_UP | STICK_UP)) {
-            menu.workshop_row = (menu.workshop_row + WORKSHOP_COUNT - 1u) % WORKSHOP_COUNT;
-            show(XO_MENU_WORKSHOP);
-        } else if (pressed & (XO_PAD_DOWN | STICK_DOWN)) {
-            menu.workshop_row = (menu.workshop_row + 1u) % WORKSHOP_COUNT;
-            show(XO_MENU_WORKSHOP);
-        } else if (pressed & XO_PAD_A) {
-            menu.from_workshop = 1;
-            return open_entry(&workshop[menu.workshop_row]);
-        } else if (pressed & XO_PAD_B) {
-            show(XO_MENU_MAIN);
-        }
-        break;
     case XO_MENU_ABOUT:
     case XO_MENU_SYSTEM:
         if (pressed & XO_PAD_B) show(XO_MENU_MAIN);
@@ -914,44 +1766,11 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         break;
     case XO_MENU_PAD:
         if ((now & (XO_PAD_BACK | XO_PAD_START)) == (XO_PAD_BACK | XO_PAD_START)) {
-            show(XO_MENU_MAIN);
+            show(home());
         } else if ((now & 0xffffu) != menu.shown_buttons) {
             menu.shown_buttons = now & 0xffffu;
             xo_screen_pad_buttons(menu.shown_buttons);
         }
-        break;
-    case XO_MENU_INFO:
-        if (pressed & XO_PAD_Y) return XO_ACTION_REST;      /* The caller switches and says so. */
-        if (pressed & XO_PAD_X) {
-            menu.screen = XO_MENU_HARDWARE;                 /* The caller draws the page. */
-            return XO_ACTION_HARDWARE;
-        }
-        if (pressed & XO_PAD_B) show(XO_MENU_WORKSHOP);     /* M124: the Workshop's page. */
-        break;
-    case XO_MENU_HARDWARE:
-        if (pressed & XO_PAD_X) {
-            menu.screen = XO_MENU_MEMORY;                   /* The caller draws that page. */
-            return XO_ACTION_MEMORY;
-        }
-        if (pressed & XO_PAD_START) return XO_ACTION_USB_FAST;  /* The key at high speed: the caller's page. */
-        if (pressed & XO_PAD_BACK) {
-            menu.screen = XO_MENU_POWER;                    /* The controller's page, drawn by the caller. */
-            return XO_ACTION_POWER_PAGE;
-        }
-        if (pressed & XO_PAD_LB) {
-            menu.screen = XO_MENU_GPU;                      /* The graphics chip's page, drawn by the caller. */
-            return XO_ACTION_GPU_PAGE;
-        }
-        if (pressed & XO_PAD_Y) {
-            menu.screen = XO_MENU_PROCESSOR;                /* The caller draws that page too. */
-            return XO_ACTION_IRQ_TEST;
-        }
-        if (pressed & XO_PAD_RB) {
-            menu.screen = XO_MENU_NETWORK;                  /* The network's page, drawn by the caller (M101). */
-            return XO_ACTION_NET_PAGE;
-        }
-        if (pressed & XO_PAD_A) return XO_ACTION_ATA_ASK;       /* M114: the question first, drawn by the caller. */
-        if (pressed & XO_PAD_B) show(XO_MENU_INFO);
         break;
     case XO_MENU_NETWORK:
         if (pressed & XO_PAD_X) return XO_ACTION_NET_PAGE;      /* Read again. */
@@ -959,33 +1778,107 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         if (pressed & XO_PAD_START) return XO_ACTION_NET_SWITCH;    /* M103: closes, or asks first. */
         if (pressed & XO_PAD_A) return XO_ACTION_NET_LOOKUP;    /* M103: the name looked up, if open. */
         if (pressed & XO_PAD_BACK) return XO_ACTION_NET_REMOTE; /* M108: the PC's commands opened or closed. */
-        if ((pressed & XO_PAD_B) && !menu.from_workshop) {
-            show(XO_MENU_MAIN);                         /* M125: opened by its card, back to it. */
-        } else if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_HARDWARE;
-            return XO_ACTION_HARDWARE;
-        }
+        if (pressed & XO_PAD_B) show(home());           /* M125: opened by its card, back to it (V1.28.0: its sub-menu). */
         break;
-    case XO_MENU_ASK_CHIP_UI:
-        if (pressed & XO_PAD_B) show(back_screen());
-        if (pressed & XO_PAD_A) {
-            show(back_screen());
-            return XO_ACTION_CHIP_UI;                   /* The caller does it, then says what came back. */
-        }
-        break;
-    case XO_MENU_HD:                                    /* V1.10.0. */
-        if (pressed & XO_PAD_X) return XO_ACTION_HD_TRIAL;     /* Again. */
-        if (pressed & XO_PAD_A) show(XO_MENU_ASK_HD);           /* V1.12.0: the 1080p's trial, asked first. */
-        if (pressed & XO_PAD_B) show(back_screen());
-        break;
-    case XO_MENU_ASK_HD:                                /* V1.12.0. */
+    case XO_MENU_PLATFORM:                              /* V1.32.0. */
         if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_HD;
-            return XO_ACTION_HD_TRIAL;                  /* The page again. */
+            if (menu.page_homebrew && menu.page_maker) {    /* HomeBrew's platforms again. */
+                menu.page_maker = 0;
+                menu.page_row = menu.page_back;
+                show(XO_MENU_PLATFORM);
+            } else {
+                show(XO_MENU_MAIN);
+            }
+        } else if (menu.page_count && (pressed & (XO_PAD_UP | STICK_UP | XO_PAD_LEFT))) {
+            menu.page_row = (menu.page_row + menu.page_count - 1u) % menu.page_count;
+            show(XO_MENU_PLATFORM);
+        } else if (menu.page_count && (pressed & (XO_PAD_DOWN | STICK_DOWN | XO_PAD_RIGHT))) {
+            menu.page_row = (menu.page_row + 1u) % menu.page_count;
+            show(XO_MENU_PLATFORM);
+        } else if (menu.page_count && (pressed & XO_PAD_A) && menu.page_row < menu.page_count
+                   && menu.page_what[menu.page_row] == 2u) {      /* V1.33.0: a XenonOS game, in its folder. */
+            menu.game = menu.page_index[menu.page_row];
+            menu.screen = XO_MENU_FILES;
+            return XO_ACTION_GAME;
+        } else if (menu.page_count && (pressed & XO_PAD_A) && menu.page_row < menu.page_count) {
+            u32 c = menu.page_index[menu.page_row];
+            if (menu.page_what[menu.page_row]) {        /* A platform of HomeBrew: its consoles. */
+                menu.page_back = menu.page_row;
+                menu.page_maker = c + 1u;
+                menu.page_row = 0;
+                show(XO_MENU_PLATFORM);
+            } else {
+                menu.console = c;
+                menu.from_page = 1;
+                return XO_ACTION_CONSOLE;
+            }
         }
-        if (pressed & XO_PAD_A) {
-            menu.screen = XO_MENU_HD_KEEP;
-            return XO_ACTION_HD_SET;                    /* The caller does it, then asks to keep it. */
+        break;
+    case XO_MENU_GAME_LIST: {                           /* V1.26.0. */
+        u32 total = shown_rows(), pages = (total + GAME_ROWS - 1u) / GAME_ROWS, page = menu.at / GAME_ROWS, moved = 1;
+        if (pressed & XO_PAD_B) {
+            if (menu.searching) {                       /* V1.34.0: the search goes first. */
+                search_clear();
+                show(XO_MENU_GAME_LIST);
+            } else {
+                show(menu.from_page ? XO_MENU_PLATFORM : XO_MENU_MAIN);   /* Back where it was opened (V1.32.0). */
+            }
+            break;
+        }
+        if (menu.found && (pressed & XO_PAD_X)) {       /* V1.34.0: X searches, the last search to start from. */
+            ask_text(XO_TEXT_SEARCH, "RECHERCHER UN JEU (START : CHERCHER, B : ANNULER)", menu.search, XO_MENU_GAME_LIST);
+            break;
+        }
+        if (total && (pressed & (XO_PAD_UP | STICK_UP))) menu.at = (menu.at + total - 1u) % total;
+        else if (total && (pressed & (XO_PAD_DOWN | STICK_DOWN))) menu.at = (menu.at + 1u) % total;
+        else if (total && (pressed & XO_PAD_LEFT)) menu.at = menu.at >= GAME_ROWS ? menu.at - GAME_ROWS : 0;
+        else if (total && (pressed & XO_PAD_RIGHT)) menu.at = menu.at + GAME_ROWS < total ? menu.at + GAME_ROWS : total - 1u;
+        else if (total && (pressed & XO_PAD_LB)) menu.at = (page ? page - 1u : pages - 1u) * GAME_ROWS;   /* V1.34.0: */
+        else if (total && (pressed & XO_PAD_RB)) menu.at = (page + 1u < pages ? page + 1u : 0u) * GAME_ROWS; /* a page. */
+        else moved = 0;
+        if (moved) {
+            menu.row = real_row(menu.at);
+            show(XO_MENU_GAME_LIST);
+        } else if (total && (pressed & XO_PAD_A)) {
+            return XO_ACTION_GAME_CARD;                 /* The caller makes the card, then shows it. */
+        } else if (total && (pressed & XO_PAD_START)) {
+            menu.fresh = 0;                             /* V1.32.0: a saved state is taken up. */
+            return XO_ACTION_GAME_PLAY;
+        } else if (total && (pressed & XO_PAD_Y)) {
+            return XO_ACTION_GAME_FAVORITE;             /* V1.32.0: the caller keeps it. */
+        }
+        break;
+    }
+    case XO_MENU_ASK_TEXT: {                            /* V1.34.0: a text asked with the keyboard. */
+        u32 outcome = xo_keyboard_input(keyboard_keys(pressed));
+        if (outcome == XO_KEYBOARD_TYPING) break;
+        u8 typed[XO_KEYBOARD_MAX + 1u];
+        u32 n = outcome == XO_KEYBOARD_DONE ? xo_keyboard_text(typed, XO_KEYBOARD_MAX) : 0u;
+        typed[n] = 0;
+        xo_keyboard_close();
+        if (outcome == XO_KEYBOARD_DONE && menu.text_for == XO_TEXT_SEARCH) search_apply((const char *)typed);
+        u32 answered = outcome == XO_KEYBOARD_DONE && menu.text_for >= XO_TEXT_NAS_ADDRESS;
+        if (answered) {                                 /* V1.36.0: the caller's, taken by xo_menu_answer. */
+            for (u32 i = 0; i <= n; ++i) menu.answer[i] = (char)typed[i];
+            menu.answer_for = menu.text_for;
+        }
+        for (u32 i = 0; i <= n; ++i) typed[i] = 0;
+        menu.text_for = XO_TEXT_NONE;
+        show(menu.text_back);
+        if (answered) return XO_ACTION_NAS_TEXT;
+        break;
+    }
+    case XO_MENU_GAME_CARD:                             /* V1.26.0. */
+        if (pressed & XO_PAD_B) {
+            show(XO_MENU_GAME_LIST);
+        } else if (pressed & (XO_PAD_A | XO_PAD_START)) {
+            menu.fresh = 0;
+            return XO_ACTION_GAME_PLAY;
+        } else if (menu.saved && (pressed & XO_PAD_X)) {
+            menu.fresh = 1;                             /* V1.32.0: a new game, the state left as it is. */
+            return XO_ACTION_GAME_PLAY;
+        } else if (pressed & XO_PAD_Y) {
+            return XO_ACTION_GAME_FAVORITE;
         }
         break;
     case XO_MENU_HD_KEEP:                               /* V1.12.0: the caller's page. */
@@ -999,33 +1892,7 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         } else if (pressed & XO_PAD_A) {
             return XO_ACTION_RESOLUTION;                /* The caller changes it (the 1080p asked to be kept). */
         } else if (pressed & XO_PAD_B) {
-            show(XO_MENU_MAIN);
-        }
-        break;
-    case XO_MENU_ASK_DISC_IRQ:
-        if (pressed & XO_PAD_B) show(back_screen());
-        if (pressed & XO_PAD_A) {
-            show(back_screen());
-            return XO_ACTION_DISC_IRQ;                  /* The caller does it, then says what came. */
-        }
-        break;
-    case XO_MENU_ASK_SOUND:
-        if (pressed & XO_PAD_B) show(back_screen());
-        if (pressed & XO_PAD_A) {
-            show(back_screen());
-            return XO_ACTION_SOUND_TRIAL;           /* The caller does it, then plays the notes. */
-        }
-        break;
-    case XO_MENU_ASK_ATA:
-        if (pressed & (XO_PAD_A | XO_PAD_B)) {
-            menu.screen = XO_MENU_HARDWARE;                 /* The caller draws the page again. */
-            return (pressed & XO_PAD_B) ? XO_ACTION_HARDWARE : XO_ACTION_ATA_TRIAL;
-        }
-        break;
-    case XO_MENU_ASK_VIDEO:
-        if (pressed & (XO_PAD_A | XO_PAD_B)) {
-            menu.screen = XO_MENU_GPU;                      /* The caller draws the page again. */
-            return (pressed & XO_PAD_B) ? XO_ACTION_GPU_PAGE : XO_ACTION_VIDEO_TRIAL;
+            show(home());                               /* V1.28.0: Réglages › Affichage. */
         }
         break;
     case XO_MENU_ASK_INTERNET:
@@ -1033,95 +1900,6 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             menu.screen = XO_MENU_NETWORK;                  /* The caller draws it again. */
             return (pressed & XO_PAD_B) ? XO_ACTION_NET_PAGE : XO_ACTION_NET_OPEN;
         }
-        break;
-    case XO_MENU_PROCESSOR:
-        if (pressed & XO_PAD_X) return XO_ACTION_IRQ_TEST;  /* Measures again. */
-        if (pressed & XO_PAD_LB) return XO_ACTION_SIGNAL;   /* Thread 0 sends itself a signal (row 1, M71). */
-        if (pressed & XO_PAD_RB) {
-            menu.screen = XO_MENU_BRIDGE;                   /* The bridge's lines, read only (row 1, M74). */
-            return XO_ACTION_BRIDGE;
-        }
-        if (pressed & XO_PAD_Y) return XO_ACTION_SLEEP;     /* Sleep of the idle threads, on or off. */
-        if (pressed & XO_PAD_START) {
-            menu.screen = XO_MENU_VM;                       /* Memory protection, step by step: the caller's page. */
-            return XO_ACTION_VM_PAGE;
-        }
-        if (pressed & XO_PAD_BACK) {
-            menu.screen = XO_MENU_COPIES;                   /* Copies eight bytes at a time: the caller's page. */
-            return XO_ACTION_COPIES_PAGE;
-        }
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_HARDWARE;
-            return XO_ACTION_HARDWARE;
-        }
-        break;
-    case XO_MENU_BRIDGE:
-        if (pressed & XO_PAD_X) return XO_ACTION_BRIDGE;        /* Read again. */
-        if (pressed & XO_PAD_A) return XO_ACTION_CLOCK;         /* The clock served a second (row 1, M75). */
-        if (pressed & XO_PAD_Y) return XO_ACTION_BRIDGE_ORIENT; /* One line to thread 0, then back (M80). */
-        if (pressed & XO_PAD_LB) return XO_ACTION_HDD_LOOK;     /* The hard disk looked at, read only (M81). */
-        if (pressed & XO_PAD_RB) return XO_ACTION_HDD_IRQ;      /* The hard disk served nine commands (M82). */
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_PROCESSOR;
-            return XO_ACTION_IRQ_TEST;
-        }
-        break;
-    case XO_MENU_COPIES:
-        if (pressed & XO_PAD_X) return XO_ACTION_COPIES_TRIAL;  /* Checks, then measures. */
-        if (pressed & XO_PAD_Y) return XO_ACTION_COPIES_SWITCH; /* The old way, or the new one again. */
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_PROCESSOR;
-            return XO_ACTION_IRQ_TEST;
-        }
-        break;
-    case XO_MENU_VM:
-        if (pressed & XO_PAD_X) return XO_ACTION_VM_STEP;       /* The trial. */
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_PROCESSOR;
-            return XO_ACTION_IRQ_TEST;
-        }
-        break;
-    case XO_MENU_GPU:
-        if (pressed & XO_PAD_X) return XO_ACTION_GPU_PAGE;      /* Measures again. */
-        if (pressed & XO_PAD_Y) return XO_ACTION_GPU_SYNC;      /* Waiting for the blank, on or off. */
-        if (pressed & XO_PAD_START) return XO_ACTION_GPU_FLIP;  /* The trial of another image: the caller's. */
-        if (pressed & XO_PAD_A) return XO_ACTION_VIDEO_ASK;     /* M111: the question first, drawn by the caller. */
-        if (pressed & XO_PAD_BACK) {
-            menu.screen = XO_MENU_GPU3D;                    /* The 3D steps, drawn by the caller. */
-            return XO_ACTION_GPU3D_PAGE;
-        }
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_HARDWARE;
-            return XO_ACTION_HARDWARE;
-        }
-        break;
-    case XO_MENU_GPU3D:
-        if (pressed & XO_PAD_X) return XO_ACTION_GPU3D_STEP;    /* The step, or one more round trip. */
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_GPU;
-            return XO_ACTION_GPU_PAGE;
-        }
-        break;
-    case XO_MENU_POWER:
-        if (pressed & XO_PAD_X) return XO_ACTION_POWER_PAGE;    /* Read again. */
-        if (pressed & XO_PAD_A) return XO_ACTION_SMC;           /* Served ten seconds by interrupt (row 1, M76). */
-        if (pressed & XO_PAD_Y) return XO_ACTION_SMC_SERVE;     /* Served by interrupt, on or off (row 1, M78). */
-        if (pressed & XO_PAD_LB) return XO_ACTION_HDD_SERVE;    /* The hard disk joined to it, on or off (M84). */
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_HARDWARE;
-            return XO_ACTION_HARDWARE;
-        }
-        break;
-    case XO_MENU_MEMORY:
-        if (pressed & XO_PAD_X) return XO_ACTION_RAM_TEST;      /* Its result takes the page; B leaves it. */
-        if (pressed & XO_PAD_Y) return XO_ACTION_HEAP_TRIAL;    /* The page again, with the trial's result. */
-        if (pressed & XO_PAD_B) {
-            menu.screen = XO_MENU_HARDWARE;
-            return XO_ACTION_HARDWARE;
-        }
-        break;
-    case XO_MENU_CORES:
-        if (pressed & XO_PAD_B) show(back_screen());
         break;
     case XO_MENU_FILES: {
         u32 keys = ((pressed & (XO_PAD_UP | STICK_UP)) ? XO_KEY_UP : 0)
@@ -1154,6 +1932,7 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         if (outcome == 15u) return XO_ACTION_HDD_DELETE_ALL;   /* The caller deletes it all (M110). */
         if (outcome == 17u) return XO_ACTION_HDD_NEW_FOLDER;   /* The caller makes it (V1.8.0). */
         if (outcome == 18u) return XO_ACTION_MEDIA;            /* V1.15.0: LECTEUR.XOA plays it. */
+        if (outcome == 19u) return XO_ACTION_VIDEO;            /* V1.19.0: VIDEO.XOA plays it. */
         break;
     }
     case XO_MENU_RENAME: {
@@ -1168,7 +1947,7 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         u32 rows = xo_wifi_listed();
         if (pressed & XO_PAD_B) {
             xo_wifi_forget();                        /* Names and details leave memory. */
-            show(XO_MENU_MAIN);
+            show(home());                            /* V1.28.0: Réglages › Réseau, when opened there. */
         } else if (rows && (pressed & (XO_PAD_UP | STICK_UP))) {
             menu.list_row = (menu.list_row + rows - 1u) % rows;
             xo_wifi_list_draw(menu.list_row);
@@ -1201,7 +1980,7 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
     case XO_MENU_WIFI_RESULT:
         if (pressed & XO_PAD_B) {
             xo_wifi_forget();
-            show(XO_MENU_MAIN);
+            show(home());
         } else if (pressed & XO_PAD_Y) {
             return XO_ACTION_WIFI_REMEMBER;          /* The caller writes it, if there is one to keep. */
         }
@@ -1211,7 +1990,7 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         if (outcome != XO_KEYBOARD_TYPING) {
             u32 typed = xo_keyboard_length();
             xo_keyboard_close();                     /* The text is erased, whatever happened. */
-            show(XO_MENU_MAIN);
+            show(home());
             xo_console_color(XO_GREY);
             if (outcome == XO_KEYBOARD_DONE) {
                 xo_console_puts("CLAVIER : ");
@@ -1233,9 +2012,7 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             menu.list_row = 0;
             return XO_ACTION_WIFI_SCAN;
         } else if (pressed & XO_PAD_A) {
-            u32 action = menu.screen == XO_MENU_ASK_FAULT ? XO_ACTION_FAULT
-                       : menu.screen == XO_MENU_ASK_WIFI ? XO_ACTION_WIFI
-                       : menu.screen == XO_MENU_ASK_FORGET ? XO_ACTION_WIFI_FORGET : XO_ACTION_POWER_OFF;
+            u32 action = menu.screen == XO_MENU_ASK_FORGET ? XO_ACTION_WIFI_FORGET : XO_ACTION_POWER_OFF;
             /* Back to the menu first: if the action fails, it stays usable. */
             show(back_screen());
             return action;

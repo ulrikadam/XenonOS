@@ -13,6 +13,9 @@
  * star with the cross or the left stick. B leaves. The score is the
  * program's result, which XenonOS shows afterwards.
  */
+/* The services above are all in version 12: it runs on XenonOS V1.17.0 and
+ * later. A program that needs a newer one (13: the vector unit) says so. */
+#define XO_APP_NEEDS 12
 #include "xo_app.h"
 
 #define PROGRAM_NAME "MODELE"

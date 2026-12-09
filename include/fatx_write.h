@@ -48,6 +48,7 @@ enum {
     XO_FATXW_IS_FOLDER,         /* Only files are moved (M96). */
     XO_FATXW_TOO_MANY,          /* A tree too large or too deep to be deleted whole (M110). */
     XO_FATXW_STOPPED,           /* Stopped between two entries by the caller's tick (M110). */
+    XO_FATXW_PROTECTED,         /* V1.31.0, the USB key's writer: never touched (kernel/fat_write.c). */
 };
 
 /* The partition: `sectors` sectors from sector `first` of the disk. */

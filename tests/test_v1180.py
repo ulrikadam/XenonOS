@@ -158,7 +158,7 @@ class FormTests(unittest.TestCase):
         self.assertLess(redraw.index("xo_spread_copy((volatile u32 *)XO_BACK_BASE, (const u32 *)XO_ASIDE_BASE, words);"),
                         redraw.index("xo_shell_panel("))                       # The image as it was, each time.
         self.assertIn("xo_gfx_touch_all();", redraw)
-        self.assertIn("if (chip_ui.on && !chip_ui.lost && !ui.app) {", body)   # The chip's menu followed first.
+        self.assertIn("if ((chip_ui.on && !chip_ui.lost && !ui.app) || film.on) {", body)   # The chip's menu followed first; V1.25.0: a film's picture too.
         self.assertNotIn("xo_launcher", MAIN)
         status = function(MAIN, "static void panel_status(struct xo_shell_status *s) {")
         self.assertIn("#ifndef XO_CRASH_TEST\n    ui_status(s, 1);\n#endif", status)
@@ -166,7 +166,7 @@ class FormTests(unittest.TestCase):
     def test_what_each_panel_offers(self):
         front = function(MAIN, "static u32 program_panel(u32 program, u32 helper) {")
         for text in ('"Reprendre le lecteur" : "Reprendre le programme", XO_ICON_PLAY, PANEL_RESUME',
-                     '"Pause ou reprise", XO_ICON_PAUSE, PANEL_PAUSE', '"Morceau suivant", XO_ICON_NEXT, PANEL_NEXT',
+                     '"Pause ou reprise", XO_ICON_PAUSE, PANEL_PAUSE', 'media_next(), XO_ICON_NEXT, PANEL_NEXT',
                      'XO_ICON_PREVIOUS, PANEL_PREVIOUS', "XO_ICON_PROGRAMS, PANEL_SWITCH", "XO_ICON_HOME, PANEL_KEEP",
                      "p.danger = p.count;", "XO_ICON_POWER, PANEL_STOP", "panel_about(&p, program, 0);"):
             self.assertIn(text, front)
@@ -186,10 +186,10 @@ class FormTests(unittest.TestCase):
         small = [int(v, 16) for v in small[small.index("{") + 1:small.index("}")].replace(",", " ").split()]
         tiny = assets[assets.index("const u8 slots_tiny["):]
         tiny = [int(v, 16) for v in tiny[tiny.index("{") + 1:tiny.index("}")].replace(",", " ").split()]
-        for name in ("pause", "next", "previous"):
+        for name in ("pause", "next", "previous", "mouse"):                   # V1.34.0: the mouse of the top bar.
             self.assertEqual(small[ICON[name]], 255, name)
             self.assertNotEqual(tiny[ICON[name]], 255, name)
-        self.assertEqual(ICONS[-3:], ["pause", "next", "previous"])            # Added last: the others keep their numbers.
+        self.assertEqual(ICONS[-4:], ["pause", "next", "previous", "mouse"])   # Added last: the others keep their numbers.
 
     def test_the_launcher_of_m34_is_gone(self):
         for rel in ("kernel/launcher.c", "kernel/skin.c", "include/launcher.h", "include/skin.h", "tests/test_launcher.py",

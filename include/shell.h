@@ -20,6 +20,7 @@ struct xo_shell_status {
     u32 rest;                       /* 0 awake .. 256 fully rested (dimmed, the clock alone). */
     char notice[80];                /* The last message below the main menu, or empty: shown as a note. */
     u32 pointer, pointer_x, pointer_y;  /* V1.14.0: a mouse's pointer, and where (the canvas's points). */
+    u32 keyboard, mouse, pads;          /* V1.34.0: a USB keyboard, a mouse, how many pads (0 to 4). */
 };
 enum { XO_SHELL_SECTIONS, XO_SHELL_PAGE };
 #define XO_SHELL_SLIDE_MS 260u
@@ -46,6 +47,9 @@ void xo_shell_goodbye(struct xo_canvas *c, u32 t);
 /* The text screen's page read as the drawing reads it, without a
  * description: 0 in columns, 1 a question, 2 a list (for the tests). */
 u32 xo_shell_page_layout(void);
+/* V1.27.0: the room a page's picture has beside its list or its text, on a screen of that size: a picture
+ * given at most that big is shown whole, at its own size. */
+void xo_shell_picture_room(u32 screen_width, u32 screen_height, u32 *width, u32 *height);
 /* V1.14.0 (M144): what the last face drew at a point, for a mouse's click:
  * a section's name (its number), a card (its number in the section), a
  * row of a list (its number, and the chosen row's: 0xffffffff for none),

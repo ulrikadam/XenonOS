@@ -371,7 +371,9 @@ class VectorAssemblerTests(unittest.TestCase):
         self.assertIn('if source.endswith("vmx.S"): flags = flags + ["-maltivec"]', build)
         loader = build[build.index("loader_sources = ["):build.index("loader_dir =")]
         self.assertNotIn("vmx", loader)
-        self.assertEqual(build.count("-maltivec"), 1)                   # The C stays -mno-altivec.
+        kernel = build[build.index("def link(name"):build.index("# Programs loaded from the USB key")]
+        self.assertEqual(kernel.count("-maltivec"), 1)                  # The C stays -mno-altivec (V1.20.0: the
+                                                                        # programs' own part is apart).
         start = (ROOT / "arch/powerpc/start.S").read_text(encoding="utf-8")
         self.assertEqual(start.count("oris 11, 11, 0x0200"), 2)         # Every thread's vector unit on, as libxenon.
 
@@ -586,8 +588,6 @@ class DeviceFormTests(unittest.TestCase):
         self.assertLess(blank.index("if (xo_gpu_in_blank()) return 1;"), blank.index("u32 seen = screen_blanks();"))
         self.assertLess(blank.index("u32 seen = screen_blanks();"), blank.index("smcserve_turn();"))
         self.assertIn("XO_TIMEBASE_HZ / 25u", blank)
-        trial = function(MAIN, "static void video_trial(void) {")
-        self.assertLess(trial.index("device_leave(DEVICE_SCREEN, DEVICE_LEFT_TRIAL);"), trial.index("video_prepare();"))
 
     def test_thread_0_rests_until_something_comes_only_while_devices_are_served(self):
         self.assertIn("else if (devices.joined && xo_smp_rest_on()) devices_rest();", MAIN)
@@ -597,10 +597,10 @@ class DeviceFormTests(unittest.TestCase):
     def test_the_switch_never_from_the_pc_and_kept_in_version_4(self):
         setting = function(MAIN, "static void devices_setting(void) {")
         self.assertLess(setting.index("if (loop.remote_until) {"), setting.index("devices.wanted = xo_menu_devices_wanted();"))
-        self.assertIn("#define SETTINGS_BYTES 12u", MAIN)                    # V1.14.0: version 5, after it.
+        self.assertIn("#define SETTINGS_BYTES 17u", MAIN)                    # V1.29.0: version 6, after it.
         save = function(MAIN, "static void settings_save(void) {")
-        self.assertIn("'X', 'O', 'U', 'I', 5u,", save)
-        self.assertIn("(u8)devices_wanted_get(), (u8)hd_wanted, 0};", save)
+        self.assertIn("'X', 'O', 'U', 'I', 7u,", save)                    # V1.29.0: version 6.
+        self.assertIn("(u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),\n", save)
         load = function(MAIN, "static void settings_load(void) {")
         self.assertIn("(data[4] == 3u && length >= 10u)", load)          # Version 3 still read.
         self.assertIn("if (data[4] >= 4u) devices_wanted_set(data[10] != 0);", load)

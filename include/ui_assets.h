@@ -8,14 +8,18 @@
 struct xo_font {
     u32 width, height;          /* Every glyph's box: drawn one point before the pen. */
     u32 baseline;               /* From the box's top. */
-    u32 glyph_bytes;
-    const u8 *glyphs;           /* Latin-1 32..126 then 160..255. */
+    const u8 *glyphs;           /* Each drawing's ink only, its rows padded to a whole byte. */
     const u8 *advance;          /* How far each moves the pen. */
+    const u8 *slot;             /* V1.23.5: each sign's drawing (signs drawn alike share one). */
+    const u8 *box;              /* V1.23.6: for each drawing, its ink in the box: left, top, width, height. */
+    const u32 *offset;          /* V1.23.6: for each drawing, where its rows start in glyphs. */
 };
 struct xo_icons {
-    u32 size, count, icon_bytes;
-    const u8 *data;
-    const u8 *slot;             /* M125: each pictogram's place in data; 255: not at this size. */
+    u32 size, count;
+    const u8 *data;             /* Each pictogram's ink only, its rows padded to a whole byte. */
+    const u8 *slot;             /* M125: each pictogram's number at this size; 255: not at this size. */
+    const u8 *box;              /* V1.23.6: for each, its ink in the square: left, top, width, height. */
+    const u32 *offset;          /* V1.23.6: for each, where its rows start in data. */
 };
 extern const struct xo_font xo_font_small, xo_font_body, xo_font_title;
 extern const struct xo_icons xo_icons_big, xo_icons_small, xo_icons_tiny;
@@ -61,6 +65,7 @@ enum {
     XO_ICON_PAUSE,
     XO_ICON_NEXT,
     XO_ICON_PREVIOUS,
+    XO_ICON_MOUSE,
     XO_ICON_COUNT
 };
 

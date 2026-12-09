@@ -38,7 +38,10 @@ charge et les noms de fichiers y sont inventés.*
   processeur** (en %, voir plus bas), la température du processeur (lue
   toutes les cinq secondes), le wifi (allumé quand il est connecté), la
   **date** (« sam. 5 déc. ») et l'heure de Paris (heure d'été comprise,
-  lues à l'horloge de la console une fois par minute).
+  lues à l'horloge de la console une fois par minute). Depuis V1.34.0, à
+  gauche de la mémoire, **ce qui est branché** : une manette et leur
+  nombre (« 2 » : les manettes qui ont une lumière de joueur, 4 au plus),
+  une souris, un clavier USB ; rien quand rien n'est branché.
 - **Les onglets** : LB à gauche, RB à droite, et entre les deux les sept
   sections. La section ouverte est soulignée ; la marque **glisse** d'un
   onglet à l'autre.
@@ -55,17 +58,65 @@ charge et les noms de fichiers y sont inventés.*
   écrit sous le menu devient une bulle.
 - **Derrière** : le fond animé.
 
-## Les sept sections
+## Les sections (sept depuis V1.28.0)
 
 | Section | Cartes |
 | --- | --- |
 | Accueil | Clé USB, Programmes, Wi-Fi, Système, Éteindre |
-| Programmes | les programmes `.XOA` trouvés à la racine de la clé (« Lancer » puis leur nom), puis Tous les fichiers |
-| Multimédia | Images, Musique, Vidéos (les dossiers `XENONOS` du disque dur), CD et DVD, Clé USB |
-| Fichiers | Clé USB, Disque dur, Disque |
-| Réseau | Réseau, Réseaux Wi-Fi, Module Wi-Fi, Oublier |
-| Réglages | Fond animé, Animations, Couleur, Veille, Manette, Clavier, Atelier |
+| Programmes | les programmes `.XOA` de la clé (« Lancer » puis leur nom), puis Tous les fichiers |
+| Jeux (V1.26.0) | les consoles, les jeux du dossier `Games`, Tous les fichiers ([JEUX.md](JEUX.md)) |
+| Multimédia | Images, Musique, Vidéos (le disque dur et la clé), CD et DVD, Clé USB, Lecteur réseau (V1.36.0) |
+| Fichiers | Clé USB, Disque dur, Disque, Lecteur réseau (V1.36.0) |
+| Réglages | Réseau, Affichage, Personnalisation, Langue et région, Manette (clavier, souris), Avancé (V1.35.0 : plus d'Atelier ni de Son) |
 | Système | Matériel, À propos, Éteindre |
+
+### Réglages en sous-menus (V1.28.0)
+
+La demande (8 décembre 2026) : « l'onglet Réseau me dérange : ses
+paramètres devraient se trouver dans Réglages › Réseau », « il faut revoir
+tout l'onglet Réglages avec des sous-menus (Réseau, Affichage, Son,
+Paramètres linguistiques, Personnalisation, etc.) ». La section Réseau a
+disparu ; Réglages ouvre des sous-menus, chacun une liste avec la valeur de
+chaque réglage à droite :
+
+| Sous-menu | Lignes |
+| --- | --- |
+| Réseau | État du réseau, Internet au démarrage (V1.29.0), Réseaux Wi-Fi, Oublier les réseaux Wi-Fi, Lecteur réseau (NAS) (V1.36.0 ; l'essai du module Wi-Fi est parti en V1.35.0) |
+| Lecteur réseau (V1.36.0, ouvert depuis Réseau) | Adresse du NAS, Dossier partagé, Utilisateur, Mot de passe, Ouvrir le lecteur réseau, Oublier le lecteur réseau ([LECTEUR-RESEAU.md](LECTEUR-RESEAU.md)) |
+| Affichage | Résolution, Veille |
+| Personnalisation | Fond animé, Animations des pages, Couleur de l'interface |
+| Son | Essai du son, Son sans XeLL (essai) |
+| Langue et région (V1.30.0) | Langue de l'interface (Français ; l'anglais viendra plus tard), Fuseau horaire, Langue du clavier |
+| Manette, clavier et souris (V1.30.0) | Essai de la manette, Essai du clavier, Vitesse de la souris, Bouton principal de la souris |
+
+**Depuis V1.30.0** (« changer Langue en Langue et région, avec langue de
+l'interface, fuseau horaire, langue du clavier ; Manette en
+Manette/clavier/souris ; pour la souris, la vitesse et le clic droit ou
+gauche ») : dans un sous-menu, **gauche et droite** changent la valeur d'un
+réglage (A la fait avancer, comme avant) ; tout est gardé dans
+`REGLAGES.SAV` (version 7).
+
+- **Fuseau horaire** : Paris, Bruxelles (UTC+1) au départ ; Londres et
+  Lisbonne, Athènes et Helsinki, temps universel, Montréal et New York,
+  Guadeloupe et Martinique, Guyane, Mayotte, La Réunion,
+  Nouvelle-Calédonie, Polynésie. L'heure d'été de l'Europe (derniers
+  dimanches de mars et d'octobre) et de l'Amérique du Nord (deuxième
+  dimanche de mars, premier de novembre) ; aucune ailleurs. La barre du
+  haut montre l'heure de ce fuseau.
+- **Langue du clavier** : les sept dispositions du clavier USB (AZERTY
+  France et Belgique, QWERTY États-Unis, Royaume-Uni, Espagne, Italie,
+  QWERTZ Allemagne), gardées d'un démarrage à l'autre (F2 la change encore
+  le temps d'une session).
+- **Vitesse de la souris** : lente (moitié), normale, rapide (une fois et
+  demie), très rapide (deux fois). **Bouton principal** : gauche, ou droit
+  pour les gauchers (les deux boutons échangés, dans le menu comme dans les
+  programmes).
+
+L'Atelier et Avancé restent des cartes de Réglages, comme avant. Une page
+ouverte depuis un sous-menu revient à ce sous-menu (B), le sous-menu à sa
+carte. La carte Wi-Fi de l'Accueil reste, et revient à l'Accueil. Rien
+d'autre ne change : les mêmes pages, les mêmes réglages, le même
+`REGLAGES.SAV`.
 
 ![Multimédia (simulation sur PC)](images/interface-multimedia.png)
 
@@ -77,6 +128,18 @@ dur : Y à la racine crée `XENONOS`, puis X dans `XENONOS` crée ses quatre
 dossiers). XenonOS **ne lit pas encore les vidéos** : le dossier s'ouvre,
 et un fichier vidéo dit qu'il n'est pas encore lu. L'essai du son est parti
 dans l'Atelier : rien n'est supprimé.
+
+**Depuis V1.28.0** (« il faudrait noter Disque dur, ou alors que ça scanne le
+hdd et les usb, puis le dossier correspondant ») : sous Images, Musique et
+Vidéos, la carte dit « Disque dur et clé ». A cherche le dossier sur le
+disque dur (`XENONOS/IMAGES`, `MUSIQUE`, `VIDEOS`) **et** sur la clé, à sa
+racine, sous les noms qu'on y trouve d'habitude (n'importe quelle casse) :
+`Pictures`, `Images` ou `Photos` ; `Audio`, `Music` ou `Musique` ; `Video`,
+`Videos` ou `Films`. Présent des deux côtés : un petit choix, « Disque dur »
+ou « Clé USB » ; d'un seul côté : il s'ouvre tout de suite ; nulle part : la
+page qui explique comment créer le dossier du disque dur dit aussi ce qui a
+été cherché sur la clé. Rien n'est écrit, ni sur le disque ni sur la clé.
+(Depuis V1.26.0 les sources de cette page décrivent aussi Jeux et Cinéma.)
 
 ## Se déplacer
 
@@ -150,7 +213,20 @@ essais du PC et les essais à distance regardent. Le dessin, lui :
   devient une fenêtre de question, et le reste est posé en colonnes, là où
   l'écran de texte le met.
 
-## L'Atelier
+## L'Atelier (retiré en V1.35.0)
+
+**V1.35.0 (M167, 9 décembre 2026)** : à la question « a-t-on encore besoin
+dans l'Atelier de tous les tests ? », l'utilisateur a choisi « Tout
+l'Atelier ». La carte Atelier, le sous-menu Son (ses deux essais) et l'essai
+du module Wi-Fi (Réseau) sont retirés, avec tout le code de leurs pages et de
+leurs essais : 152 Ko de moins dans le noyau, la réserve passée de 1 202 à
+1 374 Ko (de la place pour la suite : le Wi-Fi au démarrage). Ce que ces essais
+mettaient au point est fait à chaque démarrage (l'écran, le son HDMI, le
+disque et le lecteur, la puce pour l'interface, la traduction d'adresses, les
+copies, le service du contrôleur et des appareils) ou par l'usage normal (la
+puce pour la vidéo, le Wi-Fi). Les pages État du réseau, Résolution,
+Matériel et températures, Avancé restent. Ce qui suit décrit l'Atelier tel
+qu'il était.
 
 La question de l'utilisateur en M124 : « est-ce qu'on a encore besoin,
 dans Information, de toutes les touches de test ? » Réponse retenue :
@@ -166,7 +242,11 @@ vitrine. Ils sont rangés dans **Réglages › Atelier** :
 - Essai du module Wi-Fi ;
 - La puce pour l'interface (essai) : V1.2.0 (M127), [3D.md](3D.md) ;
 - Le lecteur par interruption (essai) : V1.3.0 (M128),
-  [EXCEPTIONS.md](EXCEPTIONS.md).
+  [EXCEPTIONS.md](EXCEPTIONS.md) ;
+- Le 1080 (essais, l'écran ne change pas) : V1.10.0,
+  [PUCE-GRAPHIQUE.md](PUCE-GRAPHIQUE.md) ;
+- La puce pour la vidéo (essai) : V1.24.0 (M156),
+  [LECTEUR-VIDEO.md](LECTEUR-VIDEO.md).
 
 ![L'Atelier (simulation sur PC)](images/interface-atelier.png)
 

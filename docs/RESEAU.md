@@ -31,7 +31,9 @@ Il n'émet rien d'autre : aucune recherche de nom, aucune connexion, aucune
 route. Il ne peut joindre que ce qui est sur le même câble. **Une seule
 exception depuis M103** : quand l'utilisateur ouvre Internet à la manette,
 la recherche de l'adresse d'un seul nom, et depuis M104 la lecture d'une
-seule page de ce nom (plus bas).
+seule page de ce nom (plus bas). **Depuis V1.21.0**, Internet ouvert, les
+programmes y ont aussi accès (« Internet pour les programmes », plus
+bas).
 
 **Exception décidée par l'utilisateur le 29 novembre 2026, pour le wifi
 seulement** (« Oui, l'adresse ») : pendant un essai de connexion wifi lancé
@@ -228,6 +230,67 @@ et « 500 COMMAND SYNTAX ERROR. », les mêmes 27 octets que gnudb envoie au
 PC pour cette page. **Pas encore vu** : la page par le wifi, un serveur qui
 refuse, se tait ou coupe.
 
+## Internet pour les programmes (V1.21.0, jalon M153)
+
+**La demande** (6 décembre 2026 au soir) : « ensuite tu vas travailler sur
+le https pour ouvrir XenonOS au web et avoir un navigateur web léger » ; à
+la question posée, « Oui, après la vidéo (Recommandé) » : le réseau ouvert
+aux programmes, vers n'importe quel site, seulement quand « Ouvrir
+Internet » a été choisi à la manette (fermé à chaque allumage).
+
+- **Les services de la version 14** (`include/xo_app.h`) : `net_open` (un
+  nom ou une adresse écrite, un port), `net_state`, `net_send`,
+  `net_receive`, `net_close`, plus `net_random` (des octets imprévisibles,
+  pour les clés) et `clock_utc` (l'heure de l'horloge du contrôleur
+  système, message 0x04 en lecture seule, comme M14). Rien n'attend : le
+  programme regarde l'état entre deux images.
+- **Seulement Internet ouvert.** Fermé (START sur la page RESEAU, ou
+  l'extinction), chaque connexion finit aussitôt (« XO_NET_CLOSED ») et
+  plus rien ne part.
+- **Seulement des adresses publiques** (`xo_dns_public`) : un programme ne
+  joint jamais une machine du réseau domestique, ni la box elle-même, même
+  si un serveur de noms lui en donnait l'adresse.
+- **Quatre connexions à la fois** (`kernel/sock.c`, pur comme `tcp.c`),
+  ouvertes par la console seulement ; elle n'en accepte aucune venue de
+  l'extérieur. Chacune garde 64 Kio de ce qui arrive et 16 Kio de ce qui
+  part, empruntés au distributeur à la première connexion et rendus quand
+  aucune ne sert plus et qu'aucun programme ne tourne. Les morceaux reçus
+  sont pris dans l'ordre (un morceau en avance est laissé, ce qu'on attend
+  est redit, il revient) ; les nôtres, 1 360 octets au plus, renvoyés depuis
+  le premier non reçu, l'attente doublée jusqu'à 8 s, huit fois au plus ;
+  une réinitialisation n'est crue qu'à notre place exacte ; une fin (FIN)
+  aussi.
+- **Les noms** : n'importe quel nom valide (lettres, chiffres, traits
+  d'union, 253 caractères au plus) est demandé au serveur de noms de la
+  box, trois fois au plus ; une adresse écrite (« 93.184.215.14 ») n'est
+  demandée à personne.
+- **Le programme qui finit** voit ses connexions coupées (une
+  réinitialisation chacune). Un autre programme ne peut ni lire, ni écrire,
+  ni fermer celles d'un autre.
+- **Le journal** dit qu'un programme ouvre une connexion, **jamais vers
+  quoi**. XenonOS porte les octets : **ce qui part est ce que le programme
+  donne**, rien sur l'utilisateur n'y est ajouté.
+- **L'aléa** : la console n'a pas de générateur matériel connu. `net_random`
+  donne un hachage SHA-1 d'une réserve brassée à chaque trame reçue (câble
+  et Wi-Fi), à chaque tour du réseau et à chaque demande, avec les instants
+  de l'horloge du processeur (50 MHz), les appuis et le compteur des
+  demandes ; jamais la réserve elle-même, rebrassée après chaque don.
+  C'est honnête mais pas prouvé : à améliorer si une source matérielle se
+  trouve.
+
+`tests/test_v1210.py` : le code des connexions compilé pour le PC, face à
+une box, un serveur de noms et des serveurs écrits à part d'après les
+normes : une page dans chaque sens (200 Ko reçus, 22 Ko envoyés en
+plusieurs fois) ; la fenêtre tenue quand le programme ne lit pas, puis
+rouverte ; des morceaux perdus (l'ouverture, des données) renvoyés ; des
+morceaux dans le désordre, la fin comprise ; des trames d'ailleurs, d'un
+autre port, abîmées, une réinitialisation à l'aveugle, une ouverture vers
+nous ; chaque façon de finir (refus, silence, nom inconnu, adresse privée,
+nom impossible, pas de réponse du serveur de noms ni de la box) ; une
+réponse ARP non demandée ; l'interrupteur, le changement de chemin, les
+propriétaires, quatre au plus, la fin d'un programme. **Pas encore vu** :
+rien de cela n'a tourné sur la console.
+
 ## Le journal
 
 Tout le texte « défilant » de la console (messages USB, manette, son,
@@ -390,3 +453,31 @@ Deux écarts assumés :
   il faut alors redemander.
 - Pendant une opération longue du noyau (lecture de la clé), le réseau
   n'est pas servi : les réponses peuvent attendre.
+
+## Internet au démarrage et l'heure (V1.29.0, M161)
+
+La demande (7 décembre 2026) : « si tu me garantis que l'on ne craint pas de
+piratage, il faut ouvrir de base Internet et synchroniser l'horloge ». Zéro
+risque ne peut pas être garanti ; son choix : « Ouvert, réglable ».
+
+- **Réglages › Réseau › Internet au démarrage** : oui au départ. Au
+  démarrage, dès que le câble ou le Wi-Fi a reçu son adresse de la box, la
+  sortie vers Internet s'ouvre comme si A avait été appuyé sur « Ouvrir
+  Internet ? ». Non : elle reste fermée, et s'ouvre à la main comme avant.
+  Gardé dans `REGLAGES.SAV` (version 6, treizième octet). Un appui venu du PC
+  ne change pas ce réglage.
+- **L'heure** : une fois ouverte, le noyau demande l'heure à `pool.ntp.org`
+  (NTP, RFC 5905). La question fait 48 octets : la version du protocole et un
+  nombre tiré au hasard, rien d'autre (ni l'heure de la console, ni rien
+  qui la nomme). La réponse n'est prise que de l'adresse trouvée, port 123,
+  si elle rend ce nombre, vient d'un serveur et dit être à l'heure. Trois
+  questions deux secondes d'écart, trois essais une minute d'écart au plus.
+- **L'heure est gardée en mémoire** : les secondes depuis 1970 au moment où
+  la console a démarré. L'horloge de la console (celle du contrôleur
+  système) n'est jamais écrite : sans Internet, au démarrage suivant, c'est
+  de nouveau la sienne. La barre du haut (heure de Paris, heure d'été comprise)
+  et `clock_utc` des programmes s'en servent.
+- **Ce qu'Internet ouvert permet** : le noyau ne demande que deux noms
+  (gnudb.gnudb.org, pool.ntp.org) ; les programmes (services 14) peuvent ouvrir
+  des connexions vers les adresses publiques. La console n'accepte aucune
+  connexion venue de l'extérieur, et la box reste entre elle et Internet.

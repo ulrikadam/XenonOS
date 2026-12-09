@@ -461,7 +461,7 @@ class ChipFormTests(unittest.TestCase):
         loop = self.main[self.main.index("        /* V1.8.0: the chip for the interface, once the rest has had its turn"):]
         loop = loop[:loop.index("#endif")]
         self.assertIn("if (!chip_ui.tried && smcserve_boot_done && face.settings_done && !action && xo_menu_screen() == "
-                      "XO_MENU_MAIN\n            && !programs_open() && !g3d.on && loop.uptime_ms >= 12000u) {", loop)
+                      "XO_MENU_MAIN\n            && !programs_open() && !g3d.on && (loop.uptime_ms >= 12000u || boot_screen_on)) {", loop)
         self.assertEqual(self.main.count("chip_ui_boot();"), 1)
         boot = self.body("static void chip_ui_boot(void) {")
         self.assertIn("chip_ui.tried = 1;", boot)

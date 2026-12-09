@@ -66,12 +66,11 @@ class UsbTurnTests(unittest.TestCase):
         self.assertNotIn("        xo_usb_poll();\n        publish();", step)
 
     def test_the_wifi_left_on_purpose_is_joined_again(self):
-        # V1.5.4: the module's trial and the scan leave the link ("WIFI : DECONNECTE"); it is joined again at once
-        # from the menu or the network's page, the M107 way.
+        # V1.5.4: the scan leaves the link ("WIFI : DECONNECTE"); it is joined again at once from the menu or the
+        # network's page, the M107 way (V1.35.0: the module's trial is gone).
         rejoin = function(MAIN, "static void wifi_rejoin_later(u32 was_online) {")
         self.assertIn("if (!was_online || xo_wifi_online()) return;", rejoin)
         self.assertIn("loop.wifi_retry_wait = 0;", rejoin)
-        self.assertIn("            xo_wifi_report(1);\n            wifi_rejoin_later(was);", MAIN)
         self.assertIn("            xo_wifi_scan_page();\n            wifi_rejoin_later(was);", MAIN)
 
 

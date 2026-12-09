@@ -116,7 +116,9 @@ u32 xo_net_input(const u8 *f, u32 length, u8 *reply, u32 capacity, struct xo_net
         return 34u + body_bytes;
     }
 
-    if (ip[9] == 17u && command) {                          /* UDP: a command. */
+    /* V1.23.4 (the review of 7 December 2026): a command only from the home network (the lock the user
+     * opens at the pad stays the first guard: this is the second). */
+    if (ip[9] == 17u && command && xo_net_is_local(source)) {  /* UDP: a command. */
         if (body_bytes < 8u) return 0;
         u32 udp_bytes = be16(body + 4);
         if (udp_bytes < 8u || udp_bytes > body_bytes || be16(body + 2) != XO_NET_COMMAND_PORT) return 0;
@@ -487,11 +489,23 @@ void xo_dhcp_bound(struct xo_dhcp_client *c, u32 xid, const struct xo_dhcp_lease
     c->noted = 0;                                   /* Its time starts at the next step. */
 }
 
+/* V1.23.4 (the review of 7 December 2026): what a lease says is not taken as it comes. A mask that is
+ * not a row of ones from the top, or shorter than eight of them (0 made every address a neighbour),
+ * becomes the usual one of the address's private range; a router outside that network is forgotten. */
+static u32 mask_kept(u32 address, u32 mask) {
+    u32 holes = ~mask;
+    if (mask >= 0xff000000u && !(holes & (holes + 1u))) return mask;
+    if ((address >> 24) == 10u) return 0xff000000u;
+    if ((address >> 20) == 0xac1u) return 0xfff00000u;
+    if ((address >> 16) == 0xa9feu) return 0xffff0000u;
+    return 0xffffff00u;
+}
+
 static void hold(struct xo_dhcp_client *c, const struct xo_dhcp_lease *lease, u32 now_ms) {
     if (c->address != lease->address) c->changed = 1;
     c->address = lease->address;
-    c->mask = lease->mask;
-    c->router = lease->router;
+    c->mask = mask_kept(lease->address, lease->mask);
+    c->router = lease->router && (lease->router & c->mask) == (lease->address & c->mask) ? lease->router : 0;
     c->dns = lease->dns;
     c->seconds = lease->seconds;
     c->bound_at = now_ms;
@@ -518,8 +532,10 @@ u32 xo_dhcp_step(struct xo_dhcp_client *c, const u8 mac[6], u32 now_ms, const u8
             c->sent_at = now_ms;
             return xo_dhcp_build(out, capacity, mac, c->xid, XO_DHCP_REQUEST, c->offered, c->server);
         }
+        /* V1.23.4: the acknowledgement of the server whose offer was taken, not of another. */
         if (kind == XO_DHCP_ACK && xo_net_is_local(got.address)
-            && ((c->state == XO_DHCP_REQUESTING && got.address == c->offered)
+            && ((c->state == XO_DHCP_REQUESTING && got.address == c->offered
+                 && (got.server == c->server || !got.server))
                 || (c->state == XO_DHCP_RENEWING && got.address == c->address))) {
             hold(c, &got, now_ms);
             return 0;

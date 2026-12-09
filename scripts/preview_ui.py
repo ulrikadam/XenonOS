@@ -138,15 +138,24 @@ class Screen:
 def main():
     s = Screen()
     lib = s.lib
-    names = b"".join(n.ljust(16, b"\0") for n in (b"COMETE.XOA", b"CUBE3D.XOA", b"CHRONO.XOA", b"TACHES.XOA", b"BONJOUR.XOA",
-                                                  b"GARDE.XOA"))
-    lib.xo_menu_set_programs(names, 6)
+    # V1.22.0: the programs of the kit's folder APP, with the names and pictograms they carry
+    # (scripts/make_icones.py), as the kernel reads them from the key.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build
+    import make_icones
+    folders = ["lecteur", "video", "navigue", "comete", "cube3d", "chrono", "taches", "bonjour", "garde"]
+    names = b"".join((build.app_name(ROOT / "apps" / f) + ".XOA").encode().ljust(16, b"\0") for f in folders)
+    labels = b"".join(make_icones.LABELS[f].encode("latin-1").ljust(24, b"\0") for f in folders)
+    s.pictograms = [ctypes.create_string_buffer(make_icones.section(f)[32:]) for f in folders]       # Kept alive.
+    table = (ctypes.c_void_p * len(folders))(*[ctypes.addressof(b) for b in s.pictograms])
+    lib.xo_menu_set_programs(names, labels, table, len(folders))
     t = 5000
     s.frame(t)
     t += 1000
     s.press("DOWN")
     t = s.settle(t, "apercu-interface-accueil.png")
-    for name in ("programmes", "multimedia", "fichiers", "reseau", "reglages", "systeme"):
+    # V1.26.0: Jeux after Programmes; V1.28.0: Réseau inside Réglages (each picture named after its section).
+    for name in ("programmes", "jeux", "multimedia", "fichiers", "reglages", "systeme"):
         s.press("RB")
         t = s.settle(t, "apercu-interface-%s.png" % name)
     # The slide, caught halfway: Système -> Accueil.
@@ -160,12 +169,14 @@ def main():
     s.frame(t + 300)
     s.save("apercu-interface-note.png")
     t += 5000
-    # The Workshop (Réglages, Atelier), then one of its technical pages.
-    s.goto("ATELIER")
+    # V1.35.0: no Workshop. V1.36.0: Réglages › Réseau, then its network drive, with made-up values.
+    lib.xo_menu_set_nas(b"192.168.1.20", b"Musique", b"console", 1, 1)
+    s.goto("RESEAU")
     s.press("A")
-    t = s.settle(t, "apercu-interface-atelier.png")
-    s.press("A")                                   # INFORMATIONS ET ESSAIS: the text screen, in columns.
-    t = s.settle(t, "apercu-interface-technique.png")
+    t = s.settle(t, "apercu-interface-reglages-reseau.png")
+    s.press("UP")                                  # Round to its last row: Lecteur réseau (NAS).
+    s.press("A")
+    t = s.settle(t, "apercu-interface-lecteur-reseau.png")
     s.press("B")
     s.press("B")
     # The keyboard (Réglages, Clavier).

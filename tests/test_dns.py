@@ -47,7 +47,8 @@ class Inet(ctypes.Structure):
                                                          "tries", "sent_at", "started_at", "took_ms", "found")]
                 + [("name", ctypes.c_char * 64)]
                 + [(name, ctypes.c_uint32) for name in ("router", "fetch", "tcp_port", "iss", "named_ms")]
-                + [("path", ctypes.c_char * 64), ("tcp", Tcp), ("page", HttpAnswer)])
+                + [("path", ctypes.c_char * 64), ("tcp", Tcp), ("page", HttpAnswer)]
+                + [(name, ctypes.c_uint32) for name in ("timing", "ntp_port", "nonce0", "nonce1", "seconds", "fraction")])
 
 
 def labels(name):
@@ -472,7 +473,16 @@ class FaultTests(unittest.TestCase):
 class FormTests(unittest.TestCase):
     def test_only_the_switch_opens_and_only_the_pad(self):
         main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
-        self.assertEqual(main.count("xo_inet_open(&inet);"), 1)
+        # V1.29.0 (the user's "Ouvert, réglable"): from the pad, or at power-on when Réglages › Réseau says so.
+        self.assertEqual(main.count("xo_inet_open(&inet);"), 2)
+        turn = main[main.index("static void net_time_turn(void) {"):]
+        turn = turn[:turn.index("\n}\n")]
+        marks = ["if (!net_time.boot_done && settings_read() && loop.wifi_auto_done) {", "if (!xo_menu_net_boot()) {",
+                 "} else if (lease) {", "if (!inet.open) {", "xo_inet_open(&inet);"]
+        at = [turn.index(m) for m in marks]
+        self.assertEqual(at, sorted(at))
+        self.assertIn("if (loop.remote_until && xo_menu_net_boot() != net_boot_kept) {", main)     # Never from the PC.
+        self.assertIn('"INTERNET AU DEMARRAGE",', (ROOT / "scripts/essai.py").read_text(encoding="utf-8"))
         opening = main[main.index("} else if (action == XO_ACTION_NET_OPEN) {"):]
         opening = opening[:opening.index("} else if (action == XO_ACTION_NET_LOOKUP) {")]
         self.assertLess(opening.index("if (loop.remote_until) {"), opening.index("xo_inet_open(&inet);"))
@@ -481,13 +491,13 @@ class FormTests(unittest.TestCase):
         self.assertNotIn("inet", remote[:remote.index("\n}\n")])
         self.assertIn('#define INET_NAME "gnudb.gnudb.org"', main)
         dns = (ROOT / "kernel/dns.c").read_text(encoding="utf-8")
-        self.assertIn('static const char *const allowed[] = {"gnudb.gnudb.org"};', dns)
+        self.assertIn('static const char *const allowed[] = {"gnudb.gnudb.org", "pool.ntp.org"};', dns)     # V1.29.0.
 
     def test_only_the_way_out_sends_beyond_the_home_network(self):
         for path in (ROOT / "kernel").glob("*.c"):
             text = path.read_text(encoding="utf-8")
             for call in ("xo_net_udp(", "xo_net_arp_ask(", "xo_dns_query("):
-                if call in text and path.name not in ("net.c", "inet.c", "dns.c"):
+                if call in text and path.name not in ("net.c", "inet.c", "dns.c", "sock.c"):     # V1.21.0: sock.c.
                     self.fail("%s calls %s" % (path.name, call))
             if path.name not in ("main.c", "inet.c") and "xo_inet_" in text:
                 self.fail(path.name + " drives the way out")

@@ -1,4 +1,11 @@
-# Le lecteur de sons, LECTEUR.XOA (V1.15.0 à V1.17.1 ; jalons M146 à M149)
+# Le lecteur de sons, Pulsar : PULSAR.XOA (V1.15.0 à V1.17.1, jalons M146 à M149 ; V1.22.0, M154)
+
+> Depuis V1.22.0 (le 7 décembre 2026), il s'appelle **Pulsar**, le nom choisi
+> par l'utilisateur : `PULSAR.XOA`, dans le dossier `APP` de la clé (il marche
+> aussi à sa racine). Avant, c'était `LECTEUR.XOA`, à la racine : le texte
+> ci-dessous garde ce nom là où il raconte ces versions. La souris lui sert
+> aussi : bouton gauche pause et reprise, bouton droit retour, bouton du
+> milieu le morceau suivant, molette le volume.
 
 Demandé par l'utilisateur le 6 décembre 2026 : « je veux que tu écrives un
 lecteur multimédia multi format », puis ses choix : **tous les formats
@@ -21,8 +28,8 @@ existe aussi en 1080p : [images/lecteur-1080.png](images/lecteur-1080.png).*
 
 ## S'en servir
 
-1. Copier `LECTEUR.XOA` **à la racine de la clé USB** (il est dans le kit,
-   avec des sons d'exemple : `GAMME.MP3`, `GAMME.M4A`, `GAMME.FLAC`,
+1. Copier `PULSAR.XOA` dans le dossier **`APP`** de la clé USB (il est dans
+   le kit, avec des sons d'exemple : `GAMME.MP3`, `GAMME.M4A`, `GAMME.FLAC`,
    `GAMME.OGG`).
 2. Dans Fichiers (la clé, un disque ou le disque dur), choisir un son et
    appuyer sur A. Le noyau ouvre `LECTEUR.XOA` et lui donne ce fichier.
@@ -38,6 +45,7 @@ existe aussi en 1080p : [images/lecteur-1080.png](images/lecteur-1080.png).*
 | haut, bas | le volume, en dix crans |
 | B | retour aux fichiers, sur la même ligne |
 | GUIDE | le panneau du noyau, avec les commandes du lecteur (ci-dessous) |
+| souris (V1.22.0) | gauche : pause, reprise ; droit : retour ; milieu : le morceau suivant ; molette : le volume |
 
 ### Les morceaux du dossier (V1.17.0)
 

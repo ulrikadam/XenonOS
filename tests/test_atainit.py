@@ -191,28 +191,18 @@ class FormTests(unittest.TestCase):
         self.assertIn("{0x12000000u, 0x24c00000u, 0x00000000u};     /* 12 00 00 00 24 C0, then zeros. */", self.ata)
         self.assertNotIn("0xe7", self.ata.lower().replace("0xe7u", ""))      # Never the drive's key commands.
 
-    def test_after_the_question_or_at_power_on(self):
+    def test_once_at_power_on(self):
+        # V1.35.0 (the Workshop gone): before the loop, where the disk's service starts (smcserve_boot); no trial.
         self.assertEqual([p.name for p in (ROOT / "kernel").glob("*.c")
                           if "xo_ata_prepare(" in p.read_text(encoding="utf-8") and p.name != "atainit.c"], ["main.c"])
         self.assertEqual(self.main.count("xo_ata_prepare("), 1)
         prepare = self.main[self.main.index("static void ata_prepare(void) {"):]
         self.assertIn("xo_ata_prepare(", prepare[:prepare.index("\n}\n")])
-        self.assertEqual(self.main.count("ata_prepare();"), 2)              # M119: the trial and power-on.
-        body = self.main[self.main.index("static void ata_trial(void) {"):]
-        body = body[:body.index("\n}\n")]
-        refuse = body.index("    if (programs_open() || loop.remote_until) {")
-        self.assertLess(refuse, body.index("smcserve_stop(SMCSERVE_TRIAL);"))
-        self.assertLess(body.index("smcserve_stop(SMCSERVE_TRIAL);"), body.index("ata_prepare();"))
-        # At power-on: before the loop, where the disk's service starts (smcserve_boot).
+        self.assertEqual(self.main.count("ata_prepare();"), 1)
         boot = self.main[self.main.index("void kernel_main(u32 dtb, u32 entry, u32 pir) {"):]
         self.assertEqual(boot.count("ata_prepare();"), 1)
         self.assertLess(boot.index("ata_prepare();"), boot.index("    for (;;) {"))
-        self.assertEqual(self.main.count("ata_trial();"), 1)
-        self.assertIn("        } else if (action == XO_ACTION_ATA_TRIAL) {\n            ata_trial();", self.main)
-        menu = (ROOT / "kernel/menu.c").read_text(encoding="utf-8")
-        ask = menu[menu.index("    case XO_MENU_ASK_ATA:"):]
-        self.assertIn("return (pressed & XO_PAD_B) ? XO_ACTION_HARDWARE : XO_ACTION_ATA_TRIAL;", ask[:400])
-
+        self.assertNotIn("static void ata_trial(", self.main)
     def test_remote_trials_never_ask_it(self):
         import sys
         sys.path.insert(0, str(ROOT / "scripts"))

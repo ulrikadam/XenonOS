@@ -10,7 +10,11 @@ enum { XO_MENU_MAIN, XO_MENU_PAD, XO_MENU_INFO, XO_MENU_ASK_FAULT, XO_MENU_ASK_O
        XO_MENU_ASK_VIDEO, XO_MENU_ASK_ATA, XO_MENU_ASK_SOUND,
        XO_MENU_WORKSHOP, XO_MENU_ABOUT, XO_MENU_SYSTEM, XO_MENU_ASK_CHIP_UI, XO_MENU_ASK_DISC_IRQ,
        XO_MENU_ADVANCED, XO_MENU_LEDS, XO_MENU_ASK_BACKUP, XO_MENU_BACKUP, XO_MENU_HD, XO_MENU_ASK_HD,
-       XO_MENU_HD_KEEP, XO_MENU_RESOLUTION };
+       XO_MENU_HD_KEEP, XO_MENU_RESOLUTION, XO_MENU_ASK_FILM,       /* V1.24.0 */
+       XO_MENU_GAME_LIST, XO_MENU_GAME_CARD,                         /* V1.26.0 */
+       XO_MENU_GROUP, XO_MENU_MEDIA_CHOICE,                          /* V1.28.0 */
+       XO_MENU_PLATFORM,                                             /* V1.32.0 */
+       XO_MENU_ASK_TEXT };                                           /* V1.34.0 */
 enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_ACTION_SOUND,
        XO_ACTION_PICTURE, XO_ACTION_WIFI, XO_ACTION_WIFI_SCAN, XO_ACTION_WIFI_JOIN,
        XO_ACTION_WIFI_CONNECT, XO_ACTION_WIFI_REMEMBER, XO_ACTION_WIFI_FORGET, XO_ACTION_CORES,
@@ -29,14 +33,23 @@ enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_A
        XO_ACTION_PROGRAMS, XO_ACTION_PROGRAM, XO_ACTION_SETTINGS, XO_ACTION_SYSTEM_PAGE, XO_ACTION_CHIP_UI,
        XO_ACTION_DISC_IRQ, XO_ACTION_LEDS, XO_ACTION_BACKUP, XO_ACTION_HDD_NEW_FOLDER,
        XO_ACTION_CHIP_DRAW, XO_ACTION_DEVICE_IRQ, XO_ACTION_HD_TRIAL,
-       XO_ACTION_HD_SET, XO_ACTION_HD_KEEP, XO_ACTION_HD_BACK, XO_ACTION_RESOLUTION, XO_ACTION_MEDIA };
+       XO_ACTION_HD_SET, XO_ACTION_HD_KEEP, XO_ACTION_HD_BACK, XO_ACTION_RESOLUTION, XO_ACTION_MEDIA,
+       XO_ACTION_VIDEO,                                    /* V1.19.0 */
+       XO_ACTION_FILM_TRIAL,                               /* V1.24.0 */
+       XO_ACTION_GAMES, XO_ACTION_GAME,                    /* V1.26.0: the section Jeux looked at; a game chosen; */
+       XO_ACTION_CONSOLE, XO_ACTION_GAME_CARD, XO_ACTION_GAME_PLAY,   /* a console, a game's card, a game to play. */
+       XO_ACTION_MEDIA_PLACES, XO_ACTION_MEDIA_OPEN,       /* V1.28.0: where a kind of media is; one of them opened. */
+       XO_ACTION_FAVORITES, XO_ACTION_GAME_FAVORITE,       /* V1.32.0: the favourites' list; a game made one, or not. */
+       XO_ACTION_NAS_TEXT, XO_ACTION_NAS_FORGET, XO_ACTION_NAS_OPEN };  /* V1.36.0: the network drive. */
 
 #define XO_MENU_ITEMS 13u               /* The launcher of M34 (kernel/launcher.c): its tiles. */
 /* M124: the main menu in sections (docs/INTERFACE.md), LB and RB between them. */
-#define XO_MENU_SECTIONS 7u
-#define XO_MENU_ENTRIES_MOST 9u         /* In a section: eight programs and "all the files". */
-#define XO_MENU_PROGRAMS_MOST 8u
+#define XO_MENU_SECTIONS 7u             /* V1.26.0: Jeux, after Programmes; V1.28.0: Réseau inside Réglages. */
+#define XO_MENU_ENTRIES_MOST 11u        /* In a section: ten programs and "all the files" (V1.22.0; eight before). */
+#define XO_MENU_PROGRAMS_MOST 10u
 #define XO_MENU_PROGRAM_NAME 16u        /* "COMETE.XOA" and its end, rounded up. */
+#define XO_MENU_PROGRAM_LABEL 24u       /* V1.22.0: the name a program gives itself ("Cin\xe9ma"), Latin-1. */
+#define XO_MENU_GAME_FOLDER 32u         /* V1.26.0: a game's folder inside Games, and its end. */
 /* First row of the text screen below the main menu, where messages go. */
 #define XO_MENU_MESSAGE_ROW (XO_MENU_ENTRIES_MOST + 6u)
 /* The settings the interface keeps (REGLAGES.SAV): the background's style
@@ -45,8 +58,40 @@ enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_A
  * rest (after 5 minutes, 15 minutes, never). */
 #define XO_MENU_ACCENTS 5u
 #define XO_MENU_RESTS 3u
-enum { XO_MENU_SECTION_HOME, XO_MENU_SECTION_PROGRAMS, XO_MENU_SECTION_MEDIA, XO_MENU_SECTION_FILES,
-       XO_MENU_SECTION_NETWORK, XO_MENU_SECTION_SETTINGS, XO_MENU_SECTION_SYSTEM };
+enum { XO_MENU_SECTION_HOME, XO_MENU_SECTION_PROGRAMS, XO_MENU_SECTION_GAMES, XO_MENU_SECTION_MEDIA, XO_MENU_SECTION_FILES,
+       XO_MENU_SECTION_SETTINGS, XO_MENU_SECTION_SYSTEM };
+/* V1.28.0 (the user's "Multimédia : noté Disque dur, ou que ça scanne le hdd et les usb"): Images, Musique,
+ * Vidéos are looked for on the hard disk (XENONOS\IMAGES...) and on the key (Pictures, Audio, Video...).
+ * The kind asked (XO_ACTION_MEDIA_PLACES); where it is, from the caller (XO_MEDIA_HARD, XO_MEDIA_KEY): both,
+ * a choice; the place chosen (XO_ACTION_MEDIA_OPEN). */
+enum { XO_MEDIA_IMAGES, XO_MEDIA_MUSIC, XO_MEDIA_VIDEOS, XO_MEDIA_KINDS };
+#define XO_MEDIA_HARD 1u
+#define XO_MEDIA_KEY 2u
+u32 xo_menu_media_kind(void);
+void xo_menu_media_choice(u32 places);
+u32 xo_menu_media_place(void);
+/* V1.29.0 (the user's "si tu me garantis que l'on ne craint pas de piratage, il faut ouvrir de base Internet et
+ * synchroniser l'horloge", his choice "Ouvert, réglable"): Internet opened at power-on, yes at first; kept by the
+ * caller in REGLAGES.SAV (version 6). */
+void xo_menu_set_net_boot(u32 on);
+u32 xo_menu_net_boot(void);
+/* V1.30.0 (the user's "changer Langue en Langue et région, avec dans ce menu : langue de l'interface, fuseau
+ * horaire, langue du clavier ; et Manette en Manette/clavier/souris ; et pour la souris pouvoir changer la vitesse
+ * de déplacement et si clic droit ou gauche"). The time zones: their names, their offset from universal time in
+ * minutes, their summer time (XO_SUMMER_*). Kept by the caller in REGLAGES.SAV (version 7). */
+enum { XO_SUMMER_NONE, XO_SUMMER_EUROPE, XO_SUMMER_AMERICA };
+struct xo_timezone {
+    const char *text, *label;
+    int minutes;
+    u32 summer;
+};
+#define XO_TIMEZONES 11u
+const struct xo_timezone *xo_menu_timezone_info(u32 zone);
+u32 xo_menu_timezone(void);
+#define XO_MOUSE_SPEEDS 4u                      /* Lente, Normale, Rapide, Très rapide: half, once, 1.5, twice. */
+u32 xo_menu_mouse_speed(void);
+u32 xo_menu_mouse_left_handed(void);            /* 1: the right button is the main one. */
+void xo_menu_set_region(u32 zone, u32 keyboard, u32 mouse_speed, u32 left_handed);
 
 /* What the information screen shows; copied by xo_menu_start. */
 struct xo_menu_info {
@@ -59,6 +104,9 @@ struct xo_menu_info {
 void xo_menu_start(const struct xo_menu_info *);
 /* Call whenever the pad state changed. pad may be 0 (no pad). */
 u32 xo_menu_input(const struct xo_pad_state *pad);
+/* V1.23.9: deaf (1) while the start-up screen still shows: no button, key or click moves a menu nobody
+ * sees. Hearing again (0), a button acts only once released and pressed again. */
+void xo_menu_deaf(u32 on);
 /* M125: the buttons held now taken as seen, nothing done. */
 void xo_menu_hold(const struct xo_pad_state *pad);
 u32 xo_menu_screen(void);
@@ -102,10 +150,100 @@ u32 xo_menu_entry_icon(u32 section, u32 entry);
  * caller says no key is plugged in (xo_menu_set_key; plugged in until told). */
 u32 xo_menu_entry_ready(u32 section, u32 entry);
 void xo_menu_set_key(u32 present);
-/* The programs found at the key's root (names as "COMETE.XOA", each in
- * XO_MENU_PROGRAM_NAME bytes), and the one chosen (XO_ACTION_PROGRAM). */
-void xo_menu_set_programs(const char *names, u32 count);
+/* The programs found on the key (names as "COMETE.XOA", each in
+ * XO_MENU_PROGRAM_NAME bytes), and the one chosen (XO_ACTION_PROGRAM).
+ * V1.22.0: in the folder APP first, then at the root; with the name each
+ * gives itself (`labels`, XO_MENU_PROGRAM_LABEL bytes each, "" for none)
+ * and its pictogram (`pictures`: the cards' size, then the small one; 0
+ * for none), both read from its file (kernel/main.c, programs_scan). */
+void xo_menu_set_programs(const char *names, const char *labels, const u8 *const *pictures, u32 count);
+/* The pictogram of the card's program at `size` points (96 or 40), or 0. */
+const u8 *xo_menu_entry_picture(u32 section, u32 entry, u32 size);
 const char *xo_menu_program(void);
+/* V1.26.0: the games found in the key's folder Games (main.c's games_scan): each one's program, its
+ * folder, the name it gives itself and its pictogram; the one chosen. */
+void xo_menu_set_games(const char *names, const char *folders, const char *labels, const u8 *const *pictures, u32 count);
+const char *xo_menu_game(void);
+const char *xo_menu_game_folder(void);
+/* V1.26.0 (the user's "si dans un dossier Games\Emulator il y a des ROM, elles s'affichent dans le nouvel
+ * onglet Jeux"): the consoles found (main.c's games_scan), first in the section Jeux; the one chosen. */
+#define XO_MENU_CONSOLES_MOST 16u        /* V1.32.0: 16 (Emulator's and HomeBrew's together). */
+#define XO_MENU_CONSOLE_LABEL 40u
+/* V1.27.0: a label "name · detail" is shown as the name, the detail ("365 jeux") under it. */
+void xo_menu_set_consoles(const char *labels, const char *texts, u32 count);
+u32 xo_menu_console(void);
+/* V1.32.0 (the user's "dans l'onglet Jeux ne mets pas NES et SNES mais d'abord la plateforme puis le modèle
+ * de console, pareil pour HomeBrew"): each console's platform (its folder's parent, XO_MENU_CONSOLE_LABEL
+ * bytes each, "" for none) and whether it is HomeBrew's (a byte each), for the consoles given last. The
+ * section shows a card for each platform of Games\Emulator (its consoles on the page it opens), a console
+ * without one on its own card, then the games, then one card for HomeBrew (its platforms, then their
+ * consoles). Favourites: their number (a card first when there are some, XO_ACTION_FAVORITES); in a list,
+ * a byte for each row (1: a favourite, the caller's memory, 0: none), set before the list is shown; Y on a
+ * row or a card: XO_ACTION_GAME_FAVORITE. */
+void xo_menu_set_console_places(const char *makers, const u8 *homebrew, u32 count);
+void xo_menu_set_favorites(u32 count);
+void xo_menu_game_list_marked(const char *heading, const char *labels, u32 stride, u32 count, u32 first, const u8 *marks);
+/* V1.32.0: a card whose game has a saved state (A resumes it, X starts anew); after XO_ACTION_GAME_PLAY, 1
+ * when X asked for a new game. */
+void xo_menu_game_card_saved(const char *heading, const char *place, const char *lines, u32 count, u32 saved);
+u32 xo_menu_game_fresh(void);
+/* V1.33.0 (the user's "je préfère des tuiles", "à côté de Nintendo il n'y a pas HomeBrew, [son jeu] doit se
+ * trouver dedans", "logo.png doit s'afficher sur la tuile"): the XenonOS games of Games are inside HomeBrew's
+ * card (its page shows them first, then HomeBrew's platforms), beside the platforms; a platform's page is drawn
+ * in tiles. Each console's logo and its platform's (points whose top byte says how transparent they are, the
+ * caller's memory, width | height << 16; 0: none), and HomeBrew's. For the drawing: a card's logo, and the page's
+ * tiles (their number, the one chosen, each one's label, detail, logo or pictogram, the page's heading). */
+void xo_menu_set_logos(const u32 *const *console_logos, const u32 *console_sizes, const u32 *const *maker_logos,
+                       const u32 *maker_sizes, u32 count);
+void xo_menu_set_homebrew_logo(const u32 *points, u32 size);
+const u32 *xo_menu_entry_logo(u32 section, u32 entry, u32 *width, u32 *height);
+u32 xo_menu_page_count(void);
+u32 xo_menu_page_row(void);
+const char *xo_menu_page_heading(void);
+/* V1.34.0 (the user's "une touche pour ouvrir le clavier et lancer une recherche, on la reutilisera pour les
+ * connexions"): a text asked with the keyboard on the screen (XO_MENU_ASK_TEXT), for what `XO_TEXT_*` says;
+ * today the search in a list of games (X): the rows whose name holds every word typed, the case and the
+ * accents aside. Its room (`most` rows) is the caller's; without it X does nothing. */
+enum { XO_TEXT_NONE, XO_TEXT_SEARCH,
+       XO_TEXT_NAS_ADDRESS, XO_TEXT_NAS_SHARE, XO_TEXT_NAS_USER, XO_TEXT_NAS_PASSWORD };    /* V1.36.0. */
+#define XO_MENU_SEARCH_BYTES 32u
+void xo_menu_set_search_room(u32 *room, u32 most);
+const char *xo_menu_search(void);       /* The list's search, "" when none. */
+u32 xo_menu_text_for(void);             /* What the keyboard on the screen is asked for (XO_TEXT_*). */
+/* 1 while the keyboard on the screen is shown (the trial, the Wi-Fi's password, a name, a text asked). */
+u32 xo_menu_typing(void);
+/* V1.36.0: the network drive as Réglages › Réseau › Lecteur réseau shows it, the caller's (the password never,
+ * only whether one is kept); `ready`: an address and a share given. What was typed for it (XO_TEXT_NAS_*),
+ * once: copied, then erased from the menu; XO_TEXT_NONE when nothing waits. */
+void xo_menu_set_nas(const char *address, const char *share, const char *user, u32 password, u32 ready);
+u32 xo_menu_answer(char *out, u32 capacity);
+/* The game shown `step` rows from the chosen one (those found while searching), or 0xffffffff. */
+u32 xo_menu_game_near(int step);
+const char *xo_menu_page_label(u32 tile);
+const char *xo_menu_page_detail(u32 tile);
+const u32 *xo_menu_page_logo(u32 tile, u32 *width, u32 *height);
+const u8 *xo_menu_page_picture(u32 tile, u32 size);
+/* A console's games: `count` labels (Latin-1), each `stride` bytes after the one before, kept by the
+ * caller while the list is up; shown at once, from `first`. The one chosen. Back to the list (a game
+ * ended). */
+void xo_menu_game_list(const char *heading, const char *labels, u32 stride, u32 count, u32 first);
+u32 xo_menu_game_row(void);
+void xo_menu_game_list_again(void);
+/* V1.27.0: the sections again, at the one shown last (a program started from its card ended). */
+void xo_menu_sections(void);
+/* A game's card: its title, a line under it, `count` lines of text (each XO_MENU_CARD_WIDTH bytes, Latin-1),
+ * kept by the caller; shown at once. A note (a game that cannot start), under the lines; 0: none. */
+#define XO_MENU_CARD_LINES 18u
+#define XO_MENU_CARD_WIDTH 64u
+void xo_menu_game_card(const char *heading, const char *place, const char *lines, u32 count);
+void xo_menu_game_note(const char *note);
+/* V1.27.0 (the user's "revoir l'affichage des rom ce n'est pas beau et pas de photo du jeux"): the picture of
+ * the game of the list's row `row` (kept by the caller until another is given: its points, its size, its
+ * state, XO_VIEW_PICTURE_*), and the lines shown under it (each XO_MENU_CARD_WIDTH bytes, three at most).
+ * Each is shown only while that row is the one chosen; meanwhile the picture is waited for. */
+#define XO_MENU_SIDE_LINES 3u
+void xo_menu_game_picture(u32 row, const u32 *points, u32 width, u32 height, u32 state);
+void xo_menu_game_side(u32 row, const char *lines, u32 count);
 /* Settings: kept by the caller in REGLAGES.SAV (XO_ACTION_SETTINGS). */
 void xo_menu_set_settings(u32 backdrop, u32 motion);
 u32 xo_menu_backdrop(void);

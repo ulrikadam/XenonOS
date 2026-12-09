@@ -152,6 +152,7 @@ EXPORTS = {
     "xo_console_clear_below": (None, []),
     "xo_menu_start": (None, [ctypes.c_void_p]),
     "xo_menu_input": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_menu_deaf": (None, [ctypes.c_uint32]),                          # V1.23.9.
     "xo_menu_screen": (ctypes.c_uint32, []),
     "xo_menu_files": (None, []),
     "xo_menu_selection": (ctypes.c_uint32, []),
@@ -174,6 +175,9 @@ EXPORTS = {
     "xo_console_goto": (None, [ctypes.c_uint32, ctypes.c_uint32]),
     "xo_app_load": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]),
     "xo_app_find": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_void_p]),
+    "xo_app_folder": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]),            # V1.22.0.
+    "xo_app_locate": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_app_icon": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),
     "xo_app_is_program": (ctypes.c_uint32, [ctypes.c_char_p]),
     "xo_files_selected": (ctypes.c_void_p, []),
     "xo_files_directory": (ctypes.c_uint32, []),
@@ -201,6 +205,32 @@ EXPORTS = {
     "xo_paint_blend": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_paint_blend_layer": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_paint_float": (ctypes.c_uint32, [ctypes.c_int32, ctypes.c_uint32]),
+    # V1.24.0: the film's picture for the chip (kernel/film.c).
+    "xo_film_fit": (None, [ctypes.c_uint32] * 4 + [ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_film_corners": (None, [ctypes.c_void_p] + [ctypes.c_uint32] * 5),
+    "xo_film_place": (None, [ctypes.c_uint32] * 8 + [ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_film_card_point": (ctypes.c_uint32, [ctypes.c_uint32] * 4),
+    "xo_film_block": (ctypes.c_uint32, [ctypes.c_uint32] * 3 + [ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_film_dot": (None, [ctypes.c_uint32] * 3 + [ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_film_card": (None, [ctypes.c_void_p] + [ctypes.c_uint32] * 3),
+    "xo_film_bar": (None, [ctypes.c_void_p] + [ctypes.c_uint32] * 5),
+    # V1.26.0: the games (kernel/games.c, tests/test_v1260.py).
+    "xo_games_kind": (ctypes.c_void_p, [ctypes.c_char_p]),
+    "xo_games_is_game": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p]),
+    "xo_games_is_zip": (ctypes.c_uint32, [ctypes.c_char_p]),
+    "xo_games_title": (None, [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_games_sort": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_games_plain": (None, [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_games_consoles": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_games_list": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_cards_index": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_cards_text": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_cards_match": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_games_wrap": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_zip_find": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_zip_extract": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_crc32": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_app_folder_in": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32)]),
     "xo_canvas_layer": (None, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_canvas_clear_rows": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_xe_scene_picture": (ctypes.c_uint32, [ctypes.c_uint32] * 5),
@@ -223,9 +253,79 @@ EXPORTS = {
     "xo_menu_section": (ctypes.c_uint32, []),
     "xo_menu_entries": (ctypes.c_uint32, [ctypes.c_uint32]),
     "xo_menu_entry_label": (ctypes.c_char_p, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_entry_picture": (ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),   # V1.22.0.
     "xo_menu_entry_detail": (ctypes.c_char_p, [ctypes.c_uint32, ctypes.c_uint32]),
     "xo_menu_section_label": (ctypes.c_char_p, [ctypes.c_uint32]),
-    "xo_menu_set_programs": (None, [ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_menu_set_programs": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]),
+    # V1.26.0: the section Jeux (tests/test_v1260.py).
+    "xo_menu_set_games": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_menu_set_consoles": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_menu_console": (ctypes.c_uint32, []),
+    "xo_menu_game": (ctypes.c_char_p, []),
+    "xo_menu_game_list": (None, [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_game_row": (ctypes.c_uint32, []),
+    "xo_menu_game_list_again": (None, []),
+    "xo_menu_game_card": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_menu_game_note": (None, [ctypes.c_char_p]),
+    # V1.32.0: platforms, HomeBrew, favourites, a saved state (tests/test_v1320.py).
+    "xo_menu_set_console_places": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_menu_set_favorites": (None, [ctypes.c_uint32]),
+    "xo_menu_game_list_marked": (None, [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                        ctypes.c_char_p]),
+    "xo_menu_game_card_saved": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_game_fresh": (ctypes.c_uint32, []),
+    "xo_favorites_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_favorites_write": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_games_save_name": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]),
+    # V1.27.0: a game's picture (tests/test_v1270.py).
+    "xo_menu_game_picture": (None, [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_game_side": (None, [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    # V1.28.0: Multimédia on the hard disk and the key (tests/test_menu.py, tests/test_v1280.py).
+    "xo_menu_media_kind": (ctypes.c_uint32, []),
+    "xo_menu_media_choice": (None, [ctypes.c_uint32]),
+    "xo_menu_media_place": (ctypes.c_uint32, []),
+    # V1.30.0: Langue et région, the mouse (tests/test_v1300.py).
+    "xo_menu_timezone": (ctypes.c_uint32, []),
+    "xo_menu_mouse_speed": (ctypes.c_uint32, []),
+    "xo_menu_mouse_left_handed": (ctypes.c_uint32, []),
+    "xo_menu_set_region": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_files_media_places": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_files_open_media": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_view_picture": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_shell_picture_room": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_paint_picture": (None, [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                ctypes.c_uint32]),
+    "xo_games_fit": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_games_scale": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32,
+                                         ctypes.c_uint32]),
+    # V1.33.0: the logos (tests/test_v1330.py).
+    "xo_games_scale_clear": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                               ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_set_logos": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_menu_set_homebrew_logo": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_menu_entry_logo": (ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32),
+                                             ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_menu_game_folder": (ctypes.c_char_p, []),
+    # V1.34.0: the search, the keyboard's screens, what is plugged in (tests/test_v1340.py).
+    "xo_games_match": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p]),
+    "xo_menu_set_search_room": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_menu_search": (ctypes.c_char_p, []),
+    "xo_menu_text_for": (ctypes.c_uint32, []),
+    # V1.36.0: the network drive's settings (tests/test_v1360.py).
+    "xo_menu_set_nas": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_answer": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_menu_typing": (ctypes.c_uint32, []),
+    "xo_menu_game_near": (ctypes.c_uint32, [ctypes.c_int]),
+    "xo_usb_mouse_there": (ctypes.c_uint32, []),
+    "xo_usb_pads": (ctypes.c_uint32, []),
+    "xo_menu_page_count": (ctypes.c_uint32, []),
+    "xo_menu_page_row": (ctypes.c_uint32, []),
+    "xo_menu_page_heading": (ctypes.c_char_p, []),
+    "xo_menu_page_label": (ctypes.c_char_p, [ctypes.c_uint32]),
+    "xo_menu_page_detail": (ctypes.c_char_p, [ctypes.c_uint32]),
+    "xo_menu_page_logo": (ctypes.c_void_p, [ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_menu_page_picture": (ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_cards_image": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_menu_program": (ctypes.c_char_p, []),
     "xo_menu_set_settings": (None, [ctypes.c_uint32, ctypes.c_uint32]),
     # M125: drawing in bands, the pages described, their words in French, the version.
@@ -363,6 +463,10 @@ EXPORTS = {
                                         ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p,
                                         ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
                                         ctypes.c_uint32]),
+    # V1.29.0: the time asked by the way out (tests/test_v1290.py).
+    "xo_inet_time": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+                                       ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                       ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_net_tcp": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
                                      ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
                                      ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
@@ -506,6 +610,7 @@ EXPORTS = {
     "xo_spread_limit": (None, [ctypes.c_uint32]),
     "xo_spread_last": (ctypes.c_uint32, []),
     "xo_app_tasks": (ctypes.c_uint32, [ctypes.c_uint32] * 1),
+    "xo_app_needs": (ctypes.c_uint32, [ctypes.c_uint32] * 1),         # V1.20.0.
     "xo_team_claim": (ctypes.c_uint32, [ctypes.c_uint32] * 2),
     "xo_team_claimed": (ctypes.c_uint32, [ctypes.c_uint32]),
     "xo_app_base": (ctypes.c_uint32, [ctypes.c_uint32]),
@@ -587,6 +692,7 @@ EXPORTS = {
     "xo_smp_work": (ctypes.c_uint32, [ctypes.c_uint32]),
     "xo_smp_post": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
     "xo_smp_done": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_smp_hold": (None, [ctypes.c_uint32, ctypes.c_uint32]),          # V1.23.8.
     "xo_wpa_start_key": (None, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
                                 ctypes.c_char_p, ctypes.c_char_p]),
     "xo_wifi_service": (None, [ctypes.c_void_p]),
@@ -648,6 +754,8 @@ EXPORTS = {
     "xo_fatx_mount": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_fatx_clusters": (ctypes.c_uint32, []),
     "xo_fatx_found": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_fatx_runs": (None, [ctypes.c_void_p]),              # V1.23.5: a file's sectors by runs.
+    "xo_fatx_forget": (None, []),
     "xo_cda_start": (None, [ctypes.c_void_p]),
     "xo_cda_feed": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p]),
     "xo_cda_granule": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p]),
@@ -861,6 +969,8 @@ EXPORTS = {
     "xo_jpeg_decode": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32,
                                          ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
 }
+# V1.33.0: variables read or set from the tests (ctypes.c_uint32.in_dll).
+DATA_EXPORTS = ("xo_png_transparency",)
 READ_HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)
 WRITE_HOOK = ctypes.CFUNCTYPE(None, ctypes.c_uint32, ctypes.c_uint32)
 DELAY_HOOK = ctypes.CFUNCTYPE(None, ctypes.c_uint32)
@@ -891,7 +1001,7 @@ class OfProgram:
 # The public number shown on the screen (include/version.h, since V1.0.0).
 VERSION = re.search(r'#define XO_VERSION "([^"]+)"', (ROOT / "include/version.h").read_text(encoding="utf-8")).group(1)
 
-RENDERER_SOURCES = ("video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "edid",
+RENDERER_SOURCES = ("film", "games", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "edid",
                  "../tests/host_usb_shim")
 _variants = 0
 
@@ -918,7 +1028,8 @@ def load_variant(path, old, new):
                for other in RENDERER_SOURCES]
     dll = out / ("variant%d.dll" % _variants)
     subprocess.run([zig, "lld-link", "/dll", "/noentry", "/nodefaultlib", "/machine:x64",
-                    "/out:" + str(dll), *("/export:" + export for export in EXPORTS), *objects], check=True)
+                    "/out:" + str(dll), *("/export:" + export for export in EXPORTS),
+                    *("/export:%s,DATA" % export for export in DATA_EXPORTS), *objects], check=True)
     lib = ctypes.CDLL(str(dll))
     for export, (restype, argtypes) in EXPORTS.items():
         getattr(lib, export).restype = restype
@@ -941,13 +1052,14 @@ def load_renderer():
                         "-fno-builtin", "-fno-stack-protector", "-nostdinc", "-std=c11",
                         "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),
                         *(["-fwrapv"] if name == "xe_edram" else []),      # As the kernel's build does.
-                        *(["-fwrapv", "-fno-strict-aliasing"] if name == "xe_draw" else []),
+                        *(["-fwrapv", "-fno-strict-aliasing", "-DXO_XE_CUBE"] if name == "xe_draw" else []),
                         *(XENOS_INIT_FLAGS if name == "xenos_init" else []),       # As the kernel's build does (M111).
                         "-c", str(ROOT / "kernel" / (name + ".c")), "-o", str(obj)], check=True)
         objects.append(str(obj))
     dll = out / "display.dll"
     subprocess.run([zig, "lld-link", "/dll", "/noentry", "/nodefaultlib", "/machine:x64",
-                    "/out:" + str(dll), *("/export:" + name for name in EXPORTS), *objects],
+                    "/out:" + str(dll), *("/export:" + name for name in EXPORTS),
+                    *("/export:%s,DATA" % name for name in DATA_EXPORTS), *objects],
                    check=True)
     lib = ctypes.CDLL(str(dll))
     for name, (restype, argtypes) in EXPORTS.items():
@@ -967,18 +1079,42 @@ def menu_goto(press, lines, text, down=0x0002, rb=0x0200):
     """M124: from the main menu, the cursor on the entry `text`: RB from
     section to section, then DOWN within it. `lines` gives the text screen's
     non-empty rows (the title, the section's line, its entries, the hint)."""
-    for _ in range(7):
-        rows = lines()
-        hint = next(i for i, r in enumerate(rows) if r.startswith("LB RB : SECTIONS"))
-        entries = rows[2:hint]
+    def find(entries):
         for i, row in enumerate(entries):
             if row[2:] == text or row[2:].startswith(text + " : "):     # A setting shows its value.
                 cursor = next(k for k, e in enumerate(entries) if e.startswith("> "))
                 for _ in range((i - cursor) % len(entries)):
                     press(down)
-                return
+                return True
+        return False
+
+    for _ in range(3):                          # V1.28.0: from a sub-menu of Réglages, back to the sections.
+        if any(r.startswith("LB RB : SECTIONS") for r in lines()):
+            break
+        press(0x2000)
+    for _ in range(7):                          # V1.26.0: eight sections; V1.28.0: seven (Réseau in Réglages).
+        rows = lines()
+        hint = next(i for i, r in enumerate(rows) if r.startswith("LB RB : SECTIONS"))
+        entries = rows[2:hint]
+        if find(entries):
+            return
+        if rows[1].startswith("REGLAGES"):      # V1.28.0: its sub-menus, each opened and looked into.
+            for k, row in enumerate(entries):
+                if row[2:] not in GROUPS:
+                    continue
+                cursor = next(i for i, e in enumerate(lines()[2:]) if e.startswith("> "))
+                for _ in range((k - cursor) % len(entries)):
+                    press(down)
+                press(0x1000)                   # A: the sub-menu.
+                if find([r for r in lines() if r.startswith(("> ", "  "))]):
+                    return
+                press(0x2000)                   # B: back to Réglages, on the same card.
         press(rb)
     raise AssertionError("no entry %r in the main menu" % text)
+
+
+# V1.28.0: Réglages' sub-menus (kernel/menu.c, groups).
+GROUPS = ("RESEAU", "AFFICHAGE", "PERSONNALISATION", "SON", "LANGUE ET REGION", "MANETTE, CLAVIER ET SOURIS")
 
 
 def screen_text(lib):

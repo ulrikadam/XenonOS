@@ -54,6 +54,9 @@ u32 xo_fat_mount(struct xo_fat *fs, xo_sector_read read) {
     fs->mounted = fs->fat_cached = fs->data_cached = 0;
     fs->read_run = 0;
     fs->walk_first = fs->walk_index = fs->walk_cluster = 0;
+#ifndef XO_IN_LOADER
+    fs->list_valid = 0;
+#endif
     u8 *b = fs->data_sector;
     u32 problem = XO_FAT_NO_PARTITION;
     if (read(0, b)) return XO_FAT_READ_ERROR;
@@ -130,16 +133,33 @@ u32 xo_fat_list(struct xo_fat *fs, u32 directory, u32 skip,
     if (!valid(fs, cluster)) return XO_FAT_BAD_CHAIN;
     char longname[XO_FAT_NAME_BYTES];
     u32 long_sum = 0, long_next = 0;        /* long_next: sequence expected next; 0 = none. */
-    u32 seen = 0;
+    u32 seen = 0, first_s = 0, first_offset = 0, guard = 0;
     /* FAT limits a folder to 65536 entries (2 MiB): a chain longer than that
      * is a loop or damage, and is refused instead of being followed forever. */
     u32 limit = (65536u * 32u) / (fs->sectors_per_cluster * XO_SECTOR_BYTES) + 1u;
-    for (u32 guard = 0; guard < limit; ++guard) {
-        for (u32 s = 0; s < fs->sectors_per_cluster; ++s) {
+#ifndef XO_IN_LOADER
+    /* V1.27.1: on from where the last listing of this folder stopped, when this one starts there or later. */
+    u32 first = cluster;
+    if (fs->list_valid && fs->list_first == first && skip >= fs->list_seen && valid(fs, fs->list_cluster)
+        && fs->list_index < fs->sectors_per_cluster && fs->list_offset < XO_SECTOR_BYTES && fs->list_guard < limit) {
+        cluster = fs->list_cluster;
+        first_s = fs->list_index;
+        first_offset = fs->list_offset;
+        seen = fs->list_seen;
+        guard = fs->list_guard;
+        long_sum = fs->list_long_sum;
+        long_next = fs->list_long_next;
+        for (u32 i = 0; i < XO_FAT_NAME_BYTES; ++i) longname[i] = fs->list_long[i];
+        longname[XO_FAT_NAME_BYTES - 1u] = 0;
+    }
+    fs->list_valid = 0;
+#endif
+    for (; guard < limit; ++guard, first_s = 0) {
+        for (u32 s = first_s; s < fs->sectors_per_cluster; ++s, first_offset = 0) {
             const u8 *sector;
             u32 error = cluster_sector(fs, cluster, s, &sector);
             if (error) return error;
-            for (u32 offset = 0; offset < XO_SECTOR_BYTES; offset += 32u) {
+            for (u32 offset = first_offset; offset < XO_SECTOR_BYTES; offset += 32u) {
                 const u8 *e = sector + offset;
                 if (e[0] == 0x00) return XO_FAT_OK;                 /* End of folder. */
                 if (e[0] == 0xe5) { long_next = 0; continue; }       /* Deleted. */
@@ -170,7 +190,23 @@ u32 xo_fat_list(struct xo_fat *fs, u32 directory, u32 skip,
                 if (e[11] & 0x08u) continue;                         /* Volume label. */
                 if (e[0] == '.') continue;                           /* "." and "..". */
                 if (seen++ < skip) continue;
-                if (*count >= max) { *more = 1; return XO_FAT_OK; }
+                if (*count >= max) {
+                    *more = 1;
+#ifndef XO_IN_LOADER
+                    /* This entry, not given: the next listing starts at it, its long name as it was read. */
+                    fs->list_valid = 1;
+                    fs->list_first = first;
+                    fs->list_cluster = cluster;
+                    fs->list_index = s;
+                    fs->list_offset = offset;
+                    fs->list_seen = seen - 1u;
+                    fs->list_guard = guard;
+                    fs->list_long_sum = long_sum;
+                    fs->list_long_next = has_long ? 0x100u : 0u;
+                    for (u32 i = 0; i < XO_FAT_NAME_BYTES; ++i) fs->list_long[i] = longname[i];
+#endif
+                    return XO_FAT_OK;
+                }
                 struct xo_fat_entry *entry = &out[(*count)++];
                 if (has_long) {
                     for (u32 i = 0; i < XO_FAT_NAME_BYTES; ++i) entry->name[i] = longname[i];
@@ -208,6 +244,9 @@ u32 xo_fat_next_cluster(struct xo_fat *fs, u32 cluster, u32 *next) {
 
 void xo_fat_forget(struct xo_fat *fs) {
     if (fs) fs->data_cached = fs->walk_cluster = 0;
+#ifndef XO_IN_LOADER
+    if (fs) fs->list_valid = fs->fat_cached = 0;    /* V1.27.1: a folder may have changed; V1.31.0: the table too. */
+#endif
 }
 
 void xo_fat_fast(struct xo_fat *fs, xo_sector_run run) {

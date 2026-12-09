@@ -252,6 +252,21 @@ class ImageTests(unittest.TestCase):
                 self.assertEqual(self.show(), OK)
                 self.assertEqual(self.shown(), self.expected(pixels, shrink=shrink))
 
+    def test_every_depth_and_step_through_the_shared_row(self):
+        # V1.31.0: the stored row and the converted one share their 16 KiB (kernel/image.c): each depth, each step
+        # (1 to 5 bytes apart, and more), the converted pixels as if they had their own memory.
+        import random
+        r = random.Random(1310)
+        colours = [r.randrange(1 << 24) for _ in range(200)]
+        for bits in (8, 24, 32):
+            for (width, height), shrink in (((640, 40), 1), ((1000, 30), 2), ((1500, 20), 3), ((3000, 12), 5)):
+                with self.subTest(bits=bits, shrink=shrink):
+                    pixels = [[colours[r.randrange(len(colours))] for _ in range(width)] for _ in range(height)]
+                    self.open(bmp(pixels, bits=bits, palette=colours if bits == 8 else None), sectors_per_cluster=8)
+                    self.screen()
+                    self.assertEqual(self.show(), OK)
+                    self.assertEqual(self.shown(), self.expected(pixels, shrink=shrink))
+
     def test_test_card_fills_the_720p_screen(self):
         self.open((ROOT / "build/MIRE.BMP").read_bytes(), "MIRE.BMP")
         self.assertEqual((self.picture.width, self.picture.height, self.picture.bits), (320, 180, 24))

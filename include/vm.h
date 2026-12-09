@@ -131,7 +131,9 @@ void xo_vm_drop(void);
 #define XO_USER_FAULT_ADDRESS 20u       /* The address it wanted, for 0x300. */
 #define XO_USER_FAULT_DSISR 21u         /* 0x02000000 in it: a store. */
 #define XO_USER_FAULT_STATE 22u         /* 0x00040000 in it, for 0x700: an instruction kept for the kernel. */
-u32 xo_user_call(u32 entry, u32 stack_top);
+/* V1.20.0: `vector` not 0, the program has the vector unit, its registers
+ * emptied when it starts (include/xo_app.h, version 13). */
+u32 xo_user_call(u32 entry, u32 stack_top, u32 vector);
 void xo_user_exit(u32 code);
 u32 xo_user_service(u32 *request);
 extern const u32 xo_user_stub[3];

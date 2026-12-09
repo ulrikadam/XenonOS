@@ -406,6 +406,17 @@ processeur, ne sont pas vidés mais rendus **inaccessibles** : le calcul
 vectoriel est interdit au programme, et l'essayer est une faute
 (exception F20). Les programmes sont déjà compilés sans ces instructions.
 
+**Depuis V1.20.0 (M152)**, sur la décision de l'utilisateur (« Oui, VMX
+permis »), un programme qui demande la version 13 des services
+(`#define XO_APP_VECTOR 1`) a l'unité vectorielle, sur son fil et sur
+ceux de ses tâches. Avant sa première instruction, `xo_user_call` vide
+les 128 registres (les 32 d'AltiVec par `vxor`, les 96 que seul le Xenon
+a par `vxor128`, écrits comme le correctif de binutils de libxenon les
+écrit) et met VSCR en mode non-Java : rien d'un autre programme ni du
+noyau n'y reste. Au retour de chaque demande, v0 à v7 sont vidés : les
+copies du noyau (`vmx.S`) s'en servent. Les autres programmes restent
+comme avant : `GARDE.XOA` (version 8) le vérifie toujours.
+
 ### Un défaut de M57 et M58 corrigé
 
 Depuis que chaque fil a sa table (M57), celle du fil 0 n'était jamais
@@ -451,6 +462,19 @@ essais PC exécutent. Trois dangers propres à cette étape :
    `uptime_ms` et aux fonctions des tâches. Les autres services ne font
    rien et répondent 0. Le noyau écrit l'état de la manette dans la
    mémoire du programme, sans jamais l'y relire.
+   **V1.23.0** (« Oui, sans les noms », le 7 décembre 2026, pour Cinéma qui
+   décode sur ses tâches) : s'y ajoute ce qui ne prend que des données,
+   jamais un nom ni une structure que le noyau lirait deux fois, et ne
+   change aucune page : le son à jouer et ce qui en reste, l'image à
+   montrer et les objets 3D à dessiner (des nombres), un morceau du
+   document copié dans la mémoire du programme, les ordres du panneau, le
+   texte de la console (seulement montré et envoyé au journal). Une tâche
+   peut tout au plus abîmer ce que son propre programme envoie. Un nom
+   (un fichier, une sauvegarde, un site) attend toujours la fin des tâches.
+   **V1.23.4** : le texte de la console était pourtant relu jusqu'à son
+   zéro après le contrôle, ce qu'une tâche pouvait ôter entre-temps (trouvé
+   à la relecture du 7 décembre 2026). Le contrôle rend maintenant la
+   longueur, et rien n'est lu au-delà.
 2. **Se souvenir d'une mémoire rendue.** Chaque cœur garde les
    traductions qu'il a utilisées. `memory_give` n'est pas servi tant
    qu'une tâche tourne, et chaque tâche commence par faire **oublier** à
@@ -561,6 +585,8 @@ puis « Oui, écris-les »).
 - **Ce qui lui est encore répondu** : l'heure, une attente (`sleep_ms`),
   la lecture de ses fichiers, sa sauvegarde, et la mémoire qu'il prend ou
   rend (`serve_behind`). Ses tâches tournaient déjà sur ses propres fils.
+  V1.23.0 : s'il dessinait avec la 3D de la puce, il la lâche d'abord, comme
+  son `g3d_end` (ses demandes 3D répondent alors « finie »).
 - **Ce qui attend son retour devant** : le texte, le dessin, la manette,
   le son, la 3D, et le chargement d'une image (son décodage occupe le
   fil 0 et des zones de mémoire à lui seul).

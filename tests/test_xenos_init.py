@@ -222,29 +222,19 @@ class FormTests(unittest.TestCase):
     def setUp(self):
         self.text = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "kernel").glob("*.c")}
 
-    def test_after_the_question_or_at_power_on(self):
-        main, menu = self.text["main.c"], self.text["menu.c"]
+    def test_at_power_on_and_for_the_720p_back(self):
+        # V1.35.0 (the Workshop gone): once at power-on, and when the 1080p gives way to libxenon's 720p.
+        main = self.text["main.c"]
         self.assertEqual([f for f, t in self.text.items() if "xo_xenos_trial(" in t and f != "xenos_init.c"], ["main.c"])
         self.assertEqual(main.count("xo_xenos_trial("), 1)
         prepare = main[main.index("static u32 video_prepare(void) {"):]
         self.assertIn("xo_xenos_trial(", prepare[:prepare.index("\n}\n")])
-        # Two ways in (M119): the trial after its question, and once at power-on; V1.12.0: the 1080p's way back.
-        self.assertEqual(main.count("video_prepare();"), 3)
-        body = main[main.index("static void video_trial(void) {"):]
-        body = body[:body.index("\n}\n")]
-        self.assertIn("    if (programs_open() || loop.remote_until) {", body)
-        self.assertLess(body.index("    if (programs_open() || loop.remote_until) {"), body.index("video_prepare();"))
+        self.assertEqual(main.count("video_prepare();"), 2)
         boot = main[main.index("void kernel_main(u32 dtb, u32 entry, u32 pir) {"):]
         self.assertEqual(boot.count("video_prepare();"), 1)
         self.assertLess(boot.index("video_prepare();"), boot.index("    for (;;) {"))
-        self.assertEqual(main.count("video_trial();"), 1)
-        self.assertIn("        } else if (action == XO_ACTION_VIDEO_TRIAL) {\n"
-                      "            chip_ui.lost = 1;                   /* V1.8.0: the screen prepared again; looked at "
-                      "again after. */\n            video_trial();", main)
-        self.assertEqual(menu.count("XO_ACTION_VIDEO_TRIAL"), 1)
-        ask = menu[menu.index("    case XO_MENU_ASK_VIDEO:"):]
-        self.assertIn("return (pressed & XO_PAD_B) ? XO_ACTION_GPU_PAGE : XO_ACTION_VIDEO_TRIAL;", ask[:400])
-
+        self.assertIn("u32 code = video_prepare();", main[main.index("static void hd_back(const char *why) {"):])
+        self.assertNotIn("static void video_trial(", main)
     def test_the_gate_only_around_the_trial(self):
         users = {f: len(re.findall(r"xo_smc_bridge_gate\(", t)) for f, t in self.text.items()}
         # M111, M116; V1.11.0: the 1080's survey (its ANA reads only).

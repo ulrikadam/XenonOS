@@ -40,6 +40,9 @@ u32 xo_paint_mix(u32 rgb_a, u32 rgb_b, u32 t256) {
     return out;
 }
 
+static unsigned short tile_place[1024];     /* V1.23.5: every canvas's (include/paint.h). */
+static u32 tile_place_made;
+
 u32 xo_canvas_begin(struct xo_canvas *c, const struct xo_video_config *v, volatile u32 *pixels) {
     if (!c || !v || !pixels || !v->width || !v->height || v->pitch < v->width || (v->pitch & 31u)) return 1;
     c->pixels = pixels;
@@ -48,14 +51,21 @@ u32 xo_canvas_begin(struct xo_canvas *c, const struct xo_video_config *v, volati
     c->width = v->width;
     c->height = v->height;
     c->tiles_per_row = v->pitch / 32u;
-    for (u32 y = 0; y < 32u; ++y)
-        for (u32 x = 0; x < 32u; ++x)
-            c->place[y * 32u + x] = (unsigned short)(xo_video_offset(x, y, v->pitch) & 1023u);
+    /* V1.23.5: the one table, made once, by thread 0, before any band reads it (a point's place in its
+     * tile is the same whatever the image: xo_video_offset's pitch only says which tile). */
+    if (!tile_place_made) {
+        for (u32 y = 0; y < 32u; ++y)
+            for (u32 x = 0; x < 32u; ++x)
+                tile_place[y * 32u + x] = (unsigned short)(xo_video_offset(x, y, v->pitch) & 1023u);
+        tile_place_made = 1;
+    }
+    c->place = tile_place;
     xo_canvas_unclip(c);
     return 0;
 }
 
-enum { ORDER_FILL, ORDER_ROUND, ORDER_FRAME, ORDER_DISC, ORDER_MASK, ORDER_TEXT, ORDER_ICON, ORDER_CLIP, ORDER_UNCLIP };
+enum { ORDER_FILL, ORDER_ROUND, ORDER_FRAME, ORDER_DISC, ORDER_MASK, ORDER_TEXT, ORDER_ICON, ORDER_CLIP, ORDER_UNCLIP,
+       ORDER_PICTURE };
 
 /* The next order of the list, or 0 when it is full (counted). */
 static struct xo_paint_order *order(struct xo_canvas *c, u32 kind) {
@@ -346,10 +356,11 @@ u32 xo_paint_text(struct xo_canvas *c, const struct xo_font *f, int x, int y, co
     if (y >= c->clip_y1 || y + (int)f->height <= c->clip_y0) return xo_text_width(f, text);
     u32 pen = 0;
     for (u32 n = 0; text && text[n]; ++n) {
-        u32 index = glyph_index((u8)text[n]);
-        if ((u8)text[n] != ' ')
-            xo_paint_mask(c, x + (int)pen - 1, y, f->width, f->height, f->glyphs + index * f->glyph_bytes, (f->width + 1u) / 2u,
-                          rgb, alpha);
+        u32 index = glyph_index((u8)text[n]), drawing = f->slot[index];
+        const u8 *box = f->box + drawing * 4u;          /* V1.23.6: the drawing's ink only (none: a space). */
+        if (box[2] && box[3])
+            xo_paint_mask(c, x + (int)pen - 1 + (int)box[0], y + (int)box[1], box[2], box[3], f->glyphs + f->offset[drawing],
+                          ((u32)box[2] + 1u) / 2u, rgb, alpha);
         pen += f->advance[index];
     }
     return pen;
@@ -371,7 +382,43 @@ void xo_paint_icon(struct xo_canvas *c, const struct xo_icons *set, u32 icon, in
     }
     u32 at = set->slot ? set->slot[icon] : icon;   /* M125: the big size has the cards' pictograms only. */
     if (at == 255u) return;
-    xo_paint_mask(c, x, y, set->size, set->size, set->data + at * set->icon_bytes, (set->size + 1u) / 2u, rgb, alpha);
+    const u8 *box = set->box + at * 4u;            /* V1.23.6: the pictogram's ink only. */
+    if (box[2] && box[3])
+        xo_paint_mask(c, x + (int)box[0], y + (int)box[1], box[2], box[3], set->data + set->offset[at],
+                      ((u32)box[2] + 1u) / 2u, rgb, alpha);
+}
+
+/* V1.27.0: a picture, `w` x `h` words of 0x00RRGGBB, top row first, laid at (x, y). V1.33.0: a word's top byte,
+ * when not 0, says how transparent that point is (255: not drawn), for the section Jeux's logos. */
+void xo_paint_picture(struct xo_canvas *c, int x, int y, u32 w, u32 h, const u32 *points, u32 alpha) {
+    if (!points || !w || !h || !alpha || w > 4096u || h > 4096u) return;
+    if (c->list) {
+        struct xo_paint_order *o = order(c, ORDER_PICTURE);
+        if (o) {
+            o->x = x;
+            o->y = y;
+            o->w = (int)w;
+            o->h = (int)h;
+            o->alpha = alpha;
+            o->data = points;
+        }
+        return;
+    }
+    int px0 = x, py0 = y, pw = (int)w, ph = (int)h;
+    if (!clipped(c, &px0, &py0, &pw, &ph)) return;
+    for (int py = py0; py < py0 + ph; ++py) {
+        const u32 *row = points + (u32)(py - y) * w;
+        for (int px = px0; px < px0 + pw; ++px) {
+            u32 rgb = row[px - x] & 0xffffffu, clear = row[px - x] >> 24, a = alpha;
+            if (clear) {
+                if (clear >= 255u) continue;
+                a = alpha * (255u - clear) / 255u;
+            }
+            volatile u32 *p = at(c, (u32)px, (u32)py);
+            *p = a >= 255u ? (c->layer ? xo_paint_word(rgb) | 0xffu : xo_paint_word(rgb))
+               : c->layer ? xo_paint_blend_layer(*p, rgb, a) : xo_paint_blend(*p, rgb, a);
+        }
+    }
 }
 
 /* ---- M125: drawing by bands ---- */
@@ -389,7 +436,7 @@ void xo_canvas_band(struct xo_canvas *band, const struct xo_canvas *whole, u32 y
     band->tiles_per_row = whole->tiles_per_row;
     band->list = 0;
     band->layer = whole->layer;
-    for (u32 k = 0; k < 1024u; ++k) band->place[k] = whole->place[k];
+    band->place = whole->place;
     if (y1 > whole->height) y1 = whole->height;
     if (y0 > y1) y0 = y1;
     band->clip_x0 = 0;
@@ -413,6 +460,7 @@ void xo_paint_replay(struct xo_canvas *c, const struct xo_paint_list *l) {
             if (o->text < XO_PAINT_TEXT_BYTES) xo_paint_text(c, o->data, o->x, o->y, l->text + o->text, o->rgb, o->alpha);
             break;
         case ORDER_ICON: xo_paint_icon(c, o->data, o->index, o->x, o->y, o->rgb, o->alpha); break;
+        case ORDER_PICTURE: xo_paint_picture(c, o->x, o->y, (u32)o->w, (u32)o->h, o->data, o->alpha); break;
         case ORDER_CLIP: {
             /* The order's clip, inside the band's. */
             int x0 = o->x < 0 ? 0 : o->x, y0 = o->y < 0 ? 0 : o->y, x1 = o->x + o->w, y1 = o->y + o->h;
