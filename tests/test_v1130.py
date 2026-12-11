@@ -566,7 +566,7 @@ class FormTests(unittest.TestCase):
 
     def test_the_version(self):
         version = (ROOT / "include/version.h").read_text(encoding="utf-8")
-        self.assertIn('#define XO_VERSION "V1.51.0"', version)
+        self.assertIn('#define XO_VERSION "V1.51.1"', version)
         self.assertIn('#define XO_VERSION_MILESTONE "M167"', version)
 
 

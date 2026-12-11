@@ -336,6 +336,8 @@ u32 xo_disk_hard_writes(void) { return hard_writes; }
  * nothing of what it read (its sectors, its place in a chain, a listing under way); the sectors written are
  * counted for the screen. */
 static u32 key_written, key_counts[3];        /* V1.31.1: WRITE (10) commands, by runs of them, commits. */
+u32 xo_disk_key_writes(void) { return key_written; }
+
 static u32 key_write(u32 lba, const u8 *data) {
     xo_fat_forget(&volume);
     u32 code = xo_usb_storage_write(lba, data);

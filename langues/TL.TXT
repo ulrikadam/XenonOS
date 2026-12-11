@@ -1,7 +1,7 @@
+@nom=Filipino
 ; XenonOS - ang interface sa Filipino (docs/LANGUES.md).
 ; Bawat linya: ang tekstong Pranses gaya ng iginuguhit ng interface, "=", ang salin nito. Ang "#" ay isang numero,
 ; ang "*" sa dulo ng tekstong Pranses ay ang kasunod nito (isang pangalan). Latin-1, isang teksto bawat linya.
-@nom=Filipino
 ;
 ; ---- Mga seksyon at ang mga card nito ----
 Accueil=Home

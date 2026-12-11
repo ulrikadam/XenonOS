@@ -159,7 +159,7 @@ class MenuTests(Base):
     def open_group(self, card):
         self.section(5)
         for _ in range(card):
-            self.press(DOWN)
+            self.press(RIGHT)                                       # V1.51.1: card after card.
         self.press(A)
 
     def test_langue_et_region(self):

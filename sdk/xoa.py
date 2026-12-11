@@ -35,7 +35,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-SDK_VERSION = "1.51.0"                  # The XenonOS release this kit comes with (include/version.h).
+SDK_VERSION = "1.51.1"                  # The XenonOS release this kit comes with (include/version.h).
 HERE = Path(__file__).resolve().parent
 _sys.path.insert(0, str(HERE))                  # V1.37.0: outils.py, beside this file.
 EXE = ".exe" if sys.platform == "win32" else ""

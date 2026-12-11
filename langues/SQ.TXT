@@ -1,7 +1,7 @@
+@nom=Shqip
 ; XenonOS - ndërfaqja në shqip (docs/LANGUES.md).
 ; Çdo rresht: teksti frëngjisht siç e vizaton ndërfaqja, "=", përkthimi i tij. "#" zë vendin e një numri,
 ; "*" në fund të një teksti frëngjisht zë vendin e asaj që e ndjek (një emër). Latin-1, një tekst për rresht.
-@nom=Shqip
 ;
 ; ---- Seksionet dhe kartat e tyre ----
 Accueil=Kreu

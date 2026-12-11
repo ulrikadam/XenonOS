@@ -302,7 +302,8 @@ EXPORTS = {
     "xo_lang_copy": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p]),
     "xo_menu_set_languages": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_menu_language": (ctypes.c_uint32, []),
-    "xo_text_width": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p]),     # A text's width (work/coupures_langues.py).
+    "xo_text_width": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p]),
+    "xo_menu_grid": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),   # V1.51.1.     # A text's width (work/coupures_langues.py).
     "xo_menu_game_fresh": (ctypes.c_uint32, []),
     "xo_favorites_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_favorites_write": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
@@ -1122,16 +1123,17 @@ def untile(config, buf):
             for y in range(config.height)]
 
 
-def menu_goto(press, lines, text, down=0x0002, rb=0x0200):
+def menu_goto(press, lines, text, down=0x0002, rb=0x0200, right=0x0008):
     """M124: from the main menu, the cursor on the entry `text`: RB from
-    section to section, then DOWN within it. `lines` gives the text screen's
+    section to section, then RIGHT from card to card (V1.51.1: DOWN goes to
+    the row of cards below), DOWN from row to row in a sub-menu. `lines` gives the text screen's
     non-empty rows (the title, the section's line, its entries, the hint)."""
-    def find(entries):
+    def find(entries, step):
         for i, row in enumerate(entries):
             if row[2:] == text or row[2:].startswith(text + " : "):     # A setting shows its value.
                 cursor = next(k for k, e in enumerate(entries) if e.startswith("> "))
                 for _ in range((i - cursor) % len(entries)):
-                    press(down)
+                    press(step)
                 return True
         return False
 
@@ -1143,7 +1145,7 @@ def menu_goto(press, lines, text, down=0x0002, rb=0x0200):
         rows = lines()
         hint = next(i for i, r in enumerate(rows) if r.startswith("LB RB : SECTIONS"))
         entries = rows[2:hint]
-        if find(entries):
+        if find(entries, right):
             return
         if rows[1].startswith("REGLAGES"):      # V1.28.0: its sub-menus, each opened and looked into.
             for k, row in enumerate(entries):
@@ -1151,9 +1153,9 @@ def menu_goto(press, lines, text, down=0x0002, rb=0x0200):
                     continue
                 cursor = next(i for i, e in enumerate(lines()[2:]) if e.startswith("> "))
                 for _ in range((k - cursor) % len(entries)):
-                    press(down)
+                    press(right)
                 press(0x1000)                   # A: the sub-menu.
-                if find([r for r in lines() if r.startswith(("> ", "  "))]):
+                if find([r for r in lines() if r.startswith(("> ", "  "))], down):
                     return
                 press(0x2000)                   # B: back to Réglages, on the same card.
         press(rb)

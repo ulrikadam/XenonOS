@@ -1,7 +1,7 @@
+@nom=English
 ; XenonOS - the interface in English (docs/LANGUES.md).
 ; Each line: the French text as the interface draws it, "=", its translation. "#" stands for a number,
 ; "*" at the end of a French text for what follows it (a name). Latin-1, one text a line.
-@nom=English
 ;
 ; ---- The sections and their cards ----
 Accueil=Home

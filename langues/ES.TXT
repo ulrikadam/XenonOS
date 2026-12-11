@@ -1,7 +1,7 @@
+@nom=Español
 ; XenonOS - la interfaz en español de España (docs/LANGUES.md).
 ; Cada línea: el texto francés tal como lo dibuja la interfaz, "=", su traducción. "#" representa un número,
 ; "*" al final de un texto francés, lo que le sigue (un nombre). Latin-1, un texto por línea.
-@nom=Español
 ;
 ; ---- Las secciones y sus tarjetas ----
 Accueil=Inicio

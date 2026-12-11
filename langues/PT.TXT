@@ -1,7 +1,7 @@
+@nom=Português
 ; XenonOS - a interface em português europeu (docs/LANGUES.md).
 ; Cada linha: o texto francês tal como a interface o desenha, "=", a sua tradução. "#" representa um número,
 ; "*" no fim de um texto francês, o que se lhe segue (um nome). Latin-1, um texto por linha.
-@nom=Português
 ;
 ; ---- As secções e os seus cartões ----
 Accueil=Início

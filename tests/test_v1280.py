@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HEADER = (ROOT / "include/menu.h").read_text(encoding="utf-8")
 MAIN_C = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
 UP, DOWN, A, B, LB, RB = 0x0001, 0x0002, 0x1000, 0x2000, 0x0100, 0x0200
+RIGHT = 0x0008                          # V1.51.1: the next card; DOWN, the row of cards below.
 
 
 def number(enum_start, name):
@@ -116,12 +117,12 @@ class SettingsTests(Base):
                 self.assertEqual(self.press(B), 0)
                 self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_section(), self.lib.xo_menu_selection()),
                                  (SCREEN("XO_MENU_MAIN"), 5, card))
-                self.press(DOWN)
+                self.press(RIGHT)                                    # V1.51.1: the next card (DOWN: the row below).
 
     def open_group(self, card):
         self.section(5)
         for _ in range(card):
-            self.press(DOWN)
+            self.press(RIGHT)                                       # V1.51.1: card after card.
         self.press(A)
 
     def test_a_setting_changes_and_stays_in_its_sub_menu(self):

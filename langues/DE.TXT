@@ -1,7 +1,7 @@
+@nom=Deutsch
 ; XenonOS - die Oberfläche auf Deutsch (docs/LANGUES.md).
 ; Jede Zeile: der französische Text, wie die Oberfläche ihn zeichnet, "=", seine Übersetzung. "#" steht für eine Zahl,
 ; "*" am Ende eines französischen Textes für das, was folgt (einen Namen). Latin-1, ein Text pro Zeile.
-@nom=Deutsch
 ;
 ; ---- Die Bereiche und ihre Karten ----
 Accueil=Start

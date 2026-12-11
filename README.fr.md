@@ -12,7 +12,7 @@ lié.
 *English version: [README.md](README.md). L'interface et la documentation
 détaillée de [`docs/`](docs) sont en français.*
 
-> **État : projet de loisir, V1.51.0 (11 décembre 2026).** Il tourne sur les
+> **État : projet de loisir, V1.51.1 (11 décembre 2026).** Il tourne sur les
 > deux Xbox 360 S de l'auteur (cartes « Trinity » et « Corona ») ; les autres
 > modèles ne sont pas essayés. Il ne remplace pas le système de la console,
 > il ne lance pas les jeux Xbox 360 et ne contient aucune faille : la console
@@ -177,7 +177,7 @@ gammes en WAV, MP3, AAC, FLAC et Ogg, un texte et un petit film.
 1. Il faut une Xbox 360 qui sait déjà démarrer XeLL (par exemple
    ABadAvatar / BadUpdate → FreeMyXe → XeLL sur le tableau de bord 17559, ou
    une console modifiée par le matériel).
-2. Du fichier `XenonOS-v1.51.0-USB.zip` de la page des versions, copiez
+2. Du fichier `XenonOS-v1.51.1-USB.zip` de la page des versions, copiez
    `xenon.elf` et le dossier `APP` à la racine d'une clé USB en FAT32, avec
    les fichiers `.SAV` vides que votre clé n'a pas encore. N'écrasez jamais
    un `.SAV` que vous avez déjà.
@@ -248,7 +248,7 @@ services. Les services ont 18 versions :
 Le détail est dans [docs/PROGRAMMES.md](docs/PROGRAMMES.md) et
 [`include/xo_app.h`](include/xo_app.h).
 
-Le kit de développement (`XenonOS-SDK-v1.51.0.zip` sur la page des versions,
+Le kit de développement (`XenonOS-SDK-v1.51.1.zip` sur la page des versions,
 ou [`sdk/`](sdk/)) construit un programme sans construire XenonOS :
 - sous Windows, Linux ou macOS, avec Python 3.8 ou plus récent ;
 - il va chercher son compilateur (Zig 0.14.1) et vérifie son SHA-256 ;
@@ -308,7 +308,7 @@ Les mêmes fichiers C sont compilés pour un PC et confrontés à des simulateur
 écrits en Python : contrôleurs USB, clés, manettes, module Wi-Fi et point
 d'accès WPA2, contrôleurs du son et du réseau, images de disques et du disque
 dur, un NAS. Ils sont aussi comparés mot pour mot au code même de libxenon :
-2 236 essais. Des règles sont retirées une à une exprès, et chacune doit être
+2 246 essais. Des règles sont retirées une à une exprès, et chacune doit être
 remarquée.
 
 Cela vérifie la logique, pas le matériel : chaque version est ensuite essayée
@@ -390,6 +390,7 @@ Le détail, jalon par jalon : [docs/JALONS.md](docs/JALONS.md).
 | V1.49.1 à V1.49.3 | Les jeux Master System donnés à SMS.XOA, puis les jeux Mega Drive à MD.XOA, puis les jeux Game Boy et Game Boy Color à GB.XOA |
 | V1.50.0 | Les fiches des jeux et les favoris disent de quelle console vient chaque jeu (son logo, son nom), la fiche en tableau |
 | V1.51.0 | L'interface dans 21 autres langues de l'alphabet latin (anglais, espagnol, allemand, italien, portugais…) : un fichier par langue sur la clé ([docs/LANGUES.md](docs/LANGUES.md)) |
+| V1.51.1 | Les langues nommées en toutes lettres dans Réglages ; l'onglet Jeux fluide (la clé n'est plus relue à chaque passage) ; la croix dans les 4 directions sur les cartes |
 
 ## Comment il est fait
 

@@ -182,6 +182,9 @@ void xo_disk_key_counts(u32 *out);
  * new one under its ".new" name (readers take it when `name` is missing). Through the key's writer: nothing
  * protected. An XO_FATXW_* code; the sectors written. */
 u32 xo_disk_key_replace(const char *folder, const char *name, u8 *data, u32 bytes, u32 stamp, u32 *written);
+/* V1.51.1: the sectors the key's writer (its own doors above) has written since power-on: a folder or a file of
+ * the key changed when it moves (the saves rewritten in place, xo_disk_write, do not count). */
+u32 xo_disk_key_writes(void);
 /* 1 when an entry of the key, by its path from the root, may be changed (nothing protected). */
 u32 xo_disk_key_changeable(const char *path);
 

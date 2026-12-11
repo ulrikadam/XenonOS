@@ -586,6 +586,33 @@ void xo_menu_set_languages(const char *names, u32 count, u32 chosen) {
 
 u32 xo_menu_language(void) { return menu.language; }
 
+void xo_menu_grid(u32 count, u32 tiles, u32 *rows, u32 *per_row) {
+    u32 r = count <= 5u ? 1u : !tiles || count <= 10u ? 2u : 3u;
+    *rows = r;
+    *per_row = count ? (count + r - 1u) / r : 1u;
+}
+
+/* V1.51.1: the card above (step -1) or below (+1) card `at` of `count`, the nearest as they are drawn (each row
+ * centred); past the first or the last row, round to the other end; on one row, the one before or after as before. */
+static u32 grid_step(u32 at, u32 count, u32 tiles, int step) {
+    u32 rows = 1, per = 1;
+    if (!count) return 0;
+    xo_menu_grid(count, tiles, &rows, &per);
+    if (rows < 2u) return (at + (step > 0 ? 1u : count - 1u)) % count;
+    u32 row = at / per, to = (row + (step > 0 ? 1u : rows - 1u)) % rows;
+    u32 in_row = row + 1u < rows ? per : count - row * per, n = to + 1u < rows ? per : count - to * per;
+    int here = 2 * (int)(at % per) - ((int)in_row - 1), best = 0, gap = 0x7fffffff;
+    for (u32 k = 0; k < n; ++k) {
+        int d = 2 * (int)k - ((int)n - 1) - here;
+        if (d < 0) d = -d;
+        if (d < gap) {
+            gap = d;
+            best = (int)k;
+        }
+    }
+    return to * per + (u32)best;
+}
+
 void xo_menu_set_region(u32 zone, u32 keyboard, u32 mouse_speed, u32 left_handed) {
     menu.timezone = zone < XO_TIMEZONES ? zone : 0u;
     xo_keymap_select(keyboard < XO_KEYMAP_LAYOUTS ? keyboard : 0u);
@@ -1813,10 +1840,13 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             show(XO_MENU_MAIN);
             if (menu.section == XO_MENU_SECTION_PROGRAMS) return XO_ACTION_PROGRAMS;   /* The caller looks at the key. */
             if (menu.section == XO_MENU_SECTION_GAMES) return XO_ACTION_GAMES;         /* V1.26.0: the same. */
-        } else if (pressed & (XO_PAD_UP | STICK_UP | XO_PAD_LEFT)) {
+        } else if (pressed & (XO_PAD_UP | STICK_UP | XO_PAD_DOWN | STICK_DOWN)) {        /* V1.51.1: a row. */
+            menu.selection = grid_step(menu.selection, count, 0, (pressed & (XO_PAD_UP | STICK_UP)) ? -1 : 1);
+            show(XO_MENU_MAIN);
+        } else if (pressed & XO_PAD_LEFT) {
             menu.selection = count ? (menu.selection + count - 1u) % count : 0;
             show(XO_MENU_MAIN);
-        } else if (pressed & (XO_PAD_DOWN | STICK_DOWN | XO_PAD_RIGHT)) {
+        } else if (pressed & XO_PAD_RIGHT) {
             menu.selection = count ? (menu.selection + 1u) % count : 0;
             show(XO_MENU_MAIN);
         } else if (pressed & (XO_PAD_A | XO_PAD_X)) {
@@ -1931,10 +1961,13 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
             } else {
                 show(XO_MENU_MAIN);
             }
-        } else if (menu.page_count && (pressed & (XO_PAD_UP | STICK_UP | XO_PAD_LEFT))) {
+        } else if (menu.page_count && (pressed & (XO_PAD_UP | STICK_UP | XO_PAD_DOWN | STICK_DOWN))) {   /* V1.51.1. */
+            menu.page_row = grid_step(menu.page_row, menu.page_count, 1, (pressed & (XO_PAD_UP | STICK_UP)) ? -1 : 1);
+            show(XO_MENU_PLATFORM);
+        } else if (menu.page_count && (pressed & XO_PAD_LEFT)) {
             menu.page_row = (menu.page_row + menu.page_count - 1u) % menu.page_count;
             show(XO_MENU_PLATFORM);
-        } else if (menu.page_count && (pressed & (XO_PAD_DOWN | STICK_DOWN | XO_PAD_RIGHT))) {
+        } else if (menu.page_count && (pressed & XO_PAD_RIGHT)) {
             menu.page_row = (menu.page_row + 1u) % menu.page_count;
             show(XO_MENU_PLATFORM);
         } else if (menu.page_count && (pressed & XO_PAD_A) && menu.page_row < menu.page_count

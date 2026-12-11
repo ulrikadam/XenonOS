@@ -278,7 +278,7 @@ class DrawingTests(unittest.TestCase):
             self.press(A)
             said |= set(self.drawn(1))
             self.press(B)
-            self.press(DOWN)
+            self.press(0x0008)                                              # RIGHT: the next card.
         for word in ("Back", "Open", "Choose", "Animated background", "Interface color", "Time zone", "Mouse speed"):
             self.assertIn(word, said)
         pairs = textes.file_lines(EN)

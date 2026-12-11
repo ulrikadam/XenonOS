@@ -1,7 +1,7 @@
+@nom=Íslenska
 ; XenonOS - viðmótið á íslensku (docs/LANGUES.md).
 ; Hver lína: franski textinn eins og viðmótið teiknar hann, "=", þýðing hans. "#" stendur fyrir tölu,
 ; "*" aftast í frönskum texta fyrir það sem á eftir kemur (nafn). Latin-1, einn texti í línu.
-@nom=Íslenska
 ;
 ; ---- Hlutarnir og spjöld þeirra ----
 Accueil=Heim

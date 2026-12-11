@@ -446,7 +446,8 @@ static void tiles_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 
     if (!count) {
         xo_paint_text(c, f->body, scaled(c, 64), scaled(c, 240), xo_lang("Aucune console avec des jeux."), GREY, alpha);
     } else {
-        u32 rows = count <= 5u ? 1u : count <= 10u ? 2u : 3u, per_row = (count + rows - 1u) / rows;
+        u32 rows = 1, per_row = 1;
+        xo_menu_grid(count, 1, &rows, &per_row);                /* V1.51.1: as the cross goes. */
         int size = rows == 1u ? scaled(c, 196) : rows == 2u ? scaled(c, 160) : scaled(c, 120);
         int gap = rows == 3u ? scaled(c, 18) : scaled(c, 24);
         int area_top = scaled(c, 226), area_h = (int)c->height - scaled(c, 84) - area_top;
@@ -490,8 +491,9 @@ static void sections_face(struct xo_canvas *c, const struct fonts *f, u32 now, u
     u32 count = xo_menu_entries(section);
     if (!count) return;
     int size = count <= 5u ? scaled(c, 196) : scaled(c, 160), gap = count <= 5u ? scaled(c, 28) : scaled(c, 24);
-    u32 per_row = count <= 5u ? count : (count + 1u) / 2u;
-    int rows = count <= 5u ? 1 : 2;
+    u32 per_row = 1, grid_rows = 1;
+    xo_menu_grid(count, 0, &grid_rows, &per_row);               /* V1.51.1: as the cross goes. */
+    int rows = (int)grid_rows;
     int area_top = scaled(c, 226), area_h = (int)c->height - scaled(c, 84) - area_top;
     int y0 = area_top + (area_h - rows * size - (rows - 1) * gap) / 2;
     u32 grow = eased(now, shell.grow_ms, XO_SHELL_GROW_MS, motion);

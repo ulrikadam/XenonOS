@@ -1,7 +1,7 @@
+@nom=Nederlands
 ; XenonOS - de interface in het Nederlands (docs/LANGUES.md).
 ; Elke regel: de Franse tekst zoals de interface die tekent, "=", de vertaling. "#" staat voor een getal,
 ; "*" aan het eind van een Franse tekst voor wat erop volgt (een naam). Latin-1, een tekst per regel.
-@nom=Nederlands
 ;
 ; ---- De secties en hun kaarten ----
 Accueil=Start

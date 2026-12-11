@@ -45,6 +45,8 @@ def lines(path):
             problems.append("ligne %d : signes hors des polices : %r" % (number, "".join(bad)))
     if not name:
         problems.append("pas de ligne @nom=")
+    elif not raw.startswith(b"@nom="):
+        problems.append("la ligne @nom= doit etre la premiere (le noyau ne lit que le debut du fichier)")
     return pairs, name, problems
 
 

@@ -1,7 +1,7 @@
+@nom=Italiano
 ; XenonOS - l'interfaccia in italiano (docs/LANGUES.md).
 ; Ogni riga: il testo francese come lo disegna l'interfaccia, "=", la sua traduzione. "#" sta per un numero,
 ; "*" alla fine di un testo francese per ciò che lo segue (un nome). Latin-1, un testo per riga.
-@nom=Italiano
 ;
 ; ---- Le sezioni e le loro schede ----
 Accueil=Home

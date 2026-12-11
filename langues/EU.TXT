@@ -1,7 +1,7 @@
+@nom=Euskara
 ; XenonOS - interfazea euskaraz (docs/LANGUES.md).
 ; Lerro bakoitza: frantsesezko testua interfazeak marrazten duen bezala, "=", haren itzulpena. "#" zenbaki baten ordez,
 ; "*" frantsesezko testuaren amaieran, ondoren datorrenaren ordez (izen bat). Latin-1, testu bat lerroko.
-@nom=Euskara
 ;
 ; ---- Atalak eta haien txartelak ----
 Accueil=Hasiera

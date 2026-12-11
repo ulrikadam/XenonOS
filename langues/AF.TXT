@@ -1,7 +1,7 @@
+@nom=Afrikaans
 ; XenonOS - die koppelvlak in Afrikaans (docs/LANGUES.md).
 ; Elke reël: die Franse teks soos die koppelvlak dit teken, "=", die vertaling. "#" staan vir 'n getal,
 ; "*" aan die einde van 'n Franse teks vir wat daarop volg ('n naam). Latin-1, een teks per reël.
-@nom=Afrikaans
 ;
 ; ---- Die afdelings en hul kaarte ----
 Accueil=Tuis

@@ -1,7 +1,7 @@
+@nom=Dansk
 ; XenonOS - brugerfladen på dansk (docs/LANGUES.md).
 ; Hver linje: den franske tekst, som brugerfladen tegner den, "=", dens oversættelse. "#" står for et tal,
 ; "*" i slutningen af en fransk tekst for det, der følger (et navn). Latin-1, én tekst pr. linje.
-@nom=Dansk
 ;
 ; ---- Sektionerne og deres kort ----
 Accueil=Hjem

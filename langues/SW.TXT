@@ -1,7 +1,7 @@
+@nom=Kiswahili
 ; XenonOS - kiolesura kwa Kiswahili (docs/LANGUES.md).
 ; Kila mstari: maandishi ya Kifaransa jinsi kiolesura kinavyoyachora, "=", tafsiri yake. "#" ni namba,
 ; "*" mwishoni mwa maandishi ya Kifaransa ni kinachofuata (jina). Latin-1, maandishi moja kwa kila mstari.
-@nom=Kiswahili
 ;
 ; ---- Sehemu na kadi zake ----
 Accueil=Nyumbani

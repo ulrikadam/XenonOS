@@ -11,7 +11,7 @@ No Linux, no Microsoft code or SDK, no libxenon linked in.
 *Version française : [README.fr.md](README.fr.md). The interface and the
 detailed documentation in [`docs/`](docs) are in French.*
 
-> **Status: hobby project, V1.51.0 (11 December 2026).** It runs on the
+> **Status: hobby project, V1.51.1 (11 December 2026).** It runs on the
 > author's two Xbox 360 S consoles ("Trinity" and "Corona" boards); other
 > models are untested. It does not replace the console's own system, it
 > cannot run Xbox 360 games, and it contains no exploit: the console must
@@ -176,7 +176,7 @@ WAV, MP3, AAC, FLAC and Ogg, a text and a short film.
 1. You need an Xbox 360 that can already start XeLL (for example
    ABadAvatar / BadUpdate → FreeMyXe → XeLL on dashboard 17559, or a
    hardware-modified console).
-2. From the release's `XenonOS-v1.51.0-USB.zip`, copy `xenon.elf` and the
+2. From the release's `XenonOS-v1.51.1-USB.zip`, copy `xenon.elf` and the
    `APP` folder to the root of a FAT32 USB key, with the empty `.SAV` files
    your key does not have yet. Never overwrite a `.SAV` you already have.
 3. Unplug the network cable and switch Wi-Fi off before starting the
@@ -245,7 +245,7 @@ The services come in 18 versions:
 Details are in [docs/PROGRAMMES.md](docs/PROGRAMMES.md) (French) and
 [`include/xo_app.h`](include/xo_app.h).
 
-The developer kit (`XenonOS-SDK-v1.51.0.zip` on the Releases page, or
+The developer kit (`XenonOS-SDK-v1.51.1.zip` on the Releases page, or
 [`sdk/`](sdk/)) builds a program without building XenonOS:
 - on Windows, Linux or macOS, with Python 3.8 or newer;
 - it fetches its compiler (Zig 0.14.1) and checks its SHA-256;
@@ -301,7 +301,7 @@ python scripts/tests_paralleles.py    # the PC tests
 The same C files are built for a PC and run against simulators written in
 Python: USB controllers, keys, pads, the Wi-Fi module and a WPA2 access
 point, sound and network controllers, disc and hard disk images, a NAS.
-They are also compared word for word with libxenon's own code: 2 236 tests.
+They are also compared word for word with libxenon's own code: 2 246 tests.
 Rules are removed one at a time on purpose, and each removal must be
 caught.
 
@@ -384,6 +384,7 @@ Milestone by milestone: [docs/JALONS.md](docs/JALONS.md) (French).
 | V1.49.1 to V1.49.3 | Master System games handed to SMS.XOA, then Mega Drive games to MD.XOA, then Game Boy and Game Boy Color games to GB.XOA |
 | V1.50.0 | Game cards and favourites say which console each game comes from (its logo, its name); the card as a table |
 | V1.51.0 | The interface in 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese...): one file per language on the key ([docs/LANGUES.md](docs/LANGUES.md), French) |
+| V1.51.1 | Languages named in full in Settings; a smooth Games tab (the key is no longer read again at each pass); the cross in 4 directions on the cards |
 
 ## How it is made
 

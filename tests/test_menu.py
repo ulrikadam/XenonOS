@@ -12,6 +12,7 @@ from fat_image import FatImage
 from usb_sim import OHCI, SMC, Simulator, UsbKey, plain_device, wifi_module, wired_pad, wireless_receiver
 
 UP, DOWN, START, BACK, A, B, X = 0x0001, 0x0002, 0x0010, 0x0020, 0x1000, 0x2000, 0x4000
+RIGHT = 0x0008                          # V1.51.1: the next card; DOWN, the row of cards below.
 LB, RB = 0x0100, 0x0200
 MAIN_HINT = "LB RB : SECTIONS   CROIX : CHOISIR   A : OUVRIR"
 MAIN, PAD, INFO, ASK_FAULT, ASK_OFF, FILES, ASK_WIFI, ASK_SCAN, WIFI_LIST = range(9)
@@ -676,8 +677,8 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.lib.xo_menu_screen(), FILES)
         self.assertEqual(self.press(B), NONE)                       # No hard disk here: its problem, then B.
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_section(), self.lib.xo_menu_selection()), (MAIN, 3, 0))
-        self.press(DOWN)
-        self.press(DOWN)
+        self.press(RIGHT)                                           # V1.51.1: card after card.
+        self.press(RIGHT)
         self.assertEqual(self.press(A), MEDIA_PLACES)
         self.assertEqual(self.lib.xo_menu_media_kind(), 2)
         self.lib.xo_menu_media_choice(3)
@@ -695,7 +696,7 @@ class MenuTests(unittest.TestCase):
                 while self.lib.xo_menu_section() != section:
                     self.press(RB)
                 for _ in range(entry):
-                    self.press(DOWN)
+                    self.press(RIGHT)                               # V1.51.1: card after card.
                 text = [l[2:] for l in self.lines() if l.startswith("> ")][0]
                 if text.split(" : ")[0] in settings or text in ("PROGRAMMES", "ESSAI DE LA MANETTE") or text.startswith("LANCER "):
                     continue                                        # A setting, the programs' section, the pad's test.

@@ -1,7 +1,7 @@
+@nom=Bahasa Indonesia
 ; XenonOS - antarmuka dalam bahasa Indonesia (docs/LANGUES.md).
 ; Setiap baris: teks Prancis seperti yang digambar antarmuka, "=", terjemahannya. "#" menggantikan angka,
 ; "*" di akhir teks Prancis menggantikan yang mengikutinya (sebuah nama). Latin-1, satu teks per baris.
-@nom=Bahasa Indonesia
 ;
 ; ---- Bagian dan kartunya ----
 Accueil=Beranda

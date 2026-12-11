@@ -4300,16 +4300,19 @@ LITTLE static void languages_scan(void) {
             if (e->directory || !e->size || e->size > LANGUAGE_FILE_MOST || n < 5u || n > 15u || !name_is(e->name + n - 4u, ".TXT"))
                 continue;
             char *name = langs.name[langs.count];
-            u8 head[256];
+            u8 head[512];
             put(langs.file[langs.count], 0, e->name);
             language_code(e->name, name);       /* Its code, until its file names it. */
-            if (!xo_fat_read(fs, e->cluster, e->size, 0, head, sizeof(head) - 1u, &done)) {
+            /* V1.51.1 (the user's "pour l'anglais c'est E, pour l'italien IT : il faudrait noter les langues en
+             * toutes lettres"): its "@nom=" line, whole, among its first 512 bytes (256 cut "English" to "E"). */
+            if (!xo_fat_read(fs, e->cluster, e->size, 0, head, sizeof(head), &done)) {
                 for (u32 k = 0; k + 5u < done; ++k) {
                     if ((k && head[k - 1u] != '\n') || head[k] != '@' || head[k + 1u] != 'n' || head[k + 2u] != 'o'
                         || head[k + 3u] != 'm' || head[k + 4u] != '=') continue;
-                    u32 m = 0;
-                    for (k += 5u; k < done && head[k] != '\r' && head[k] != '\n' && m + 1u < XO_MENU_LANGUAGE_NAME; ++k)
-                        name[m++] = (char)head[k];
+                    u32 m = 0, at = k + 5u;
+                    while (at < done && head[at] != '\r' && head[at] != '\n') at++;
+                    if (at == done && done < e->size) break;              /* Its end not read: its code stays. */
+                    for (k += 5u; k < at && m + 1u < XO_MENU_LANGUAGE_NAME; ++k) name[m++] = (char)head[k];
                     if (m) name[m] = 0;
                     break;
                 }
@@ -11395,7 +11398,16 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             xo_files_open_program(xo_menu_program());
             publish();
         } else if (action == XO_ACTION_GAMES) {
-            games_scan();                       /* V1.26.0. */
+            /* V1.51.1 (the user's "quand on survole les onglets ils sont tous fluides sans l'onglet Jeux"): the
+             * key's games read again only when it is another key or was written since (each pass read all its
+             * folders, 881 sectors for 2 800 games on the PC, on the thread that draws). */
+            static u32 games_key, games_writes;
+            u32 key = xo_usb_storage_generation(), writes = xo_disk_key_writes();
+            if (!key || key != games_key || writes != games_writes) {
+                games_scan();                   /* V1.26.0. */
+                games_key = key;
+                games_writes = writes;
+            }
             publish();
         } else if (action == XO_ACTION_GAME) {
             xo_files_open_game(xo_menu_game_folder(), xo_menu_game());

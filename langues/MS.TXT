@@ -1,7 +1,7 @@
+@nom=Bahasa Melayu
 ; XenonOS - antara muka dalam bahasa Melayu (docs/LANGUES.md).
 ; Setiap baris: teks Perancis seperti yang dilukis oleh antara muka, "=", terjemahannya. "#" mewakili nombor,
 ; "*" di hujung teks Perancis mewakili apa yang menyusulnya (sebuah nama). Latin-1, satu teks sebaris.
-@nom=Bahasa Melayu
 ;
 ; ---- Bahagian dan kadnya ----
 Accueil=Laman Utama

@@ -101,6 +101,11 @@ void xo_menu_set_region(u32 zone, u32 keyboard, u32 mouse_speed, u32 left_handed
 #define XO_MENU_LANGUAGE_NAME 24u
 void xo_menu_set_languages(const char *names, u32 count, u32 chosen);
 u32 xo_menu_language(void);
+/* V1.51.1 (the user's "s'il y a deux lignes d'icônes ou plus, il faut passer par la droite ou la gauche pour
+ * atteindre la deuxième ligne : il faut pouvoir se déplacer dans les 4 directions"): how `count` cards are laid out,
+ * a section's (tiles 0) or a platform's page's (tiles 1): their rows, and how many in each row but the last (each
+ * row centred). The drawing (kernel/shell.c) and the cross both ask here. */
+void xo_menu_grid(u32 count, u32 tiles, u32 *rows, u32 *per_row);
 
 /* What the information screen shows; copied by xo_menu_start. */
 struct xo_menu_info {

@@ -60,8 +60,8 @@ Le fichier est en Latin-1 (l'alphabet des polices de XenonOS), une ligne
 par texte :
 
 ```
-; une note
 @nom=English
+; une note
 Retour=Back
 # jeux=# games
 page # sur #=page # of #
@@ -76,7 +76,9 @@ Absent de la clé : *=Not on the key: *
   traduction le reprend tel quel.
 - **Les textes assemblés** sont traduits morceau par morceau entre leurs
   `·`, les espaces autour gardés : `40 jeux · page 2 sur 26`.
-- **`@nom=`** donne le nom de la langue, montré dans Réglages.
+- **`@nom=`** donne le nom de la langue, montré dans Réglages. Cette ligne
+  doit être **la première du fichier** : le noyau ne lit que le début du
+  fichier pour trouver les noms (V1.51.1).
 - **Une ligne commençant par `;`** est une note.
 - **Une traduction vide** est ignorée. Un texte donné deux fois : la
   première ligne compte.
@@ -99,6 +101,24 @@ Absent de la clé : *=Not on the key: *
   leur donnera la langue.
 - **Les pages sans description**, dessinées d'après l'écran de texte, ne
   sont traduites que ligne par ligne.
+
+## Ajouter ou changer un texte français
+
+Rien ne peut être oublié : la suite d'essais refuse un texte qui manque.
+
+1. **Écrire le texte dans le code**, en français, comme d'habitude.
+2. **Lancer les essais** (`python scripts/tests_paralleles.py`). Le test
+   `test_v1510` échoue et nomme le texte que `langues/EN.TXT` n'a pas.
+   `python scripts/textes.py langues/EN.TXT` donne la même liste.
+3. **L'ajouter à `EN.TXT`**, avec sa traduction anglaise.
+4. **Vérifier les autres langues** avec `python scripts/langues.py`. Chaque
+   autre fichier dit alors « manque : … » pour ce texte, et la suite
+   d'essais échoue tant qu'une seule langue ne l'a pas.
+5. **Le traduire dans chaque fichier.** En attendant, la console montre ce
+   texte en français dans les langues qui ne l'ont pas : jamais de trou.
+
+**Changer un texte** (une autre formulation) revient au même : l'ancien
+texte devient « en trop » dans chaque fichier, et le nouveau y « manque ».
 
 ## Outils
 

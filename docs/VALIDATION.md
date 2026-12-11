@@ -150,6 +150,64 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.51.1 (M183 : les langues en toutes lettres, l'onglet Jeux fluide, la croix dans les 4 directions) : tests PC
+
+Ce qu'a vu l'utilisateur en essayant la V1.51.0, le 11 décembre 2026 :
+« pour le français c'est bien noté Français, mais pour l'anglais c'est E,
+pour l'italien IT : il faudrait noter les langues en toutes lettres », et
+« quand on survole les onglets ils sont tous fluides sans l'onglet Jeux ».
+Le journal montre les 21 langues chargées (341 textes chacune).
+
+**Les causes** :
+
+- **Les noms des langues** : le noyau ne lisait que les 256 premiers octets
+  d'un fichier pour y trouver sa ligne `@nom=`. Dans `EN.TXT`, elle tombait
+  au bord : « @nom=E », puis la fin de la fenêtre. Dans les autres, elle
+  était au-delà, et le menu montrait le code du fichier.
+- **L'onglet Jeux** : chaque passage relisait sur la clé tous les dossiers
+  de consoles pour compter leurs jeux, puis les jeux XenonOS et les favoris,
+  sur le fil qui dessine l'écran. Mesuré sur le PC avec une clé simulée
+  rangée comme celle de l'utilisateur (environ 2 800 jeux, noms inventés,
+  `work/mesure_onglet_jeux.py`) : 881 secteurs lus à chaque passage. Les
+  logos, eux, étaient déjà gardés.
+
+**Ce qui est fait** :
+
+- chaque fichier de langue a sa ligne `@nom=` en première ligne, et
+  `scripts/langues.py` l'exige ;
+- le noyau lit cette ligne en entier dans les 512 premiers octets ;
+  sinon il montre le code ;
+- l'onglet Jeux ne relit la clé que si c'est une autre clé ou si quelque
+  chose y a été écrit depuis (copie, effacement, favori, partie gardée).
+  Les réglages réécrits en place ne comptent pas. `xo_disk_key_writes`
+  dans `kernel/disk.c`.
+
+Puis, sur sa demande : « quel que soit l'onglet, s'il y a deux lignes
+d'icônes ou plus, il faut passer par la droite ou la gauche pour atteindre
+la deuxième ligne : il faut pouvoir se déplacer dans les 4 directions ».
+
+- **Avant** : la croix parcourait les cartes l'une après l'autre ; haut
+  et bas faisaient comme gauche et droite.
+- **Maintenant**, sur les cartes des sections et les tuiles d'une
+  plateforme :
+  - haut et bas vont à la ligne du dessus ou du dessous, sur la carte la
+    plus proche telle qu'elle est dessinée (chaque ligne est centrée ;
+    entre deux, celle de gauche) ;
+  - après la dernière ligne, ils repartent de la première ;
+  - gauche et droite vont à la carte d'avant ou d'après, comme avant ;
+  - sur une seule ligne, rien ne change.
+- **Une seule règle de rangement** (`xo_menu_grid`) sert au dessin et à
+  la croix.
+- **Les essais** qui parcouraient les cartes avec « bas » passent
+  maintenant par « droite », y compris l'aide `menu_goto`.
+
+**Tests sur PC** (la suite entière : **2 246 tests, aucun échec, 7
+sautés**) : `tests/test_v1511.py` (10 tests). Le petit chargeur reste
+`8dbc7e5a`, la réserve 1 133,4 Ko.
+
+**Sur la console** : copiée sur la clé le 11 décembre 2026 (`NOYAU.ELF` `8a517c1a`
+et les 21 langues, tout relu deux fois), pas encore essayée.
+
 ## V1.51.0 (M183 : l'interface dans d'autres langues, l'anglais d'abord) : tests PC
 
 Demandé par l'utilisateur le 11 décembre 2026 : « donne moi ton plan pour

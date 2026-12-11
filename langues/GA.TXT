@@ -1,7 +1,7 @@
+@nom=Gaeilge
 ; XenonOS - an comhéadan i nGaeilge (docs/LANGUES.md).
 ; Gach líne: an téacs Fraincise mar a tharraingíonn an comhéadan é, "=", a aistriúchán. Seasann "#" d'uimhir,
 ; agus "*" ag deireadh téacs Fraincise don rud a leanann é (ainm). Latin-1, téacs amháin sa líne.
-@nom=Gaeilge
 ;
 ; ---- Na ranna agus a gcártaí ----
 Accueil=Baile

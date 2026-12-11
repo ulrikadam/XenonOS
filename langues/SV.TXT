@@ -1,7 +1,7 @@
+@nom=Svenska
 ; XenonOS - gränssnittet på svenska (docs/LANGUES.md).
 ; Varje rad: den franska texten som gränssnittet ritar den, "=", dess översättning. "#" står för ett tal,
 ; "*" i slutet av en fransk text för det som följer (ett namn). Latin-1, en text per rad.
-@nom=Svenska
 ;
 ; ---- Avdelningarna och deras kort ----
 Accueil=Hem

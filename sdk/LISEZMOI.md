@@ -54,8 +54,8 @@ noyau.
 
 ## 2. Installer le kit
 
-1. Décompressez `XenonOS-SDK-v1.51.0.zip` où vous voulez. Ouvrez un
-   terminal dans le dossier `XenonOS-SDK-v1.51.0` (sous Windows : dans
+1. Décompressez `XenonOS-SDK-v1.51.1.zip` où vous voulez. Ouvrez un
+   terminal dans le dossier `XenonOS-SDK-v1.51.1` (sous Windows : dans
    l'Explorateur, *Fichier › Ouvrir Windows PowerShell*, ou tapez
    `powershell` dans la barre d'adresse).
 2. Récupérez le compilateur :

@@ -1,7 +1,7 @@
+@nom=Suomi
 ; XenonOS - käyttöliittymä suomeksi (docs/LANGUES.md).
 ; Jokainen rivi: ranskankielinen teksti sellaisena kuin käyttöliittymä sen piirtää, "=", sen käännös. "#" on luku,
 ; "*" ranskankielisen tekstin lopussa on sitä seuraava nimi. Latin-1, yksi teksti rivillä.
-@nom=Suomi
 ;
 ; ---- Osiot ja niiden kortit ----
 Accueil=Koti

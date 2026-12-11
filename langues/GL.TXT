@@ -1,7 +1,7 @@
+@nom=Galego
 ; XenonOS - a interface en galego (docs/LANGUES.md).
 ; Cada liña: o texto francés tal como o debuxa a interface, "=", a súa tradución. "#" representa un número,
 ; "*" ao final dun texto francés, o que o segue (un nome). Latin-1, un texto por liña.
-@nom=Galego
 ;
 ; ---- As seccións e as súas tarxetas ----
 Accueil=Inicio

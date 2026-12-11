@@ -1,7 +1,7 @@
+@nom=Norsk
 ; XenonOS - grensesnittet på norsk bokmål (docs/LANGUES.md).
 ; Hver linje: den franske teksten slik grensesnittet tegner den, "=", oversettelsen. "#" står for et tall,
 ; "*" på slutten av en fransk tekst for det som følger (et navn). Latin-1, én tekst per linje.
-@nom=Norsk
 ;
 ; ---- Seksjonene og kortene deres ----
 Accueil=Hjem

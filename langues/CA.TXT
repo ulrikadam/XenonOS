@@ -1,7 +1,7 @@
+@nom=Català
 ; XenonOS - la interfície en català (docs/LANGUES.md).
 ; Cada línia: el text francès tal com el dibuixa la interfície, "=", la traducció. "#" representa un nombre,
 ; "*" al final d'un text francès, el que el segueix (un nom). Latin-1, un text per línia.
-@nom=Català
 ;
 ; ---- Les seccions i les seves targetes ----
 Accueil=Inici
