@@ -142,6 +142,11 @@ The details of each one: its origin, what was changed, controls, limits,
 the licences turned down, and traps for anyone writing an emulator. All in
 [docs/EMULATEURS.md](docs/EMULATEURS.md) (French).
 
+**The finished emulators, their sources and an archive to copy onto the
+key** are published separately, in the
+[XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs) repository: NES, Super Nintendo, Master System, Mega
+Drive, Game Boy and Game Boy Color.
+
 ## The programs it comes with
 
 The `APP` folder of the release file holds ten programs, all written for
@@ -395,7 +400,8 @@ there.
   [faad2](https://github.com/knik0/faad2) (GPL-2.0 or later; "Code from FAAD2
   is copyright (c) Nero AG, www.nero.com"), Mozilla's certificate list
   (MPL 2.0), the Aileron font by Sora Sagano (CC0).
-- The emulators, kept separately, build on:
+- The emulators, published separately in
+  [XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs), build on:
   - [mupen64-360](https://github.com/gligli/mupen64-360) (Mupen64Plus,
     Wii64, Rice Video);
   - [SMS Plus GX](https://github.com/libretro/smsplus-gx);

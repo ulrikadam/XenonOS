@@ -7,7 +7,9 @@ ranger les jeux que vous mettez sur votre clé USB et les donner au programme
 émulateur que vous y mettez aussi. Chaque émulateur est un programme XenonOS
 ordinaire (`.XOA`), sans droits, qui ne demande au noyau que ses services
 publics (`include/xo_app.h`). Ils sont écrits ou portés à part, hors de ce
-dépôt, et ne sont pas dans les fichiers publiés de XenonOS.
+dépôt. Les émulateurs prêts, leurs sources (qui refont les programmes octet
+pour octet) et une archive à copier sur la clé sont publiés dans le dépôt
+[XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs) ; la Nintendo 64 n'y est pas encore.
 
 Ce document dit, pour chacun : d'où il vient, sa licence, ce qui a été changé
 pour XenonOS, ce qui a été essayé sur PC et sur la console, ses commandes et

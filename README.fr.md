@@ -144,6 +144,11 @@ Le détail de chacun : origine, ce qui a été changé, commandes, limites,
 licences écartées et pièges pour écrire un émulateur. Tout est dans
 [docs/EMULATEURS.md](docs/EMULATEURS.md).
 
+**Les émulateurs prêts, leurs sources et une archive à copier sur la clé**
+sont publiés à part, dans le dépôt
+[XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs) : NES, Super Nintendo, Master System, Mega Drive,
+Game Boy et Game Boy Color.
+
 ## Les programmes livrés
 
 Le dossier `APP` du fichier de la page des versions contient dix programmes,
@@ -404,7 +409,8 @@ console sans y avoir été vu.
   [faad2](https://github.com/knik0/faad2) (GPL-2.0 ou plus récente ; « Code
   from FAAD2 is copyright (c) Nero AG, www.nero.com »), la liste de
   certificats de Mozilla (MPL 2.0), la police Aileron de Sora Sagano (CC0).
-- Les émulateurs, rangés à part, reprennent :
+- Les émulateurs, publiés à part dans
+  [XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs), reprennent :
   - [mupen64-360](https://github.com/gligli/mupen64-360) (Mupen64Plus,
     Wii64, Rice Video) ;
   - [SMS Plus GX](https://github.com/libretro/smsplus-gx) ;
