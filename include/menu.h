@@ -93,6 +93,14 @@ u32 xo_menu_timezone(void);
 u32 xo_menu_mouse_speed(void);
 u32 xo_menu_mouse_left_handed(void);            /* 1: the right button is the main one. */
 void xo_menu_set_region(u32 zone, u32 keyboard, u32 mouse_speed, u32 left_handed);
+/* V1.51.0 (the user's "Oui, commence" for the interface in other languages): the languages found on the key
+ * (APP\Langues\*.TXT, kernel/main.c): `count` names (XO_MENU_LANGUAGE_NAME bytes each, Latin-1, as each file
+ * names itself) and the one in use (0: French, k: the k-th); its page is shown again in it. Réglages › Langue et
+ * région › Langue de l'interface goes from one to the next, French first (XO_ACTION_SETTINGS); the one asked. */
+#define XO_MENU_LANGUAGES 24u              /* V1.51.0: every language the letters of the fonts can write. */
+#define XO_MENU_LANGUAGE_NAME 24u
+void xo_menu_set_languages(const char *names, u32 count, u32 chosen);
+u32 xo_menu_language(void);
 
 /* What the information screen shows; copied by xo_menu_start. */
 struct xo_menu_info {
@@ -251,6 +259,18 @@ void xo_menu_game_note(const char *note);
 #define XO_MENU_SIDE_LINES 3u
 void xo_menu_game_picture(u32 row, const u32 *points, u32 width, u32 height, u32 state);
 void xo_menu_game_side(u32 row, const char *lines, u32 count);
+/* V1.50.0 (the user's "améliore l'affichage des fiches ROM et pour les favoris aussi, et affiche de quelle
+ * console elles viennent"): a game's card with its facts and its console: `facts` pairs of XO_MENU_CARD_WIDTH
+ * bytes (the fact's name, then its value; XO_MENU_CARD_FACTS pairs at most), `console` the console it comes from,
+ * as given to xo_menu_set_consoles (said under the title, its logo and its name under the picture;
+ * XO_MENU_CONSOLES_MOST or more: none), then its lines (its summary) as xo_menu_game_card_saved's. A list of the
+ * games of several consoles (the favourites): each row's console, a byte a row (the caller's), named on its row
+ * and above its picture's lines; 0: a console's list, as xo_menu_game_list_marked's. */
+#define XO_MENU_CARD_FACTS 8u
+void xo_menu_game_card_facts(const char *heading, const char *place, const char *facts, u32 facts_count, u32 console,
+                             const char *lines, u32 count, u32 saved);
+void xo_menu_game_list_consoles(const char *heading, const char *labels, u32 stride, u32 count, u32 first,
+                                const u8 *marks, const u8 *consoles);
 /* Settings: kept by the caller in REGLAGES.SAV (XO_ACTION_SETTINGS). */
 void xo_menu_set_settings(u32 backdrop, u32 motion);
 u32 xo_menu_backdrop(void);

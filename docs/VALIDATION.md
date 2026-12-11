@@ -150,6 +150,145 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.51.0 (M183 : l'interface dans d'autres langues, l'anglais d'abord) : tests PC
+
+Demandé par l'utilisateur le 11 décembre 2026 : « donne moi ton plan pour
+la traduction de tout l'OS dans d'autres langues », puis « Oui, commence ».
+
+**Ce qui est fait** ([LANGUES.md](LANGUES.md)) :
+
+- chaque texte dessiné est cherché dans le fichier de la langue choisie
+  (`APP\Langues\EN.TXT` sur la clé), sinon il reste en français ;
+- l'écran de texte et le journal restent en français ;
+- le choix se fait dans Réglages › Langue et région › Langue de
+  l'interface, et il est gardé dans `REGLAGES.SAV` (version 8) ;
+- `langues/EN.TXT` traduit 341 textes en anglais : menus, Réglages, Jeux,
+  fiches, favoris, fichiers, matériel, Wi-Fi, notes, panneau du bouton
+  Guide, clavier de l'écran ;
+- puis, à sa demande (« écris toutes les langues qui ne demandent pas
+  d'autre police d'écriture »), 20 autres langues de l'alphabet latin
+  d'Europe de l'Ouest (la liste est dans LANGUES.md), soit 21 fichiers ; le
+  noyau en accepte 24 ;
+- elles ont été écrites par un assistant d'IA et ne sont pas relues par
+  quelqu'un dont c'est la langue ;
+- `scripts/langues.py` les vérifie ;
+- `work/coupures_langues.py` ne trouve plus de texte coupé à l'écran dans
+  aucune d'elles, après avoir raccourci « Disque dur et clé » dans 13
+  langues et une carte en suédois.
+
+La phrase « L'anglais viendra plus tard » est remplacée par l'endroit des
+fichiers, et seulement quand la clé n'a aucune langue.
+
+**La place du noyau** : la réserve passe de 1 145,9 Ko à 1 133,4 Ko (le code
+a franchi une page de 4 Ko, puis 24 langues au lieu de 8). Le minimum des tests passe de 1 140 à
+1 130 Ko (`test_v1235`, `test_v1236`). Quelques fonctions rares
+(lecture d'une langue, fiche d'un jeu, pages et logos lus rarement) sont
+compilées au plus petit.
+
+**Tests sur PC** (la suite entière : **2 236 tests, aucun échec, 7
+sautés**) : `tests/test_v1510.py` (13 tests) :
+
+- le module (texte entier, nombres, morceaux, début connu, notes, nom,
+  traduction vide, doublon, retour au français, texte inconnu signalé) ;
+- le fichier anglais (bien fait, lu en entier, il dit chaque texte des
+  menus, des fichiers, des pages et du dessin) ;
+- chaque fichier de langue (les mêmes textes que l'anglais, bien fait, lu
+  en entier, 24 au plus, deux lettres différentes chacun) ;
+- le menu (français, puis les langues de la clé, et retour) ;
+- le dessin des sections et des sous-menus de Réglages en anglais, sans
+  texte français traduisible laissé ;
+- par la forme, la lecture de `APP\Langues`, `REGLAGES.SAV` version 8 et
+  le journal (un code et un nombre seulement).
+
+Images de simulation : `work/apercu_langue.py`.
+
+**Pas fait** : les programmes (Pulsar, Cinéma, Boussole, Comète, les
+émulateurs) et les autres langues.
+
+**Trouvé en passant** : quatre phrases françaises plus longues qu'une ligne
+de page (111 signes) sont coupées à l'écran depuis leur version :
+- l'explication de la résolution ;
+- l'explication de la sauvegarde des clés et de la NAND ;
+- la durée de cette sauvegarde ;
+- la création du dossier XENONOS.
+
+Leurs traductions anglaises tiennent dans la ligne.
+
+**Sur la console** : copiée sur la clé le 11 décembre 2026 (`NOYAU.ELF` `18d82577`,
+`APP\Langues` avec les 21 fichiers, tout relu deux fois), pas encore essayée.
+
+## V1.50.0 (M182 : les fiches des jeux et les favoris disent leur console) : tests PC
+
+Demandé par l'utilisateur le 11 décembre 2026 : « je veux que tu
+améliores l'affichage des fiches ROM et pour les favoris aussi, et
+afficher de quelle console elles viennent ».
+
+**Ce qui est fait.**
+
+- **La fiche d'un jeu** :
+  - sous le titre, d'où il vient : « Nintendo · Super Nintendo » (avec
+    « HomeBrew » devant pour ses consoles) ;
+  - sous l'image, un bandeau avec le logo de la console (son `logo.png`
+    sur la clé, sinon celui de sa plateforme, sinon le pictogramme de la
+    manette), son nom, et « Favori » quand le jeu en est un ;
+  - à droite, ses renseignements en tableau (Année, Joueurs « 1 à 2 »,
+    Genre, Développeur et Éditeur, ou Studio, Fichier), puis son résumé en
+    un seul paragraphe, coupé par « ... » où la place finit ;
+  - « Partie sauvegardée » en vert, gardée en bas.
+- **Les favoris** : chaque ligne dit sa console à droite (à la place de
+  « Favori », qui était sur toutes) ; au-dessus de la liste, « 5 jeux · 3
+  consoles » ; sous l'image du jeu choisi, sa console en doré avant
+  l'année et le genre. L'écran de texte le dit aussi (« JEU  -  NES »,
+  « CONSOLE : NINTENDO - NES »).
+- **La place du noyau** : la fiche prend 1 Ko au plus pour ses
+  renseignements, rangés là où était son résumé une fois coupé ; le dessin
+  replie le résumé sans le recopier, et ses trois pages qui repliaient des
+  lignes partagent maintenant un seul tampon. La réserve reste à
+  1 145,9 Ko (1 145,8 Ko en V1.49.2). En 1080p, une ligne repliée de plus
+  de 111 signes revient à son dernier espace au lieu de couper un mot.
+
+**Tests sur PC** (la suite entière : **2 223 tests, aucun échec, 7
+sautés**) : `tests/test_v1500.py` (14 tests) : la fiche (sa console, son
+logo ou celui de sa plateforme, le favori, ses renseignements, son
+résumé, l'écran de texte), la fiche d'avant inchangée, les favoris (la
+console de chaque ligne, leur nombre, la ligne au-dessus de l'image), la
+liste d'une console inchangée ; le dessin en 720p et en 1080p (le tableau,
+le paragraphe coupé par « ... », la ligne de la partie en bas, le logo
+entier une fois, aucun mot coupé) ; par la forme, `kernel/main.c` et le
+tampon unique. Images de simulation (pas des photos) faites par
+`work/apercu_fiches.py`.
+
+**Sur la console** : copiée sur la clé le 11 décembre 2026 (`NOYAU.ELF`
+`a139cbb8`, relu deux fois), pas encore essayée.
+
+## V1.49.3 (M181 : les jeux Game Boy et Game Boy Color donnés à GB.XOA) : tests PC
+
+Demandé par l'utilisateur le 11 décembre 2026 (« Oui, fais-la » : les
+lignes Game Boy et Game Boy Color de la table des consoles).
+
+**Ce qui est fait.** L'onglet Jeux ne connaissait pas ces deux consoles :
+leurs dossiers (`gb`, `gbc`) se montraient comme inconnus et leurs jeux ne
+se lançaient pas. Deux lignes de `kernel/games.c` les nomment (« Game
+Boy », extension `.gb` ; « Game Boy Color », `.gbc` et `.gb`) et donnent
+leurs jeux à **GB.XOA**, un seul émulateur pour les deux, cherché comme les
+autres (à côté des jeux, puis `APP\Emulator\<son dossier>`,
+`APP\Emulator`, `APP`, la racine). Rien d'autre ne change dans le noyau.
+GB.XOA est un émulateur écrit à part pour XenonOS (le portage de Gambatte,
+version libretro), pas dans ce dépôt.
+
+**Tests sur PC** (la suite entière : **2 209 tests, aucun échec, 7 sautés**) :
+`tests/test_v1493.py` (4 tests) : les deux consoles ont leur émulateur,
+les autres sont comme avant (la Game Boy Advance et les Game & Watch restent
+inconnues), leurs jeux sont reconnus (`.gb`, `.gbc`, et `.zip`).
+`test_v1260.py`, qui prenait un dossier « Gb » comme exemple de console
+inconnue, prend maintenant « Lynx ».
+
+**Sur la console** (le 11 décembre 2026, 20 h 41 à 20 h 51) : **réussi**.
+L'onglet Jeux donne un jeu Game Boy puis un jeu Game Boy Color à GB.XOA
+(`UN JEU EST DONNE A GB.XOA`) ; 299 images sur 299 montrées par 5 s, 1,7 ms
+de calcul par image ; les deux sortent sans erreur (`PROGRAMME FINI,
+RESULTAT 00000000`). L'utilisateur : « fonctionne nickel ».
+
 ## V1.49.2 (M181 : les jeux Mega Drive donnés à MD.XOA) : tests PC
 
 Demandé par l'utilisateur le 11 décembre 2026 (« Oui, ajoute-la » : la
@@ -170,7 +309,10 @@ autres consoles sont comme avant, ses jeux sont reconnus (`.md`, `.gen`,
 `.smd`, `.bin`, et `.zip`). `test_v1480.py` et `test_v1491.py`, qui
 voulaient la Mega Drive sans émulateur, ne la nomment plus.
 
-**Sur la console** : rien encore.
+**Sur la console** (le 11 décembre 2026) : **réussi**. Les jeux Mega Drive
+sont donnés à MD.XOA ; avec sa version `bf0c859f`, 249 images sur 249
+montrées à 50 Hz, 6,9 ms de calcul par image. L'utilisateur : « fonctionne
+nickel ».
 
 ## V1.49.1 (M181 : les jeux Master System donnés à SMS.XOA) : tests PC
 
@@ -189,7 +331,10 @@ est un émulateur écrit à part pour XenonOS, pas dans ce dépôt.
 `tests/test_v1491.py` (4 tests) : la Master System a son émulateur, les
 autres consoles sont comme avant, ses jeux sont reconnus (`.sms`, et `.zip`).
 
-**Sur la console** : rien encore.
+**Sur la console** (le 10 décembre 2026, 22 h 45 à 22 h 53) : **réussi**.
+Les jeux Master System sont donnés à SMS.XOA ; 300 images sur 300 à 60 Hz,
+1,1 ms de calcul par image. Le 11 décembre, l'utilisateur : « fonctionne
+nickel ».
 
 ## V1.49.0 (M181 : la puce graphique pour les programmes) : tests PC
 

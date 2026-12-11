@@ -597,9 +597,9 @@ class DeviceFormTests(unittest.TestCase):
     def test_the_switch_never_from_the_pc_and_kept_in_version_4(self):
         setting = function(MAIN, "static void devices_setting(void) {")
         self.assertLess(setting.index("if (loop.remote_until) {"), setting.index("devices.wanted = xo_menu_devices_wanted();"))
-        self.assertIn("#define SETTINGS_BYTES 17u", MAIN)                    # V1.29.0: version 6, after it.
+        self.assertIn("#define SETTINGS_BYTES 19u", MAIN)                    # V1.29.0: version 6, after it (V1.51.0: 8).
         save = function(MAIN, "static void settings_save(void) {")
-        self.assertIn("'X', 'O', 'U', 'I', 7u,", save)                    # V1.29.0: version 6.
+        self.assertIn("'X', 'O', 'U', 'I', 8u,", save)                    # V1.29.0: version 6 (V1.51.0: 8).
         self.assertIn("(u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),\n", save)
         load = function(MAIN, "static void settings_load(void) {")
         self.assertIn("(data[4] == 3u && length >= 10u)", load)          # Version 3 still read.

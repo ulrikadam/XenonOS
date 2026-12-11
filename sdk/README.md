@@ -51,8 +51,8 @@ No Xbox SDK, no libxenon, no C library: a program only talks to the kernel.
 
 ## 2. Install the kit
 
-1. Unzip `XenonOS-SDK-v1.49.2.zip` anywhere. Open a terminal in the folder
-   `XenonOS-SDK-v1.49.2` (on Windows: in the Explorer, *File › Open Windows
+1. Unzip `XenonOS-SDK-v1.51.0.zip` anywhere. Open a terminal in the folder
+   `XenonOS-SDK-v1.51.0` (on Windows: in the Explorer, *File › Open Windows
    PowerShell*, or type `powershell` in the address bar).
 2. Fetch the compiler:
 

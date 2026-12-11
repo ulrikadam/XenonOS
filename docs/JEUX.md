@@ -43,8 +43,9 @@ APP\Emulator\SNES\XSNES.XOA  le dossier de la console) ; celui de la Super Ninte
   (`NES`, `SNES`...), puis dans `APP\Emulator`, puis dans `APP` et à la
   racine. La NES a XNES.XOA, la Super Nintendo XSNES.XOA (V1.32.0), la
   Nintendo 64 N64.XOA (V1.48.0 : le portage de mupen64-360, en cours), la
-  Master System SMS.XOA (V1.49.1), la Mega Drive MD.XOA (V1.49.2), tous
-  deux écrits à part pour XenonOS ; une
+  Master System SMS.XOA (V1.49.1), la Mega Drive MD.XOA (V1.49.2), la Game
+  Boy et la Game Boy Color GB.XOA (V1.49.3, un seul programme pour les
+  deux), tous trois écrits à part pour XenonOS ; une
   autre console se montre mais dit qu'elle n'en a pas encore.
 
 ## Dans le menu
@@ -69,7 +70,12 @@ APP\Emulator\SNES\XSNES.XOA  le dossier de la console) ; celui de la Super Ninte
   la fiche n'en nomme pas, que le fichier manque ou ne se lit pas.
 - **La fiche** : l'image à gauche, à droite l'année, les joueurs, le genre,
   le développeur et l'éditeur, puis le résumé ; A ou START jouer, B la
-  liste à la même place.
+  liste à la même place. Depuis la V1.50.0 : sous le titre, la console d'où
+  vient le jeu (« Nintendo · Super Nintendo ») ; sous l'image, un bandeau
+  avec le logo de la console (son `logo.png`, sinon celui de sa plateforme),
+  son nom et « Favori » ; à droite, un tableau (Année, Joueurs, Genre,
+  Développeur, Éditeur ou Studio, Fichier), puis le résumé en un
+  paragraphe coupé par « ... » ; « Partie sauvegardée » en vert, en bas.
 - **Jouer** : un `.zip` est ouvert par le noyau (le premier jeu de la
   console qu'il contient, décompressé, son contrôle CRC-32 vérifié) et le
   jeu est donné à l'émulateur comme document, comme un son à Pulsar ou un
@@ -94,7 +100,9 @@ des jeux en favoris », et les émulateurs rangés dans `APP\Emulator\NES` et
   une étoile (`*` sur l'écran texte) le marque dans les listes. La carte
   Favoris réunit ceux de toutes les consoles (64 au plus, ceux qui ne sont plus
   sur la clé sont omis ; leurs fiches et images ne sont pas lues dans cette
-  liste). Le fichier `Games\FAVORIS.TXT` est réécrit en entier à chaque
+  liste). Depuis la V1.50.0, chaque ligne des favoris dit sa console à
+  droite, le haut dit « 5 jeux · 3 consoles », et la console du jeu choisi
+  est écrite en doré sous son image. Le fichier `Games\FAVORIS.TXT` est réécrit en entier à chaque
   changement : une ligne par jeu, `dossier de sa console|fichier|nom`.
 - **Une partie gardée** : quand on quitte un jeu (bouton Guide › Arrêter, ou
   LB + RB dans l'émulateur, puis A), l'émulateur garde l'état de toute la

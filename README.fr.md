@@ -1,7 +1,8 @@
 # XenonOS
 
 Un petit système d'exploitation pour la Xbox 360, démarré par XeLL, écrit en
-C et en assembleur PowerPC. Il a sa propre interface en 720p ou 1080p. Il lit
+C et en assembleur PowerPC. Il a sa propre interface en 720p ou 1080p, en
+français ou dans 21 autres langues. Il lit
 les clés USB, le disque dur interne, les disques et les dossiers partagés
 d'un NAS. Il joue la musique, les vidéos et les DVD vidéo, se connecte au
 Wi-Fi, range vos jeux par console et les donne à des émulateurs, et lance ses
@@ -11,7 +12,7 @@ lié.
 *English version: [README.md](README.md). L'interface et la documentation
 détaillée de [`docs/`](docs) sont en français.*
 
-> **État : projet de loisir, V1.49.2 (11 décembre 2026).** Il tourne sur les
+> **État : projet de loisir, V1.51.0 (11 décembre 2026).** Il tourne sur les
 > deux Xbox 360 S de l'auteur (cartes « Trinity » et « Corona ») ; les autres
 > modèles ne sont pas essayés. Il ne remplace pas le système de la console,
 > il ne lance pas les jeux Xbox 360 et ne contient aucune faille : la console
@@ -65,9 +66,9 @@ des photos ; les noms et valeurs y sont inventés) :
 - **Démarrage** : un noyau nu lancé par XeLL, ou par son propre petit
   chargeur à la place de l'écran bleu de XeLL. Menu en une vingtaine de
   secondes, Wi-Fi compris.
-- **Interface** : sept sections, en 720p ou 1080p. Elle se pilote à la
-  manette, au clavier USB ou à la souris, et ses réglages sont gardés sur la
-  clé.
+- **Interface** : sept sections, en 720p ou 1080p, en français ou dans 21
+  autres langues de l'alphabet latin. Elle se pilote à la manette, au
+  clavier USB ou à la souris, et ses réglages sont gardés sur la clé.
 - **Fichiers** : clé USB, disque dur interne, disques de données, CD audio et
   partages d'un NAS (SMB 2, en lecture seule). On peut copier, déplacer,
   renommer et effacer sur la clé et dans un dossier du disque dur.
@@ -75,8 +76,9 @@ des photos ; les noms et valeurs y sont inventés) :
   FFmpeg), **web** (**Boussole**, http et https).
 - **Jeux** : un onglet qui range les jeux de la clé par plateforme, console
   et pages. Il gère les favoris et les parties gardées, et lance l'émulateur
-  posé sur la clé : NES, Super Nintendo, Nintendo 64, Master System et Mega
-  Drive aujourd'hui.
+  posé sur la clé : NES, Super Nintendo, Nintendo 64, Master System, Mega
+  Drive, Game Boy et Game Boy Color aujourd'hui. La fiche d'un jeu dit de
+  quelle console il vient.
 - **Réseau** : câble et module Wi-Fi interne (WPA2-Personnel, à la haute
   vitesse de l'USB). TCP avec accusés sélectifs, heure prise sur Internet,
   journal et commandes à distance pour un PC du même réseau.
@@ -99,13 +101,13 @@ marcher sur la console. Ce qui a été observé, version par version :
 | Domaine | Ce qui marche |
 | --- | --- |
 | Démarrage | Démarré par XeLL sous le nom `xenon.elf`, ou par son propre petit chargeur (`NOYAU.ELF` lu sur la clé), même à la place de l'écran bleu de XeLL sur une console FreeMyXe ([DEMARRAGE-SANS-XELL.md](docs/DEMARRAGE-SANS-XELL.md)). Un logo et une barre de progression ; rien ne bloque sous le menu. L'écran, le son HDMI et les contrôleurs de disques sont préparés comme XeLL le fait ; le 1080p au démarrage, avec un retour au 720p par LB + RB + B tenus 3 s |
-| Interface | Sept sections (Accueil, Programmes, Jeux, Multimédia, Fichiers, Réglages, Système), en 720p ou 1080p, dessinées par six fils et montrées par la puce graphique ; fonds animés, couleur, veille. Manette, clavier USB (sept dispositions, accents, répétition) et souris. Clavier à l'écran, recherche par X et pages par LB/RB dans les listes longues. Réglages en sous-menus (Réseau et lecteur réseau, Affichage, Personnalisation, Langue et région, Manette, clavier et souris), gardés sur la clé ([INTERFACE.md](docs/INTERFACE.md)) |
+| Interface | Sept sections (Accueil, Programmes, Jeux, Multimédia, Fichiers, Réglages, Système), en 720p ou 1080p, dessinées par six fils et montrées par la puce graphique ; fonds animés, couleur, veille. Manette, clavier USB (sept dispositions, accents, répétition) et souris. Clavier à l'écran, recherche par X et pages par LB/RB dans les listes longues. Réglages en sous-menus (Réseau et lecteur réseau, Affichage, Personnalisation, Langue et région, Manette, clavier et souris), gardés sur la clé ([INTERFACE.md](docs/INTERFACE.md)). Depuis la V1.51.0, le français et 21 autres langues de l'alphabet latin (anglais, espagnol, allemand, italien, portugais, néerlandais, langues nordiques…), chacune un fichier de `APP\Langues` sur la clé, choisie dans Réglages ; l'écran de secours et le journal restent en français (*pas encore essayé sur la console*, [LANGUES.md](docs/LANGUES.md)) |
 | Fichiers | Clés USB (FAT32, haute vitesse, environ 13 Mo/s en lecture), disque dur interne (FATX), disques de données (ISO 9660, Joliet, HFS ; UDF *PC seulement*), CD audio ; images (BMP, PNG, JPEG), textes. Sur la clé et dans le dossier `XENONOS` du disque dur : copier, déplacer, renommer, effacer (un dossier entier aussi), nouveau dossier. Les grappes d'un gros fichier effacé sont rendues par paquets ; l'extinction par le menu attend la fin des écritures du disque dur ([FICHIERS.md](docs/FICHIERS.md)) |
 | Lecteur réseau | Les dossiers partagés d'un NAS ou d'un PC, en SMB 2.0.2 / 2.1, en lecture seule (NTLMv2, messages signés), dans le navigateur de fichiers et pour les lecteurs. Jusqu'à quatre serveurs ; la liste des partages d'un serveur quand aucun n'est donné ; des pages (LB/RB) et une recherche (X) dans chaque dossier ; la lecture d'avance. Un film MP4 a été lu 25 minutes depuis le NAS de l'auteur par le Wi-Fi, fluide depuis la V1.44.0 ([LECTEUR-RESEAU.md](docs/LECTEUR-RESEAU.md)) |
 | Son | Analogique et HDMI à 48 kHz. **Pulsar** joue MP3, AAC, FLAC, Ogg Vorbis, AIFF et WAV, avec la pochette et les morceaux du dossier à la suite, et continue derrière le menu ([LECTEUR.md](docs/LECTEUR.md)) |
 | Vidéo | **Cinéma** lit MP4, MKV, WebM, AVI, MOV, MPG et TS grâce à FFmpeg, avec le décodage réparti sur plusieurs fils et l'image montrée par la puce. Il lit aussi les DVD vidéo non protégés, sur un disque ou copiés dans un dossier : le film principal est choisi, ses morceaux lus à la suite (*pas encore essayé sur la console*). Un DVD protégé (CSS) est reconnu et refusé, vu sur la console. 720p H.264 à 23 à 25 images par seconde une fois le film lancé ; il propose de reprendre un film là où on l'a laissé ([LECTEUR-VIDEO.md](docs/LECTEUR-VIDEO.md)) |
 | Web | **Boussole** montre le texte, les liens, les images et les formulaires des pages web en http et https (BearSSL, certificats vérifiés) ; ni feuilles de style ni scripts ; *PC seulement* pour l'instant ([NAVIGATEUR.md](docs/NAVIGATEUR.md)) |
-| Jeux | La section Jeux range ce que vous mettez dans le dossier `Games` de votre clé : plateformes, consoles, puis jeux par pages, avec une recherche, des favoris, les images et logos de la clé. Elle lance l'émulateur de la console posé sur la clé, lui donne le jeu (aussi dans un `.zip`) et garde la partie en quittant. La carte HomeBrew montre les jeux XenonOS. **XenonOS ne contient ni jeu, ni ROM, ni émulateur** ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
+| Jeux | La section Jeux range ce que vous mettez dans le dossier `Games` de votre clé : plateformes, consoles, puis jeux par pages, avec une recherche, des favoris, les images et logos de la clé. Elle lance l'émulateur de la console posé sur la clé, lui donne le jeu (aussi dans un `.zip`) et garde la partie en quittant. La carte HomeBrew montre les jeux XenonOS. Depuis la V1.50.0, la fiche d'un jeu montre sa console (son logo et son nom), ses renseignements en tableau et son résumé, et chaque favori dit sa console (*pas encore essayé sur la console*). **XenonOS ne contient ni jeu, ni ROM, ni émulateur** ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
 | Réseau | Le câble et le module Wi-Fi interne de la console (WPA2-Personnel, réseaux retenus rejoints au démarrage). Le module tourne à la haute vitesse de l'USB, à côté d'une clé rapide. TCP avec accusés sélectifs (RFC 2018), pour se remettre vite d'un paquet perdu. L'heure prise sur Internet ; un journal et des commandes à distance pour un PC du même réseau ([RESEAU.md](docs/RESEAU.md), [WIFI.md](docs/WIFI.md)) |
 | Robustesse | Un chien de garde du fil principal, qui écrit au journal où il s'est arrêté. Les fautes des fils d'aide et les erreurs de l'USB rapide sont écrites. La console se relève seule d'un appareil mal reconnu, d'une clé qui ne répond plus, d'un contrôleur USB arrêté, d'un câble ou d'un Wi-Fi perdu, sans commande nouvelle aux appareils (sur la console, rien de cassé en marche normale, mais ces reprises n'ont pas encore eu à servir) |
 | Processeur et mémoire | Six fils matériels avec un répartiteur de tâches, interruptions, traduction d'adresses. Les programmes tournent sans droits sur un autre fil, ne voient que leur mémoire, et chaque demande est vérifiée ([COEURS.md](docs/COEURS.md), [PROTECTION.md](docs/PROTECTION.md)) |
@@ -132,11 +134,11 @@ XenonOS range les jeux et lance les émulateurs, mais n'en contient aucun. Les
 | Console | Programme | Cœur et licence | Jeux de la collection de l'auteur qui jouent sur PC | Sur la console |
 | --- | --- | --- | --- | --- |
 | NES | XNES 1.3 | C, GPL-2.0, amélioré pour XenonOS | 326 sur 365 | pleine vitesse |
-| Super Nintendo | XSNES 0.10 | C, GPL-2.0, amélioré pour XenonOS | 462 sur 569 | vitesse juste, une image sur deux montrée |
+| Super Nintendo | XSNES 0.10 | C, GPL-2.0, amélioré pour XenonOS | 462 sur 569 | marche ; à améliorer un peu (calcul de 15 à 17 ms sur 20) |
 | Nintendo 64 | N64.XOA | mupen64-360 (Mupen64Plus, recompilateur PowerPC, Rice Video), GPL-2.0 ou ultérieure | essai partiel | pleine vitesse et image ; formes en morceaux en 1080p ; mis de côté |
-| Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX, GPL-2.0 ou ultérieure et BSD-3 | 256 sur 273 | pas encore essayé |
-| Mega Drive | MD.XOA | module Mega Drive de Mednafen 1.32.1, ymfm, CrabEmu ; GPL-2.0 ou ultérieure et BSD-3 | 455 sur 561, aucun plantage | marche ; fluidité en cours d'amélioration |
-| Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 sur 963 (392 sur 477 et 454 sur 486), aucun plantage | pas encore copié |
+| Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX, GPL-2.0 ou ultérieure et BSD-3 | 256 sur 273 | marche très bien, 300 images sur 300 à 60 Hz |
+| Mega Drive | MD.XOA | module Mega Drive de Mednafen 1.32.1, ymfm, CrabEmu ; GPL-2.0 ou ultérieure et BSD-3 | 455 sur 561, aucun plantage | marche très bien, toutes les images montrées à 50 Hz |
+| Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 sur 963 (392 sur 477 et 454 sur 486), aucun plantage | marche très bien, toutes les images montrées |
 | Game Boy Advance | à venir | VBA Next, GPL-2.0 | — | — |
 | Game & Watch | à venir | gw-libretro, zlib | — | — |
 
@@ -175,7 +177,7 @@ gammes en WAV, MP3, AAC, FLAC et Ogg, un texte et un petit film.
 1. Il faut une Xbox 360 qui sait déjà démarrer XeLL (par exemple
    ABadAvatar / BadUpdate → FreeMyXe → XeLL sur le tableau de bord 17559, ou
    une console modifiée par le matériel).
-2. Du fichier `XenonOS-v1.49.2-USB.zip` de la page des versions, copiez
+2. Du fichier `XenonOS-v1.51.0-USB.zip` de la page des versions, copiez
    `xenon.elf` et le dossier `APP` à la racine d'une clé USB en FAT32, avec
    les fichiers `.SAV` vides que votre clé n'a pas encore. N'écrasez jamais
    un `.SAV` que vous avez déjà.
@@ -194,8 +196,9 @@ sans l'écran bleu de XeLL.
 xenon.elf, NOYAU.ELF         le chargeur et le noyau (voir Installer)
 *.SAV                        réglages, réseaux retenus, partages, sauvegardes : à vous, à ne jamais partager
 APP\                         les programmes (.XOA), montrés dans la section Programmes
+APP\Langues\                les langues de l'interface, un fichier chacune (EN.TXT, ES.TXT, DE.TXT…)
 APP\Emulator\<console>\      les émulateurs : NES\XNES.XOA, SNES\XSNES.XOA, N64\N64.XOA,
-                             Mastersystem\SMS.XOA, Megadrive\MD.XOA
+                             Mastersystem\SMS.XOA, Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA
 Games\Emulator\<marque>\<console>\   vos jeux (fichiers ou .zip), avec logo.png et images si vous en avez
 Games\Emulator\…\Saves\      les parties gardées, écrites par XenonOS
 Games\HomeBrew\              les jeux écrits pour XenonOS (.XOA)
@@ -245,7 +248,7 @@ services. Les services ont 18 versions :
 Le détail est dans [docs/PROGRAMMES.md](docs/PROGRAMMES.md) et
 [`include/xo_app.h`](include/xo_app.h).
 
-Le kit de développement (`XenonOS-SDK-v1.49.2.zip` sur la page des versions,
+Le kit de développement (`XenonOS-SDK-v1.51.0.zip` sur la page des versions,
 ou [`sdk/`](sdk/)) construit un programme sans construire XenonOS :
 - sous Windows, Linux ou macOS, avec Python 3.8 ou plus récent ;
 - il va chercher son compilateur (Zig 0.14.1) et vérifie son SHA-256 ;
@@ -305,7 +308,7 @@ Les mêmes fichiers C sont compilés pour un PC et confrontés à des simulateur
 écrits en Python : contrôleurs USB, clés, manettes, module Wi-Fi et point
 d'accès WPA2, contrôleurs du son et du réseau, images de disques et du disque
 dur, un NAS. Ils sont aussi comparés mot pour mot au code même de libxenon :
-2 205 essais. Des règles sont retirées une à une exprès, et chacune doit être
+2 236 essais. Des règles sont retirées une à une exprès, et chacune doit être
 remarquée.
 
 Cela vérifie la logique, pas le matériel : chaque version est ensuite essayée
@@ -321,7 +324,12 @@ Les émulateurs sont essayés de la même façon, avant toute copie sur la clé 
 ## Limites connues
 
 - Pas de jeux Xbox 360, pas de Xbox Live, pas de disques de jeu.
-- L'interface et la documentation sont en français seulement.
+- **Langues** : la documentation est en français. Les 21 autres langues de
+  l'interface ont été écrites par un assistant d'IA et pas encore relues par
+  des personnes qui les parlent ; les programmes et les émulateurs restent
+  en français ; une phrase qui contient un nom au milieu reste en partie en
+  français. Les langues hors de l'alphabet latin d'Europe de l'Ouest
+  (polonais, russe, grec, japonais…) demandent d'autres polices.
 - **Vidéo** : les premières secondes d'un film peuvent perdre des images ; les
   passages très chargés d'un film en haute définition laissent des images.
   VP9, HEVC, AV1 et WMV sont refusés ; le son Opus et WMA n'est pas joué. Les
@@ -337,10 +345,9 @@ Les émulateurs sont essayés de la même façon, avant toute copie sur la clé 
   la garde juste qu'en 720p. En 1080p, la mémoire d'image interne de la puce
   ne tient pas à la fois l'image et la profondeur (cause probable des formes
   en morceaux de N64.XOA).
-- **Émulateurs** : la Super Nintendo montre une image sur deux ; la Mega
-  Drive est en cours d'optimisation ; la Nintendo 64 est mise de côté ; la
-  Master System n'est pas encore essayée sur la console
-  ([docs/EMULATEURS.md](docs/EMULATEURS.md)).
+- **Émulateurs** : la Super Nintendo laisse peu de marge (15 à 17 ms de
+  calcul pour 20 ms par image) et reste à améliorer un peu ; la Nintendo 64
+  est mise de côté ([docs/EMULATEURS.md](docs/EMULATEURS.md)).
 - **Matériel** : l'horloge de la console n'est jamais réglée ; les
   ventilateurs et les tensions restent au contrôleur de la console.
 
@@ -354,7 +361,7 @@ Tout est dans [`docs/`](docs), en français :
 | Sujet | Documents |
 | --- | --- |
 | Installer et démarrer | [INSTALLATION](docs/INSTALLATION.md), [DEMARRAGE](docs/DEMARRAGE.md), [DEMARRAGE-SANS-XELL](docs/DEMARRAGE-SANS-XELL.md), [BOOT](docs/BOOT.md), [LANCEUR](docs/LANCEUR.md), [LOGO](docs/LOGO.md) |
-| Interface | [INTERFACE](docs/INTERFACE.md), [MENU](docs/MENU.md), [IMAGES](docs/IMAGES.md), [ESSAI-ECRAN](docs/ESSAI-ECRAN.md) |
+| Interface | [INTERFACE](docs/INTERFACE.md), [MENU](docs/MENU.md), [LANGUES](docs/LANGUES.md), [IMAGES](docs/IMAGES.md), [ESSAI-ECRAN](docs/ESSAI-ECRAN.md) |
 | Fichiers et disques | [FICHIERS](docs/FICHIERS.md), [DISQUE](docs/DISQUE.md), [DISQUE-DUR](docs/DISQUE-DUR.md), [USB](docs/USB.md) |
 | Multimédia | [LECTEUR](docs/LECTEUR.md), [LECTEUR-VIDEO](docs/LECTEUR-VIDEO.md), [VIDEO](docs/VIDEO.md), [SON](docs/SON.md), [LECTEUR-RESEAU](docs/LECTEUR-RESEAU.md), [NAVIGATEUR](docs/NAVIGATEUR.md) |
 | Jeux | [JEUX](docs/JEUX.md), [EMULATEURS](docs/EMULATEURS.md) |
@@ -380,7 +387,9 @@ Le détail, jalon par jalon : [docs/JALONS.md](docs/JALONS.md).
 | V1.42.0 à V1.47.0 | La consolidation après un tour complet du noyau : TCP (fenêtre, anneau doublé, accusés sélectifs), réception Wi-Fi, USB rapide durci, chien de garde, reprises automatiques, clé et disque dur |
 | V1.48.0 et V1.48.1 | Les jeux N64 donnés à N64.XOA |
 | V1.49.0 | La puce graphique pour les programmes (services `chip_*`, version 18) |
-| V1.49.1 et V1.49.2 | Les jeux Master System donnés à SMS.XOA, puis les jeux Mega Drive à MD.XOA |
+| V1.49.1 à V1.49.3 | Les jeux Master System donnés à SMS.XOA, puis les jeux Mega Drive à MD.XOA, puis les jeux Game Boy et Game Boy Color à GB.XOA |
+| V1.50.0 | Les fiches des jeux et les favoris disent de quelle console vient chaque jeu (son logo, son nom), la fiche en tableau |
+| V1.51.0 | L'interface dans 21 autres langues de l'alphabet latin (anglais, espagnol, allemand, italien, portugais…) : un fichier par langue sur la clé ([docs/LANGUES.md](docs/LANGUES.md)) |
 
 ## Comment il est fait
 
@@ -417,7 +426,9 @@ console sans y avoir été vu.
   - le module Mega Drive de [Mednafen](https://mednafen.github.io) (d'après
     Genesis Plus de Charles MacDonald), son 68000 et le Z80 de Fuse ;
   - [ymfm](https://github.com/aaronsgiles/ymfm) d'Aaron Giles ;
-  - le PSG de CrabEmu de Lawrence Sebald.
+  - le PSG de CrabEmu de Lawrence Sebald ;
+  - [Gambatte](https://github.com/libretro/gambatte-libretro) de Sindre Aamås
+    (version libretro).
 
   Leurs licences : [docs/EMULATEURS.md](docs/EMULATEURS.md).
 - Des spécifications publiques, dont l'USB (OHCI, EHCI, stockage de masse,

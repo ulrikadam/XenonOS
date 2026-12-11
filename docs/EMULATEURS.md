@@ -1,6 +1,6 @@
 # Les émulateurs de XenonOS
 
-État au 11 décembre 2026 (noyau V1.49.2).
+État au 11 décembre 2026 (noyau V1.49.3).
 
 XenonOS **ne contient ni jeu, ni ROM, ni émulateur**. Le noyau sait seulement
 ranger les jeux que vous mettez sur votre clé USB et les donner au programme
@@ -56,6 +56,8 @@ son nom, les extensions de ses jeux et son émulateur. Une console sans
 | `N64` | Nintendo 64 | `.n64`, `.z64`, `.v64` | `N64.XOA` | V1.48.0 |
 | `MASTERSYSTEM` | Master System | `.sms` | `SMS.XOA` | V1.49.1 |
 | `MEGADRIVE` | Mega Drive | `.md`, `.gen`, `.smd`, `.bin` | `MD.XOA` | V1.49.2 |
+| `GB` | Game Boy | `.gb` | `GB.XOA` | V1.49.3 |
+| `GBC` | Game Boy Color | `.gbc`, `.gb` | `GB.XOA` | V1.49.3 |
 | `GAMECUBE`, `WII`, `WIIU` | GameCube, Wii, Wii U | `.iso`, `.gcm`, `.rvz`, `.wbfs`, `.wud`, `.wux`, `.rpx` | aucun | — |
 | `SATURN`, `DREAMCAST` | Saturn, Dreamcast | `.cue`, `.chd`, `.iso`, `.gdi`, `.cdi` | aucun | — |
 | `PS1`, `PS2` | PlayStation, PlayStation 2 | `.cue`, `.chd`, `.pbp`, `.iso` | aucun | — |
@@ -69,14 +71,18 @@ existe et a été essayé.
 
 | Console | Programme | Cœur | Licence | Jeux qui jouent sur PC | Sur la console |
 | --- | --- | --- | --- | --- | --- |
-| NES | XNES 1.3 | écrit en C, fourni par l'auteur du projet, amélioré | GPL-2.0 | 326 sur 365 | pleine vitesse, 250 images sur 250 à 50 Hz |
-| Super Nintendo | XSNES 0.10 | écrit en C, fourni par l'auteur du projet, amélioré | GPL-2.0 | 462 sur 569 | vitesse juste, environ une image sur deux montrée |
+| NES | XNES 1.3 | écrit en C, fourni par l'auteur du projet, amélioré | GPL-2.0 | 326 sur 365 | marche très bien, 250 images sur 250 à 50 Hz |
+| Super Nintendo | XSNES 0.10 | écrit en C, fourni par l'auteur du projet, amélioré | GPL-2.0 | 462 sur 569 | marche ; à améliorer un peu |
 | Nintendo 64 | N64.XOA | mupen64-360 (Mupen64Plus, recompilateur PowerPC de Wii64, Rice Video) | GPL-2.0 ou ultérieure | essai partiel | pleine vitesse et image, mais formes en morceaux ; mis de côté |
-| Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX (libretro) | GPL-2.0 ou ultérieure, BSD-3 | 256 sur 273 | pas encore essayé |
-| Mega Drive | MD.XOA | module Mega Drive de Mednafen 1.32.1, ymfm, CrabEmu | GPL-2.0 ou ultérieure, BSD-3 | 455 sur 561 | marche ; fluidité en cours d'amélioration |
-| Game Boy, Game Boy Color | GB.XOA | Gambatte (version libretro) | GPL-2.0 | 846 sur 963 | pas encore copié |
+| Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX (libretro) | GPL-2.0 ou ultérieure, BSD-3 | 256 sur 273 | marche très bien, 300 images sur 300 à 60 Hz |
+| Mega Drive | MD.XOA | module Mega Drive de Mednafen 1.32.1, ymfm, CrabEmu | GPL-2.0 ou ultérieure, BSD-3 | 455 sur 561 | marche très bien, 249 images sur 249 à 50 Hz |
+| Game Boy, Game Boy Color | GB.XOA | Gambatte (version libretro) | GPL-2.0 | 846 sur 963 | marche très bien, toutes les images montrées |
 | Game Boy Advance | à venir | VBA Next (proposé) | GPL-2.0 | — | — |
 | Game & Watch | à venir | gw-libretro (proposé) | zlib | — | — |
+
+Le 11 décembre 2026, l'auteur a essayé chaque émulateur sur sa console : la
+NES, la Master System, la Mega Drive, la Game Boy et la Game Boy Color
+marchent très bien ; la Super Nintendo marche, mais reste à améliorer un peu.
 
 « Jouent » veut dire : le jeu démarre et son image change pendant l'essai
 automatique (40 s environ, START pressé de temps en temps). Les autres
@@ -135,14 +141,18 @@ qui a été vu sur la console est noté à part.
   50 Hz, environ 130 images montrées sur 250. Il faut environ 14,6 ms de
   calcul et 21 ms de dessin par image montrée, donc une image sur deux est
   encore sautée.
+- **Sur la console** (10 décembre 2026, la même version, image par la puce) :
+  245 images montrées sur 250 à 50 Hz, 14,8 ms de calcul en moyenne par image
+  et jusqu'à 17 ms, pour 20 ms disponibles. Le 11 décembre, l'auteur la juge
+  bonne, mais à améliorer un peu.
 - **Commandes** :
   - la croix ;
   - A/B/X/Y de la manette Xbox = A/X/B/Y de la Super Nintendo (même place
     sur la manette) ;
   - BACK = Select, START = Start, LB/RB = L/R ;
   - LB + RB ensemble demandent « Quitter le jeu ? ».
-- **Limites** : les puces de cartouche ne sont pas gérées ; le dessin reste
-  le plus gros coût.
+- **Limites** : les puces de cartouche ne sont pas gérées ; le calcul d'une
+  image laisse peu de marge (jusqu'à 17 ms sur 20).
 
 ## Nintendo 64 : N64.XOA
 
@@ -220,8 +230,9 @@ qui a été vu sur la console est noté à part.
     60 Hz.
 - **Essais sur PC** (273 jeux) : 256 jouent, 12 figés, 5 noirs, aucun
   plantage. Une partie gardée de 95 Ko est reprise au même endroit.
-- **Sur la console** : copié sur la clé le 10 décembre 2026, pas encore
-  essayé.
+- **Sur la console** (10 décembre 2026) : 300 images sur 300 à 60 Hz,
+  1,1 ms de calcul et 0,5 ms de dessin par image. Le 11 décembre, l'auteur la
+  juge très bonne.
 - **Commandes** :
   - la croix ;
   - A ou X = bouton 1, B ou Y = bouton 2, START = Pause (Start sur Game
@@ -263,8 +274,9 @@ qui a été vu sur la console est noté à part.
     images montrées. Il faut 16 ms de calcul et 4 ms de services du noyau
     pour 20 ms disponibles par image.
   - **Version `bf0c859f`** (cartouche lue en direct, son FM sur un autre
-    fil, 25 % plus rapide sur PC) : copiée le 11 décembre, pas encore
-    essayée.
+    fil, 25 % plus rapide sur PC) : toutes les images montrées, 249 sur 249 à
+    50 Hz, avec 6,9 ms de calcul en moyenne par image (13 au plus). L'auteur la
+    juge très bonne.
 - **Commandes** :
   - la croix ou le stick gauche ;
   - X = A, A = B, B = C, START = Start (les trois boutons de la Mega Drive,
@@ -276,6 +288,58 @@ qui a été vu sur la console est noté à part.
 - **Limites** : la puce SVP (un jeu), le 32X et le Mega-CD ne sont pas
   gérés.
 
+## Game Boy, Game Boy Color : GB.XOA
+
+- **Programme** : un seul pour les deux consoles, `GB.XOA`, posé dans
+  `APP\Emulator\gb\` (avec `DEMO.GB`, une petite démo écrite pour XenonOS :
+  la croix déplace un carré, le A de la Game Boy joue une note) et dans
+  `APP\Emulator\gbc\`.
+- **Origine** : Gambatte de Sindre Aamås, dans sa version libretro.
+  - Cœur : GPL-2.0 (la version 2 seule, écrite dans chaque fichier).
+  - Les couleurs que la Game Boy Color donne aux jeux Game Boy : la liste de
+    Gambatte, GPL-2.0.
+  - Le rééchantillonneur de la version libretro (GPLv3) n'est pas repris : le
+    son est ramené à 48 000 trames par seconde par GB.XOA lui-même.
+  - Aucun programme de démarrage de Nintendo : Gambatte met la machine dans
+    l'état où il la laisse.
+- **Corrections du cœur** :
+  - les couleurs en 32 bits sortaient sur 5 bits (une image presque noire :
+    la version libretro n'utilise que 16 bits) ;
+  - chaque couleur corrigée est gardée (la correction des couleurs de l'écran
+    de la Game Boy Color est coûteuse et un jeu peut changer ses couleurs à
+    chaque ligne) ;
+  - un jeu fait sans la licence de Nintendo, dont le type de cartouche
+    n'existe pas chez elle, est chargé comme une cartouche MBC1.
+- **Comme une Game Boy Color** : un jeu Game Boy Color tourne en couleurs,
+  corrigées comme son écran les montrait ; un jeu Game Boy reçoit les couleurs
+  que la Game Boy Color lui donne d'après son titre (sinon son « vert foncé »).
+  L'image est agrandie ×5 en 720p. L'horloge des cartouches qui en ont une
+  vient de l'horloge de la console.
+- **Essais sur PC** (963 jeux) :
+  - Game Boy : 392 sur 477 jouent ;
+  - Game Boy Color : 454 sur 486 jouent (12 des 13 jeux au type de cartouche
+    inconnu jouent comme une MBC1) ;
+  - aucun plantage ; 106 restent sur une image fixe (les 27 regardés sont des
+    menus et des pauses), 11 sur une ou deux couleurs (surtout des écrans de
+    texte qui attendent) ;
+  - les 963 parties gardées puis reprises redonnent exactement la même image ;
+  - mêmes résultats avec chaque accès aux tableaux vérifié, et avec le cœur
+    construit avec les bibliothèques C et C++ de la console.
+- **Vitesse** : une image demande 0,11 ms sur le PC pour un jeu ordinaire,
+  0,8 ms pour le plus lourd ; 1,7 ms en moyenne sur la console (2,7 au plus).
+- **Sur la console** (11 décembre 2026, noyau V1.49.3) : un jeu Game Boy et
+  un jeu Game Boy Color, lancés depuis l'onglet Jeux : 299 images sur 299 à
+  59,7 Hz. L'auteur juge l'émulateur très bon.
+- **Commandes** :
+  - la croix ou le stick gauche ;
+  - A ou X = B de la Game Boy, B ou Y = son A (les deux boutons à leur place :
+    B à gauche, A à droite) ;
+  - BACK = Select, START = Start ;
+  - LB + RB demandent « Quitter le jeu ? ».
+- **Limites** : les cartouches MBC6, MBC7, MMM01, la caméra et la TAMA5 ne
+  sont pas gérées par Gambatte (aucune sur la clé) ; pas de câble entre deux
+  consoles.
+
 ## À venir
 
 Ces consoles ont été ajoutées sur la clé de l'auteur le 11 décembre 2026.
@@ -283,7 +347,6 @@ Leur ligne dans la table du noyau sera ajoutée avec leur émulateur.
 
 | Console | Jeux sur la clé | Émulateur proposé | Licence | État |
 | --- | --- | --- | --- | --- |
-| Game Boy et Game Boy Color | 477 + 486 | GB.XOA : Gambatte (version libretro), un seul programme pour les deux | GPL-2.0 (le rééchantillonneur sous GPLv3 est exclu) | construit le 11 décembre 2026 ; sur PC, 846 jeux sur 963 jouent (392 et 454), aucun plantage, toutes les parties reprises à l'identique ; pas encore copié, ligne du noyau à décider |
 | Game Boy Advance | 960 | VBA Next, une version de VisualBoyAdvance-M retravaillée pour les processeurs de la PS3 et de la Xbox 360 | GPL-2.0 | proposé |
 | Game & Watch | 35 au format `.mgw` (et des simulateurs Windows, injouables) | gw-libretro (avec Lua, MIT, et bzip2) | zlib | proposé |
 
@@ -299,6 +362,7 @@ projet. Ont été écartés :
 | Genesis Plus GX, PicoDrive, SMS Plus d'origine | licence non commerciale |
 | gwenesis, ClownMDEmu | AGPL-3.0 (et des processeurs sous licence non commerciale) |
 | jgenesis, Gearsystem, Gearboy, BlastEm | GPL-3.0 |
+| Le rééchantillonneur de Gambatte libretro (`cc_resampler`) | GPL-3.0, remplacé |
 | Ym2612_Emu, Sms_Apu, Blip_Buffer de Mednafen | LGPL-2.1 ou ultérieure, remplacés |
 | mGBA | MPL-2.0, hors de la liste |
 | ares | licence acceptable (ISC), mais trop lent pour le processeur de la Xbox 360 |

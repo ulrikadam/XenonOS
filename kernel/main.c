@@ -1,4 +1,5 @@
 #include "version.h"
+#include "lang.h"
 #include "view.h"
 #include "french.h"
 #include "xenonos.h"
@@ -358,6 +359,9 @@ static void irq_boot(void);
  * into each of their 700 calls, and one request's relay into each of the 44 services: 120 KiB of the
  * kernel's window, for text that is in no hurry. */
 #define ONE_COPY __attribute__((noinline))
+/* V1.51.0: what runs once in a while (a language read), built as small as it can be: the kernel's window is full. */
+#define SMALL __attribute__((noinline, minsize))
+#define LITTLE __attribute__((minsize))          /* V1.51.0: the same, for one that is never folded in. */
 static u32 put_in(char *out, u32 room, u32 n, const char *text);
 static u32 put_hex_in(char *out, u32 room, u32 n, u32 value, u32 digits);
 static u32 put_dec_in(char *out, u32 room, u32 n, u32 value);
@@ -3460,7 +3464,7 @@ static void favorites_load(void) {
 static void game_picture_settle(void);
 
 /* The logo of the folder `folder` (its logo.png), decoded once a key; its size, width | height << 16. */
-static const u32 *logo_for(struct xo_fat *fs, u32 folder, u32 *size) {
+LITTLE static const u32 *logo_for(struct xo_fat *fs, u32 folder, u32 *size) {
     u32 generation = xo_usb_storage_generation(), cluster = 0, bytes = 0, done = 0, slot = LOGO_SLOTS;
     *size = 0;
     if (!fs || !folder) return 0;
@@ -3593,7 +3597,7 @@ static void games_open(u32 index) {
  * row, read when that row is chosen: its gamelist.xml (as games_open reads it), matched to its rows only (they
  * follow each other: the list is in the consoles' order); the other rows get no card meanwhile. */
 static void game_picture_new_list(void);
-static void favorite_cards(u32 row) {
+LITTLE static void favorite_cards(u32 row) {
     u32 problem = 0, cluster = 0, size = 0, done = 0;
     if (!shelf.favorites || row >= shelf.count) return;
     u32 c = shelf.row_console[row];
@@ -3659,7 +3663,9 @@ static void favorites_open(void) {
     put_dec(line, n, fav.count);
     xo_netlog_line(line);
     if (shelf.count) favorite_cards(0);
-    xo_menu_game_list_marked(shelf.heading, shelf.games->label, sizeof(struct xo_game), shelf.count, 0, fav_marks);
+    /* V1.50.0 (the user's "affiche de quelle console elles viennent"): each row's console named. */
+    xo_menu_game_list_consoles(shelf.heading, shelf.games->label, sizeof(struct xo_game), shelf.count, 0, fav_marks,
+                               shelf.row_console);
 }
 
 static void game_card(void);
@@ -3703,8 +3709,22 @@ static u32 card_field(const struct xo_card *card, u32 field, char *out, u32 room
     return card ? xo_cards_text(shelf.xml, shelf.xml_bytes, card, field, out, room) : 0;
 }
 
-static void game_card(void) {
-    u32 row = xo_menu_game_row(), count = 0, problem = 0, cluster = 0, size = 0;
+/* V1.50.0: a fact of the card, its name then its value; none when the value is empty. They are written in
+ * shelf.text once the summary it held is cut into the card's lines (the kernel's window is nearly full). */
+typedef char card_facts_fit[XO_MENU_CARD_FACTS * 2u * XO_MENU_CARD_WIDTH <= sizeof(shelf.text) ? 1 : -1];
+static void card_fact(u32 *count, const char *name, const char *value) {
+    char (*facts)[2][XO_MENU_CARD_WIDTH] = (char (*)[2][XO_MENU_CARD_WIDTH])shelf.text;
+    if (*count >= XO_MENU_CARD_FACTS || !value[0]) return;
+    put_in(facts[*count][0], XO_MENU_CARD_WIDTH, 0, name);
+    put_in(facts[*count][1], XO_MENU_CARD_WIDTH, 0, value);
+    ++*count;
+}
+
+/* V1.50.0 (the user's "améliore l'affichage des fiches ROM, et affiche de quelle console elles viennent"): the
+ * card's facts (year, players, genre, studios, file) as a table, the console it comes from given by its number
+ * (kernel/menu.c says where it is, its logo and its name), the summary as a paragraph. */
+SMALL static void game_card(void) {
+    u32 row = xo_menu_game_row(), count = 0, facts = 0, problem = 0, cluster = 0, size = 0;
     if (!shelf_shown() || row >= shelf.count || shelf_console(row) >= shelf.consoles) return;
     const struct xo_game *g = &shelf.games[row];
     const struct xo_console *c = &shelf.console[shelf_console(row)];
@@ -3717,8 +3737,6 @@ static void game_card(void) {
     put(shelf.place, 0, shelf.favorites ? console_name(c) : shelf.heading);
     if (!card) {
         card_line(&count, "Pas de fiche pour ce jeu.", "");
-        card_line(&count, "", "");
-        card_line(&count, "Fichier : ", g->file);
     } else {
         card_field(card, XO_CARD_DATE, date, sizeof(date));
         card_field(card, XO_CARD_PLAYERS, players, sizeof(players));
@@ -3728,25 +3746,8 @@ static void game_card(void) {
         u32 year = date[0] >= '0' && date[0] <= '9' && date[1] >= '0' && date[1] <= '9' && date[2] >= '0' && date[2] <= '9'
                    && date[3] >= '0' && date[3] <= '9';
         date[year ? 4 : 0] = 0;
-        if (year || players[0]) {
-            char both[XO_MENU_CARD_WIDTH];
-            u32 n = put(both, 0, year ? "Ann\xe9" "e : " : "");
-            n = put(both, n, date);
-            if (year && players[0]) n = put(both, n, "   ");
-            if (players[0]) n = put(both, n, "Joueurs : ");
-            put(both, n, players);
-            card_line(&count, both, "");
-        }
-        if (genre[0]) card_line(&count, "Genre : ", genre);
-        if (maker[0] && seller[0] && !name_is(maker, seller)) {
-            card_line(&count, "D\xe9veloppeur : ", maker);
-            card_line(&count, "\xc9" "diteur : ", seller);
-        } else if (maker[0] || seller[0]) {
-            card_line(&count, "Studio : ", maker[0] ? maker : seller);
-        }
-        if (card_field(card, XO_CARD_DESC, shelf.text, sizeof(shelf.text)) && count + 2u < XO_MENU_CARD_LINES) {
+        if (card_field(card, XO_CARD_DESC, shelf.text, sizeof(shelf.text))) {
             u32 start[XO_MENU_CARD_LINES], length[XO_MENU_CARD_LINES], cut = 0;
-            card_line(&count, "", "");
             u32 lines = xo_games_wrap(shelf.text, XO_MENU_CARD_WIDTH - 5u, start, length, XO_MENU_CARD_LINES - count, &cut);
             for (u32 i = 0; i < lines && count < XO_MENU_CARD_LINES; ++i, ++count) {
                 u32 k = 0;
@@ -3755,8 +3756,26 @@ static void game_card(void) {
                 shelf.lines[count][k] = 0;
             }
         }
+        char how_many[24];                      /* "1-2" said "1 à 2". */
+        u32 n = 0;
+        for (u32 k = 0; players[k] && n + 4u < sizeof(how_many); ++k) {
+            if (players[k] == '-') n = put(how_many, n, " \xe0 ");
+            else how_many[n++] = players[k];
+        }
+        how_many[n] = 0;
+        card_fact(&facts, "Ann\xe9" "e", date);
+        card_fact(&facts, "Joueurs", how_many);
+        card_fact(&facts, "Genre", genre);
+        if (maker[0] && seller[0] && !name_is(maker, seller)) {
+            card_fact(&facts, "D\xe9veloppeur", maker);
+            card_fact(&facts, "\xc9" "diteur", seller);
+        } else {
+            card_fact(&facts, "Studio", maker[0] ? maker : seller);
+        }
     }
-    xo_menu_game_card_saved(shelf.title, shelf.place, &shelf.lines[0][0], count, saved);
+    card_fact(&facts, "Fichier", g->file);
+    xo_menu_game_card_facts(shelf.title, shelf.place, shelf.text, facts, shelf_console(row), &shelf.lines[0][0],
+                            count, saved);
 }
 
 static void game_note(const char *a, const char *b) {
@@ -4237,7 +4256,115 @@ static void game_picture_settle(void) {
  * 2) the interface's colour and its rest. A version 1 file is still read.
  * Rewritten in place like any save (docs/SAUVEGARDE.md); never created. */
 static u32 net_boot_kept = 1;                   /* V1.29.0: as REGLAGES.SAV says (yes at first). */
-#define SETTINGS_BYTES 17u                      /* V1.30.0: version 7, the region and the mouse (V1.29.0: 6, Internet). */
+#define SETTINGS_BYTES 19u                      /* V1.51.0: version 8, the language (V1.30.0: 7, the region, the mouse). */
+/* V1.51.0 (the user's "Oui, commence" for the interface in other languages, docs/LANGUES.md): the languages of
+ * the key, APP\Langues\*.TXT (24 at most, 256 KiB each at most, a name of 15 letters at most), each named by its
+ * "@nom=" line; the one chosen is
+ * read whole and given to kernel/lang.c, which says each text drawn in it. REGLAGES.SAV keeps it by the first two
+ * letters of its file's name ("EN.TXT": "EN"). */
+#define LANGUAGE_FILE_MOST (256u * 1024u)
+#define LANGUAGE_SLOTS 8192u                    /* 4 096 texts at most. */
+static struct {
+    u32 count, loaded;                          /* Found; the one in use (0: French). */
+    char file[XO_MENU_LANGUAGES][16];          /* "EN.TXT". */
+    char name[XO_MENU_LANGUAGES][XO_MENU_LANGUAGE_NAME];
+    u8 *text;
+    u32 *slots;
+    char wanted[3];                             /* REGLAGES.SAV's, until the languages are found. */
+} langs;
+
+static u32 language_folder(struct xo_fat *fs, u32 *folder) {
+    u32 app = 0;
+    return fs && xo_app_folder(fs, &app) && xo_app_folder_in(fs, app, "LANGUES", folder);
+}
+
+static void language_code(const char *file, char *code) {
+    u32 n = 0;
+    for (; n < 2u && file[n] && file[n] != '.'; ++n) code[n] = file[n] >= 'a' && file[n] <= 'z' ? (char)(file[n] - 32) : file[n];
+    code[n] = 0;
+}
+
+LITTLE static void languages_scan(void) {
+    u32 problem = 0, folder = 0, skip = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    langs.count = 0;
+    if (!language_folder(fs, &folder)) return;
+    for (;;) {
+        struct xo_fat_entry list[16];
+        u32 listed = 0, more = 0;
+        if (xo_fat_list(fs, folder, skip, list, 16u, &listed, &more)) break;
+        for (u32 i = 0; i < listed && langs.count < XO_MENU_LANGUAGES; ++i) {
+            const struct xo_fat_entry *e = &list[i];
+            u32 n = 0, done = 0;
+            while (e->name[n]) n++;
+            if (e->directory || !e->size || e->size > LANGUAGE_FILE_MOST || n < 5u || n > 15u || !name_is(e->name + n - 4u, ".TXT"))
+                continue;
+            char *name = langs.name[langs.count];
+            u8 head[256];
+            put(langs.file[langs.count], 0, e->name);
+            language_code(e->name, name);       /* Its code, until its file names it. */
+            if (!xo_fat_read(fs, e->cluster, e->size, 0, head, sizeof(head) - 1u, &done)) {
+                for (u32 k = 0; k + 5u < done; ++k) {
+                    if ((k && head[k - 1u] != '\n') || head[k] != '@' || head[k + 1u] != 'n' || head[k + 2u] != 'o'
+                        || head[k + 3u] != 'm' || head[k + 4u] != '=') continue;
+                    u32 m = 0;
+                    for (k += 5u; k < done && head[k] != '\r' && head[k] != '\n' && m + 1u < XO_MENU_LANGUAGE_NAME; ++k)
+                        name[m++] = (char)head[k];
+                    if (m) name[m] = 0;
+                    break;
+                }
+            }
+            langs.count++;
+        }
+        if (!more) break;
+        skip += listed;
+    }
+}
+
+/* Language `k` (0: French), its page shown again in it; French when its file cannot be read. */
+SMALL static void language_load(u32 k) {
+    char line[XO_NETLOG_WIDTH], code[3];
+    u32 problem = 0, folder = 0, cluster = 0, size = 0, done = 0, count = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    xo_lang_set(0, 0, 0, 0);                    /* French meanwhile; the file before goes. */
+    if (langs.text) xo_heap_give(langs.text);
+    langs.text = 0;
+    langs.loaded = 0;
+    if (k && k <= langs.count && language_folder(fs, &folder) && file_in(fs, folder, langs.file[k - 1u], &cluster, &size)
+        && size && size <= LANGUAGE_FILE_MOST) {
+        if (!langs.slots) langs.slots = xo_heap_take(LANGUAGE_SLOTS * 4u, XO_OWNER_KERNEL);
+        langs.text = xo_heap_take(size + 1u, XO_OWNER_KERNEL);
+        if (langs.text && langs.slots && !xo_fat_read(fs, cluster, size, 0, langs.text, size, &done) && done == size)
+            count = xo_lang_set(langs.text, size, langs.slots, LANGUAGE_SLOTS);
+        if (count) {
+            langs.loaded = k;
+        } else if (langs.text) {
+            xo_heap_give(langs.text);
+            langs.text = 0;
+        }
+    }
+    language_code(langs.loaded ? langs.file[langs.loaded - 1u] : "FR", code);
+    u32 n = put(line, 0, k && !langs.loaded ? "LANGUE : FICHIER NON LU, FR, " : "LANGUE : ");
+    n = put(line, n, code);
+    n = put(line, n, ", TEXTES : ");
+    put_dec(line, n, count);
+    xo_netlog_line(line);
+    xo_menu_set_languages(&langs.name[0][0], langs.count, langs.loaded);
+}
+
+/* At power-on, once the key is read: the languages found, the one REGLAGES.SAV asks for. */
+LITTLE static void languages_start(void) {
+    u32 chosen = 0;
+    languages_scan();
+    for (u32 k = 0; langs.wanted[0] && k < langs.count && !chosen; ++k) {
+        char code[3];
+        language_code(langs.file[k], code);
+        if (name_is(code, langs.wanted)) chosen = k + 1u;
+    }
+    if (chosen) language_load(chosen);
+    else xo_menu_set_languages(&langs.name[0][0], langs.count, 0);
+}
+
 static void settings_load(void) {
     u8 data[24] = {0};
     u32 problem = 0, length = 0;
@@ -4247,7 +4374,8 @@ static void settings_load(void) {
     face.settings_file = code == XO_SAVE_OK || code == XO_SAVE_EMPTY;
     if (ours && (data[4] == 1u || (data[4] == 2u && length >= 9u) || (data[4] == 3u && length >= 10u)
                  || (data[4] == 4u && length >= 11u) || (data[4] == 5u && length >= 12u)
-                 || (data[4] == 6u && length >= 13u) || (data[4] == 7u && length >= SETTINGS_BYTES))) {
+                 || (data[4] == 6u && length >= 13u) || (data[4] == 7u && length >= 17u)
+                 || (data[4] == 8u && length >= SETTINGS_BYTES))) {
         xo_menu_set_settings(data[5], data[6]);
         if (data[4] >= 2u) xo_menu_set_look(data[7], data[8]);
         if (data[4] >= 3u) chip_ui.wanted = data[9] != 0;
@@ -4257,6 +4385,9 @@ static void settings_load(void) {
         net_boot_kept = xo_menu_net_boot();
         /* V1.30.0: Paris, the French keyboard, a normal mouse for the right hand, unless said otherwise. */
         if (data[4] >= 7u) xo_menu_set_region(data[13], data[14], data[15], data[16]);
+        for (u32 k = 0; k < 2u; ++k)            /* V1.51.0: the language, two capitals (none: French). */
+            langs.wanted[k] = data[4] >= 8u && data[17 + k] >= 'A' && data[17 + k] <= 'Z' ? (char)data[17 + k] : 0;
+        langs.wanted[2] = 0;
         xo_netlog_line(data[4] >= 2u ? "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV)"
                                      : "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV, VERSION 1)");
     } else {
@@ -4266,11 +4397,13 @@ static void settings_load(void) {
 }
 
 static void settings_save(void) {
-    u8 data[SETTINGS_BYTES + 1u] = {'X', 'O', 'U', 'I', 7u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
+    char asked[3] = {0, 0, 0};
+    if (langs.loaded) language_code(langs.file[langs.loaded - 1u], asked);
+    u8 data[SETTINGS_BYTES + 1u] = {'X', 'O', 'U', 'I', 8u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
                                     (u8)xo_menu_accent(), (u8)xo_menu_rest(), (u8)chip_ui.wanted,
                                     (u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),
                                     (u8)xo_menu_timezone(), (u8)xo_keymap_selected(), (u8)xo_menu_mouse_speed(),
-                                    (u8)xo_menu_mouse_left_handed(), 0};
+                                    (u8)xo_menu_mouse_left_handed(), (u8)asked[0], (u8)asked[1], 0};
     u32 problem = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     net_boot_kept = xo_menu_net_boot();
@@ -7622,7 +7755,7 @@ static u32 media_program(u32 program) { return program < XO_PROGRAMS && document
 
 /* V1.18.0: what the guide's panel says is open: the song and its place in
  * its folder, or the program (in front, or waiting behind the menu). */
-static void panel_about(struct xo_shell_panel *p, u32 program, u32 behind) {
+LITTLE static void panel_about(struct xo_shell_panel *p, u32 program, u32 behind) {
     u32 n;
     if (media_program(program)) {
         p->icon = XO_ICON_MUSIC;
@@ -9617,7 +9750,7 @@ static void lease_lines(const struct xo_dhcp_client *c, u32 shown) {
     }
 }
 
-static void net_page(void) {
+LITTLE static void net_page(void) {
     xo_console_home();
     xo_console_color(XO_TITLE);
     xo_console_puts("RESEAU\n\n");
@@ -11171,6 +11304,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             if (xo_disk_volume(&problem)) {
                 face.settings_done = 1;
                 settings_load();
+                languages_start();                  /* V1.51.0. */
                 nas_load();                         /* V1.36.0: NAS.SAV. */
             } else if (loop.uptime_ms >= 20000u) {
                 face.settings_done = 1;
@@ -11312,6 +11446,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
                 xo_menu_set_net_boot(net_boot_kept);
                 xo_netlog_line("INTERNET AU DEMARRAGE : REFUSE (APPUI VENU DU PC)");
             } else {
+                if (xo_menu_language() != langs.loaded) language_load(xo_menu_language());     /* V1.51.0. */
                 settings_save();
             }
             publish();

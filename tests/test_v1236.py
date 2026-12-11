@@ -92,8 +92,8 @@ class InkTests(unittest.TestCase):
         out = subprocess.run([sys.executable, str(ROOT / "scripts/verify_elf.py"), str(elf)], capture_output=True, text=True)
         report = json.loads(out.stdout)
         symbols = report.get("symbols", report)
-        self.assertGreater(symbols["__image_end"] - symbols["__smp_stacks_end"], 1140 * 1024)      # V1.42.0: the stack, 16 KiB to 64;
-        # V1.49.0: the chip for programs (1 150 before).
+        self.assertGreater(symbols["__image_end"] - symbols["__smp_stacks_end"], 1130 * 1024)      # V1.42.0: the stack, 16 KiB to 64;
+        # V1.49.0: the chip for programs (1 150 before); V1.51.0: the other languages (1 140 before).
 
 
 class BandTests(unittest.TestCase):

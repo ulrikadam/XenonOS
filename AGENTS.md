@@ -1118,6 +1118,34 @@ crashes (not sending a crash over the network, not a program log). Rules:
 - V1.49.2: the same for the Mega Drive's games, to MD.XOA (the port of
   Mednafen's Mega Drive module, written apart, on the user's "Oui,
   ajoute-la" of 11 December 2026).
+- V1.49.3: two lines, the Game Boy's (`GB`, `.gb`) and the Game Boy Color's
+  (`GBC`, `.gbc` and `.gb`) games to one emulator, GB.XOA (the port of
+  Gambatte, libretro's version, written apart, on the user's "Oui, fais-la"
+  of 11 December 2026). test_v1260.py's unknown console is "Lynx" now.
+- V1.51.0 (M183, the user's "Oui, commence" for the interface in other
+  languages, 11 December 2026, docs/LANGUES.md): every text DRAWN goes
+  through `xo_lang` (kernel/lang.c): view.c's copies (not the keys' words),
+  shell.c's keys where drawn, its getters of the menu, its own texts, the
+  notes, the Guide panel, the pages read from the text screen
+  (`drawn_line`). The text screen and the journal stay French: tests and
+  remote trials read them. A new drawn text needs its line in
+  `langues/EN.TXT` (test_v1510 lists what the kernel draws, with
+  scripts/textes.py). The language files are APP\Langues\*.TXT on the key;
+  REGLAGES.SAV version 8 keeps the language by two capitals. The kernel
+  never sets `xo_lang_missed` (the tests' only). `SMALL`/`LITTLE` in
+  kernel/main.c build rare functions with `minsize`: the reserve's floor is
+  1 130 KiB since V1.51.0.
+- V1.50.0 (M182, the user's "améliore l'affichage des fiches ROM et pour les
+  favoris aussi, et affiche de quelle console elles viennent", 11 December
+  2026): `xo_menu_game_card_facts` (the card's facts as a view's rows, its
+  console: said under the title, its logo and name in a band under the
+  picture, `xo_view_badge`) and `xo_menu_game_list_consoles` (the
+  favourites' rows say their console). The facts are written in
+  `shelf.text` once the summary it held is cut into the card's lines;
+  `kernel/shell.c` wraps the summary across the view's lines without a copy
+  (`wrap_flow`) and has ONE buffer of wrapped lines (`wrapped`) for its
+  three pages: keep it that way, the kernel's reserve is 1 145.9 KiB for a
+  floor of 1 140 in test_v1235/test_v1236.
 - The chip draws the interface (V1.8.0, step 9 of `docs/3D.md`, the user's
   express decision): `chip_ui_*` in `kernel/main.c`. The one exception to
   "never at power-on": started once from the main loop after the fast key,

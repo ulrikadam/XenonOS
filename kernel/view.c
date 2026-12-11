@@ -1,12 +1,13 @@
 #include "view.h"
 #include "console.h"
 #include "french.h"
+#include "lang.h"
 
 /* M125: see include/view.h. One description at a time, in static memory;
  * texts are copied, cut to their room, always ended by a zero. */
 static struct xo_view view;
 
-static void copy(char *out, u32 room, const char *text) {
+static void kept(char *out, u32 room, const char *text) {
     u32 n = 0;
     while (text && text[n] && n + 1u < room) {
         out[n] = text[n];
@@ -14,6 +15,10 @@ static void copy(char *out, u32 room, const char *text) {
     }
     out[n] = 0;
 }
+
+/* V1.51.0: every text of a description is drawn in the chosen language (kernel/lang.c), the French one when its
+ * file does not have it; the keys' words are kept French here, said where they are drawn (kernel/shell.c). */
+static void copy(char *out, u32 room, const char *french) { kept(out, room, xo_lang(french)); }
 
 static void wipe(void) {
     volatile u8 *p = (volatile u8 *)&view;
@@ -67,7 +72,7 @@ void xo_view_key(u32 button, const char *label) {
     if (view.keys >= XO_VIEW_KEYS || (several ? !(button & ((1u << XO_BUTTONS) - 1u))
                                               || (button & ~XO_VIEW_BUTTONS) >> XO_BUTTONS : button >= XO_BUTTONS)) return;
     view.key[view.keys].button = button;
-    copy(view.key[view.keys].label, sizeof(view.key[view.keys].label), label);
+    kept(view.key[view.keys].label, sizeof(view.key[view.keys].label), label);
     view.keys++;
 }
 
@@ -80,6 +85,15 @@ void xo_view_picture(const u32 *points, u32 width, u32 height, u32 state) {
     view.picture_height = shown ? height : 0u;
     view.picture_state = state == XO_VIEW_PICTURE_SHOWN && !shown ? XO_VIEW_PICTURE_MISSING
                          : state <= XO_VIEW_PICTURE_MISSING ? state : XO_VIEW_PICTURE_NONE;
+}
+
+void xo_view_badge(const u32 *logo, u32 width, u32 height, const char *text, u32 favorite) {
+    u32 shown = logo && width && height;
+    view.badge_logo = shown ? logo : 0;
+    view.badge_width = shown ? width : 0u;
+    view.badge_height = shown ? height : 0u;
+    view.badge_favorite = favorite != 0;
+    copy(view.badge, sizeof(view.badge), text);
 }
 
 static u32 button_of(const char *w, u32 n) {

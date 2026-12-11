@@ -86,7 +86,7 @@ chaque réglage à droite :
 | Affichage | Résolution, Veille |
 | Personnalisation | Fond animé, Animations des pages, Couleur de l'interface |
 | Son | Essai du son, Son sans XeLL (essai) |
-| Langue et région (V1.30.0) | Langue de l'interface (Français ; l'anglais viendra plus tard), Fuseau horaire, Langue du clavier |
+| Langue et région (V1.30.0) | Langue de l'interface (Français, et depuis la V1.51.0 les langues de `APP\Langues` : [LANGUES.md](LANGUES.md)), Fuseau horaire, Langue du clavier |
 | Manette, clavier et souris (V1.30.0) | Essai de la manette, Essai du clavier, Vitesse de la souris, Bouton principal de la souris |
 
 **Depuis V1.30.0** (« changer Langue en Langue et région, avec langue de

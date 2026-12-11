@@ -653,17 +653,18 @@ class FormTests(unittest.TestCase):
 
     def test_the_settings_version_2_and_1(self):
         save = self.body("static void settings_save(void) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 7u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),", save)   # V1.29.0.
+        self.assertIn("{'X', 'O', 'U', 'I', 8u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),", save)   # V1.51.0.
         self.assertIn("(u8)xo_menu_accent(), (u8)xo_menu_rest(), (u8)chip_ui.wanted,\n", save)
         self.assertIn("(u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),\n", save)
         self.assertIn('xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_BYTES, xo_disk_write)', save)
         load = self.body("static void settings_load(void) {")
         self.assertIn("if (ours && (data[4] == 1u || (data[4] == 2u && length >= 9u) || (data[4] == 3u && length >= 10u)\n"
                       "                 || (data[4] == 4u && length >= 11u) || (data[4] == 5u && length >= 12u)\n"
-                      "                 || (data[4] == 6u && length >= 13u) || (data[4] == 7u && length >= SETTINGS_BYTES))) {", load)
+                      "                 || (data[4] == 6u && length >= 13u) || (data[4] == 7u && length >= 17u)\n"
+                      "                 || (data[4] == 8u && length >= SETTINGS_BYTES))) {", load)
         # V1.29.0: Internet at power-on, yes unless the file says otherwise (versions 1 to 5 say nothing).
         self.assertIn("xo_menu_set_net_boot(data[4] >= 6u ? data[12] != 0 : 1u);", load)
-        self.assertIn("#define SETTINGS_BYTES 17u", self.main)
+        self.assertIn("#define SETTINGS_BYTES 19u", self.main)                 # V1.51.0: version 8.
         self.assertIn("if (data[4] >= 2u) xo_menu_set_look(data[7], data[8]);", load)
         self.assertIn("if (data[4] >= 3u) chip_ui.wanted = data[9] != 0;", load)
         self.assertIn("if (data[4] >= 4u) devices_wanted_set(data[10] != 0);", load)

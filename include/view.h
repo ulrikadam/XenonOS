@@ -56,6 +56,14 @@ struct xo_view {
      * its size, and its state (XO_VIEW_PICTURE_*; NONE: no room is kept for it). */
     const u32 *picture;
     u32 picture_width, picture_height, picture_state;
+    /* V1.50.0 (the user's "améliore l'affichage des fiches ROM et pour les favoris aussi, et affiche de quelle
+     * console elles viennent"): under a game's picture, the console it comes from: its logo (as the cards' logos:
+     * 0x00RRGGBB, its clear part in the top byte; 0: none) and its name; whether the game is a favourite. Beside
+     * the picture, a text's rows are the game's facts, drawn as a table: `detail` the fact's name ("Genre"),
+     * `label` its value. */
+    const u32 *badge_logo;
+    u32 badge_width, badge_height, badge_favorite;
+    char badge[XO_VIEW_LINE_BYTES];
 };
 
 /* A new description for the page the text screen now shows. */
@@ -71,6 +79,8 @@ void xo_view_key(u32 button, const char *label);
 void xo_view_empty(const char *text);
 /* V1.27.0: the picture beside (its points must stay until the page changes; 0 with WAITING or MISSING). */
 void xo_view_picture(const u32 *points, u32 width, u32 height, u32 state);
+/* V1.50.0: under the picture, where the game comes from (the logo's points must stay until the page changes). */
+void xo_view_badge(const u32 *logo, u32 width, u32 height, const char *text, u32 favorite);
 /* The buttons of a line of the text screen ("A : OUVRIR     B : RETOUR"),
  * their words in French. Pieces that are not a button and its words are
  * left out. */

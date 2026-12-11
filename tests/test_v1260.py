@@ -334,14 +334,14 @@ class GamesTests(unittest.TestCase):
                           "Emulator": {"Nintendo": {"Nes": roms, "Snes": {}, "N64": {"lisezmoi.txt": b"x"}},
                                        "Sega": {"Megadrive": {"Un.md": b"md", "Deux.zip": b"PK"}},
                                        "Autre": {"Inconnue": {"x.zip": b"PK", "y.bin": b"b"}},
-                                       "Gb": {"Direct.zip": b"PK"}}}}
+                                       "Lynx": {"Direct.zip": b"PK"}}}}  # Gb is the Game Boy's since V1.49.3 (test_v1493.py): Lynx, never in the table, in its place.
         self.mount(tree)
         emulator = self.folder(self.folder(0, "GAMES"), "EMULATOR")
         out = (Console * 16)()
         count = self.lib.xo_games_consoles(self.fs, emulator, out, 16)
         found = {(c.maker.decode(), c.folder.decode()): (c.games, bool(c.kind)) for c in out[:count]}
         self.assertEqual(found, {("Nintendo", "Nes"): (41, True), ("Sega", "Megadrive"): (2, True),
-                                 ("Autre", "Inconnue"): (1, False), ("", "Gb"): (1, False)})
+                                 ("Autre", "Inconnue"): (1, False), ("", "Lynx"): (1, False)})
         self.assertEqual(self.lib.xo_games_consoles(self.fs, emulator, out, 2), 2)       # At most what is asked.
         nes = next(c for c in out[:count] if c.folder == b"Nes")
         games = (Game * 64)()

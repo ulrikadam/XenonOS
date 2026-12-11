@@ -1,7 +1,8 @@
 # XenonOS
 
 A small operating system for the Xbox 360, started by XeLL, written in C
-and PowerPC assembly. It has its own interface in 720p or 1080p. It reads
+and PowerPC assembly. It has its own interface in 720p or 1080p, in French
+or in 21 other languages. It reads
 USB keys, the internal hard disk, discs and the shared folders of a NAS. It
 plays music, video and video DVDs, joins Wi-Fi networks, sorts your games
 by console and hands them to emulators, and runs its own `.XOA` programs.
@@ -10,7 +11,7 @@ No Linux, no Microsoft code or SDK, no libxenon linked in.
 *Version française : [README.fr.md](README.fr.md). The interface and the
 detailed documentation in [`docs/`](docs) are in French.*
 
-> **Status: hobby project, V1.49.2 (11 December 2026).** It runs on the
+> **Status: hobby project, V1.51.0 (11 December 2026).** It runs on the
 > author's two Xbox 360 S consoles ("Trinity" and "Corona" boards); other
 > models are untested. It does not replace the console's own system, it
 > cannot run Xbox 360 games, and it contains no exploit: the console must
@@ -64,8 +65,9 @@ values in them are made up):
 - **Start-up**: a bare-metal kernel started by XeLL, or by its own small
   loader in place of XeLL's blue screen. The menu is up in about twenty
   seconds, Wi-Fi included.
-- **Interface**: seven sections in 720p or 1080p. Use a pad, a USB keyboard
-  or a mouse; settings are kept on the key.
+- **Interface**: seven sections in 720p or 1080p, in French or in 21 other
+  Latin-alphabet languages. Use a pad, a USB keyboard or a mouse; settings
+  are kept on the key.
 - **Files**: USB key, internal hard disk, data discs, audio CDs and the
   shares of a NAS (SMB 2, read-only). Copy, move, rename and delete on the
   key and in one folder of the hard disk.
@@ -73,8 +75,9 @@ values in them are made up):
   FFmpeg), **web** (**Boussole**, http and https).
 - **Games**: a section that sorts the games on the key by platform, console
   and page. It keeps favourites and saved games, and starts the emulator
-  you put on the key: NES, Super Nintendo, Nintendo 64, Master System and
-  Mega Drive today.
+  you put on the key: NES, Super Nintendo, Nintendo 64, Master System,
+  Mega Drive, Game Boy and Game Boy Color today. A game's card says which
+  console it comes from.
 - **Network**: cable and the internal Wi-Fi module (WPA2-Personal, at USB
   high speed). TCP with selective acknowledgements, time taken from the
   Internet, a log and remote commands for a PC on the same network.
@@ -97,13 +100,13 @@ working on the console. What was observed, version by version:
 | Area | What works |
 | --- | --- |
 | Start-up | Started by XeLL as `xenon.elf`, or by its own small loader (`NOYAU.ELF` read from the key), even in place of XeLL's blue screen on a FreeMyXe console ([DEMARRAGE-SANS-XELL.md](docs/DEMARRAGE-SANS-XELL.md)). A logo and a progress bar; nothing blocks under the menu. The screen, HDMI sound and disc controllers are set up as XeLL does it; 1080p at start-up, with a way back to 720p by holding LB + RB + B for 3 s |
-| Interface | Seven sections (Home, Programs, Games, Multimedia, Files, Settings, System), in 720p or 1080p, drawn by six threads and shown by the graphics chip; animated backgrounds, colour, screen saver. Pad, USB keyboard (seven layouts, accents, key repeat) and mouse. An on-screen keyboard, search with X and pages with LB/RB in long lists. Settings in sub-menus (Network and network drive, Display, Personalisation, Language and region, Pad, keyboard and mouse), kept on the key ([INTERFACE.md](docs/INTERFACE.md)) |
+| Interface | Seven sections (Home, Programs, Games, Multimedia, Files, Settings, System), in 720p or 1080p, drawn by six threads and shown by the graphics chip; animated backgrounds, colour, screen saver. Pad, USB keyboard (seven layouts, accents, key repeat) and mouse. An on-screen keyboard, search with X and pages with LB/RB in long lists. Settings in sub-menus (Network and network drive, Display, Personalisation, Language and region, Pad, keyboard and mouse), kept on the key ([INTERFACE.md](docs/INTERFACE.md)). Since V1.51.0, French and 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese, Dutch, the Nordic languages...), each one a file in `APP\Langues` on the key, chosen in Settings; the fallback text screen and the log stay French (*not yet tried on the console*, [LANGUES.md](docs/LANGUES.md), French) |
 | Files | USB keys (FAT32, high speed, about 13 MB/s reading), the internal hard disk (FATX), data discs (ISO 9660, Joliet, HFS; UDF *PC only*), audio CDs; pictures (BMP, PNG, JPEG), text. On the key and in the hard disk's `XENONOS` folder: copy, move, rename, delete (whole folders too), new folder. The clusters of a large deleted file are freed in batches; switching off from the menu waits for the hard disk's writes to finish ([FICHIERS.md](docs/FICHIERS.md)) |
 | Network drive | The shared folders of a NAS or a PC, SMB 2.0.2 / 2.1, read-only (NTLMv2, signed messages), in the file browser and for the players. Up to four servers; a server's list of shares when none is given; pages (LB/RB) and search (X) in each folder; read-ahead. An MP4 film was played for 25 minutes from the author's NAS over Wi-Fi, smooth since V1.44.0 ([LECTEUR-RESEAU.md](docs/LECTEUR-RESEAU.md)) |
 | Sound | Analogue and HDMI at 48 kHz. **Pulsar** plays MP3, AAC, FLAC, Ogg Vorbis, AIFF and WAV, with the cover art and the rest of the folder, and keeps playing behind the menu ([LECTEUR.md](docs/LECTEUR.md)) |
 | Video | **Cinéma** plays MP4, MKV, WebM, AVI, MOV, MPG and TS through FFmpeg, decoding on several threads and showing the picture through the chip. It also plays unprotected video DVDs, on a disc or copied into a folder: the main film is chosen and its parts played in a row (*not yet tried on the console*). A protected (CSS) DVD is recognised and refused, seen on the console. 720p H.264 at 23 to 25 frames a second once the film is running; it offers to resume a film where you left it ([LECTEUR-VIDEO.md](docs/LECTEUR-VIDEO.md)) |
 | Web | **Boussole** shows the text, links, images and forms of web pages over http and https (BearSSL, certificates checked); no style sheets, no scripts; *PC only* so far ([NAVIGATEUR.md](docs/NAVIGATEUR.md)) |
-| Games | The Games section sorts what you put in the `Games` folder of your key: platforms, consoles, then games by page, with search, favourites, and the key's pictures and logos. It starts the console's emulator from the key, hands it the game (also inside a `.zip`) and keeps the game's state when you quit. The HomeBrew card shows XenonOS games. **XenonOS contains no game, no ROM and no emulator** ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
+| Games | The Games section sorts what you put in the `Games` folder of your key: platforms, consoles, then games by page, with search, favourites, and the key's pictures and logos. It starts the console's emulator from the key, hands it the game (also inside a `.zip`) and keeps the game's state when you quit. The HomeBrew card shows XenonOS games. Since V1.50.0 a game's card shows its console (its logo and name), its details as a table and its summary, and each favourite says its console (*not yet tried on the console*). **XenonOS contains no game, no ROM and no emulator** ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
 | Network | The cable and the console's internal Wi-Fi module (WPA2-Personal, remembered networks joined at start-up). The module runs at USB high speed next to a fast key. TCP with selective acknowledgements (RFC 2018), to recover quickly from a lost packet. Time taken from the Internet; a log and remote commands for a PC on the same network ([RESEAU.md](docs/RESEAU.md), [WIFI.md](docs/WIFI.md)) |
 | Robustness | A watchdog on the main thread, which writes to the log where it stopped. Faults on helper threads and errors of fast USB are written down. The console recovers on its own from a badly recognised device, a key that stops answering, a stopped USB controller, a lost cable or Wi-Fi link, without sending any new command to the devices (on the console nothing broke in normal use, but these recoveries have not yet had to happen) |
 | Processor and memory | Six hardware threads with a task dispatcher, interrupts, address translation. Programs run without rights on another thread, see only their own memory, and every request is checked ([COEURS.md](docs/COEURS.md), [PROTECTION.md](docs/PROTECTION.md)) |
@@ -130,11 +133,11 @@ kept on the key in `APP\Emulator\<console>\`. They all:
 | Console | Program | Core and licence | Games of the author's collection that play on a PC | On the console |
 | --- | --- | --- | --- | --- |
 | NES | XNES 1.3 | C, GPL-2.0, improved for XenonOS | 326 of 365 | full speed |
-| Super Nintendo | XSNES 0.10 | C, GPL-2.0, improved for XenonOS | 462 of 569 | right speed, every other frame shown |
+| Super Nintendo | XSNES 0.10 | C, GPL-2.0, improved for XenonOS | 462 of 569 | works; could be a little better (15 to 17 ms of work out of 20) |
 | Nintendo 64 | N64.XOA | mupen64-360 (Mupen64Plus, PowerPC recompiler, Rice Video), GPL-2.0 or later | partial test | full speed and picture; broken shapes in 1080p; set aside |
-| Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX, GPL-2.0 or later and BSD-3 | 256 of 273 | not yet tried |
-| Mega Drive | MD.XOA | Mednafen 1.32.1's Mega Drive module, ymfm, CrabEmu; GPL-2.0 or later and BSD-3 | 455 of 561, no crash | works; smoothness being improved |
-| Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 of 963 (392 of 477 and 454 of 486), no crash | not yet copied |
+| Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX, GPL-2.0 or later and BSD-3 | 256 of 273 | works very well, 300 frames of 300 at 60 Hz |
+| Mega Drive | MD.XOA | Mednafen 1.32.1's Mega Drive module, ymfm, CrabEmu; GPL-2.0 or later and BSD-3 | 455 of 561, no crash | works very well, every frame shown at 50 Hz |
+| Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 of 963 (392 of 477 and 454 of 486), no crash | works very well, every frame shown |
 | Game Boy Advance | coming | VBA Next, GPL-2.0 | — | — |
 | Game & Watch | coming | gw-libretro, zlib | — | — |
 
@@ -173,7 +176,7 @@ WAV, MP3, AAC, FLAC and Ogg, a text and a short film.
 1. You need an Xbox 360 that can already start XeLL (for example
    ABadAvatar / BadUpdate → FreeMyXe → XeLL on dashboard 17559, or a
    hardware-modified console).
-2. From the release's `XenonOS-v1.49.2-USB.zip`, copy `xenon.elf` and the
+2. From the release's `XenonOS-v1.51.0-USB.zip`, copy `xenon.elf` and the
    `APP` folder to the root of a FAT32 USB key, with the empty `.SAV` files
    your key does not have yet. Never overwrite a `.SAV` you already have.
 3. Unplug the network cable and switch Wi-Fi off before starting the
@@ -191,8 +194,9 @@ or start-up without XeLL's blue screen.
 xenon.elf, NOYAU.ELF         the loader and the kernel (see Install)
 *.SAV                        settings, remembered networks, shares, backups: yours, never share them
 APP\                         programs (.XOA), shown in the Programs section
+APP\Langues\                the interface's languages, one file each (EN.TXT, ES.TXT, DE.TXT...)
 APP\Emulator\<console>\      emulators: NES\XNES.XOA, SNES\XSNES.XOA, N64\N64.XOA,
-                             Mastersystem\SMS.XOA, Megadrive\MD.XOA
+                             Mastersystem\SMS.XOA, Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA
 Games\Emulator\<brand>\<console>\    your games (files or .zip), with logo.png and pictures if you have them
 Games\Emulator\…\Saves\      saved games, written by XenonOS
 Games\HomeBrew\              games written for XenonOS (.XOA)
@@ -241,7 +245,7 @@ The services come in 18 versions:
 Details are in [docs/PROGRAMMES.md](docs/PROGRAMMES.md) (French) and
 [`include/xo_app.h`](include/xo_app.h).
 
-The developer kit (`XenonOS-SDK-v1.49.2.zip` on the Releases page, or
+The developer kit (`XenonOS-SDK-v1.51.0.zip` on the Releases page, or
 [`sdk/`](sdk/)) builds a program without building XenonOS:
 - on Windows, Linux or macOS, with Python 3.8 or newer;
 - it fetches its compiler (Zig 0.14.1) and checks its SHA-256;
@@ -297,7 +301,7 @@ python scripts/tests_paralleles.py    # the PC tests
 The same C files are built for a PC and run against simulators written in
 Python: USB controllers, keys, pads, the Wi-Fi module and a WPA2 access
 point, sound and network controllers, disc and hard disk images, a NAS.
-They are also compared word for word with libxenon's own code: 2 205 tests.
+They are also compared word for word with libxenon's own code: 2 236 tests.
 Rules are removed one at a time on purpose, and each removal must be
 caught.
 
@@ -315,7 +319,12 @@ The emulators are tested the same way, before any copy to the key:
 ## Known limits
 
 - No Xbox 360 games, no Xbox Live, no game discs.
-- The interface and the documentation are in French only.
+- **Languages**: the documentation is in French. The interface's 21 other
+  languages were written by an AI assistant and not yet reviewed by people
+  who speak them; the programs and emulators stay in French; a sentence
+  with a name in its middle stays partly French. Languages outside the
+  Western European Latin alphabet (Polish, Russian, Greek, Japanese...) need
+  other fonts.
 - **Video**: the first seconds of a film may drop frames; very busy
   passages of a high-definition film drop frames. VP9, HEVC, AV1 and WMV are
   refused; Opus and WMA sound is not played. Protected (CSS) DVDs are
@@ -330,9 +339,9 @@ The emulators are tested the same way, before any copy to the key:
 - **3D programs**: a program that draws 3D with depth keeps the depth right
   only in 720p. In 1080p the chip's internal frame memory cannot hold both
   the picture and the depth (the probable cause of N64.XOA's broken shapes).
-- **Emulators**: the Super Nintendo shows every other frame; the Mega Drive
-  is being optimised; the Nintendo 64 is set aside; the Master System has
-  not been tried on the console yet ([docs/EMULATEURS.md](docs/EMULATEURS.md)).
+- **Emulators**: the Super Nintendo has little room to spare (15 to 17 ms
+  of work for 20 ms per frame) and could be a little better; the Nintendo 64
+  is set aside ([docs/EMULATEURS.md](docs/EMULATEURS.md)).
 - **Hardware**: the console's clock is never set; fans and voltages stay
   with the console's own controller.
 
@@ -346,7 +355,7 @@ Everything is in [`docs/`](docs), in French:
 | Topic | Documents |
 | --- | --- |
 | Install and start-up | [INSTALLATION](docs/INSTALLATION.md), [DEMARRAGE](docs/DEMARRAGE.md), [DEMARRAGE-SANS-XELL](docs/DEMARRAGE-SANS-XELL.md), [BOOT](docs/BOOT.md), [LANCEUR](docs/LANCEUR.md), [LOGO](docs/LOGO.md) |
-| Interface | [INTERFACE](docs/INTERFACE.md), [MENU](docs/MENU.md), [IMAGES](docs/IMAGES.md), [ESSAI-ECRAN](docs/ESSAI-ECRAN.md) |
+| Interface | [INTERFACE](docs/INTERFACE.md), [MENU](docs/MENU.md), [LANGUES](docs/LANGUES.md), [IMAGES](docs/IMAGES.md), [ESSAI-ECRAN](docs/ESSAI-ECRAN.md) |
 | Files and disks | [FICHIERS](docs/FICHIERS.md), [DISQUE](docs/DISQUE.md), [DISQUE-DUR](docs/DISQUE-DUR.md), [USB](docs/USB.md) |
 | Multimedia | [LECTEUR](docs/LECTEUR.md), [LECTEUR-VIDEO](docs/LECTEUR-VIDEO.md), [VIDEO](docs/VIDEO.md), [SON](docs/SON.md), [LECTEUR-RESEAU](docs/LECTEUR-RESEAU.md), [NAVIGATEUR](docs/NAVIGATEUR.md) |
 | Games | [JEUX](docs/JEUX.md), [EMULATEURS](docs/EMULATEURS.md) |
@@ -372,7 +381,9 @@ Milestone by milestone: [docs/JALONS.md](docs/JALONS.md) (French).
 | V1.42.0 to V1.47.0 | Consolidation after a full review of the kernel: TCP (window, doubled ring, selective acknowledgements), Wi-Fi reception, hardened fast USB, watchdog, automatic recovery, key and hard disk |
 | V1.48.0 and V1.48.1 | N64 games handed to N64.XOA |
 | V1.49.0 | The graphics chip for programs (`chip_*` services, version 18) |
-| V1.49.1 and V1.49.2 | Master System games handed to SMS.XOA, then Mega Drive games to MD.XOA |
+| V1.49.1 to V1.49.3 | Master System games handed to SMS.XOA, then Mega Drive games to MD.XOA, then Game Boy and Game Boy Color games to GB.XOA |
+| V1.50.0 | Game cards and favourites say which console each game comes from (its logo, its name); the card as a table |
+| V1.51.0 | The interface in 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese...): one file per language on the key ([docs/LANGUES.md](docs/LANGUES.md), French) |
 
 ## How it is made
 
@@ -408,7 +419,9 @@ there.
   - [Mednafen](https://mednafen.github.io)'s Mega Drive module (after
     Charles MacDonald's Genesis Plus), its 68000 and Fuse's Z80;
   - Aaron Giles' [ymfm](https://github.com/aaronsgiles/ymfm);
-  - Lawrence Sebald's CrabEmu PSG.
+  - Lawrence Sebald's CrabEmu PSG;
+  - Sindre Aamås' [Gambatte](https://github.com/libretro/gambatte-libretro)
+    (libretro's version).
 
   Their licences: [docs/EMULATEURS.md](docs/EMULATEURS.md).
 - Public specifications, including USB (OHCI, EHCI, mass storage, HID), FAT,

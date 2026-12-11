@@ -291,6 +291,18 @@ EXPORTS = {
     "xo_menu_game_list_marked": (None, [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
                                         ctypes.c_char_p]),
     "xo_menu_game_card_saved": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    # V1.50.0: a card's facts and its console; the favourites' consoles (tests/test_v1500.py).
+    "xo_menu_game_card_facts": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                                       ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_game_list_consoles": (None, [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                          ctypes.c_char_p, ctypes.c_char_p]),
+    # V1.51.0: the interface's other languages (tests/test_v1510.py).
+    "xo_lang_set": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_lang": (ctypes.c_void_p, [ctypes.c_char_p]),
+    "xo_lang_copy": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p]),
+    "xo_menu_set_languages": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_language": (ctypes.c_uint32, []),
+    "xo_text_width": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p]),     # A text's width (work/coupures_langues.py).
     "xo_menu_game_fresh": (ctypes.c_uint32, []),
     "xo_favorites_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_favorites_write": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
@@ -1005,7 +1017,7 @@ EXPORTS = {
                                          ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
 }
 # V1.33.0: variables read or set from the tests (ctypes.c_uint32.in_dll).
-DATA_EXPORTS = ("xo_png_transparency",)
+DATA_EXPORTS = ("xo_png_transparency", "xo_lang_missed")
 READ_HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)
 WRITE_HOOK = ctypes.CFUNCTYPE(None, ctypes.c_uint32, ctypes.c_uint32)
 DELAY_HOOK = ctypes.CFUNCTYPE(None, ctypes.c_uint32)
@@ -1036,7 +1048,7 @@ class OfProgram:
 # The public number shown on the screen (include/version.h, since V1.0.0).
 VERSION = re.search(r'#define XO_VERSION "([^"]+)"', (ROOT / "include/version.h").read_text(encoding="utf-8")).group(1)
 
-RENDERER_SOURCES = ("chip_check", "film", "games", "vob", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "edid",
+RENDERER_SOURCES = ("chip_check", "film", "games", "vob", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "lang", "edid",
                  "../tests/host_usb_shim")
 _variants = 0
 

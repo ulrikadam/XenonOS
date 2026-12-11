@@ -216,8 +216,9 @@ class WeightTests(unittest.TestCase):
         report = json.loads(out.stdout)
         symbols = report.get("symbols", report)
         reserve = symbols["__image_end"] - symbols["__smp_stacks_end"]
-        self.assertGreater(reserve, 1140 * 1024)       # V1.42.0: the kernel's own stack, from 16 KiB to 64 (1 200 before);
-        # V1.49.0: the chip for programs, about 11 KiB of code (1 150 before).
+        self.assertGreater(reserve, 1130 * 1024)       # V1.42.0: the kernel's own stack, from 16 KiB to 64 (1 200 before);
+        # V1.49.0: the chip for programs, about 11 KiB of code (1 150 before); V1.51.0: the other languages, about
+        # 6 KiB, the code's last page crossed (1 140 before; said to the user).
 
 
 if __name__ == "__main__":

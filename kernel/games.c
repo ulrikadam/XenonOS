@@ -32,6 +32,8 @@ static const struct xo_console_kind kinds[] = {
     {"NES", "NES", {".nes", 0, 0, 0}, "XNES.XOA"},
     {"SNES", "Super Nintendo", {".sfc", ".smc", 0, 0}, "XSNES.XOA"},       /* V1.32.0. */
     {"N64", "Nintendo 64", {".n64", ".z64", ".v64", 0}, "N64.XOA"},       /* V1.48.0. */
+    {"GB", "Game Boy", {".gb", 0, 0, 0}, "GB.XOA"},                        /* V1.49.3. */
+    {"GBC", "Game Boy Color", {".gbc", ".gb", 0, 0}, "GB.XOA"},            /* V1.49.3. */
     {"GAMECUBE", "GameCube", {".iso", ".gcm", ".rvz", 0}, 0},
     {"WII", "Wii", {".iso", ".wbfs", ".rvz", 0}, 0},
     {"WIIU", "Wii U", {".wud", ".wux", ".rpx", 0}, 0},

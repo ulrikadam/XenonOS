@@ -222,6 +222,9 @@ static struct {
     char answer[XO_KEYBOARD_MAX + 1u];
     const char *card_heading, *card_place, *card_lines, *card_note;
     u32 card_count;
+    const char *card_facts;                     /* V1.50.0: the card's facts (the caller's), its console. */
+    u32 card_facts_count, card_console;
+    const u8 *row_consoles;                     /* V1.50.0: each row's console (the favourites; the caller's). */
     const u32 *picture;                         /* V1.27.0: the picture of the row picture_row (the caller's). */
     u32 picture_row, picture_width, picture_height, picture_state;
     u32 side_row, side_count;                   /* V1.27.0: the lines under it, for the row side_row. */
@@ -230,6 +233,8 @@ static struct {
     u32 group, group_row;                       /* V1.28.0: the sub-menu of Réglages open + 1 (0: none); its row. */
     u32 net_boot;                               /* V1.29.0: Internet opened at power-on (the caller keeps it). */
     u32 timezone, mouse_speed, left_handed;     /* V1.30.0: kept by the caller too. */
+    u32 languages, language;                    /* V1.51.0: found on the key; the one asked (0: French). */
+    char language_name[XO_MENU_LANGUAGES][XO_MENU_LANGUAGE_NAME], language_text[XO_MENU_LANGUAGES][XO_MENU_LANGUAGE_NAME];
     u32 media_kind, media_places, media_row;    /* V1.28.0: Multimédia's kind asked, where it is, the row chosen. */
     u32 key_absent;                             /* The caller's word: the key's cards greyed. */
 } menu = {.motion = 1, .net_boot = 1, .mouse_speed = 1};
@@ -447,6 +452,27 @@ static const struct entry *entry_of(u32 s, u32 i, struct entry *spare) {
 }
 
 static void game_picture_view(void);
+static const u32 *logo_of(const u32 *points, u32 size, u32 *width, u32 *height);
+
+/* V1.50.0: where console `c` is ("Nintendo · Super Nintendo", "HomeBrew · NES"), `between` the parts (" - " for
+ * the text screen, which has no "·"); 0 when there is no such console. */
+static u32 console_where(u32 c, char *out, u32 room, const char *between) {
+    out[0] = 0;
+    if (c >= menu.consoles) return 0;
+    u32 n = menu.console_homebrew[c] ? text_in(out, room, 0, "HomeBrew") : 0u;
+    if (menu.console_maker[c][0]) {
+        if (n) n = text_in(out, room, n, between);
+        n = text_in(out, room, n, menu.console_maker[c]);
+    }
+    if (n) n = text_in(out, room, n, between);
+    return text_in(out, room, n, menu.console_label[c]);
+}
+
+/* The console of the list's row `i`: the favourites' own, else XO_MENU_CONSOLES_MOST. */
+static u32 row_console(u32 i) {
+    return menu.row_consoles && i < menu.rows_count && menu.row_consoles[i] < menu.consoles ? menu.row_consoles[i]
+                                                                                               : XO_MENU_CONSOLES_MOST;
+}
 
 /* V1.30.0: the time zones (include/menu.h). */
 static const struct xo_timezone zones[XO_TIMEZONES] = {
@@ -488,7 +514,7 @@ static const char *value_text(u32 what) {
     if (what == DO_KEYMAP) return xo_keymap_name(xo_keymap_selected());
     if (what == DO_MOUSE_SPEED) return speed_text[menu.mouse_speed];
     if (what == DO_MOUSE_HAND) return menu.left_handed ? "DROIT" : "GAUCHE";
-    if (what == DO_LANGUAGE) return "FRANCAIS";
+    if (what == DO_LANGUAGE) return menu.language ? menu.language_text[menu.language - 1u] : "FRANCAIS";     /* V1.51.0. */
     return what == DO_BACKDROP ? backdrop_text[menu.backdrop] : what == DO_MOTION ? (menu.motion ? "OUI" : "NON")
          : what == DO_ACCENT ? accent_text[menu.accent] : what == DO_REST ? rest_text[menu.rest]
          : what == DO_RESOLUTION ? (menu.resolution_now ? "1080P" : "720P") : what == DO_LANGUAGE ? "CHOISIE"
@@ -508,7 +534,7 @@ static const char *value_label(u32 what) {
     if (what == DO_KEYMAP) return keymap_label[xo_keymap_selected() % XO_KEYMAP_LAYOUTS];
     if (what == DO_MOUSE_SPEED) return speed_label[menu.mouse_speed];
     if (what == DO_MOUSE_HAND) return menu.left_handed ? "Droit" : "Gauche";
-    if (what == DO_LANGUAGE) return "Fran\xe7" "ais";
+    if (what == DO_LANGUAGE) return menu.language ? menu.language_name[menu.language - 1u] : "Fran\xe7" "ais";
     return what == DO_BACKDROP ? backdrop_label[menu.backdrop] : what == DO_MOTION ? (menu.motion ? "Oui" : "Non")
          : what == DO_ACCENT ? accent_label[menu.accent] : what == DO_REST ? rest_label[menu.rest]
          : what == DO_RESOLUTION ? (menu.resolution_now ? "1080p" : "720p") : what == DO_LANGUAGE ? "Choisie"
@@ -535,9 +561,30 @@ static u32 cycle(u32 what, u32 forward) {
         return 1;
     case DO_MOUSE_HAND: menu.left_handed = !menu.left_handed; return 1;
     case DO_NAS_SLOT: menu.nas_slot = (menu.nas_slot + (forward ? 1u : 3u)) % 4u; return 1;      /* V1.38.0. */
+    case DO_LANGUAGE:                                   /* V1.51.0: French, then those of the key. */
+        if (!menu.languages) return 0;
+        menu.language = (menu.language + (forward ? 1u : menu.languages)) % (menu.languages + 1u);
+        return 1;
     default: return 0;
     }
 }
+
+static void show(u32 screen);
+
+void xo_menu_set_languages(const char *names, u32 count, u32 chosen) {
+    menu.languages = names ? (count < XO_MENU_LANGUAGES ? count : XO_MENU_LANGUAGES) : 0u;
+    for (u32 k = 0; k < menu.languages; ++k) {
+        u32 n = 0;
+        for (; n + 1u < XO_MENU_LANGUAGE_NAME && names[k * XO_MENU_LANGUAGE_NAME + n]; ++n)
+            menu.language_name[k][n] = names[k * XO_MENU_LANGUAGE_NAME + n];
+        menu.language_name[k][n] = 0;
+        xo_games_plain(menu.language_name[k], menu.language_text[k], XO_MENU_LANGUAGE_NAME);
+    }
+    menu.language = chosen <= menu.languages ? chosen : 0u;
+    if (menu.screen == XO_MENU_GROUP || menu.screen == XO_MENU_MAIN) show(menu.screen);     /* In it at once. */
+}
+
+u32 xo_menu_language(void) { return menu.language; }
 
 void xo_menu_set_region(u32 zone, u32 keyboard, u32 mouse_speed, u32 left_handed) {
     menu.timezone = zone < XO_TIMEZONES ? zone : 0u;
@@ -626,9 +673,9 @@ static void show(u32 screen) {
             const char *label = value_label(e->what);
             xo_view_row(e->icon, e->label, label ? label : "", i == menu.group_row ? XO_VIEW_CHOSEN : 0u);
         }
-        if (menu.group - 1u == DO_GROUP_LANGUAGE - DO_GROUP_NETWORK && menu.group_row == 0u) {
-            xo_console_puts("\nL'ANGLAIS VIENDRA PLUS TARD.\n");
-            xo_view_line("L'anglais viendra plus tard.", XO_TONE_DIM);
+        if (menu.group - 1u == DO_GROUP_LANGUAGE - DO_GROUP_NETWORK && menu.group_row == 0u && !menu.languages) {
+            xo_console_puts("\nAUTRES LANGUES : LEURS FICHIERS DANS APP\\LANGUES, SUR LA CLE.\n");   /* V1.51.0. */
+            xo_view_line("Autres langues : leurs fichiers dans APP\\Langues, sur la cl\xe9.", XO_TONE_DIM);
         }
         hint("CROIX : CHOISIR   A : OUVRIR   B : RETOUR");
         xo_view_key(XO_BUTTON_CROSS, "Choisir");
@@ -802,11 +849,26 @@ static void show(u32 screen) {
             n = text_in(place, sizeof(place), n, " sur ");
             n = number_in(place, sizeof(place), n, pages);
         }
+        if (menu.row_consoles) {                        /* V1.50.0: the favourites: of how many consoles. */
+            u32 seen = 0, kinds = 0;
+            for (u32 i = 0; i < menu.rows_count; ++i) {
+                u32 c = row_console(i);
+                if (c < 32u && !(seen & 1u << c)) {
+                    seen |= 1u << c;
+                    kinds++;
+                }
+            }
+            if (kinds) {
+                n = text_in(place, sizeof(place), n, " \xb7 ");
+                n = number_in(place, sizeof(place), n, kinds);
+                n = text_in(place, sizeof(place), n, kinds == 1u ? " console" : " consoles");
+            }
+        }
         xo_console_puts(line);
         xo_console_puts("\n\n");
         xo_view_place(place);
         for (u32 k = first; k < total && shown < GAME_ROWS; ++k, ++shown) {
-            u32 i = real_row(k);
+            u32 i = real_row(k), c = row_console(i);
             const char *label = menu.rows + i * menu.rows_stride;
             u32 favorite = menu.marks && menu.marks[i];         /* V1.32.0. */
             xo_games_plain(label, plain, sizeof(plain));
@@ -814,9 +876,14 @@ static void show(u32 screen) {
             xo_console_puts(i == menu.row ? "> " : "  ");
             if (favorite) xo_console_puts("* ");
             xo_console_puts(plain);
+            if (c < menu.consoles) {                    /* V1.50.0: the console it comes from. */
+                xo_games_plain(menu.console_label[c], plain, sizeof(plain));
+                xo_console_puts("  -  ");
+                xo_console_puts(plain);
+            }
             xo_console_putc('\n');
-            xo_view_row(favorite ? XO_ICON_SPARKLES : XO_ICON_GAMEPAD, label, favorite ? "Favori" : "",
-                        i == menu.row ? XO_VIEW_CHOSEN : 0u);
+            xo_view_row(favorite ? XO_ICON_SPARKLES : XO_ICON_GAMEPAD, label,
+                        c < menu.consoles ? menu.console_label[c] : favorite ? "Favori" : "", i == menu.row ? XO_VIEW_CHOSEN : 0u);
         }
         xo_view_scroll(first, total, first + shown < total);
         if (!total) {
@@ -824,7 +891,9 @@ static void show(u32 screen) {
             xo_view_empty(menu.searching ? "Aucun jeu ne correspond \xe0 la recherche." : "Aucun jeu dans ce dossier.");
         }
         if (total) {                                    /* V1.27.0: the chosen game's picture and its lines. */
+            char where[XO_VIEW_LINE_BYTES];
             game_picture_view();
+            if (console_where(row_console(menu.row), where, sizeof(where), " \xb7 ")) xo_view_line(where, XO_TONE_STRONG);
             for (u32 i = 0; menu.side_row == menu.row && i < menu.side_count; ++i)
                 xo_view_line(menu.side[i], i ? XO_TONE_DIM : XO_TONE_NORMAL);
         }
@@ -841,17 +910,41 @@ static void show(u32 screen) {
         break;
     }
     case XO_MENU_GAME_CARD: {                           /* V1.26.0: a game's card. */
-        char plain[XO_MENU_CARD_WIDTH + 2u];
+        char plain[XO_MENU_CARD_WIDTH + 2u], where[XO_VIEW_LINE_BYTES];
+        u32 c = menu.card_console, known = console_where(c, where, sizeof(where), " \xb7 ");
+        u32 favorite = menu.marks && menu.row < menu.rows_count && menu.marks[menu.row];
         xo_games_plain(menu.card_heading ? menu.card_heading : "", plain, sizeof(plain));
         title(plain);
         xo_view_begin(XO_VIEW_TEXT, XO_ICON_GAMEPAD, menu.card_heading ? menu.card_heading : "");
-        xo_view_place(menu.card_place ? menu.card_place : "");
+        xo_view_place(known ? where : menu.card_place ? menu.card_place : "");
+        if (known) {                                    /* V1.50.0: the console it comes from, its facts. */
+            u32 lw = 0, lh = 0;
+            const u32 *logo = logo_of(menu.console_logo[c], menu.console_logo_size[c], &lw, &lh);
+            if (!logo) logo = logo_of(menu.maker_logo[c], menu.maker_logo_size[c], &lw, &lh);
+            xo_view_badge(logo, lw, lh, menu.console_label[c], favorite);
+            console_where(c, where, sizeof(where), " - ");
+            xo_games_plain(where, plain, sizeof(plain));
+            xo_console_puts("CONSOLE : ");
+            xo_console_puts(plain);
+            xo_console_puts(favorite ? "   * FAVORI\n" : "\n");
+        }
+        for (u32 i = 0; i < menu.card_facts_count; ++i) {
+            const char *name = menu.card_facts + 2u * i * XO_MENU_CARD_WIDTH, *value = name + XO_MENU_CARD_WIDTH;
+            xo_games_plain(name, plain, sizeof(plain));
+            xo_console_puts(plain);
+            xo_console_puts(" : ");
+            xo_games_plain(value, plain, sizeof(plain));
+            xo_console_puts(plain);
+            xo_console_putc('\n');
+            xo_view_row(XO_ICON_COUNT, value, name, 0);
+        }
+        if (menu.card_facts_count && menu.card_count) xo_console_putc('\n');
         for (u32 i = 0; menu.card_lines && i < menu.card_count && i < XO_MENU_CARD_LINES; ++i) {
             const char *line = menu.card_lines + i * XO_MENU_CARD_WIDTH;
             xo_games_plain(line, plain, sizeof(plain));
             xo_console_puts(plain);
             xo_console_putc('\n');
-            xo_view_line(line, i < 2u ? XO_TONE_STRONG : XO_TONE_NORMAL);
+            xo_view_line(line, i < 2u && !menu.card_facts_count ? XO_TONE_STRONG : XO_TONE_NORMAL);
         }
         if (menu.card_note) {
             xo_games_plain(menu.card_note, plain, sizeof(plain));
@@ -866,7 +959,7 @@ static void show(u32 screen) {
         game_picture_view();                            /* V1.27.0. */
         if (menu.saved) {                               /* V1.32.0: a game left with its state kept. */
             xo_console_puts("\nPARTIE SAUVEGARDEE\n");
-            xo_view_line("Partie sauvegard\xe9" "e : A la reprend, X recommence.", XO_TONE_STRONG);
+            xo_view_line("Partie sauvegard\xe9" "e : A la reprend, X recommence.", XO_TONE_GOOD);
             hint("A : REPRENDRE   X : NOUVELLE PARTIE   Y : FAVORI   B : RETOUR");
             xo_view_key(XO_BUTTON_A, "Reprendre");
             xo_view_key(XO_BUTTON_X, "Nouvelle partie");
@@ -1264,7 +1357,13 @@ void xo_menu_game_list(const char *heading, const char *labels, u32 stride, u32 
 }
 
 void xo_menu_game_list_marked(const char *heading, const char *labels, u32 stride, u32 count, u32 first, const u8 *marks) {
+    xo_menu_game_list_consoles(heading, labels, stride, count, first, marks, 0);
+}
+
+void xo_menu_game_list_consoles(const char *heading, const char *labels, u32 stride, u32 count, u32 first,
+                                const u8 *marks, const u8 *consoles) {
     menu.marks = marks;                         /* V1.32.0: the favourites, a byte a row (the caller's). */
+    menu.row_consoles = consoles;               /* V1.50.0. */
     menu.rows_heading = heading;
     menu.rows = labels;
     menu.rows_stride = stride;
@@ -1370,12 +1469,20 @@ void xo_menu_game_card(const char *heading, const char *place, const char *lines
 }
 
 void xo_menu_game_card_saved(const char *heading, const char *place, const char *lines, u32 count, u32 saved) {
+    xo_menu_game_card_facts(heading, place, 0, 0, XO_MENU_CONSOLES_MOST, lines, count, saved);
+}
+
+void xo_menu_game_card_facts(const char *heading, const char *place, const char *facts, u32 facts_count, u32 console,
+                             const char *lines, u32 count, u32 saved) {
     menu.saved = saved != 0;                    /* V1.32.0. */
     menu.card_heading = heading;
     menu.card_place = place;
     menu.card_lines = lines;
     menu.card_count = count;
     menu.card_note = 0;
+    menu.card_facts = facts;                    /* V1.50.0. */
+    menu.card_facts_count = facts ? (facts_count < XO_MENU_CARD_FACTS ? facts_count : XO_MENU_CARD_FACTS) : 0u;
+    menu.card_console = console;
     show(XO_MENU_GAME_CARD);
 }
 
@@ -1574,9 +1681,13 @@ static u32 open_entry(const struct entry *e) {
         menu.group_row = 0;
         show(XO_MENU_GROUP);
         return XO_ACTION_NONE;
-    case DO_LANGUAGE:
-        show(home());                                   /* The only one, already chosen. */
-        return XO_ACTION_NONE;
+    case DO_LANGUAGE:                                   /* V1.51.0: the next one, when the key has some. */
+        if (!cycle(DO_LANGUAGE, 1)) {
+            show(home());
+            return XO_ACTION_NONE;
+        }
+        show(home());
+        return XO_ACTION_SETTINGS;
     case DO_NET_BOOT:                                   /* V1.29.0: the caller keeps it (REGLAGES.SAV). */
         cycle(DO_NET_BOOT, 1);
         show(home());

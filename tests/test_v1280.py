@@ -154,7 +154,7 @@ class SettingsTests(Base):
     def test_the_language(self):
         self.open_group(3)                                           # V1.35.0: the fourth card now.
         self.assertEqual(self.rows()[0], "LANGUE DE L'INTERFACE : FRANCAIS")      # V1.30.0: Langue et région.
-        self.assertIn("L'ANGLAIS VIENDRA PLUS TARD.", self.lines())
+        self.assertIn("AUTRES LANGUES : LEURS FICHIERS DANS APP\\LANGUES, SUR LA CLE.", self.lines())   # V1.51.0.
         self.assertEqual(self.press(A), 0)                           # The only one: nothing changes.
         self.assertEqual(self.lib.xo_menu_screen(), SCREEN("XO_MENU_GROUP"))
 

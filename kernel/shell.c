@@ -1,4 +1,5 @@
 #include "shell.h"
+#include "lang.h"
 #include "menu.h"
 #include "console.h"
 #include "view.h"
@@ -228,6 +229,18 @@ struct key {
     char label[48];
 };
 
+/* V1.51.0: a line of the text screen as it is drawn: in French (kernel/french.c), then in the chosen language. */
+static __attribute__((noinline, minsize)) u32 drawn_line(const char *in, char *out, u32 size, u32 sentence) {
+    u32 said = xo_french_line(in, out, size, sentence);
+    const char *text = xo_lang(out);           /* The file's, or a room of kernel/lang.c: never `out` but itself. */
+    if (text != out) {
+        u32 n = 0;
+        for (; text[n] && n + 1u < size; ++n) out[n] = text[n];
+        out[n] = 0;
+    }
+    return said;
+}
+
 static int keys_line(struct xo_canvas *c, const struct fonts *f, int x, int y, const struct key *k, u32 count, u32 alpha) {
     int h = (int)f->small->height + scaled(c, 6);
     for (u32 i = 0; i < count; ++i) {
@@ -235,7 +248,8 @@ static int keys_line(struct xo_canvas *c, const struct fonts *f, int x, int y, c
         for (u32 b = 0; b < XO_BUTTONS; ++b)
             if (k[i].buttons & (1u << b)) x += glyph(c, f, x, y, b, alpha) + scaled(c, 4);
         x += scaled(c, 6);
-        x += (int)xo_paint_text(c, f->small, x, y + (h - (int)f->small->height) / 2, k[i].label, WHITE, faded(alpha, 225u));
+        x += (int)xo_paint_text(c, f->small, x, y + (h - (int)f->small->height) / 2, xo_lang(k[i].label), WHITE,
+                                faded(alpha, 225u));
         /* V1.14.0: one button of its own (not the cross, not the guide): clicked, it is pressed. */
         for (u32 b = XO_BUTTON_A; b <= XO_BUTTON_BACK; ++b)
             if (k[i].buttons == 1u << b) hit_add(from - scaled(c, 4), y - scaled(c, 4), x - from + scaled(c, 8), h + scaled(c, 8),
@@ -337,11 +351,11 @@ static void tabs(struct xo_canvas *c, const struct fonts *f, u32 now, u32 motion
     pill(c, f, lb, y, "LB", alpha);
     pill(c, f, rb, y, "RB", alpha);
     int total = 0;
-    for (u32 s = 0; s < XO_MENU_SECTIONS; ++s) total += (int)xo_text_width(f->small, xo_menu_section_label(s)) + (s ? gap : 0);
+    for (u32 s = 0; s < XO_MENU_SECTIONS; ++s) total += (int)xo_text_width(f->small, xo_lang(xo_menu_section_label(s))) + (s ? gap : 0);
     int x0 = (int)c->width / 2 - total / 2, at[XO_MENU_SECTIONS], width[XO_MENU_SECTIONS];
     for (u32 s = 0, x = (u32)x0; s < XO_MENU_SECTIONS; ++s) {
         at[s] = (int)x;
-        width[s] = (int)xo_text_width(f->small, xo_menu_section_label(s));
+        width[s] = (int)xo_text_width(f->small, xo_lang(xo_menu_section_label(s)));
         x += (u32)(width[s] + gap);
     }
     u32 e = eased(now, shell.slide_ms, XO_SHELL_SLIDE_MS, motion);
@@ -351,7 +365,8 @@ static void tabs(struct xo_canvas *c, const struct fonts *f, u32 now, u32 motion
     xo_paint_round(c, mx - pad, y, mw + 2 * pad, h, h / 2, p->accent, faded(alpha, 70u));
     xo_paint_fill(c, mx, y + h - scaled(c, 3), mw, scaled(c, 3) ? scaled(c, 3) : 1, p->accent, alpha);
     for (u32 s = 0; s < XO_MENU_SECTIONS; ++s) {
-        xo_paint_text(c, f->small, at[s], y + scaled(c, 4), xo_menu_section_label(s), s == shell.section ? BRIGHT : GREY, alpha);
+        xo_paint_text(c, f->small, at[s], y + scaled(c, 4), xo_lang(xo_menu_section_label(s)), s == shell.section ? BRIGHT : GREY,
+                      alpha);
         hit_add(at[s] - pad, y, width[s] + 2 * pad, h, XO_SHELL_HIT_TAB, s, 0);
     }
 }
@@ -377,12 +392,12 @@ static void card(struct xo_canvas *c, const struct fonts *f, int x, int y, int s
     else xo_paint_icon(c, f->icons, xo_menu_entry_icon(section, entry), x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, ink_alpha);
     char text[40];
     const struct xo_font *font = f->body;
-    const char *label = xo_menu_entry_label(section, entry);
+    const char *label = xo_lang(xo_menu_entry_label(section, entry));
     if (xo_text_width(font, label) > (u32)(size - scaled(c, 16))) font = f->small;
     fit(text, sizeof(text), label, font, (u32)(size - scaled(c, 16)));
     int ty = top + icon + scaled(c, 8);
     xo_paint_text(c, font, x + (size - (int)xo_text_width(font, text)) / 2, ty, text, chosen ? BRIGHT : WHITE, ink_alpha);
-    const char *detail = xo_menu_entry_detail(section, entry);
+    const char *detail = xo_lang(xo_menu_entry_detail(section, entry));
     if (detail) {
         fit(text, sizeof(text), detail, f->small, (u32)(size - scaled(c, 16)));
         xo_paint_text(c, f->small, x + (size - (int)xo_text_width(f->small, text)) / 2, ty + (int)font->height, text, GREY, alpha);
@@ -409,12 +424,12 @@ static void tile(struct xo_canvas *c, const struct fonts *f, int x, int y, int s
     else xo_paint_icon(c, f->icons, XO_ICON_GAMEPAD, x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, alpha);
     char text[40];
     const struct xo_font *font = f->body;
-    const char *label = xo_menu_page_label(at);
+    const char *label = xo_lang(xo_menu_page_label(at));
     if (xo_text_width(font, label) > (u32)(size - scaled(c, 16))) font = f->small;
     fit(text, sizeof(text), label, font, (u32)(size - scaled(c, 16)));
     int ty = top + icon + scaled(c, 8);
     xo_paint_text(c, font, x + (size - (int)xo_text_width(font, text)) / 2, ty, text, chosen ? BRIGHT : WHITE, alpha);
-    const char *detail = xo_menu_page_detail(at);
+    const char *detail = xo_lang(xo_menu_page_detail(at));
     if (detail && detail[0]) {
         fit(text, sizeof(text), detail, f->small, (u32)(size - scaled(c, 16)));
         xo_paint_text(c, f->small, x + (size - (int)xo_text_width(f->small, text)) / 2, ty + (int)font->height, text, GREY, alpha);
@@ -427,9 +442,9 @@ static void tiles_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 
         shell.tile = chosen;
         shell.grow_ms = now;
     }
-    xo_paint_text(c, f->title, scaled(c, 64), scaled(c, 150), xo_menu_page_heading(), WHITE, alpha);
+    xo_paint_text(c, f->title, scaled(c, 64), scaled(c, 150), xo_lang(xo_menu_page_heading()), WHITE, alpha);
     if (!count) {
-        xo_paint_text(c, f->body, scaled(c, 64), scaled(c, 240), "Aucune console avec des jeux.", GREY, alpha);
+        xo_paint_text(c, f->body, scaled(c, 64), scaled(c, 240), xo_lang("Aucune console avec des jeux."), GREY, alpha);
     } else {
         u32 rows = count <= 5u ? 1u : count <= 10u ? 2u : 3u, per_row = (count + rows - 1u) / rows;
         int size = rows == 1u ? scaled(c, 196) : rows == 2u ? scaled(c, 160) : scaled(c, 120);
@@ -471,7 +486,7 @@ static void sections_face(struct xo_canvas *c, const struct fonts *f, u32 now, u
     u32 e = eased(now, shell.slide_ms, XO_SHELL_SLIDE_MS, motion);
     int shift = scaled(c, 120) * (int)(256u - e) / 256 * (shell.slide_dir ? 1 : -1);
     u32 a = faded(alpha, 64u + e * 3u / 4u);
-    xo_paint_text(c, f->title, scaled(c, 64) + shift, scaled(c, 150), xo_menu_section_label(section), WHITE, a);
+    xo_paint_text(c, f->title, scaled(c, 64) + shift, scaled(c, 150), xo_lang(xo_menu_section_label(section)), WHITE, a);
     u32 count = xo_menu_entries(section);
     if (!count) return;
     int size = count <= 5u ? scaled(c, 196) : scaled(c, 160), gap = count <= 5u ? scaled(c, 28) : scaled(c, 24);
@@ -618,7 +633,7 @@ static u32 screen_sum(void) {
 
 /* The text screen's page, read once whenever it changes. */
 static void read_page(void) {
-    u32 sum = screen_sum();
+    u32 sum = screen_sum() + xo_lang_sets() * 0x9e3779b9u;      /* V1.51.0: another language, read again. */
     if (sum == page.sum) return;
     page.sum = sum;
     page.runs = page.keys = page.alert = page.rows_used = 0;
@@ -631,7 +646,7 @@ static void read_page(void) {
     read_row(0, text, colour, sizeof(text));
     u32 at = 0;
     while (text[at] == ' ') at++;
-    xo_french_line(text + at, page.title, sizeof(page.title), 1);
+    drawn_line(text + at, page.title, sizeof(page.title), 1);
     /* Which rows are lines of buttons, which is chosen ("> "), which hold columns. */
     u32 keyed[XO_CONSOLE_MAX_ROWS], chosen = 0xffffffffu, tabular = 0, body = 0, indented = 0;
     for (u32 r = 0; r < XO_CONSOLE_MAX_ROWS; ++r) keyed[r] = 0;
@@ -694,17 +709,17 @@ static void read_page(void) {
                     row->icon = NO_ICON;
                     row->flags = text[0] == '>' ? XO_VIEW_CHOSEN : 0u;
                     row->detail[0] = 0;
-                    xo_french_line(text + 2, row->label, sizeof(row->label), 1);
+                    drawn_line(text + 2, row->label, sizeof(row->label), 1);
                 }
             } else if (r < top && !v->place[0]) {
                 u32 first = 0;
                 while (text[first] == ' ') first++;
-                xo_french_line(text + first, v->place, sizeof(v->place), 1);
+                drawn_line(text + first, v->place, sizeof(v->place), 1);
             } else if (v->lines < XO_VIEW_LINES) {
                 u32 first = 0;
                 while (text[first] == ' ') first++;
                 v->line[v->lines].tone = tone_of(colour[first]);
-                sentence = xo_french_line(text + first, v->line[v->lines].text, XO_VIEW_LINE_BYTES, 1);
+                sentence = drawn_line(text + first, v->line[v->lines].text, XO_VIEW_LINE_BYTES, 1);
                 v->lines++;
             }
         }
@@ -724,7 +739,7 @@ static void read_page(void) {
             u32 first = 0;
             while (text[first] == ' ') first++;
             char said[XO_VIEW_LINE_BYTES];
-            sentence = xo_french_line(text + first, said, sizeof(said), sentence || !open);
+            sentence = drawn_line(text + first, said, sizeof(said), sentence || !open);
             if (open && v->lines) {
                 struct xo_view_line *l = &v->line[v->lines - 1u];
                 u32 n = length_of(l->text);
@@ -760,7 +775,7 @@ static void read_page(void) {
             run->row = r;
             run->col = start;
             run->colour = colour[start];
-            xo_french_line(piece, run->text, RUN_BYTES, 1);
+            drawn_line(piece, run->text, RUN_BYTES, 1);
         }
     }
 }
@@ -826,14 +841,15 @@ static void scroll_mark(struct xo_canvas *c, const struct fonts *f, const struct
     n = put_text(text, sizeof(text), n, " \xe0 ");
     n = put_number(text, sizeof(text), n, v->first + v->rows);
     if (v->more) put_text(text, sizeof(text), n, " \xb7 la suite plus bas");
-    xo_paint_text(c, f->small, x + w - scaled(c, 20) - (int)xo_text_width(f->small, text), y + h - scaled(c, 12) - (int)f->small->height,
-                  text, GREY, alpha);
+    const char *said = xo_lang(text);
+    xo_paint_text(c, f->small, x + w - scaled(c, 20) - (int)xo_text_width(f->small, said), y + h - scaled(c, 12) - (int)f->small->height,
+                  said, GREY, alpha);
 }
 
 static void list_rows(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, int w, int h, u32 alpha) {
     const struct palette *p = colours();
     if (!v->rows) {
-        const char *empty = v->empty[0] ? v->empty : "Rien ici";
+        const char *empty = v->empty[0] ? v->empty : xo_lang("Rien ici");
         xo_paint_text(c, f->body, x + (w - (int)xo_text_width(f->body, empty)) / 2, y + (h - (int)f->body->height) / 2, empty, GREY,
                       alpha);
         return;
@@ -908,35 +924,64 @@ static void picture_box(struct xo_canvas *c, const struct fonts *f, const struct
         return;
     }
     xo_paint_frame(c, x, y, w, h, scaled(c, 14), 1, EDGE, alpha);
-    const char *said = v->picture_state == XO_VIEW_PICTURE_WAITING ? "Image en chargement..." : "Pas d'image";
+    const char *said = xo_lang(v->picture_state == XO_VIEW_PICTURE_WAITING ? "Image en chargement..." : "Pas d'image");
     int icon = (int)f->icons->size, top = y + (h - icon - (int)f->small->height - scaled(c, 8)) / 2;
     xo_paint_icon(c, f->icons, XO_ICON_GAMEPAD, x + (w - icon) / 2, top, p->light, faded(alpha, 70u));
     xo_paint_text(c, f->small, x + (w - (int)xo_text_width(f->small, said)) / 2, top + icon + scaled(c, 8), said, GREY,
                   faded(alpha, 200u));
 }
 
-/* Words cut into lines `width` points wide; returns how many. */
+/* Words cut into lines `width` points wide; returns how many. V1.50.0: the text is `text`, or (text 0) a view's
+ * lines [first, end) taken as one, a space between two (a game's summary), read where they are. One room for
+ * the lines cut, used by one page drawing at a time (V1.50.0: it was three, one each). */
 #define WRAPPED 20u
-static u32 wrap(const char *text, const struct xo_font *f, int width, char out[][XO_VIEW_LINE_BYTES], u32 most) {
+static char wrapped[WRAPPED][XO_VIEW_LINE_BYTES];
+struct flow {
+    const char *text;
+    const struct xo_view *v;
+    u32 first, end;
+};
+
+static char flow_at(const struct flow *s, u32 at) {
+    if (s->text) return s->text[at];
+    for (u32 i = s->first; i < s->end; ++i) {
+        const char *t = s->v->line[i].text;
+        u32 n = 0;
+        while (t[n]) n++;
+        if (at < n) return t[at];
+        if (at == n) return i + 1u < s->end ? ' ' : 0;
+        at -= n + 1u;
+    }
+    return 0;
+}
+
+static u32 wrap_flow(const struct flow *s, const struct xo_font *f, int width, char out[][XO_VIEW_LINE_BYTES], u32 most) {
     u32 lines = 0, i = 0;
-    while (text[i] && lines < most) {
-        while (text[i] == ' ') i++;
-        if (!text[i]) break;
+    while (flow_at(s, i) && lines < most) {
+        while (flow_at(s, i) == ' ') i++;
+        if (!flow_at(s, i)) break;
         u32 n = 0, last_space = 0, last_i = 0;
         char *line = out[lines];
         line[0] = 0;
-        while (text[i] && n + 1u < XO_VIEW_LINE_BYTES) {
-            line[n] = text[i];
-            line[n + 1u] = 0;
-            if ((int)xo_text_width(f, line) > width && n) {
-                line[n] = 0;
-                if (last_space && text[i] != ' ') {
+        for (char ch = flow_at(s, i); ch; ch = flow_at(s, i)) {
+            if (n + 1u >= XO_VIEW_LINE_BYTES) {         /* V1.50.0: the line's room full (wide in 1080p): */
+                if (last_space && ch != ' ') {          /* back to its last space, as for the width. */
                     line[last_space] = 0;
                     i = last_i;
                 }
                 break;
             }
-            if (text[i] == ' ') {
+            line[n] = ch;
+            line[n + 1u] = 0;
+            if ((int)xo_text_width(f, line) > width && n) {
+                line[n] = 0;
+                if (last_space && ch != ' ') {
+                    line[last_space] = 0;
+                    i = last_i;
+                }
+                break;
+            }
+            if (ch == ' ') {
                 last_space = n;
                 last_i = i + 1u;
             }
@@ -946,6 +991,11 @@ static u32 wrap(const char *text, const struct xo_font *f, int width, char out[]
         lines++;
     }
     return lines;
+}
+
+static u32 wrap(const char *text, const struct xo_font *f, int width, char out[][XO_VIEW_LINE_BYTES], u32 most) {
+    const struct flow s = {text, 0, 0, 0};
+    return wrap_flow(&s, f, width, out, most);
 }
 
 static void text_lines(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, int w, int h, u32 alpha) {
@@ -969,32 +1019,131 @@ static void list_beside(struct xo_canvas *c, const struct fonts *f, const struct
     xo_paint_fill(c, x + lw, y + scaled(c, 16), 1, h - scaled(c, 32), EDGE, alpha);
     int bx = x + lw + (w - lw - pw) / 2, by = y + pad;
     picture_box(c, f, v, bx, by, alpha);
-    static char lines[WRAPPED][XO_VIEW_LINE_BYTES];
     int ly = by + ph + scaled(c, 14), lh = (int)f->small->height + scaled(c, 3);
     for (u32 i = 0; i < v->lines; ++i) {
-        u32 made = wrap(v->line[i].text, f->small, pw, lines, 3u);
+        u32 made = wrap(v->line[i].text, f->small, pw, wrapped, 3u);
         for (u32 k = 0; k < made && ly + lh <= y + h - scaled(c, 8); ++k, ly += lh)
-            xo_paint_text(c, f->small, bx, ly, lines[k], tone_ink(v->line[i].tone), alpha);
+            xo_paint_text(c, f->small, bx, ly, wrapped[k], tone_ink(v->line[i].tone), alpha);
     }
 }
 
-/* V1.27.0: a text with its picture on the left, the text wrapped to the room left on the right. */
-static void text_beside(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, int w, int h, u32 alpha) {
+/* V1.50.0: under a game's picture (x, y, the picture's width), the console it comes from: a band with its logo,
+ * else the pad's pictogram, its name, and a favourite's mark on the right; nothing below `bottom`. */
+static __attribute__((minsize)) void badge_band(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, int w, int bottom,
+                       u32 alpha) {
+    const struct palette *p = colours();
+    if (!v->badge[0]) return;
+    int bh = (int)f->body->height + scaled(c, 20), room = bottom - y, gap = scaled(c, 14);
+    u32 logo = v->badge_logo && (int)v->badge_width + 2 * gap < w;
+    if (logo && (int)v->badge_height + scaled(c, 10) > bh) bh = (int)v->badge_height + scaled(c, 10);
+    if (bh > room) {                                    /* No room for the logo: the name alone. */
+        logo = 0;
+        bh = (int)f->body->height + scaled(c, 20);
+        if (bh > room) return;
+    }
+    xo_paint_round(c, x, y, w, bh, scaled(c, 12), p->card_on, faded(alpha, 170u));
+    xo_paint_frame(c, x, y, w, bh, scaled(c, 12), 1, EDGE, alpha);
+    int at = x + gap;
+    if (logo) {
+        xo_paint_picture(c, at, y + (bh - (int)v->badge_height) / 2, v->badge_width, v->badge_height, v->badge_logo, alpha);
+        at += (int)v->badge_width + gap;
+    } else {
+        int size = (int)f->tiny->size;
+        xo_paint_icon(c, f->tiny, XO_ICON_GAMEPAD, at, y + (bh - size) / 2, p->light, alpha);
+        at += size + scaled(c, 12);
+    }
+    int mark_w = 0;
+    if (v->badge_favorite) {                            /* A favourite: its mark on the right. */
+        const char *said = xo_lang("Favori");
+        int size = (int)f->tiny->size;
+        mark_w = size + scaled(c, 8) + (int)xo_text_width(f->small, said);
+        int mx = x + w - gap - mark_w;
+        xo_paint_icon(c, f->tiny, XO_ICON_SPARKLES, mx, y + (bh - size) / 2, GOLD, alpha);
+        xo_paint_text(c, f->small, mx + size + scaled(c, 8), y + (bh - (int)f->small->height) / 2, said, GOLD, alpha);
+        mark_w += scaled(c, 12);
+    }
+    char text[XO_VIEW_LINE_BYTES];
+    int space = x + w - gap - mark_w - at;
+    fit(text, sizeof(text), v->badge, f->body, space > 0 ? (u32)space : 1u);
+    xo_paint_text(c, f->body, at, y + (bh - (int)f->body->height) / 2, text, WHITE, alpha);
+}
+
+/* V1.27.0: a text with its picture on the left, the text wrapped to the room left on the right. V1.50.0 (the
+ * user's "améliore l'affichage des fiches ROM, et affiche de quelle console elles viennent"): under the picture
+ * the console it comes from (badge_band); on the right the rows, the game's facts, as a table (each fact's name,
+ * then its value); then the lines: those of one tone that follow each other make one paragraph, cut with "..."
+ * where the room ends; the last lines that say something (a note, a saved game) are kept at the bottom. */
+static __attribute__((minsize)) void text_beside(struct xo_canvas *c, const struct fonts *f, const struct xo_view *v, int x, int y, int w, int h, u32 alpha) {
     int pad = scaled(c, 22), pw = 0, ph = 0;
     picture_room((int)c->width, (int)c->height, &pw, &ph);
     picture_box(c, f, v, x + pad, y + pad, alpha);
+    badge_band(c, f, v, x + pad, y + pad + ph + scaled(c, 14), pw, y + h - scaled(c, 14), alpha);
     int tx = x + pad + pw + scaled(c, 28), tw = x + w - pad - tx, ty = y + pad, bottom = y + h - scaled(c, 12);
-    static char lines[WRAPPED][XO_VIEW_LINE_BYTES];
-    for (u32 i = 0; i < v->lines && ty < bottom; ++i) {
+    /* The facts. */
+    int name_w = 0, rh = (int)f->body->height + scaled(c, 8);
+    for (u32 i = 0; i < v->rows; ++i) {
+        int nw = (int)xo_text_width(f->small, v->row[i].detail);
+        if (nw > name_w) name_w = nw;
+    }
+    name_w += scaled(c, 22);
+    if (name_w > tw / 2) name_w = tw / 2;
+    for (u32 i = 0; i < v->rows && ty + rh <= bottom; ++i, ty += rh) {
+        char text[XO_VIEW_LINE_BYTES];
+        fit(text, sizeof(text), v->row[i].detail, f->small, (u32)(name_w - scaled(c, 8)));
+        xo_paint_text(c, f->small, tx, ty + (rh - (int)f->small->height) / 2, text, GREY, alpha);
+        fit(text, sizeof(text), v->row[i].label, f->body, (u32)(tw - name_w > 1 ? tw - name_w : 1));
+        xo_paint_text(c, f->body, tx + name_w, ty + (rh - (int)f->body->height) / 2, text, WHITE, alpha);
+        xo_paint_fill(c, tx, ty + rh - 1, tw, 1, EDGE, alpha);
+    }
+    if (v->rows) ty += scaled(c, 14);
+    /* The last lines that say something, at the bottom: from `last` on. */
+    u32 last = v->lines;
+    while (last && (!v->line[last - 1u].text[0] || (v->line[last - 1u].tone != XO_TONE_NORMAL
+                                                    && v->line[last - 1u].tone != XO_TONE_DIM))) last--;
+    int foot = bottom, flh = (int)f->body->height + scaled(c, 2);
+    for (u32 i = v->lines; i > last; --i)
+        if (v->line[i - 1u].text[0]) foot -= flh * (int)wrap(v->line[i - 1u].text, f->body, tw, wrapped, 2u);
+    int fy = foot;
+    for (u32 i = last; i < v->lines; ++i) {
+        if (!v->line[i].text[0]) continue;
+        u32 made = wrap(v->line[i].text, f->body, tw, wrapped, 2u);
+        for (u32 k = 0; k < made && fy + flh <= bottom; ++k, fy += flh)
+            xo_paint_text(c, f->body, tx, fy, wrapped[k], tone_ink(v->line[i].tone), alpha);
+    }
+    if (foot < bottom) foot -= scaled(c, 10);           /* A little room above them. */
+    /* The paragraphs above them. */
+    for (u32 i = 0; i < last && ty < foot;) {
         const struct xo_font *font = v->line[i].tone == XO_TONE_STRONG || v->line[i].tone == XO_TONE_ALERT ? f->body : f->small;
-        int lh = (int)font->height + scaled(c, 2);
+        int lh = (int)font->height + scaled(c, 3);
         if (!v->line[i].text[0]) {
             ty += lh / 2;
+            ++i;
             continue;
         }
-        u32 made = wrap(v->line[i].text, font, tw, lines, WRAPPED);
-        for (u32 k = 0; k < made && ty + lh <= bottom; ++k, ty += lh)
-            xo_paint_text(c, font, tx, ty, lines[k], tone_ink(v->line[i].tone), alpha);
+        u32 end = i, tone = v->line[i].tone;
+        while (end < last && v->line[end].text[0] && v->line[end].tone == tone) end++;
+        const struct flow s = {0, v, i, end};
+        u32 room = (u32)((foot - ty) / lh), ask = room + 1u < WRAPPED ? room + 1u : WRAPPED;
+        u32 made = wrap_flow(&s, font, tw, wrapped, ask), fits = made > room ? room : made;
+        i = end;
+        if (made > fits && fits) {                      /* Cut: "..." at the end of the last line shown. */
+            char *cut = wrapped[fits - 1u];
+            u32 k = 0;
+            while (cut[k]) k++;
+            for (;;) {
+                if (k + 4u > XO_VIEW_LINE_BYTES) k = XO_VIEW_LINE_BYTES - 4u;
+                cut[k] = '.';
+                cut[k + 1u] = '.';
+                cut[k + 2u] = '.';
+                cut[k + 3u] = 0;
+                if ((int)xo_text_width(font, cut) <= tw || !k) break;
+                --k;
+                while (k && cut[k - 1u] != ' ') --k;      /* Back to a word's end. */
+                while (k && cut[k - 1u] == ' ') --k;
+            }
+        }
+        for (u32 k = 0; k < fits; ++k, ty += lh) xo_paint_text(c, font, tx, ty, wrapped[k], tone_ink(tone), alpha);
+        if (made > fits) break;
     }
 }
 
@@ -1039,15 +1188,14 @@ static void dialog(struct xo_canvas *c, const struct fonts *f, const struct xo_v
     xo_paint_fill(c, 0, 0, (int)c->width, (int)c->height, DARK, faded(alpha, 120u));
     int w = scaled(c, 820), pad = scaled(c, 34);
     if (w > (int)c->width - scaled(c, 80)) w = (int)c->width - scaled(c, 80);
-    static char lines[WRAPPED][XO_VIEW_LINE_BYTES];
     static u32 tones[WRAPPED];
     u32 n = 0;
     for (u32 i = 0; i < v->lines && n < WRAPPED; ++i) {
-        u32 made = wrap(v->line[i].text, f->body, w - 2 * pad, &lines[n], WRAPPED - n);
+        u32 made = wrap(v->line[i].text, f->body, w - 2 * pad, &wrapped[n], WRAPPED - n);
         for (u32 k = 0; k < made; ++k) tones[n + k] = v->line[i].tone;
         n += made;
         if (n < WRAPPED && i + 1u < v->lines) {
-            lines[n][0] = 0;                    /* A breath between two sentences. */
+            wrapped[n][0] = 0;                    /* A breath between two sentences. */
             tones[n++] = 0;
         }
     }
@@ -1069,7 +1217,7 @@ static void dialog(struct xo_canvas *c, const struct fonts *f, const struct xo_v
     xo_paint_text(c, title_font, x + pad + disc + scaled(c, 18), y + pad + (disc - (int)title_font->height) / 2, text, WHITE, alpha);
     int ly = y + pad + head + scaled(c, 14);
     for (u32 i = 0; i < n && ly + lh <= y + h - keys_h - pad / 2; ++i, ly += lh)
-        xo_paint_text(c, f->body, x + pad, ly, lines[i], tone_ink(tones[i]), alpha);
+        xo_paint_text(c, f->body, x + pad, ly, wrapped[i], tone_ink(tones[i]), alpha);
     if (count) keys_line(c, f, x + pad, y + h - pad - (int)f->small->height - scaled(c, 6), keys, count, alpha);
 }
 
@@ -1095,7 +1243,7 @@ static void keyboard_face(struct xo_canvas *c, const struct fonts *f, u32 alpha)
     struct xo_keyboard_look k;
     xo_keyboard_look(&k);
     char title[80];
-    xo_french_line(k.title, title, sizeof(title), 1);
+    drawn_line(k.title, title, sizeof(title), 1);
     int top = heading(c, f, XO_ICON_KEYBOARD, title, 0, alpha);
     int x = scaled(c, 64), w = (int)c->width - 2 * scaled(c, 64), bottom = (int)c->height - scaled(c, 84);
     panel(c, x, top, w, bottom - top, alpha);
@@ -1123,7 +1271,7 @@ static void keyboard_face(struct xo_canvas *c, const struct fonts *f, u32 alpha)
         m = put_text(said, sizeof(said), m, k.refused == 1u ? "  \xb7  il en faut au moins " : "  \xb7  pas plus de ");
         put_number(said, sizeof(said), m, k.refused == 1u ? k.minimum : XO_KEYBOARD_MAX);
     }
-    xo_paint_text(c, f->small, fx, fy + fh + scaled(c, 8), said, k.refused ? AMBER : GREY, alpha);
+    xo_paint_text(c, f->small, fx, fy + fh + scaled(c, 8), xo_lang(said), k.refused ? AMBER : GREY, alpha);
     /* The keys. */
     int key = scaled(c, 58), gap = scaled(c, 8), grid = 13 * key + 12 * gap;
     int gx = x + (w - grid) / 2, gy = fy + fh + (int)f->small->height + scaled(c, 26);
@@ -1153,11 +1301,11 @@ static void keyboard_face(struct xo_canvas *c, const struct fonts *f, u32 alpha)
     }
     char line[96];
     char name[40];
-    xo_french_line(k.page_name, name, sizeof(name), 1);
+    drawn_line(k.page_name, name, sizeof(name), 1);
     u32 q = put_text(line, sizeof(line), 0, name);
     q = put_text(line, sizeof(line), q, "   \xb7   clavier USB : ");
     put_text(line, sizeof(line), q, k.layout_name ? k.layout_name : "");
-    xo_paint_text(c, f->small, gx, gy + 3 * (key + gap) + scaled(c, 6), line, GREY, alpha);
+    xo_paint_text(c, f->small, gx, gy + 3 * (key + gap) + scaled(c, 6), xo_lang(line), GREY, alpha);
     static const struct key keys[7] = {
         {1u << XO_BUTTON_CROSS, "Choisir"}, {1u << XO_BUTTON_A, "Ajouter"}, {1u << XO_BUTTON_X, "Effacer"},
         {1u << XO_BUTTON_Y, "Signes"}, {(1u << XO_BUTTON_LB) | (1u << XO_BUTTON_RB), "Curseur"},
@@ -1235,7 +1383,7 @@ static void page_face(struct xo_canvas *c, const struct fonts *f, u32 now, u32 m
 
 /* ---- the little note ---- */
 void xo_shell_note(const char *text, u32 icon, u32 now_ms) {
-    copy(shell.note, sizeof(shell.note), text);
+    xo_lang_copy(shell.note, sizeof(shell.note), text);       /* V1.51.0: in the chosen language. */
     shell.note_icon = icon < XO_ICON_COUNT ? icon : XO_ICON_INFO;
     shell.note_ms = now_ms;
     shell.note_on = 1;
@@ -1355,9 +1503,9 @@ void xo_shell_panel(struct xo_canvas *c, const struct xo_shell_status *s, const 
                   ny + (disc - (int)f.marks->size) / 2, music ? GREEN : pal->light, 255u);
     int lx = x + pad + disc + scaled(c, 16), room = x + w - pad - lx;
     int both = (int)f.small->height + scaled(c, 2) + (int)f.body->height, ly = ny + (disc - both) / 2;
-    fit(text, sizeof(text), p->label, f.small, room > 0 ? (u32)room : 1u);
+    fit(text, sizeof(text), xo_lang(p->label), f.small, room > 0 ? (u32)room : 1u);        /* V1.51.0: said. */
     xo_paint_text(c, f.small, lx, ly, text, music ? GREEN : GREY, 255u);
-    fit(text, sizeof(text), p->name, f.body, room > 0 ? (u32)room : 1u);
+    fit(text, sizeof(text), xo_lang(p->name), f.body, room > 0 ? (u32)room : 1u);
     xo_paint_text(c, f.body, lx, ly + (int)f.small->height + scaled(c, 2), text, WHITE, 255u);
     /* The choices. */
     int ry = ny + disc + scaled(c, 18), size = (int)f.tiny->size, inner = rh - scaled(c, 4);
@@ -1370,7 +1518,7 @@ void xo_shell_panel(struct xo_canvas *c, const struct xo_shell_status *s, const 
         u32 icon = p->icons[i] < XO_ICON_COUNT ? p->icons[i] : XO_ICON_PLAY;
         xo_paint_icon(c, f.tiny, icon, x + pad + scaled(c, 6), ry + (inner - size) / 2, on ? BRIGHT : red ? RED : pal->light, 255u);
         int tx = x + pad + scaled(c, 6) + size + scaled(c, 16), space = x + w - pad - tx;
-        fit(text, sizeof(text), p->choices[i] ? p->choices[i] : "", f.body, space > 0 ? (u32)space : 1u);
+        fit(text, sizeof(text), xo_lang(p->choices[i] ? p->choices[i] : ""), f.body, space > 0 ? (u32)space : 1u);
         xo_paint_text(c, f.body, tx, ry + (inner - (int)f.body->height) / 2, text, on ? BRIGHT : WHITE, 255u);
     }
     keys_line(c, &f, x + pad, y + h - pad - keys_h, keys, 3, 255u);
@@ -1388,7 +1536,7 @@ void xo_shell_goodbye(struct xo_canvas *c, u32 t) {
     xo_paint_round(c, x, y, tile, tile, scaled(c, 24), CARD, a);
     xo_paint_frame(c, x, y, tile, tile, scaled(c, 24), scaled(c, 3), p->accent, a);
     xo_paint_text(c, f.title, x + (tile - (int)xo_text_width(f.title, "Xe")) / 2, y + (tile - (int)f.title->height) / 2, "Xe", BRIGHT, a);
-    const char *bye = "\xc0 bient\xf4t";
+    const char *bye = xo_lang("\xc0 bient\xf4t");
     xo_paint_text(c, f.body, ((int)c->width - (int)xo_text_width(f.body, bye)) / 2, y + tile + scaled(c, 24), bye, WHITE, a);
 }
 
@@ -1416,7 +1564,7 @@ void xo_shell_face(struct xo_canvas *c, u32 now_ms, u32 face, const struct xo_sh
     for (u32 k = 0; s->notice[k]; ++k) sum = sum * 31u + (u8)s->notice[k] + 1u;
     if (sum && sum != shell.notice) {
         char said[80];
-        xo_french_line(s->notice, said, sizeof(said), 1);
+        drawn_line(s->notice, said, sizeof(said), 1);
         xo_shell_note(said, XO_ICON_INFO, now_ms);
     }
     shell.notice = sum;
