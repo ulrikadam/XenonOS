@@ -61,7 +61,8 @@ NEVER_A_ON = ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES R
               "VITESSE DE LA SOURIS", "BOUTON PRINCIPAL DE LA SOURIS",
               # V1.36.0: the network drive's: what to reach, the password, NAS.SAV, a connection at home.
               "ADRESSE DU NAS", "DOSSIER PARTAGE", "UTILISATEUR", "MOT DE PASSE", "OUBLIER LE LECTEUR RESEAU",
-              "LECTEUR RESEAU")
+              "LECTEUR RESEAU",
+              "SERVEUR")                              # V1.38.0: which of the four the page shows.
 ONLY_B_ON = ("ESSAI DE L'ECRAN D'ERREUR", "ETEINDRE LA CONSOLE", "OUBLIER LES RESEAUX WIFI", "ECRIRE SUR LE DISQUE DUR",
              "ECRIRE SUR LA CLE USB",     # V1.31.0: the key's own commands, the user's.
              "OUVRIR INTERNET", "PREPARER L'ECRAN", "PREPARER LE DISQUE",

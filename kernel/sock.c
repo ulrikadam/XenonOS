@@ -14,6 +14,9 @@ enum { FREE, FINDING, CONNECTING, OPEN, CLOSING, DONE };
 #define PSH 0x08u
 #define ACK 0x10u
 
+#define OPTION_SACK_PERMITTED 4u
+#define OPTION_SACK 5u
+
 static void zero(void *p, u32 bytes) {
     volatile u8 *b = (volatile u8 *)p;
     for (u32 i = 0; i < bytes; ++i) b[i] = 0;
@@ -50,6 +53,7 @@ static void finish(struct xo_sock *s, u32 why) {
     s->result = why;
     s->sent = s->fin_out = s->timing = s->ack_due = 0;
     s->ahead_count = s->fin_ahead = s->again = 0;
+    s->reopened = 0;                            /* V1.42.0. */
 }
 
 /* Ended for the program: what it holds stays, for it to read and let go. */
@@ -134,6 +138,7 @@ u32 xo_sock_open(struct xo_socks *n, u32 owner, const char *name, u32 port, cons
     s->owner = owner;
     s->rx_head = s->rx_count = s->tx_count = 0;
     s->rto = XO_SOCK_RTO_MS;
+    s->every_other = n->home;                   /* V1.38.0. */
     s->iss = ((u32)random[0] << 24) | ((u32)random[1] << 16) | ((u32)random[2] << 8) | random[3];
     s->dns_id = ((u32)random[4] << 8) | random[5];
     s->port = 49152u + ((((u32)random[6] << 8) | random[7]) & 0x3fffu);         /* 49152 to 65535. */
@@ -166,6 +171,12 @@ u32 xo_sock_open(struct xo_socks *n, u32 owner, const char *name, u32 port, cons
     }
     return which + 1u;
 }
+
+/* V1.41.2: the first wait before a segment is sent again, once the connection is open. At home (the network
+ * drive: a few milliseconds away, and it answers every request at once) a quarter of a second, not a whole
+ * one: on the console every request lost on the way cost a second (the "PIRE ATTENTE 10xx MS" of each journal,
+ * with "1 RENVOYES" beside it). Sent again for nothing, a segment is only dropped by the other side. */
+static u32 first_rto(const struct xo_sock *s) { return s->every_other ? XO_SOCK_HOME_RTO_MS : XO_SOCK_RTO_MS; }
 
 static struct xo_sock *mine(struct xo_socks *n, u32 owner, u32 which) {
     if (!n || !owner || !which || which > XO_SOCKS) return 0;
@@ -206,9 +217,14 @@ u32 xo_sock_receive(struct xo_socks *n, u32 owner, u32 which, u8 *out, u32 capac
     for (u32 i = 0; i < bytes; ++i) out[i] = s->rx[(s->rx_head + i) % XO_SOCK_RING];
     s->rx_head = (s->rx_head + bytes) % XO_SOCK_RING;
     s->rx_count -= bytes;
-    /* The window opened again after it was nearly shut: said at once. */
-    if (bytes && s->state == OPEN && s->window_said < 2u * XO_SOCK_SEGMENT && room_of(s) >= 4u * XO_SOCK_SEGMENT)
+    /* The window opened again after it was nearly shut: said at once. V1.42.0: and said again should nothing
+     * come (emit): that acknowledgement carries nothing the other side would ask for again, so that lost on the
+     * way it left both sides waiting for each other. */
+    if (bytes && s->state == OPEN && s->window_said < 2u * XO_SOCK_SEGMENT && room_of(s) >= 4u * XO_SOCK_SEGMENT) {
         s->ack_due = 1;
+        s->reopened = XO_SOCK_REOPEN_SAYS;
+        s->reopened_seen = 0;
+    }
     return bytes;
 }
 
@@ -243,6 +259,44 @@ void xo_sock_close_all(struct xo_socks *n, u32 owner) {
             forget(s);
         }
     }
+}
+
+void xo_socks_take_stats(struct xo_socks *n, struct xo_socks_stats *out) {
+    if (!out) return;
+    out->ahead = out->again = out->resent = out->full = out->shut = out->probes = out->said_again = 0;
+    out->sacked = 0;
+    for (u32 i = 0; n && i < XO_SOCKS; ++i) {
+        struct xo_sock *s = &n->s[i];
+        out->ahead += s->seen_ahead;
+        out->again += s->seen_again;
+        out->resent += s->resent;
+        out->full += s->ring_full;
+        out->shut += s->window_shut;
+        out->probes += s->probes;               /* V1.42.0. */
+        out->said_again += s->said_again;
+        out->sacked += s->sacked;               /* V1.44.0. */
+        s->seen_ahead = s->seen_again = s->resent = s->ring_full = s->window_shut = s->probes = s->said_again = 0;
+        s->sacked = 0;
+    }
+}
+
+u32 xo_sock_view(const struct xo_socks *n, u32 owner, u32 which, u32 now_ms, struct xo_sock_view *out) {
+    if (!out) return 0;
+    zero(out, sizeof(*out));
+    const struct xo_sock *s = mine((struct xo_socks *)n, owner, which);
+    if (!s) return 0;
+    out->state = s->state;
+    out->unread = s->rx_count;
+    out->room_said = s->window_said;
+    out->peer_window = s->peer_window;
+    out->unacked = s->sent;
+    out->waiting = s->tx_count - s->sent;
+    out->ahead = s->ahead_count;
+    out->owed = s->ack_owed;
+    out->rto = s->rto;
+    out->tries = s->tries;
+    out->quiet_ms = s->heard_at ? now_ms - s->heard_at : 0xffffffffu;
+    return 1;
 }
 
 u32 xo_socks_busy(const struct xo_socks *n) {
@@ -295,8 +349,10 @@ static void join_ahead(struct xo_sock *s) {
             s->rcv += last;
         }
         --s->ahead_count;
-        s->ahead[i][0] = s->ahead[s->ahead_count][0];
-        s->ahead[i][1] = s->ahead[s->ahead_count][1];
+        for (u32 k = i; k < s->ahead_count; ++k) {      /* V1.44.0: the others keep their order, the newest */
+            s->ahead[k][0] = s->ahead[k + 1u][0];       /* last: the acknowledgements name it first. */
+            s->ahead[k][1] = s->ahead[k + 1u][1];
+        }
         i = 0;                                  /* Another one may touch now. */
     }
 }
@@ -311,10 +367,24 @@ static void peer_ended(struct xo_sock *s) {
 static void take_data(struct xo_sock *s, const struct xo_net_segment *g) {
     u32 length = g->length, seq = g->seq;
     const u8 *data = g->data;
+    /* V1.42.0: an empty segment that is not inside what we take (RFC 9293, 3.10.7.4: from what we expect, for
+     * as much as our window): the other side's probe of a window it believes shut (Linux: the byte before the
+     * next one, no data), or its keep-alive. Answered with what we expect and the room we have, as every
+     * segment that is not acceptable must be. Until now it got no answer: once our word that the window had
+     * opened again was lost, the other side asked, and asked again, and never heard (the review of 10 December
+     * 2026: the network drive's connection let go after 2 s, something heard a moment before). */
+    if (!length && !(g->flags & FIN) && seq != s->rcv && seq - s->rcv >= room_of(s)) {
+        s->ack_due = 1;
+        ++s->probes;
+        return;
+    }
+    if (length) s->reopened = 0;                /* It sends: it knows our window. */
     if ((length || (g->flags & FIN)) && seq != s->rcv) {   /* Had already, or out of order (its end too):
                                                              * what we expect, said again. */
         s->ack_due = 1;
         u32 first = seq - s->rcv, room = XO_SOCK_RING - s->rx_count;
+        if (length && first >= 0x80000000u) ++s->seen_again;       /* V1.40.0: counted. */
+        else if (length) ++s->seen_ahead;
         if (s->state != OPEN || s->peer_fin || first >= 0x80000000u) return;       /* Had already. */
         if (length) {
             keep_ahead(s, seq, data, length);
@@ -331,8 +401,11 @@ static void take_data(struct xo_sock *s, const struct xo_net_segment *g) {
     for (u32 i = 0; s->state != CLOSING && i < take; ++i)
         s->rx[(s->rx_head + s->rx_count + i) % XO_SOCK_RING] = data[i];
     if (s->state != CLOSING) s->rx_count += take;
+    if (take < length && s->state != CLOSING) ++s->ring_full;      /* V1.40.0: no room for all of it. */
     s->rcv += take;
-    if (length) s->ack_due = 1;
+    /* V1.38.0: at home, every other one (a message's end at once). */
+    if (length && s->every_other && !(g->flags & PSH) && !s->ack_owed && take == length) s->ack_owed = 1;
+    else if (length) s->ack_due = 1;
     if ((g->flags & FIN) && take == length && !s->peer_fin) {
         peer_ended(s);
         return;
@@ -361,12 +434,13 @@ static void take_ack(struct xo_sock *s, const struct xo_net_segment *g, u32 now_
         s->una += 1u;
     }
     s->tries = 0;
-    s->rto = XO_SOCK_RTO_MS;
+    s->rto = first_rto(s);
     s->timing = s->sent + s->fin_out ? 1u : 0u;
     s->sent_at = now_ms;
 }
 
 static void take_segment(struct xo_sock *s, const struct xo_net_segment *g, u32 now_ms) {
+    s->heard_at = now_ms;                       /* V1.40.1. */
     if (s->state == CONNECTING) {
         if ((g->flags & ACK) && g->ack != s->iss + 1u) return;
         if (g->flags & RST) {
@@ -377,11 +451,13 @@ static void take_segment(struct xo_sock *s, const struct xo_net_segment *g, u32 
         s->rcv = g->seq + 1u;
         s->una = s->iss + 1u;
         s->peer_window = g->window;
+        /* V1.44.0: it permits selective acknowledgements too: the stretches held past a gap will be named. */
+        s->sack = xo_net_tcp_option(g->options, g->options_bytes, OPTION_SACK_PERMITTED, 0, 0);
         s->sent = s->fin_out = 0;
         s->state = OPEN;
         s->ack_due = 1;
         s->tries = 0;
-        s->rto = XO_SOCK_RTO_MS;
+        s->rto = first_rto(s);
         s->timing = 0;
         return;
     }
@@ -445,12 +521,45 @@ static void take_frame(struct xo_socks *n, const u8 *frame, u32 length, u32 now_
 
 /* ---- frames sent ---- */
 
+/* V1.44.0: a segment's options. An opening: our largest segment (1460) and "SACK permitted". Any other one
+ * that acknowledges, once the other side permitted it and while stretches are held past a gap: where each
+ * begins and the number after its last byte, the one that last changed first (RFC 2018), four at most (all
+ * that are ever kept); two bytes of padding first, as every stack writes it. Their length, a whole number of
+ * words. */
+static u32 options_of(struct xo_sock *s, u32 flags, u8 *o) {
+    if (flags & SYN) {
+        static const u8 opening[8] = {2, 4, 0x05, 0xb4, 1, 1, OPTION_SACK_PERMITTED, 2};
+        for (u32 i = 0; i < 8u; ++i) o[i] = opening[i];
+        return 8;
+    }
+    if (!(flags & ACK) || (flags & RST) || !s->sack || !s->ahead_count) return 0;
+    u32 blocks = s->ahead_count < 4u ? s->ahead_count : 4u, n = 0;
+    o[n++] = 1;
+    o[n++] = 1;
+    o[n++] = OPTION_SACK;
+    o[n++] = (u8)(2u + 8u * blocks);
+    for (u32 k = 0; k < blocks; ++k)
+        for (u32 edge = 0; edge < 2u; ++edge) {
+            u32 number = s->ahead[s->ahead_count - 1u - k][edge];
+            o[n++] = (u8)(number >> 24);
+            o[n++] = (u8)(number >> 16);
+            o[n++] = (u8)(number >> 8);
+            o[n++] = (u8)number;
+        }
+    ++s->sacked;
+    return n;
+}
+
 static u32 segment(struct xo_socks *n, struct xo_sock *s, u8 *out, u32 capacity, u32 seq, u32 flags,
                    const u8 *data, u32 length) {
+    u8 options[40];
+    u32 options_bytes = options_of(s, flags, options);
     s->window_said = room_of(s);
+    if (s->window_said < XO_SOCK_SEGMENT) ++s->window_shut;      /* V1.40.0: counted. */
     s->ack_due = 0;
-    return xo_net_tcp(out, capacity, n->mac, n->address, s->port, n->router_mac, s->peer, s->peer_port, seq,
-                      flags & ACK ? s->rcv : 0, flags, s->window_said, data, length);
+    s->ack_owed = s->ack_owed_seen = 0;         /* V1.38.0: every segment carries it. */
+    return xo_net_tcp_with(out, capacity, n->mac, n->address, s->port, n->router_mac, s->peer, s->peer_port, seq,
+                           flags & ACK ? s->rcv : 0, flags, s->window_said, options, options_bytes, data, length);
 }
 
 /* The hardware address of `target` (the router, or the name server on the home network): asked for, once
@@ -529,6 +638,7 @@ static u32 emit(struct xo_socks *n, struct xo_sock *s, u32 now_ms, u8 *out, u32 
             return bytes;
         }
         s->sent = s->fin_out = 0;
+        ++s->resent;                            /* V1.40.0: counted. */
         s->rto = s->rto * 2u > XO_SOCK_RTO_MOST_MS ? XO_SOCK_RTO_MOST_MS : s->rto * 2u;
         s->timing = 0;
     }
@@ -559,6 +669,27 @@ static u32 emit(struct xo_socks *n, struct xo_sock *s, u32 now_ms, u8 *out, u32 
             s->sent_at = now_ms;
         }
         return length;
+    }
+    if (s->ack_owed && !s->ack_due) {           /* V1.38.0: one owed, sent a little later at most. */
+        if (!s->ack_owed_seen) {
+            s->ack_owed_seen = 1;
+            s->ack_owed_at = now_ms;
+        } else if (now_ms - s->ack_owed_at >= XO_SOCK_ACK_OWED_MS) {      /* V1.39.0: 10 ms, not 2. */
+            s->ack_due = 1;
+        }
+    }
+    /* V1.42.0: the window said open again after it was shut, and no data since: said again, twice at most
+     * (fewer than the three alike that would make the other side send a segment again). */
+    if (s->reopened && !s->reopened_seen && s->window_said >= 2u * XO_SOCK_SEGMENT) {
+        s->reopened_seen = 1;                   /* Its first saying left just before. */
+        s->reopened_at = now_ms;
+    }
+    if (s->reopened && s->reopened_seen && s->state == OPEN && !s->peer_fin && !s->ack_due
+        && now_ms - s->reopened_at >= XO_SOCK_REOPEN_MS) {
+        --s->reopened;
+        s->reopened_at = now_ms;
+        s->ack_due = 1;
+        ++s->said_again;
     }
     if (s->ack_due || s->again) {               /* V1.23.7: once for each segment that came ahead, three at most. */
         if (s->again) --s->again;

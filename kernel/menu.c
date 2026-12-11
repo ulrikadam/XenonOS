@@ -36,7 +36,8 @@ enum {
     DO_TIMEZONE, DO_KEYMAP, DO_MOUSE_SPEED, DO_MOUSE_HAND,  /* V1.30.0 */
     DO_PLATFORM, DO_HOMEBREW, DO_FAVORITES,             /* V1.32.0 */
     DO_GROUP_NAS, DO_NAS, DO_NAS_ADDRESS, DO_NAS_SHARE, DO_NAS_USER, DO_NAS_PASSWORD, DO_NAS_OPEN,
-    DO_NAS_FORGET                                       /* V1.36.0 */
+    DO_NAS_FORGET,                                      /* V1.36.0 */
+    DO_NAS_SLOT                                         /* V1.38.0 */
 };
 struct entry {
     const char *text;           /* On the text screen: what the PC reads. */
@@ -90,7 +91,7 @@ static const struct section sections[XO_MENU_SECTIONS] = {
         {"ETEINDRE LA CONSOLE", "\xc9teindre", XO_ICON_POWER, DO_OFF}}},
 };
 /* V1.28.0: Réglages' sub-menus, in the order of DO_GROUP_NETWORK and after. */
-#define GROUP_MOST 6u
+#define GROUP_MOST 7u                           /* V1.38.0: the network drive's page has seven rows. */
 struct group {
     const char *text, *label, *place;
     u8 icon, count;
@@ -125,8 +126,12 @@ static const struct group groups[] = {
         {"BOUTON PRINCIPAL DE LA SOURIS", "Bouton principal de la souris", XO_ICON_CHECK, DO_MOUSE_HAND}}},
     /* V1.36.0 (the user's "un module pour lire les lecteurs réseau, NAS, etc.", then "SMB", "garder sur la
      * clé"): what to reach and how; opened from Réseau, or by Fichiers and Multimédia when none is given. */
-    {"LECTEUR RESEAU", "Lecteur r\xe9seau", "Un dossier partag\xe9 d'un NAS ou d'un PC (SMB), en lecture seule.",
-     XO_ICON_NETWORK, 6, {
+    /* V1.38.0 (the user's "comment enregistrer plusieurs serveurs ?"): four servers, one shown at a time;
+     * a share left empty shows them all. */
+    {"LECTEUR RESEAU", "Lecteur r\xe9seau", "Les dossiers partag\xe9s d'un NAS ou d'un PC (SMB), en lecture "
+     "seule. Gauche et droite : un autre serveur.",
+     XO_ICON_NETWORK, 7, {
+        {"SERVEUR", "Serveur", XO_ICON_NETWORK, DO_NAS_SLOT},
         {"ADRESSE DU NAS", "Adresse du NAS", XO_ICON_NETWORK, DO_NAS_ADDRESS},
         {"DOSSIER PARTAGE", "Dossier partag\xe9", XO_ICON_FOLDER, DO_NAS_SHARE},
         {"UTILISATEUR", "Utilisateur", XO_ICON_INFO, DO_NAS_USER},
@@ -213,6 +218,7 @@ static struct {
     /* V1.36.0: the network drive as shown (the caller's copy); what was typed for it, until taken. */
     char nas_address[16], nas_share[64], nas_user[64];
     u32 nas_password, nas_ready, nas_from_network, answer_for;
+    u32 nas_any, nas_slot, nas_target;          /* V1.38.0. */
     char answer[XO_KEYBOARD_MAX + 1u];
     const char *card_heading, *card_place, *card_lines, *card_note;
     u32 card_count;
@@ -469,8 +475,13 @@ u32 xo_menu_mouse_left_handed(void) { return menu.left_handed; }
 
 /* V1.28.0: a setting's value as the text screen writes it, and as it is drawn; 0 when it has none. */
 static const char *value_text(u32 what) {
+    static char slot_text[] = "1 SUR 4";
+    if (what == DO_NAS_SLOT) {                                      /* V1.38.0. */
+        slot_text[0] = (char)('1' + menu.nas_slot);
+        return slot_text;
+    }
     if (what == DO_NAS_ADDRESS) return menu.nas_address[0] ? menu.nas_address : "AUCUNE";      /* V1.36.0. */
-    if (what == DO_NAS_SHARE) return menu.nas_share[0] ? menu.nas_share : "AUCUN";
+    if (what == DO_NAS_SHARE) return menu.nas_share[0] ? menu.nas_share : "TOUS";
     if (what == DO_NAS_USER) return menu.nas_user[0] ? menu.nas_user : "INVITE";
     if (what == DO_NAS_PASSWORD) return menu.nas_password ? "GARDE" : "AUCUN";
     if (what == DO_TIMEZONE) return zones[menu.timezone].text;                 /* V1.30.0. */
@@ -484,8 +495,13 @@ static const char *value_text(u32 what) {
          : what == DO_NET_BOOT ? (menu.net_boot ? "OUI" : "NON") : 0;
 }
 static const char *value_label(u32 what) {
+    static char slot_label[] = "1 sur 4";
+    if (what == DO_NAS_SLOT) {                                      /* V1.38.0. */
+        slot_label[0] = (char)('1' + menu.nas_slot);
+        return slot_label;
+    }
     if (what == DO_NAS_ADDRESS) return menu.nas_address[0] ? menu.nas_address : "Aucune";     /* V1.36.0. */
-    if (what == DO_NAS_SHARE) return menu.nas_share[0] ? menu.nas_share : "Aucun";
+    if (what == DO_NAS_SHARE) return menu.nas_share[0] ? menu.nas_share : "Tous";
     if (what == DO_NAS_USER) return menu.nas_user[0] ? menu.nas_user : "Invit\xe9";
     if (what == DO_NAS_PASSWORD) return menu.nas_password ? "Gard\xe9" : "Aucun";
     if (what == DO_TIMEZONE) return zones[menu.timezone].label;                /* V1.30.0. */
@@ -518,6 +534,7 @@ static u32 cycle(u32 what, u32 forward) {
         menu.mouse_speed = (menu.mouse_speed + step) % XO_MOUSE_SPEEDS;
         return 1;
     case DO_MOUSE_HAND: menu.left_handed = !menu.left_handed; return 1;
+    case DO_NAS_SLOT: menu.nas_slot = (menu.nas_slot + (forward ? 1u : 3u)) % 4u; return 1;      /* V1.38.0. */
     default: return 0;
     }
 }
@@ -971,6 +988,7 @@ void xo_menu_start(const struct xo_menu_info *info) {
     menu.info.video.bytes = info->video.bytes;
     menu.selection = menu.previous = 0;
     menu.section = XO_MENU_SECTION_HOME;
+    menu.from_page = 0;                         /* V1.42.0: started at the main menu, not from a platform's page. */
     show(XO_MENU_MAIN);
 }
 
@@ -1274,12 +1292,16 @@ static void text_into(char *to, const char *from, u32 size) {
     for (; i < size; ++i) to[i] = 0;
 }
 
-void xo_menu_set_nas(const char *address, const char *share, const char *user, u32 password, u32 ready) {
+u32 xo_menu_nas_slot(void) { return menu.nas_slot; }
+u32 xo_menu_nas_target(void) { return menu.nas_target; }
+
+void xo_menu_set_nas(const char *address, const char *share, const char *user, u32 password, u32 ready, u32 any) {
     text_into(menu.nas_address, address, sizeof(menu.nas_address));
     text_into(menu.nas_share, share, sizeof(menu.nas_share));
     text_into(menu.nas_user, user, sizeof(menu.nas_user));
     menu.nas_password = password != 0;
     menu.nas_ready = ready != 0;
+    menu.nas_any = any != 0;
     if (menu.screen == XO_MENU_GROUP && menu.group == NAS_GROUP) show(XO_MENU_GROUP);
 }
 
@@ -1462,7 +1484,8 @@ u32 xo_menu_private(void) {
     return menu.screen == XO_MENU_KEYBOARD || menu.screen == XO_MENU_WIFI_LIST
         || menu.screen == XO_MENU_WIFI_RESULT || menu.screen == XO_MENU_WIFI_PASSWORD || menu.screen == XO_MENU_RENAME
         || menu.screen == XO_MENU_ASK_BACKUP || menu.screen == XO_MENU_BACKUP      /* M130: never read from the PC. */
-        || (menu.screen == XO_MENU_ASK_TEXT && menu.text_for >= XO_TEXT_NAS_ADDRESS)  /* V1.36.0: the NAS's. */
+        || (menu.screen == XO_MENU_ASK_TEXT && menu.text_for >= XO_TEXT_NAS_ADDRESS   /* V1.36.0: the NAS's. */
+            && menu.text_for <= XO_TEXT_NAS_PASSWORD)
         || (menu.screen == XO_MENU_GROUP && menu.group == NAS_GROUP);
 }
 u32 xo_menu_list_row(void) { return menu.list_row; }
@@ -1510,21 +1533,27 @@ static u32 open_entry(const struct entry *e) {
         return XO_ACTION_NONE;
     case DO_NAS:                                        /* V1.36.0: its files, or what to reach first. */
     case DO_NAS_OPEN:
-        if (!menu.nas_ready) {
+        /* V1.38.0: from Fichiers and Multimédia every server given, from the page the one it shows. */
+        if (e->what == DO_NAS ? !menu.nas_any : !menu.nas_ready) {
             if (e->what == DO_NAS) menu.nas_from_network = 0;
             menu.group = NAS_GROUP;
-            menu.group_row = menu.nas_address[0] ? 1u : 0u;
+            menu.group_row = 1u;                        /* Its address. */
             show(XO_MENU_GROUP);
             return XO_ACTION_NONE;
         }
+        menu.nas_target = e->what == DO_NAS ? 0xffffffffu : menu.nas_slot;
         menu.screen = XO_MENU_FILES;                    /* The caller opens the browser there. */
         return XO_ACTION_NAS_OPEN;
+    case DO_NAS_SLOT:                                   /* V1.38.0: A as right. */
+        cycle(DO_NAS_SLOT, 1);
+        show(XO_MENU_GROUP);
+        return XO_ACTION_NAS_SLOT;
     case DO_NAS_ADDRESS:
         ask_text(XO_TEXT_NAS_ADDRESS, "ADRESSE DU NAS, EXEMPLE 192.168.1.20 (START : GARDER, B : ANNULER)",
                  menu.nas_address, XO_MENU_GROUP);
         return XO_ACTION_NONE;
     case DO_NAS_SHARE:
-        ask_text(XO_TEXT_NAS_SHARE, "DOSSIER PARTAGE DU NAS (START : GARDER, B : ANNULER)", menu.nas_share,
+        ask_text(XO_TEXT_NAS_SHARE, "DOSSIER PARTAGE, VIDE POUR LES VOIR TOUS (START : GARDER, B : ANNULER)", menu.nas_share,
                  XO_MENU_GROUP);
         return XO_ACTION_NONE;
     case DO_NAS_USER:
@@ -1699,7 +1728,9 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         } else if ((pressed & (XO_PAD_LEFT | XO_PAD_RIGHT))
                    && cycle(g->entry[menu.group_row < g->count ? menu.group_row : 0u].what, (pressed & XO_PAD_RIGHT) != 0)) {
             show(XO_MENU_GROUP);                        /* V1.30.0: left and right change a setting. */
-            return XO_ACTION_SETTINGS;
+            /* V1.38.0: the server shown is no setting: the caller shows its values. */
+            return g->entry[menu.group_row < g->count ? menu.group_row : 0u].what == DO_NAS_SLOT ? XO_ACTION_NAS_SLOT
+                                                                                              : XO_ACTION_SETTINGS;
         } else if (pressed & XO_PAD_A) {
             return open_entry(&g->entry[menu.group_row < g->count ? menu.group_row : 0u]);
         } else if ((pressed & XO_PAD_B) && menu.group == NAS_GROUP && menu.nas_from_network) {
@@ -1856,8 +1887,16 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         u32 n = outcome == XO_KEYBOARD_DONE ? xo_keyboard_text(typed, XO_KEYBOARD_MAX) : 0u;
         typed[n] = 0;
         xo_keyboard_close();
+        if (menu.text_for == XO_TEXT_FILES_SEARCH) {    /* V1.39.0: back to the network drive's folder. */
+            menu.text_for = XO_TEXT_NONE;
+            menu.screen = XO_MENU_FILES;
+            xo_files_search(outcome == XO_KEYBOARD_DONE ? (const char *)typed : 0);
+            for (u32 i = 0; i <= n; ++i) typed[i] = 0;
+            break;
+        }
         if (outcome == XO_KEYBOARD_DONE && menu.text_for == XO_TEXT_SEARCH) search_apply((const char *)typed);
-        u32 answered = outcome == XO_KEYBOARD_DONE && menu.text_for >= XO_TEXT_NAS_ADDRESS;
+        u32 answered = outcome == XO_KEYBOARD_DONE && menu.text_for >= XO_TEXT_NAS_ADDRESS
+                       && menu.text_for <= XO_TEXT_NAS_PASSWORD;
         if (answered) {                                 /* V1.36.0: the caller's, taken by xo_menu_answer. */
             for (u32 i = 0; i <= n; ++i) menu.answer[i] = (char)typed[i];
             menu.answer_for = menu.text_for;
@@ -1933,6 +1972,9 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
         if (outcome == 17u) return XO_ACTION_HDD_NEW_FOLDER;   /* The caller makes it (V1.8.0). */
         if (outcome == 18u) return XO_ACTION_MEDIA;            /* V1.15.0: LECTEUR.XOA plays it. */
         if (outcome == 19u) return XO_ACTION_VIDEO;            /* V1.19.0: VIDEO.XOA plays it. */
+        if (outcome == 20u)                                    /* V1.39.0: the network drive's search. */
+            ask_text(XO_TEXT_FILES_SEARCH, "RECHERCHER DANS CE DOSSIER (START : CHERCHER, B : ANNULER)",
+                     xo_files_search_text(), XO_MENU_FILES);
         break;
     }
     case XO_MENU_RENAME: {

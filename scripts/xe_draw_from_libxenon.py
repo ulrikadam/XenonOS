@@ -59,6 +59,10 @@ FUNCTIONS = [
     "Xe_VB_Unlock", "Xe_IB_Lock", "Xe_IB_Unlock", "Xe_SetVertexShaderConstantF",
     "Xe_SetPixelShaderConstantF",
     "Xe_SetSrcBlend", "Xe_SetDestBlend", "Xe_SetBlendOp",          # M127: the interface's trial.
+    # V1.49.0: the chip for the programs (docs/PUCE-PROGRAMMES.md), what Rice_GX_Xenos asks for.
+    "Xe_SetZFunc", "Xe_SetZWrite", "Xe_SetZEnable", "Xe_SetFillMode", "Xe_SetBlendControl", "Xe_SetCullMode",
+    "Xe_SetAlphaTestEnable", "Xe_SetAlphaFunc", "Xe_SetAlphaRef", "Xe_SetScissor", "Xe_SetVertexShaderConstantB",
+    "Xe_SetPixelShaderConstantB", "Xe_Clear",
 ]
 
 # What the reference program and the tests agree on.
@@ -131,6 +135,8 @@ LAYER_HEAD = r"""#include "gpu.h"
 #include "video.h"
 #include "xe.h"
 #include "xe_inner.h"
+#include "chip_check.h"                /* V1.49.0: the chip for programs. */
+#include "xo_app.h"
 
 /* Drawing with the graphics chip (docs/3D.md, steps 4 to 7).
  *
@@ -162,7 +168,7 @@ typedef unsigned short u16;
 void *memcpy(void *to, const void *from, __SIZE_TYPE__ count);     /* Both are in kernel/xe_edram.c. */
 void *memset(void *to, int value, __SIZE_TYPE__ count);
 
-#define SMALL_BYTES 0x8000u                     /* For libxenon's malloc: its small records. */
+#define SMALL_BYTES 0x40000u                    /* For libxenon's malloc: its small records (V1.49.0: 0x8000 before). */
 #define SPARE_BYTES 0x4000u                     /* Where a request that cannot be met ends up. */
 #define DEVICE_BYTES (XO_DRAW_MEMORY_BYTES - SMALL_BYTES)
 
@@ -566,7 +572,10 @@ u32 xo_xe_cube_poses(void) { return sizeof(draw_cube_poses) / sizeof(draw_cube_p
 u32 xo_xe_turned(void) { return turned && xo_xe_drawn(); }
 #endif
 
+static void chip_off(void);                     /* V1.49.0, at the end. */
+
 void xo_xe_draw_forget(void) {
+    chip_off();
     cleared = prepared = drawn = turned = 0;
     scene.on = scene.opened = scene.meshes = scene.draws = 0;
     gate.stopped = 0;
@@ -722,6 +731,9 @@ u32 xo_xe_scene_mesh(const void *vertices, u32 vertex_count, const unsigned shor
 
 /* One object of the image being made. `pose`: thirty-two numbers, `light`:
  * four, as bit patterns. `picture` is what the object carries, as in step 6. */
+static struct XenosSurface scene_custom;           /* V1.8.0: a picture of its own size. */
+static u32 scene_custom_on;
+
 u32 xo_xe_scene_draw(u32 mesh, const u32 *pose, const u32 *light, u32 picture) {
     struct XenosDevice *xe = &device;
     if (!scene_ready() || !mesh || mesh > scene.meshes || !pose || !light || (picture & 0xfffu)) return 0;
@@ -732,7 +744,9 @@ u32 xo_xe_scene_draw(u32 mesh, const u32 *pose, const u32 *light, u32 picture) {
         scene.opened = 1;
     }
     struct XenosSurface *texture = Xe_GetFramebufferSurface(xe);
-    if (picture) {
+    if (picture && scene_custom_on && picture == scene_custom.ptr) {
+        texture = &scene_custom;                    /* V1.8.0. */
+    } else if (picture) {
         memcpy(&scene_picture, texture, sizeof(scene_picture));
         scene_picture.ptr = picture;
         scene_picture.base = (void *)(__UINTPTR_TYPE__)picture;
@@ -767,6 +781,7 @@ u32 xo_xe_scene_show(u32 color, struct xo_draw_report *report) {
 /* The program is done with it: steps 4 to 6 are to be done again too, since
  * the room they worked in was used for something else. */
 void xo_xe_scene_end(void) {
+    chip_off();                                 /* V1.49.0: the program's chip ends with it. */
     scene.on = scene.opened = scene.meshes = scene.draws = 0;
     cleared = prepared = drawn = turned = 0;
 }
@@ -811,6 +826,280 @@ u32 xo_xe_scene_show_into(u32 color, u32 target, struct xo_draw_report *report) 
     }
     return XO_DRAW_OK;
 }
+
+/* ---- V1.8.0 (the user's decision, 5 December 2026: the chip draws the
+ * interface): a picture of its own size, and laying over with colours
+ * already weighed by their transparency. Only libxenon's functions and
+ * values (Xe_GetFramebufferSurface's description with its size changed,
+ * libxenon's use_filtering; Xe_SetSrcBlend, Xe_SetDestBlend, Xe_SetBlendOp). */
+u32 xo_xe_scene_picture(u32 address, u32 width, u32 height, u32 pitch, u32 smooth) {
+    if (!address) {
+        scene_custom_on = 0;
+        return 1;
+    }
+    if ((address & 0xfffu) || !width || !height || pitch < width || (pitch & 31u) || width > 4096u || height > 4096u)
+        return 0;
+    memcpy(&scene_custom, Xe_GetFramebufferSurface(&device), sizeof(scene_custom));
+    scene_custom.ptr = address;
+    scene_custom.base = (void *)(__UINTPTR_TYPE__)address;
+    scene_custom.width = (int)width;
+    scene_custom.height = (int)height;
+    scene_custom.wpitch = (int)(pitch * 4u);
+    scene_custom.use_filtering = smooth ? 1 : 0;
+    scene_custom_on = 1;
+    return 1;
+}
+
+u32 xo_xe_scene_blend_over(void) {
+    struct XenosDevice *xe = &device;
+    if (!scene_ready()) return 0;
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    if (!scene.opened) {
+        draw_open(xe);
+        scene.opened = 1;
+    }
+    Xe_SetSrcBlend(xe, XE_BLEND_ONE);
+    Xe_SetDestBlend(xe, XE_BLEND_INVSRCALPHA);
+    Xe_SetBlendOp(xe, XE_BLENDOP_ADD);
+    return !gate.stopped;
+}
+
+
+/* ---- V1.49.0 (the user's "A, par la puce" then "Oui, commence", 10 December 2026): the chip for a program
+ * (docs/PUCE-PROGRAMMES.md, services chip_* of version 18). libxenon's own functions only, as for the scene;
+ * what reaches them was checked first (kernel/chip_check.c): a shader's file, then its code as the chip will
+ * run it, each order of a list, every address (the chip's own, given by the kernel). Textures 0 to 15 and the
+ * vertices' constant 95, the only ones a program's shader may read, are all set at each list: the
+ * program's, or an empty picture of the kernel's. Each list ends with the chip done (Xe_Sync): it never
+ * reads a program's memory after chip_run has answered. */
+struct chip_room {
+    u32 on, shaders, empty_phys;
+    struct XenosShader *shader[XO_CHIP_SHADERS_MOST];
+    u8 kind[XO_CHIP_SHADERS_MOST];
+    u16 stride[XO_CHIP_SHADERS_MOST];
+    struct XenosSurface empty, texture[XO_CHIP_TEXTURES];
+    struct XenosVertexBuffer nothing, stream;
+};
+/* Taken out of libxenon's room when a program starts the chip (4.8 KiB the kernel's window keeps), forgotten
+ * when it ends: the room is used again from its start by whoever starts the chip next. */
+static struct chip_room *chip;
+
+static void chip_off(void) { chip = NULL; }
+
+static u32 chip_ready(void) { return chip && xo_xe_cleared() && chip->on; }
+
+u32 xo_xe_chip_on(void) { return chip_ready(); }
+
+/* As the scene starts: libxenon's room from its start, the two empty images of step 4; then the empty picture
+ * (4 KiB of nothing, 32 x 32 points) that every slot the program leaves empty shows, and its vertices too. */
+u32 xo_xe_chip_start(u8 *memory, u32 bus, const struct xo_gpu_screen *shown, volatile u32 *pixels, u32 color,
+                     struct xo_draw_report *report) {
+    struct xo_draw_report unused;
+    struct XenosDevice *xe = &device;
+    if (!report) report = &unused;
+    cleared = prepared = drawn = turned = 0;
+    scene.on = scene.opened = scene.meshes = scene.draws = 0;
+    chip_off();
+    u32 code = xo_xe_clear(memory, bus, shown, pixels, color, report);
+    if (code) return code;
+    chip = small_take(sizeof(*chip));
+    memset(chip, 0, sizeof(*chip));
+    void *empty = Xe_pAlloc(xe, &chip->empty_phys, 4096, 4096);
+    memset(empty, 0, 4096);
+    Xe_pSyncToDevice(xe, empty, 4096);
+    if (gate.stopped) {
+        chip_off();
+        cleared = 0;
+        report->line = gate.line;
+        return refuse(report, gate.why);
+    }
+    chip->empty.width = chip->empty.height = 32;
+    chip->empty.wpitch = 32 * 4;
+    chip->empty.hpitch = 32;
+    chip->empty.bypp = 4;
+    chip->empty.format = XE_FMT_8888 | XE_FMT_BGRA;
+    chip->empty.ptr = chip->empty_phys;
+    chip->empty.base = empty;
+    chip->nothing.phys_base = chip->empty_phys;
+    chip->nothing.space = 4096 / 4;                  /* In words: the chip's limit for the vertices it fetches. */
+    chip->nothing.base = empty;
+    chip->on = 1;
+    return XO_DRAW_OK;
+}
+
+/* A program's shader: its number from 1, or 0 with the reason in *why (XO_CHIP_*, or XO_CHIP_LIST + 100 when
+ * the room is used up). The kernel's own copy is read, never the program's memory again. */
+u32 xo_xe_chip_shader(const u8 *given, u32 bytes, u32 kind, const u32 *format, u32 elements, u32 *why) {
+    struct XenosDevice *xe = &device;
+    struct xo_chip_layout layout;
+    u32 code, at = 0, phys = 0;
+    *why = XO_CHIP_STATE;
+    if (!chip_ready() || !given || chip->shaders >= XO_CHIP_SHADERS_MOST) return 0;
+    *why = XO_CHIP_BAD_HEADER;
+    if (bytes < 36u || bytes > XO_CHIP_BLOB_MOST || (bytes & 3u) || kind > XO_CHIP_KIND_PIXEL) return 0;
+    /* Room for the copy, its code and libxenon's record, leaving half of each room as every call does. */
+    *why = XO_CHIP_LIST + 100u;
+    if (gate.device_used + bytes + XO_CHIP_CODE_MOST + 0x200u > (DEVICE_BYTES - SPARE_BYTES) / 2u
+        || gate.small_used + 0x200u > (SMALL_BYTES - SPARE_BYTES) / 2u)
+        return 0;
+    u8 *copy = Xe_pAlloc(xe, &phys, (int)bytes, 16);
+    memcpy(copy, given, bytes);                     /* Read once: what is checked is what libxenon reads. */
+    code = xo_chip_shader_layout(copy, bytes, kind, format, elements, &layout);
+    if (code) {
+        *why = code;
+        return 0;
+    }
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    struct XenosShader *sh = Xe_LoadShaderFromMemory(xe, copy);
+    Xe_InstantiateShader(xe, sh, 0);
+    if (kind == XO_CHIP_KIND_VERTEX) {
+        struct XenosVBFFormat given_format;     /* Not vbf: the example's own, above. */
+        memset(&given_format, 0, sizeof(given_format));
+        given_format.num = (int)elements;
+        for (u32 e = 0; e < elements; ++e) {
+            given_format.e[e].usage = (int)format[3u * e];
+            given_format.e[e].index = (int)format[3u * e + 1u];
+            given_format.e[e].fmt = (int)format[3u * e + 2u];
+        }
+        Xe_ShaderApplyVFetchPatches(xe, sh, 0, &given_format);
+    }
+    *why = XO_CHIP_STATE;
+    if (gate.stopped) return 0;
+    /* The code as the chip will run it: libxenon rewrote parts of its vertex fetches. */
+    code = xo_chip_microcode((const u8 *)sh->shader_instance[0], sh->shader_phys_size, kind, &at);
+    if (code) {
+        *why = code | (at << 8);
+        return 0;
+    }
+    chip->shader[chip->shaders] = sh;
+    chip->kind[chip->shaders] = (u8)kind;
+    chip->stride[chip->shaders] = (u16)layout.stride;
+    *why = XO_CHIP_OK;
+    return ++chip->shaders;
+}
+
+/* For the list's check: 1 when `number` is a shader of `kind` that passed both checks. */
+u32 xo_xe_chip_kind(u32 number, u32 kind, u32 *stride) {
+    if (!chip_ready() || !number || number > chip->shaders || chip->kind[number - 1u] != kind) return 0;
+    *stride = chip->stride[number - 1u];
+    return 1;
+}
+
+static float chip_number(u32 bits) {
+    float f;
+    memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+/* A list that passed xo_chip_list (its addresses already the chip's): each order is one of libxenon's calls. */
+u32 xo_xe_chip_run(const u32 *list, u32 words, struct xo_draw_report *report) {
+    struct xo_draw_report unused;
+    struct XenosDevice *xe = &device;
+    u32 shown = 0;
+    if (!report) report = &unused;
+    blank(report);
+    if (!chip_ready() || !list || !words) return refuse(report, XO_DRAW_NOT_READY);
+    if (gate.device_used > DEVICE_BYTES - SPARE_BYTES || gate.small_used > SMALL_BYTES - SPARE_BYTES)
+        return refuse(report, XO_DRAW_MEMORY);
+    xe->rb_secondary_wptr = (int)xo_xe_position();
+    Xe_InvalidateState(xe);
+    for (int slot = 0; slot < (int)XO_CHIP_TEXTURES; ++slot) Xe_SetTexture(xe, slot, &chip->empty);
+    Xe_SetStreamSource(xe, 0, &chip->nothing, 0, 4);
+    for (u32 i = 0; i < words && !gate.stopped;) {
+        u32 order = list[i] >> 24, n = list[i] & 0xffffffu;
+        const u32 *v = list + i + 1u;
+        switch (order) {
+        case XO_CHIP_TEXTURE:
+            if (!v[1]) {
+                Xe_SetTexture(xe, (int)v[0], &chip->empty);
+            } else {
+                struct XenosSurface *t = &chip->texture[v[0]];
+                *t = chip->empty;
+                t->ptr = v[1];
+                t->base = NULL;
+                t->width = (int)v[2];
+                t->height = (int)v[3];
+                t->wpitch = (int)(v[4] * 4u);
+                t->hpitch = (int)((v[3] + 31u) & ~31u);
+                t->format = XE_FMT_8888 | (v[5] == XO_CHIP_FORMAT_ARGB ? XE_FMT_ARGB : XE_FMT_BGRA);
+                t->use_filtering = (int)(v[6] & XO_CHIP_SMOOTH);
+                t->u_addressing = (int)((v[6] >> 4) & 7u);
+                t->v_addressing = (int)((v[6] >> 8) & 7u);
+                Xe_SetTexture(xe, (int)v[0], t);
+            }
+            /* libxenon marks the constants from (slot * 4) / 3 on: slots 3, 6, 9... would not be sent again
+             * within a list. Their own group too (three of the vertices' constants each). */
+            Xe_DirtyFetch(xe, (int)(v[0] * 3u), 3);
+            break;
+        case XO_CHIP_STREAM:
+            chip->stream = chip->nothing;
+            chip->stream.phys_base = v[0];
+            chip->stream.space = (int)(v[1] / 4u);   /* In words, as the chip counts them. */
+            chip->stream.base = NULL;
+            Xe_SetStreamSource(xe, 0, &chip->stream, 0, 4);
+            break;
+        case XO_CHIP_SHADERS:
+            Xe_SetShader(xe, SHADER_TYPE_VERTEX, chip->shader[v[0] - 1u], 0);
+            Xe_SetShader(xe, SHADER_TYPE_PIXEL, chip->shader[v[1] - 1u], 0);
+            break;
+        case XO_CHIP_VS_CONSTANTS:
+            Xe_SetVertexShaderConstantF(xe, (int)v[0], (const float *)(v + 2), (int)v[1]);
+            break;
+        case XO_CHIP_PS_CONSTANTS:
+            Xe_SetPixelShaderConstantF(xe, (int)v[0], (const float *)(v + 2), (int)v[1]);
+            break;
+        case XO_CHIP_BOOL:
+            if (v[0] == XO_CHIP_KIND_PIXEL) Xe_SetPixelShaderConstantB(xe, (int)v[1], (int)v[2]);
+            else Xe_SetVertexShaderConstantB(xe, (int)v[1], (int)v[2]);
+            break;
+        case XO_CHIP_BLEND:
+            Xe_SetBlendControl(xe, (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5]);
+            break;
+        case XO_CHIP_DEPTH:
+            Xe_SetZEnable(xe, (int)v[0]);
+            Xe_SetZWrite(xe, (int)v[1]);
+            Xe_SetZFunc(xe, (int)v[2]);
+            break;
+        case XO_CHIP_ALPHA:
+            Xe_SetAlphaTestEnable(xe, (int)v[0]);
+            Xe_SetAlphaFunc(xe, v[1]);
+            Xe_SetAlphaRef(xe, chip_number(v[2]));
+            break;
+        case XO_CHIP_CULL:
+            Xe_SetCullMode(xe, v[0]);
+            break;
+        case XO_CHIP_FILL:
+            Xe_SetFillMode(xe, (int)v[0], (int)v[1]);
+            break;
+        case XO_CHIP_SCISSOR:
+            Xe_SetScissor(xe, (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4]);
+            break;
+        case XO_CHIP_CLEAR:
+            Xe_SetClearColor(xe, v[0]);
+            Xe_Clear(xe, (int)v[1]);
+            break;
+        case XO_CHIP_DRAW:
+            Xe_DrawPrimitive(xe, (int)v[0], (int)v[1], (int)v[2]);
+            break;
+        case XO_CHIP_SHOW:
+            draw_close(xe, v[0]);                   /* Resolve to the screen, then the chip done. */
+            shown = 1;
+            break;
+        default:
+            draw_stop(XO_DRAW_FATAL, __LINE__);     /* Cannot be: the list was checked. */
+            break;
+        }
+        i += 1u + n;
+    }
+    if (!shown) Xe_Sync(xe);                        /* Done with the program's memory before the answer. */
+    report->frames = gate.frames;
+    if (gate.stopped) {
+        chip_off();
+        report->line = gate.line;
+        return refuse(report, gate.why);
+    }
+    return XO_DRAW_OK;
+}
 """
 
 HARNESS = r"""/* libxenon's whole, original xe.c, run on a PC for the tests. Written by
@@ -833,8 +1122,8 @@ HARNESS = r"""/* libxenon's whole, original xe.c, run on a PC for the tests. Wri
 #include "xee.h"
 
 #define BLOCK_BUS @@BUS@@u
-#define SMALL_BYTES 0x8000u
-#define BLOCK_BYTES 0x40000u
+#define SMALL_BYTES 0x40000u
+#define BLOCK_BYTES 0x400000u
 void *VirtualAlloc(void *, size_t, unsigned long, unsigned long);
 
 static unsigned char *arena;            /* At the very address the kernel's block would have. */

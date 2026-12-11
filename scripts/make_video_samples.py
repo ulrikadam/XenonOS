@@ -32,6 +32,8 @@ SAMPLES = {
     "vp8-vorbis.webm": ("320x180", 25, 3, 48000, ["-c:v", "libvpx", "-b:v", "300k", "-c:a", "libvorbis"]),
     "mpeg2-ac3.mpg": ("352x288", 25, 3, "surround", ["-c:v", "mpeg2video", "-q:v", "12", "-c:a", "ac3", "-b:a", "384k",
                                                       "-f", "vob"]),
+    # V1.40.0: a DVD's film with its uncompressed sound (LPCM, private stream 1, A0), as the VOB muxer packs it.
+    "dvd-lpcm.vob": ("352x288", 25, 2, 48000, ["-c:v", "mpeg2video", "-q:v", "12", "-c:a", "pcm_dvd", "-f", "vob"]),
     "mpeg1-mp2.mpg": ("352x240", 30, 3, 44100, ["-c:v", "mpeg1video", "-q:v", "12", "-c:a", "mp2", "-f", "mpeg"]),
     "mjpeg-pcm.mov": ("320x240", 15, 2, 22050, ["-c:v", "mjpeg", "-q:v", "12", "-pix_fmt", "yuvj422p",
                                                  "-c:a", "pcm_s16le"]),

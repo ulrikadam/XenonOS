@@ -26,10 +26,11 @@ PC = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-builtin", "-fno
 EXPORTS = ("xo_digest_start", "xo_digest_add", "xo_digest_finish", "xo_hmac", "xo_rc4", "xo_smb_secret",
            "xo_smb_utf16", "xo_nas_init", "xo_nas_set", "xo_nas_connect", "xo_nas_hang_up", "xo_nas_volume",
            "xo_nas_result", "xo_nas_generation", "xo_nas_left_out", "xo_nas_save", "xo_nas_load", "xo_fat_list",
-           "xo_fat_read")
+           "xo_fat_read", "xo_nas_focus", "xo_nas_take_stats", "xo_nas_server_ready")     # V1.38.0: the last three.
 SMB_BUFFER = 65536 + 1024
-NAS_MEMORY = SMB_BUFFER + 2 * 1024 * 1024 + 4 * 4096 + 4096 * (76 + 4)
-SAVE_BYTES = 8 + 16 + 3 * 64 + 16
+NAS_MEMORY = SMB_BUFFER + 65536 + 2048 + 2 * 1024 * 1024 + 4 * 4096 + 4096 * (76 + 4)   # V1.38.0: a block, a path.
+SAVE_BYTES = 8 + 4 * (16 + 40 + 40 + 16)        # V1.38.0: four servers.
+SAVE_V1_BYTES = 8 + 16 + 3 * 64 + 16
 OK, END, NO_ANSWER, CLOSED, BAD_ANSWER, TOO_BIG, SIGNATURE, NO_DIALECT, DENIED, NO_SHARE, NOT_FOUND = range(11)
 _lib = None
 
@@ -53,7 +54,7 @@ def library():
     assert not result.returncode, result.stdout[-3000:] + result.stderr[-3000:]
     lib = ctypes.CDLL(str(dll))
     for name in ("xo_nas_connect", "xo_nas_result", "xo_nas_generation", "xo_nas_left_out", "xo_nas_save",
-                 "xo_nas_load", "xo_fat_list", "xo_fat_read", "xo_smb_utf16"):
+                 "xo_nas_load", "xo_fat_list", "xo_fat_read", "xo_smb_utf16", "xo_nas_server_ready"):
         getattr(lib, name).restype = ctypes.c_uint32
     lib.xo_nas_volume.restype = ctypes.c_void_p
     lib.xo_fat_list.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32,
@@ -133,16 +134,23 @@ class Nas:
 
     def __init__(self, tree, rng, user="Alice", password="s3cret", share="Media", address="192.168.1.20",
                  dialects=(0x0210,), large_mtu=True, key_exch=True, timestamp=True, chunk=60000, pending=0.3,
-                 guest_ok=False, drop_after=None, spoil=False):
+                 guest_ok=False, drop_after=None, spoil=False, shares=None, listed=None, fragment=None,
+                 overflow=None, enumerate_ok=True):
         self.tree, self.rng, self.user, self.password = tree, rng, user, password
         self.share, self.address, self.dialects, self.large_mtu = share, address, dialects, large_mtu
+        # V1.38.0: the shares by name (one by default), what srvsvc tells (name, type), its fragments' size,
+        # the most an IOCTL's answer holds (the rest read from the pipe).
+        self.shares = shares if shares is not None else {share: tree}
+        self.listed = listed if listed is not None else [(n, 0) for n in self.shares]
+        self.fragment, self.overflow, self.enumerate_ok = fragment, overflow, enumerate_ok
+        self.trees, self.next_tree, self.pipe_access, self.rpc_calls = {}, 7, [], []
         self.key_exch, self.timestamp, self.chunk, self.pending = key_exch, timestamp, chunk, pending
         self.guest_ok, self.drop_after, self.spoil = guest_ok, drop_after, spoil
         self.inbox, self.outbox = bytearray(), bytearray()
         self.key = None
         self.dialect = 0
         self.handles, self.next_handle = {}, 1
-        self.seen, self.problems, self.access = [], [], []
+        self.seen, self.problems, self.access, self.reads = [], [], [], []
         self.messages, self.dropped, self.broke = 0, False, False
         self.time = struct.pack("<Q", 0x01DB6A1234567890)
 
@@ -181,7 +189,7 @@ class Nas:
         if async_id is not None:
             struct.pack_into("<Q", header, 32, async_id)
         else:
-            header[36:40] = request[36:40] if command != 3 else struct.pack("<I", 7)
+            header[36:40] = request[36:40] if command != 3 else struct.pack("<I", self.next_tree - 1)
         header[40:48] = session if session is not None else request[40:48]
         message = bytes(header) + body
         if signed and self.key is not None:
@@ -213,8 +221,8 @@ class Nas:
         if charge != (1 if self.dialect != 0x0202 and self.large_mtu and command != 0 else 0):
             self.problems.append("credit charge %d for %d" % (charge, command))
         body = m[64:]
-        {0: self.negotiate, 1: self.session_setup, 3: self.tree_connect, 5: self.create, 6: self.close,
-         8: self.read, 14: self.query_directory}[command](m, body)
+        {0: self.negotiate, 1: self.session_setup, 3: self.tree_connect, 4: self.tree_disconnect, 5: self.create,
+         6: self.close, 8: self.read, 11: self.ioctl, 14: self.query_directory}[command](m, body)
 
     def negotiate(self, m, b):
         size, count, mode = struct.unpack_from("<HHH", b, 0)
@@ -314,12 +322,31 @@ class Nas:
     def tree_connect(self, m, b):
         size, _, at, length = struct.unpack_from("<HHHH", b, 0)
         path = m[at:at + length].decode("utf-16-le")
-        if size != 9 or path.lower() != ("\\\\%s\\%s" % (self.address, self.share)).lower():
+        prefix = "\\\\%s\\" % self.address
+        name = path[len(prefix):] if path.lower().startswith(prefix.lower()) else None
+        found = [n for n in self.shares if name is not None and n.lower() == name.lower()]
+        if size != 9 or (not found and (name or "").upper() != "IPC$"):
             return self.error(m, 0xc00000cc)
-        self.reply(m, 0, struct.pack("<HBBIII", 16, 1, 0, 0, 0, 0x001f01ff))
+        self.trees[self.next_tree] = found[0] if found else "IPC$"
+        self.next_tree += 1
+        self.reply(m, 0, struct.pack("<HBBIII", 16, 1 if found else 2, 0, 0, 0, 0x001f01ff))
 
-    def node(self, path):
-        here = self.tree
+    def tree_disconnect(self, m, b):
+        tree = struct.unpack_from("<I", m, 36)[0]
+        if struct.unpack_from("<H", b, 0)[0] != 4 or tree not in self.trees:
+            self.problems.append("tree disconnect")
+            return self.error(m, 0xc00000c9)
+        del self.trees[tree]
+        self.reply(m, 0, struct.pack("<HH", 4, 0))
+
+    def tree_of(self, m):
+        name = self.trees.get(struct.unpack_from("<I", m, 36)[0])
+        if name is None:
+            self.problems.append("no such tree")
+        return name
+
+    def node(self, path, tree=None):
+        here = self.tree if tree is None else tree
         for part in [p for p in path.split("\\") if p] if path else []:
             if not isinstance(here, dict) or part not in here:
                 return None
@@ -328,12 +355,26 @@ class Nas:
 
     def create(self, m, b):
         access, _, share, disposition, options, at, length = struct.unpack_from("<IIIIIHH", b, 24)
+        path = m[at:at + length].decode("utf-16-le")
+        tree = self.tree_of(m)
+        if tree == "IPC$":                               # V1.38.0: srvsvc only, to write a question into it.
+            self.pipe_access.append(access)
+            if path.lower() != "srvsvc" or disposition != 1:
+                self.problems.append("pipe %r" % path)
+                return self.error(m, 0xc0000034)
+            if not self.enumerate_ok:
+                return self.error(m, 0xc0000022)
+            handle = self.next_handle
+            self.next_handle += 1
+            self.handles[handle] = [None, None, bytearray()]       # A pipe: what waits to be read.
+            body = (struct.pack("<HBBIQQQQQQII", 89, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x80, 0)
+                    + struct.pack("<QQ", handle, ~handle & (2**64 - 1)) + struct.pack("<II", 0, 0))
+            return self.reply(m, 0, body)
         self.access.append(access)
         if access & WRITE_RIGHTS or disposition != 1:
             self.problems.append("asked to write: %x %d" % (access, disposition))
             return self.error(m, 0xc0000022)
-        path = m[at:at + length].decode("utf-16-le")
-        node = self.node(path)
+        node = self.node(path, self.shares.get(tree, self.tree))
         if node is None:
             return self.error(m, 0xc0000034)
         if options & 1 and not isinstance(node, dict):
@@ -342,7 +383,7 @@ class Nas:
             return self.error(m, 0xc00000ba)
         handle = self.next_handle
         self.next_handle += 1
-        self.handles[handle] = [node, None]
+        self.handles[handle] = [node, None, None]
         size = 0 if isinstance(node, dict) else len(node)
         body = (struct.pack("<HBBIQQQQQQII", 89, 0, 0, 1, 0, 0, 0, 0, size, size, 0x10 if size == 0 and
                             isinstance(node, dict) else 0x80, 0) + struct.pack("<QQ", handle, ~handle & (2**64 - 1))
@@ -361,7 +402,7 @@ class Nas:
         if size != 33 or kind != 1 or handle is None or m[at:at + length] != utf16("*"):
             self.problems.append("query directory")
             return self.error(m, 0xc000000d)
-        node, left = self.handles[handle]
+        node, left = self.handles[handle][:2]
         if flags & 1 or left is None:
             names = list(node)
             self.rng.shuffle(names)
@@ -393,9 +434,18 @@ class Nas:
     def read(self, m, b):
         size, pad, _, length, offset, raw = struct.unpack_from("<HBBIQ16s", b, 0)
         handle = self.handle_of(raw)
+        if handle is not None and self.handles[handle][2] is not None:    # V1.38.0: the pipe's rest.
+            waiting = self.handles[handle][2]
+            length = min(length, self.overflow or length)
+            piece = bytes(waiting[:length])
+            del waiting[:length]
+            self.reads.append((handle, offset, length))
+            return self.reply(m, 0x80000005 if waiting else 0,
+                              struct.pack("<HBBIII", 17, 80, 0, len(piece), 0, 0) + piece)
         if size != 49 or handle is None or isinstance(self.handles[handle][0], dict):
             self.problems.append("read")
             return self.error(m, 0xc000000d)
+        self.reads.append((handle, offset, length))
         data = self.handles[handle][0]
         if length > 65536:
             self.problems.append("read too long")
@@ -423,6 +473,71 @@ class Nas:
             return self.error(m, 0xc0000008)
         del self.handles[handle]
         self.reply(m, 0, struct.pack("<HHI", 60, 0, 0) + bytes(52))
+
+    # -- V1.38.0: IPC$'s srvsvc pipe, by [MS-RPCE] and [MS-SRVS] --
+    def ioctl(self, m, b):
+        size, _, ctl, raw, in_at, in_count, _, _, _, most, flags = struct.unpack_from("<HHI16sIIIIIII", b, 0)
+        handle = self.handle_of(raw)
+        if size != 57 or ctl != 0x0011C017 or flags != 1 or handle is None or self.handles[handle][2] is None:
+            self.problems.append("ioctl %x" % ctl)
+            return self.error(m, 0xc0000010)
+        answer = self.rpc(m[in_at:in_at + in_count])
+        most = min(most, self.overflow or most)
+        out, rest = answer[:most], answer[most:]
+        self.handles[handle][2][:] = rest
+        body = struct.pack("<HHI16sIIIIII", 49, 0, ctl, raw, 0, 0, 64 + 48, len(out), 0, 0) + out
+        self.reply(m, 0x80000005 if rest else 0, body)
+
+    def rpc(self, pdu):
+        version, minor, kind, pflags, drep, length, auth, call = struct.unpack_from("<BBBB4sHHI", pdu, 0)
+        if (version, minor, drep[0], auth) != (5, 0, 0x10, 0) or length != len(pdu) or pflags != 3:
+            self.problems.append("rpc header")
+        self.rpc_calls.append(kind)
+        if kind == 11:                                   # The bind: SRVSVC 3.0 in NDR.
+            n = pdu[24]
+            syntax = pdu[32:52]
+            if n != 1 or syntax[:16] != bytes.fromhex("c84f324b7016d30112785a47bf6ee188") or syntax[16:] != b"\3\0\0\0":
+                self.problems.append("bind %r" % syntax.hex())
+            if pdu[52:72] != bytes.fromhex("045d888aeb1cc9119fe808002b104860") + b"\2\0\0\0":
+                self.problems.append("transfer syntax")
+            port = b"\\PIPE\\srvsvc\0"
+            body = struct.pack("<HHIH", 4280, 4280, 0x1234, len(port)) + port
+            body += bytes(-(16 + len(body)) % 4)
+            body += struct.pack("<BBHHH", 1, 0, 0, 0, 0) + pdu[52:72]
+            return self.pdu(12, call, body)
+        if kind != 0 or struct.unpack_from("<H", pdu, 22)[0] != 15:
+            self.problems.append("rpc request")
+            return self.pdu(3, call, struct.pack("<IHBBI", 0, 0, 0, 0, 0x1c010002))
+        stub = pdu[24:]
+        referent, most, offset, count = struct.unpack_from("<IIII", stub, 0)
+        name = stub[16:16 + 2 * count].decode("utf-16-le")
+        if name != "\\\\%s\0" % self.address:
+            self.problems.append("server name %r" % name)
+        at = 16 + 2 * count + (-(16 + 2 * count) % 4)
+        level, arm, container, entries, array, longest, resume_ref, resume = struct.unpack_from("<8I", stub, at)
+        if (level, arm, entries, array, longest, resume) != (1, 1, 0, 0, 0xffffffff, 0) or not container:
+            self.problems.append("NetrShareEnum")
+        out = struct.pack("<IIIII", 1, 1, 0x20000, len(self.listed), 0x20004) + struct.pack("<I", len(self.listed))
+        strings = b""
+        for k, (share, kind_) in enumerate(self.listed):
+            out += struct.pack("<III", 0x20008 + 8 * k, kind_, 0x2000c + 8 * k)
+            for text in (share, "remarque " * (k % 3)):
+                chars = text + "\0"
+                piece = struct.pack("<III", len(chars), 0, len(chars)) + utf16(chars)
+                strings += piece + bytes(-len(piece) % 4)
+        out += strings + struct.pack("<IIII", len(self.listed), 0x20010, 0, 0)
+        if not self.fragment:
+            return self.pdu(2, call, struct.pack("<IHBB", len(out), 0, 0, 0) + out)
+        pieces = [out[i:i + self.fragment] for i in range(0, len(out), self.fragment)]
+        whole = b""
+        for k, piece in enumerate(pieces):
+            flags_ = (1 if k == 0 else 0) | (2 if k == len(pieces) - 1 else 0)
+            whole += self.pdu(2, call, struct.pack("<IHBB", len(out), 0, 0, 0) + piece, flags_)
+        return whole
+
+    @staticmethod
+    def pdu(kind, call, body, flags=3):
+        return struct.pack("<BBBB4sHHI", 5, 0, kind, flags, b"\x10\0\0\0", 16 + len(body), 0, call) + body
 
 
 # ---- The C side's connection ----
@@ -484,7 +599,7 @@ class Wire:
 
     def connect(self, _, address):
         self.addresses.append(address.decode())
-        self.nas = self.make(len(self.history))
+        self.nas = self.make(len(self.history))         # V1.38.0: self.addresses[-1] tells which server.
         self.history.append(self.nas)
         self.closed = False
         self.connects += 1
@@ -609,16 +724,16 @@ class NasTests(unittest.TestCase):
     def setUpClass(cls):
         cls.lib = library()
 
-    def start(self, seed=7, user="Alice", password="s3cret", domain="", share="Media", **options):
+    def start(self, seed=7, user="Alice", password="s3cret", share="Media", **options):
         rng = random.Random(seed)
         self.files = tree(rng)
         self.wire = Wire(lambda k: Nas(self.files, random.Random(seed * 100 + k), **options), rng)
         self.memory = ctypes.create_string_buffer(NAS_MEMORY + 64)
-        self.nas = ctypes.create_string_buffer(32768)
+        self.nas = ctypes.create_string_buffer(65536)
         self.lib.xo_nas_init(self.nas, self.memory, ctypes.byref(self.wire.io), ctypes.byref(self.wire.link))
         secret = ctypes.create_string_buffer(16)
-        self.lib.xo_smb_secret(password.encode(), user.encode(), domain.encode(), secret)
-        self.lib.xo_nas_set(self.nas, b"192.168.1.20", share.encode(), user.encode(), domain.encode(), secret)
+        self.lib.xo_smb_secret(password.encode(), user.encode(), b"", secret)
+        self.lib.xo_nas_set(self.nas, 0, b"192.168.1.20", share.encode(), user.encode(), secret)
         self.volume = self.lib.xo_nas_volume(self.nas)
         self.assertTrue(self.volume)
 
@@ -742,7 +857,7 @@ class NasTests(unittest.TestCase):
         self.wire.callbacks[2] = PUMP(self.wire.pump)
         self.wire.io.pump = ctypes.cast(self.wire.callbacks[2], ctypes.c_void_p)
         self.lib.xo_nas_init(self.nas, self.memory, ctypes.byref(self.wire.io), ctypes.byref(self.wire.link))
-        self.lib.xo_nas_set(self.nas, b"192.168.1.20", b"Media", b"Alice", b"", bytes(16))
+        self.lib.xo_nas_set(self.nas, 0, b"192.168.1.20", b"Media", b"Alice", bytes(16))
         self.assertEqual(self.lib.xo_nas_connect(self.nas), NO_ANSWER)
         self.assertGreaterEqual(self.wire.now, 8000)
 
@@ -750,17 +865,17 @@ class NasTests(unittest.TestCase):
         self.start(user="Alice", password="s3cret")
         out = ctypes.create_string_buffer(SAVE_BYTES)
         self.assertEqual(self.lib.xo_nas_save(self.nas, out), SAVE_BYTES)
-        self.assertEqual(out.raw[:8], b"XNAS\x01\0\0\0")
+        self.assertEqual(out.raw[:8], b"XNAS\x02\0\0\0")       # V1.38.0: four servers.
         self.assertNotIn(b"s3cret", out.raw)
         self.assertNotIn(utf16("s3cret"), out.raw)
         generation = self.lib.xo_nas_generation(self.nas)
-        other = ctypes.create_string_buffer(32768)
+        other = ctypes.create_string_buffer(65536)
         self.lib.xo_nas_init(other, self.memory, ctypes.byref(self.wire.io), ctypes.byref(self.wire.link))
         self.assertEqual(self.lib.xo_nas_load(other, out.raw, SAVE_BYTES), 1)
         again = ctypes.create_string_buffer(SAVE_BYTES)
         self.lib.xo_nas_save(other, again)
         self.assertEqual(again.raw, out.raw)
-        self.assertEqual(self.lib.xo_nas_load(other, b"XNAS\x02" + out.raw[5:], SAVE_BYTES), 0)
+        self.assertEqual(self.lib.xo_nas_load(other, b"XNAS\x03" + out.raw[5:], SAVE_BYTES), 0)
         self.assertEqual(self.lib.xo_nas_load(other, out.raw, SAVE_BYTES - 1), 0)
         self.assertNotEqual(self.lib.xo_nas_generation(other), 0)
         self.assertEqual(self.lib.xo_nas_generation(self.nas), generation)
@@ -772,14 +887,30 @@ from test_v1280 import Base, SCREEN, ACTION  # noqa: E402
 MAIN = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
 A, B, START, UP, DOWN, RIGHT = 0x1000, 0x2000, 0x0010, 0x0001, 0x0002, 0x0008
 TEXT_NAS_ADDRESS, TEXT_NAS_PASSWORD = 2, 5
-NAS_ROWS = ["ADRESSE DU NAS : AUCUNE", "DOSSIER PARTAGE : AUCUN", "UTILISATEUR : INVITE", "MOT DE PASSE : AUCUN",
+NAS_ROWS = ["SERVEUR : 1 SUR 4", "ADRESSE DU NAS : AUCUNE", "DOSSIER PARTAGE : TOUS", "UTILISATEUR : INVITE",
+            "MOT DE PASSE : AUCUN",
             "OUVRIR LE LECTEUR RESEAU", "OUBLIER LE LECTEUR RESEAU"]
+
+
+def first_server(test):
+    """V1.38.0: the page's server back to the first one (the menu stays from one test to the next)."""
+    if not test.lib.xo_menu_nas_slot():
+        return
+    test.section(5)                                       # Réglages › Réseau › Lecteur réseau, its row "Serveur".
+    test.press(A)
+    test.press(UP)
+    test.press(A)
+    while test.lib.xo_menu_nas_slot():
+        test.press(0x0004)                                # Left.
+    test.press(B)                                         # Réseau, then Réglages.
+    test.press(B)
 
 
 class MenuTests(Base):
     def setUp(self):
         super().setUp()
-        self.lib.xo_menu_set_nas(b"", b"", b"", 0, 0)    # The menu stays from one test to the next.
+        self.lib.xo_menu_set_nas(b"", b"", b"", 0, 0, 0)     # The menu stays from one test to the next.
+        first_server(self)
 
     def nas_group(self):
         self.section(5)                                   # Réglages, its first card: Réseau.
@@ -802,6 +933,7 @@ class MenuTests(Base):
 
     def test_what_is_typed_goes_to_the_caller_once(self):
         self.nas_group()
+        self.press(DOWN)
         self.assertEqual(self.press(A), 0)                # Its address.
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_text_for(), self.lib.xo_menu_private()),
                          (SCREEN("XO_MENU_ASK_TEXT"), TEXT_NAS_ADDRESS, 1))
@@ -823,10 +955,11 @@ class MenuTests(Base):
         self.assertEqual(self.lib.xo_menu_answer(out, 64), 0)
 
     def test_values_shown_and_the_password_never(self):
-        self.lib.xo_menu_set_nas(b"192.168.1.20", b"Media", b"alice", 1, 1)
+        self.lib.xo_menu_set_nas(b"192.168.1.20", b"Media", b"alice", 1, 1, 1)
         self.nas_group()
-        self.assertEqual(self.rows()[:4], ["ADRESSE DU NAS : 192.168.1.20", "DOSSIER PARTAGE : Media",
-                                           "UTILISATEUR : alice", "MOT DE PASSE : GARDE"])
+        self.assertEqual(self.rows()[:5], ["SERVEUR : 1 SUR 4", "ADRESSE DU NAS : 192.168.1.20",
+                                           "DOSSIER PARTAGE : Media", "UTILISATEUR : alice", "MOT DE PASSE : GARDE"])
+        self.press(DOWN)
         self.press(DOWN)
         self.press(DOWN)
         self.press(DOWN)
@@ -841,9 +974,10 @@ class MenuTests(Base):
         self.assertEqual((self.lib.xo_menu_screen(), self.lines()[0]), (SCREEN("XO_MENU_GROUP"), "LECTEUR RESEAU"))
         self.assertEqual(self.press(B), 0)
         self.assertEqual((self.lib.xo_menu_screen(), self.lib.xo_menu_section()), (SCREEN("XO_MENU_MAIN"), 4))
-        self.lib.xo_menu_set_nas(b"192.168.1.20", b"Media", b"", 0, 1)
+        self.lib.xo_menu_set_nas(b"192.168.1.20", b"Media", b"", 0, 1, 1)
         self.assertEqual(self.press(A), ACTION("XO_ACTION_NAS_OPEN"))
         self.assertEqual(self.lib.xo_menu_screen(), SCREEN("XO_MENU_FILES"))
+        self.assertEqual(self.lib.xo_menu_nas_target(), 0xffffffff)     # V1.38.0: every server.
 
 
 @unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
@@ -881,10 +1015,16 @@ class HomeTests(unittest.TestCase):
 class SourceTests(unittest.TestCase):
     def test_read_only_rights(self):
         text = (ROOT / "kernel/smb.c").read_text(encoding="utf-8")
-        self.assertIn("put32(b + 24, directory ? 0x00100081u : 0x00120089u);", text)
+        self.assertIn("return create(s, path, chars, directory ? 0x00100081u : 0x00120089u, directory ? 1u : 0x40u,",
+                      text)
         self.assertIn("put32(b + 36, 1);                           /* Open what is there, never create. */", text)
-        for command in ("WRITE = ", "SET_INFO", "IOCTL", "0x0009", "LOCK"):
+        for command in ("WRITE = ", "SET_INFO", "0x0009", "LOCK"):
             self.assertNotIn(command, text)
+        # V1.38.0: the one IOCTL is the pipe's (FSCTL_PIPE_TRANSCEIVE), on srvsvc only, opened with PIPE_ACCESS.
+        self.assertEqual(text.count("request(s, IOCTL)"), 1)
+        self.assertEqual(text.count("put32(b + 4, FSCTL_PIPE_TRANSCEIVE);"), 1)
+        self.assertEqual(text.count("PIPE_ACCESS"), 2)
+        self.assertIn("create(s, srvsvc_name, 6, PIPE_ACCESS, 0, handle, 0, 0)", text)
 
     def test_the_journal_never_names_it(self):
         block = MAIN[MAIN.index("/* ---- V1.36.0: the network drive"):MAIN.index("static void nas_open(void) {")]

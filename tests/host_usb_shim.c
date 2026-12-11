@@ -47,13 +47,19 @@ u32 xo_bus_address(const void *memory) {
 }
 u8 *xo_test_sound_buffer(void) { return xo_sound_buffer; }
 u8 *xo_test_sound_table(void) { return xo_sound_table; }
-/* No CPU cache to manage on the PC; calls are counted for the tests. */
+/* No CPU cache to manage on the PC; calls are counted for the tests. V1.42.1: and told to the simulator, when
+ * it asks: a flush is the moment the kernel's writes reach the memory a controller reads. */
 static u32 sync_calls;
+static void (*sync_hook)(u32, u32);
+void xo_test_set_sync_hook(void (*hook)(u32, u32)) { sync_hook = hook; }
 void xo_dma_sync(const void *memory, u32 bytes) {
-    (void)memory;
-    (void)bytes;
     sync_calls++;
+    if (sync_hook) sync_hook(xo_bus_address(memory), bytes);
 }
+/* V1.42.1: the first words of the memory, as a test says they are. */
+static u32 low_words[4];
+void xo_test_set_low(const u32 *words) { for (u32 i = 0; i < 4u; ++i) low_words[i] = words ? words[i] : 0; }
+void xo_ram_low(u32 out[4]) { for (u32 i = 0; i < 4u; ++i) out[i] = low_words[i]; }
 u32 xo_test_sync_calls(void) { return sync_calls; }
 u8 *xo_test_pool(void) { return xo_usb_pool; }
 u32 xo_test_fat_bytes(void) { return (u32)sizeof(struct xo_fat); }

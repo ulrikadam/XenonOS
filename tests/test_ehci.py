@@ -159,7 +159,8 @@ class FastKeyTests(unittest.TestCase):
     def test_the_front_plugs_of_the_console(self):
         """As on the user's console: the key in a front plug, on the
         controller that also carries the Wi-Fi module and the receiver of
-        the pads. Allowed, everything is let go of and found again."""
+        the pads. Allowed, everything is let go of and found again; V1.41.0:
+        the module, high speed too, stays beside the key."""
         ordinary = self.sim.devices[OHCI[1]]
         module, receiver = wifi_module(), wireless_receiver()
         module.high_speed = True                        # It is one: two high-speed plugs counted on the console.
@@ -172,21 +173,19 @@ class FastKeyTests(unittest.TestCase):
         self.assertEqual(self.lib.xo_usb_wifi_open(*(ctypes.byref(v) for v in opened)), 0)
         code, report = self.fast(shared_allowed=1)
         self.assertEqual((code, report.controller, report.plugs, report.packet), (OK, 1, 5, 512))
-        self.assertEqual(report.fast_plugs, 2)                      # The key, and the module that was handed back.
+        self.assertEqual(report.fast_plugs, 2)                      # The key, and the module.
         self.assertEqual(self.lib.xo_usb_storage_shares(), 0)       # Nothing more to ask once it is done.
         self.lib.xo_console_home()
         self.lib.xo_console_clear_below()
         self.lib.xo_usb_poll()
         text = [line.strip() for line in self.lines()]
         self.assertIn("RECEPTEUR DE MANETTES SANS FIL, ENTREE 81", text)     # Found again, as at start.
-        self.assertIn("IDENTITE 045E:0765 CLASSE 00", text)
+        self.assertNotIn("IDENTITE 045E:0765 CLASSE 00", text)                # Not on the ordinary one.
         self.assertNotIn("CLE USB DEBRANCHEE", text)
-        self.assertFalse(module.fast)                               # Back at ordinary speed, where its driver is.
-        # Its plug was in service when it was asked back: it changed hands all the same
-        # (it did not on the console with M43B, and the module was lost until restart).
-        self.assertTrue(self.sim.devices[EHCI[1]].portsc[2] & 0x2000)
-        self.assertFalse(self.sim.devices[EHCI[1]].portsc[2] & 4)
-        self.assertEqual(self.lib.xo_usb_wifi_open(*(ctypes.byref(v) for v in opened)), 0)   # And it opens again.
+        self.assertEqual((module.fast, module.address), (True, 2))
+        self.assertFalse(self.sim.devices[EHCI[1]].portsc[2] & 0x2000)      # Its plug stays the fast one's.
+        self.assertEqual(self.lib.xo_usb_wifi_open(*(ctypes.byref(v) for v in opened)), 0)
+        self.assertEqual((opened[0].value, opened[1].value), (1, 2))
         before = len(module.sent)                                   # V1.7.0: and a message reaches it.
         self.assertEqual(self.lib.xo_usb_wifi_send(bytes(16), 16, 100), 0)
         self.assertEqual(len(module.sent), before + 1)
@@ -195,6 +194,40 @@ class FastKeyTests(unittest.TestCase):
         for _ in range(5):
             self.lib.xo_usb_poll()
         self.assertEqual(self.file(b"NOTE.TXT"), b"bonjour")
+        self.assertTrue(module.fast)
+
+    def test_a_module_that_does_not_play_along_at_high_speed_goes_back(self):
+        """V1.41.0: its high-speed description without a data pipe: the
+        module goes back to the ordinary controller, as before V1.41.0. Its
+        plug was in service when it was asked back: it changed hands all
+        the same (it did not on the console with M43B, and the module was
+        lost until restart)."""
+        ordinary = self.sim.devices[OHCI[1]]
+        module, receiver = wifi_module(), wireless_receiver()
+        module.high_speed = True
+        module.config_fast = bytes.fromhex("0902200001010480FA" "0904000002FFFFFF05"
+                                           "07050102000200" "07058102000200")
+        ordinary.plug(2, module)
+        ordinary.plug(3, receiver)
+        key = self.key(controller=1, port=1)
+        self.boot()
+        code, report = self.fast(shared_allowed=1)
+        self.assertEqual((code, report.fast_plugs), (OK, 2))
+        self.lib.xo_console_home()
+        self.lib.xo_console_clear_below()
+        self.lib.xo_usb_poll()
+        text = [line.strip() for line in self.lines()]
+        self.assertIn("IDENTITE 045E:0765 CLASSE 00", text)
+        self.assertFalse(module.fast)                               # Back at ordinary speed.
+        self.assertTrue(self.sim.devices[EHCI[1]].portsc[2] & 0x2000)
+        self.assertFalse(self.sim.devices[EHCI[1]].portsc[2] & 4)
+        opened = (ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32())
+        self.assertEqual(self.lib.xo_usb_wifi_open(*(ctypes.byref(v) for v in opened)), 0)   # And it opens again.
+        before = len(module.sent)
+        self.assertEqual(self.lib.xo_usb_wifi_send(bytes(16), 16, 100), 0)
+        self.assertEqual(len(module.sent), before + 1)
+        self.assertEqual(self.file(), self.big)
+        self.assertTrue(key.fast)
 
     def test_the_wifi_opened_after_the_key_went_fast_at_the_front(self):
         """V1.6.0 on the console: the key taken fast at power-on beside the
@@ -212,12 +245,15 @@ class FastKeyTests(unittest.TestCase):
         self.lib.xo_usb_poll()
         opened = (ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32())
         self.assertEqual(self.lib.xo_usb_wifi_open(*(ctypes.byref(v) for v in opened)), 0)
-        self.assertTrue(ordinary.control & 0x20)                    # The bulk list runs, for the Wi-Fi alone.
-        for size in (16, 64, 200):
+        # V1.41.0: the module, high speed too, stays beside the key on the fast controller (named 2).
+        self.assertEqual((opened[0].value, opened[1].value, module.fast, module.address), (1, 2, True, 2))
+        self.assertFalse(ordinary.control & 0x20)                   # Nothing left for the ordinary one.
+        for size in (16, 64, 200, 512):
             message = bytes(i * 7 & 255 for i in range(size))
             before = len(module.sent)
             self.assertEqual(self.lib.xo_usb_wifi_send(message, size, 100), 0)
             self.assertEqual(b"".join(data for _, data in module.sent[before:]), message)
+            self.assertEqual(module.received[-1], message)          # One message, whole.
         self.assertEqual(self.file(), self.big)                     # The key goes on at high speed.
         self.assertTrue(key.fast)
         self.assertEqual(self.file(b"NOTE.TXT"), b"bonjour")

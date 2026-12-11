@@ -29,12 +29,15 @@ NONE, FINDING, CONNECTING, OPEN, ENDED = range(5)
 (CLOSED, NO_WAY, BAD_NAME, NO_SUCH_NAME, NO_ADDRESS, NAME_FAILED, REFUSED, NO_ANSWER, CUT) = range(16, 25)
 SERVER = bytes([93, 184, 215, 14])
 OTHER_SERVER = bytes([151, 101, 1, 67])
-RING, SEND, SOCKS = 65536, 16384, 4
+RING, SEND, SOCKS = 131072, 16384, 4             # V1.42.0: the ring twice a window.
 OWNER, STRANGER = 1, 2
 EXPORTS = {
     "xo_socks_init": (None, [ctypes.c_void_p, ctypes.c_void_p]),
     "xo_socks_switch": (None, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_socks_home": (None, [ctypes.c_void_p]),                     # V1.36.0 (tests/test_v1360.py).
+    "xo_socks_take_stats": (None, [ctypes.c_void_p, ctypes.c_void_p]),   # V1.40.0 (tests/test_v1400.py).
+    "xo_sock_view": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                       ctypes.c_void_p]),               # V1.40.1 (tests/test_v1401.py).
     "xo_socks_route": (None, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
                               ctypes.c_uint32]),
     "xo_sock_open": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
@@ -602,17 +605,18 @@ class KernelFormTests(unittest.TestCase):
     HEADER = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
 
     def test_version_14(self):
-        self.assertTrue("#define XO_API_VERSION 16u" in self.HEADER)     # V1.25.0: 15, a film's picture by the chip.
+        self.assertTrue("#define XO_API_VERSION 18u" in self.HEADER)     # V1.40.0: 17, a document past 4 GiB; V1.49.0: 18.
         names = ["net_open", "net_state", "net_send", "net_receive", "net_close", "net_random", "clock_utc"]
         at = [self.HEADER.index("(*%s)(" % n) for n in names]
         self.assertEqual(at, sorted(at))
         self.assertLess(self.HEADER.index("u32 (*doc_next)("), at[0])
-        self.assertIn("xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch}; \\", self.HEADER)
+        self.assertIn("xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch, \\", self.HEADER)
         for table in ("api_net_open, api_net_state, api_net_send, api_net_receive, api_net_close, api_net_random, "
-                      "api_clock_utc,\n    api_film_show_own, api_game_store_own, api_game_fetch_own\n};",):
+                      "api_clock_utc,\n    api_film_show_own, api_game_store_own, api_game_fetch_own, api_doc_size_far, api_doc_read_far,\n",):  # V1.49.0
             self.assertIn(table, self.MAIN)
         self.assertIn("remote_net_open, remote_net_state, remote_net_send, remote_net_receive, remote_net_close, "
-                      "remote_net_random,\n    remote_clock, remote_film_show, remote_game_store, remote_game_fetch\n};", self.MAIN)
+                      "remote_net_random,\n    remote_clock, remote_film_show, remote_game_store, remote_game_fetch, remote_doc_size_far, remote_doc_read_far,\n",
+                      self.MAIN)  # V1.49.0: the chip after.
 
     def test_the_checks(self):
         check = self.USER[self.USER.index("case XO_REQUEST_NET_OPEN:"):self.USER.index("case XO_REQUEST_FILE_READ:")]

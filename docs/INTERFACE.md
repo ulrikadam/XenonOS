@@ -65,8 +65,8 @@ charge et les noms de fichiers y sont inventés.*
 | Accueil | Clé USB, Programmes, Wi-Fi, Système, Éteindre |
 | Programmes | les programmes `.XOA` de la clé (« Lancer » puis leur nom), puis Tous les fichiers |
 | Jeux (V1.26.0) | les consoles, les jeux du dossier `Games`, Tous les fichiers ([JEUX.md](JEUX.md)) |
-| Multimédia | Images, Musique, Vidéos (le disque dur et la clé), CD et DVD, Clé USB, Lecteur réseau (V1.36.0) |
-| Fichiers | Clé USB, Disque dur, Disque, Lecteur réseau (V1.36.0) |
+| Multimédia | Images, Musique, Vidéos (le disque dur et la clé), CD et DVD (V1.40.0 : les DVD vidéo non protégés), Clé USB, Lecteur réseau (V1.36.0) |
+| Fichiers | Clé USB, Disque dur, Disque, Lecteur réseau (V1.36.0 ; V1.39.0 : LB et RB changent de page, X cherche dans le dossier) |
 | Réglages | Réseau, Affichage, Personnalisation, Langue et région, Manette (clavier, souris), Avancé (V1.35.0 : plus d'Atelier ni de Son) |
 | Système | Matériel, À propos, Éteindre |
 
@@ -82,7 +82,7 @@ chaque réglage à droite :
 | Sous-menu | Lignes |
 | --- | --- |
 | Réseau | État du réseau, Internet au démarrage (V1.29.0), Réseaux Wi-Fi, Oublier les réseaux Wi-Fi, Lecteur réseau (NAS) (V1.36.0 ; l'essai du module Wi-Fi est parti en V1.35.0) |
-| Lecteur réseau (V1.36.0, ouvert depuis Réseau) | Adresse du NAS, Dossier partagé, Utilisateur, Mot de passe, Ouvrir le lecteur réseau, Oublier le lecteur réseau ([LECTEUR-RESEAU.md](LECTEUR-RESEAU.md)) |
+| Lecteur réseau (V1.36.0, ouvert depuis Réseau) | Serveur (V1.38.0 : 1 à 4, gauche et droite), Adresse du NAS, Dossier partagé (vide : tous ses partages), Utilisateur, Mot de passe, Ouvrir le lecteur réseau, Oublier le lecteur réseau ([LECTEUR-RESEAU.md](LECTEUR-RESEAU.md)) |
 | Affichage | Résolution, Veille |
 | Personnalisation | Fond animé, Animations des pages, Couleur de l'interface |
 | Son | Essai du son, Son sans XeLL (essai) |

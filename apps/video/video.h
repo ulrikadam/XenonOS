@@ -117,7 +117,7 @@ struct media_infos {
     char image[24], son[24], conteneur[24], titre[96];
 };
 extern struct media_infos media;
-int media_ouvre(uint32_t taille, uint32_t (*lire)(uint32_t at, void *out, uint32_t bytes), char *pourquoi, size_t place);
+int media_ouvre(uint64_t taille, uint32_t (*lire)(uint64_t at, void *out, uint32_t bytes), char *pourquoi, size_t place);
 void media_ferme(void);
 int media_travaille(int veut_images);
 struct AVFrame *media_image(int64_t *ms);

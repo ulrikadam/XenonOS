@@ -296,8 +296,8 @@ class CheckTests(unittest.TestCase):
         team = (ROOT / "kernel/team.c").read_text(encoding="utf-8")
         may = function(team, "u32 xo_team_may(u32 program, u32 thread, u32 request) {")
         self.assertLess(may.index("    case XO_REQUEST_FILM_SHOW:"), may.index("        return 1;"))
-        self.assertIn("#define XO_API_VERSION 16u", HEADER)
-        self.assertIn("xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch}; \\", HEADER)
+        self.assertIn("#define XO_API_VERSION 18u", HEADER)       # V1.49.0 (17 before).
+        self.assertIn("xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch, \\", HEADER)
 
 
 class FormTests(unittest.TestCase):

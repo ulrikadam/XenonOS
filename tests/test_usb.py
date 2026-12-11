@@ -328,7 +328,12 @@ class UsbTests(unittest.TestCase):
             self.lib.xo_usb_poll()
         self.assertEqual(self.lines()[-1], "PCI OHCI0 ID 58061414 CMD 02800006")
         self.assertEqual(self.sim.devices[PCI[0]].writes, [])
-        self.assertEqual(len([l for l in self.lines() if l.startswith("  ECHEC")]), 1)
+        # V1.46.0: a device that does not answer is tried again twice, half a second apart, then left.
+        self.assertEqual(len([l for l in self.lines() if l.startswith("  ECHEC")]), 3)
+        self.assertEqual([l for l in self.lines() if "NOUVEL ESSAI" in l or "ABANDON" in l],
+                         ["USB : PRISE 0 DU CONTROLEUR 0, NOUVEL ESSAI 1 SUR 2",
+                          "USB : PRISE 0 DU CONTROLEUR 0, NOUVEL ESSAI 2 SUR 2",
+                          "USB : PRISE 0 DU CONTROLEUR 0, ABANDON : A REBRANCHER"])
 
     def test_port_that_does_not_reset_is_reported(self):
         hub = self.sim.devices[OHCI[0]]

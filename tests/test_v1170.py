@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import unittest
+import vob_shim  # noqa: E402
 from pathlib import Path
 
 import test_ehci
@@ -337,6 +338,7 @@ EXPORT u32 test_read(u32 offset, void *out, u32 bytes) { return api_doc_read(off
                             "const char *tail);\n", "")
         record = MAIN[MAIN.index("static struct {\n    u32 given, program;"):]
         record = record[:record.index("} document;") + len("} document;")]
+        record = vob_shim.TEXT + record                  # V1.40.0: a DVD's film.
         part = NAS_STUB + MAIN[MAIN.index("/* V1.15.0: the document (version 11)."):MAIN.index("/* V1.15.0: sound made by a program")]
         head = "static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {"
         new = MAIN[MAIN.index("/* V1.17.0: the guide button's last order, given once"):MAIN.index(head)] + function(MAIN, head)

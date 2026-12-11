@@ -36,6 +36,7 @@ enum {
 #define PORT_POWER 0x100u
 #define PORT_LOW_SPEED 0x200u
 #define PORT_CONNECT_CHANGE 0x10000u
+#define PORT_ENABLE_CHANGE 0x20000u             /* V1.45.0: the controller switched the plug off by itself. */
 #define PORT_RESET_CHANGE 0x100000u
 #define PORT_CHANGES 0x1f0000u
 #define EHCI_RESET 2u
@@ -114,10 +115,13 @@ _Static_assert(AT_BULK_TD == AT_BULK_ED + 32, "a bulk pipe is one line: 2 EDs th
 _Static_assert(BLOCK_BYTES * 2 == AT_RUN && AT_RUN + RUN_BYTES == AT_FAST && AT_FAST + FAST_BYTES == XO_USB_POOL_BYTES,
                "pool layout");
 #else
-/* V1.6.0: then one page for the Wi-Fi module's frames, received and sent. */
-enum { AT_WIFI_FRAMES = AT_FAST + FAST_BYTES };
-_Static_assert(BLOCK_BYTES * 2 == AT_RUN && AT_RUN + RUN_BYTES == AT_FAST && AT_WIFI_FRAMES + 4096 == XO_USB_POOL_BYTES,
-               "pool layout");
+/* V1.6.0: then one page for the Wi-Fi module's frames, received and sent; V1.40.1: two pages more, for four
+ * frames received more (the data pipe's batch of reads). */
+enum { AT_WIFI_FRAMES = AT_FAST + FAST_BYTES, AT_WIFI_RING = AT_WIFI_FRAMES + 4096, WIFI_RX_SLOTS = 6 };
+/* V1.41.1: then seven pages, the module's frames at high speed (4 KiB each, as Linux reads them). */
+enum { AT_WIFI_FAST = AT_WIFI_RING + (WIFI_RX_SLOTS - 2) * 2048, WIFI_FAST_SLOTS = 7 };
+_Static_assert(BLOCK_BYTES * 2 == AT_RUN && AT_RUN + RUN_BYTES == AT_FAST
+               && AT_WIFI_FAST + WIFI_FAST_SLOTS * 4096 == XO_USB_POOL_BYTES, "pool layout");
 #endif
 _Static_assert(XO_USB_RUN_SECTORS * XO_USB_SECTOR == RUN_BYTES, "a run fills its area");
 #ifdef XO_IN_LOADER
@@ -130,6 +134,7 @@ enum { AT_PIPES = 2816, PIPES = 5, PIPE_BYTES = 2 * LINE };
 _Static_assert(AT_PIPES + PIPES * PIPE_BYTES == BLOCK_BYTES, "the pipes fill the block's end");
 #define LIST_END(memory) bus((memory) + AT_PIPES)
 static void pipes_init(u32 index, u8 *memory);
+static void again_reset(u32 i);              /* V1.46.0. */
 #endif
 
 static struct {
@@ -186,8 +191,32 @@ static struct {
     u32 data;               /* 1: the data pipe (endpoint 2) is open too. */
     u32 armed, armed_td, armed_end;     /* A read left pending on the data pipe. */
     u32 tail[2][2];         /* [pipe][direction]. */
+#ifndef XO_IN_LOADER
+    u32 rx_first, rx_next, rx_left;     /* V1.40.1: the data pipe's batch of reads: its first TD place, the
+                                         * next to come, how many are left. */
+    u32 part_at, part_left;             /* V1.40.1: a frame handed over by packets (wifi_part). */
+    u32 fast;                           /* V1.41.0: open on the high-speed controller (wfast). */
+#endif
 } wifi;
 static void wifi_close(void);
+#ifndef XO_IN_LOADER
+/* V1.41.0 (the user's "Oui, prépare-le"): the module at high speed. When the key goes fast, the module, a
+ * high-speed device too (seen on the console with M43B), stays on that controller instead of going back to
+ * the ordinary one: 512-byte packets, its data read by a queue that stays (xo_ehci_stay_*), its messages and
+ * frames sent and read whole, then handed to the readers 64 bytes at a time as before (they were written for
+ * the ordinary controller's packets). */
+static struct {
+    u32 kept, controller, port, address, configuration, packet;
+    u32 toggle[2][2];                       /* [pipe][in]. */
+    u32 stage_at, stage_left, stage_empty;  /* An answer of the command pipe, being handed over. */
+    u32 part_empty;                         /* The frame being handed over ends with an empty packet. */
+    struct xo_usb_wifi_stats stats;         /* V1.41.1: for the journal. */
+    u32 restarts_seen, told;                /* V1.41.2: the queue's restarts counted so far; its state told once. */
+    u32 full_seen;                          /* V1.43.0: the times its reads were all full, counted so far. */
+    u32 held_first, held_count;             /* V1.43.0: the frames kept while a transfer waited (wifi_held). */
+} wfast;
+#define WIFI_FAST_ADDRESS 2u                /* The key is 1. */
+#endif
 
 static u8 *block(u32 controller) { return xo_usb_pool + controller * BLOCK_BYTES; }
 
@@ -343,6 +372,7 @@ static u32 ohci_start(u32 index) {
     put32(memory + AT_IDLE_ED + 12, bus(memory + AT_KBD_IDLE));
 #ifndef XO_IN_LOADER
     pipes_init(index, memory);
+    again_reset(index);                         /* V1.46.0: what was tried again on it, counted afresh. */
 #endif
     for (u32 i = 0; i < 32u; ++i) put32(memory + AT_HCCA + i * 4u, bus(memory + AT_IDLE_ED));
     xo_dma_sync(memory, BLOCK_BYTES);
@@ -402,6 +432,10 @@ u32 xo_usb_start(void) {
     /* The high-speed controllers are reset below: a key that was theirs
      * is found again by the ordinary ones. */
     if (disk.fast) disk.bound = disk.ready = disk.fast = 0;
+#ifndef XO_IN_LOADER
+    if (wifi.fast) wifi_close();            /* V1.41.0: the module comes back to the ordinary controller. */
+    wfast.kept = 0;
+#endif
     for (u32 i = 0; i < 2; ++i) {
         u32 result = ehci_reset(ehci_base[i]);
         xo_console_color(result == 1u ? XO_WHITE : XO_AMBER);
@@ -841,8 +875,15 @@ static void clear_halt(u32 in) {
 #ifndef XO_IN_LOADER
 static u32 scsi_at_one(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out, u8 *area, u32 room);
 static void (*storage_turn)(void);   /* V1.6.0: the kernel's hook (xo_usb_storage_on_turn). */
+/* V1.46.0 (lot 4): two commands in a row whose link failed (no answer in time, a status that is not one): the
+ * key and the console no longer agree on where they are, and every command after that failed until the key
+ * was plugged again. Noted here; xo_usb_poll finds the key again as if it had just been plugged in, never in
+ * the middle of a command. `key_revived`: how often since it was last plugged in. */
+static u32 key_strikes, key_sick, key_revived;
 static u32 scsi_at(const u8 *command, u32 command_bytes, u32 length, u32 *actual, u32 out, u8 *area, u32 room) {
     u32 code = scsi_at_one(command, command_bytes, length, actual, out, area, room);
+    if (code < 0x200u) key_strikes = 0;
+    else if (++key_strikes >= 2u) key_sick = 1;
     if (storage_turn) storage_turn();       /* V1.6.0: the Wi-Fi drained between two commands. */
     return code;
 }
@@ -1035,6 +1076,34 @@ static u32 find_wifi_pipe(const u8 *config, u32 length, u32 endpoint, u32 *packe
 }
 
 #ifndef XO_IN_LOADER
+/* V1.41.0: the same, packets up to `largest` bytes (512 at high speed). */
+static u32 find_wifi_pipe_sized(const u8 *config, u32 length, u32 endpoint, u32 *packet, u32 largest) {
+    u32 match = 0, in = 0, out = 0;
+    *packet = 0;
+    for (u32 i = 0; i + 2u <= length;) {
+        u32 size = config[i], kind = config[i + 1];
+        if (size < 2u || i + size > length) break;
+        if (kind == 4u && size >= 9u) {
+            if (in && out) break;
+            in = out = 0;
+            match = config[i + 5] == 0xffu && config[i + 6] == 0xffu && config[i + 7] == 0xffu;
+        } else if (kind == 5u && size >= 7u && match && (config[i + 3] & 3u) == 2u
+                   && (config[i + 2] & 15u) == endpoint) {
+            u32 bytes = config[i + 4] | ((u32)config[i + 5] << 8);
+            if (bytes && bytes <= largest) {
+                if (config[i + 2] & 0x80u) in = bytes;
+                else out = bytes;
+            }
+        }
+        i += size;
+    }
+    if (!in || in != out) return 0;
+    *packet = in;
+    return 1;
+}
+#endif
+
+#ifndef XO_IN_LOADER
 /* V1.7.0: the key's EDs head this controller's bulk list only while the key
  * is at ordinary speed. Taken at high speed, the key is the other
  * controller's: V1.6.0 took it so at power-on with the Wi-Fi module beside
@@ -1050,9 +1119,23 @@ static u32 find_wifi_pipe(const u8 *config, u32 length, u32 endpoint, u32 *packe
  * the same controller, stay in service. */
 static void wifi_close(void) {
     if (!wifi.open) return;
+#ifndef XO_IN_LOADER
+    if (wifi.fast) {                        /* V1.41.0: its queue let go; the controller goes on for the key. */
+        xo_ehci_waiting(0);                 /* V1.43.0: and nothing kept of it. */
+        wfast.held_first = wfast.held_count = 0;
+        xo_ehci_stay_close();
+        wifi.open = wifi.armed = wifi.fast = 0;
+        wifi.part_left = 0;
+        wfast.stage_left = wfast.stage_empty = wfast.part_empty = 0;
+        return;
+    }
+#endif
     u32 index = wifi.controller;
     u8 *memory = block(index);
     wifi.open = wifi.armed = 0;
+#ifndef XO_IN_LOADER
+    wifi.part_left = 0;
+#endif
     if (KEY_ON_LIST(index)) {
         xo_dma_sync(memory + AT_BULK_ED, LINE);
         put32(memory + AT_BULK_ED + 28, 0);
@@ -1082,7 +1165,227 @@ enum { AT_WIFI3_ED = 2688, WIFI_FRAME_TD = XO_USB_WIFI_FRAME + 64u };
 _Static_assert(AT_WIFI3_ED >= AT_KBD_BUFFER + 128 && AT_WIFI3_ED + LINE <= BLOCK_BYTES, "the OUT line, its own");
 #define WIFI_RX (xo_usb_pool + AT_WIFI_FRAMES)
 #define WIFI_TX (xo_usb_pool + AT_WIFI_FRAMES + 2048u)
+#define WIFI_RING (xo_usb_pool + AT_WIFI_RING)  /* V1.40.1: the batch's reads 1 to 4, a half page each. */
 _Static_assert(WIFI_FRAME_TD <= 2048u, "a frame fits its half page");
+/* V1.40.1: six TD places fill the IN line; bulk_on's pairs (use ^ 1) never leave them. */
+_Static_assert(32 + WIFI_RX_SLOTS * 16 == LINE && WIFI_RX_SLOTS % 2 == 0, "the data pipe's TDs on its IN line");
+static u8 wifi_part[WIFI_FRAME_TD];         /* V1.40.1: a frame of the batch, read packet by packet. */
+
+/* ---- V1.41.0 to V1.41.2: the module at high speed ---- */
+/* Its data: seven reads of 4 KiB, six armed (Linux's mwifiex: MWIFIEX_RX_DATA_URB 6 of MWIFIEX_RX_DATA_BUF_SIZE
+ * 4 KiB), in the pool's last seven pages. Its commands' answers and its events are read when asked for, 1 KiB at
+ * a time, as on the ordinary controller: V1.41.1 kept reads armed on that endpoint too and asked the module its
+ * status, and the whole fast controller stopped 25 s after the start on the console; V1.41.0's way had run. */
+#define WIFI_STAGE (xo_usb_pool + AT_FAST + XO_EHCI_FREE_AT)    /* An answer of the command pipe. */
+enum { WIFI_STAGE_BYTES = 1024, WIFI_FAST_FRAME = 4096 };
+#define WIFI_FAST_BUFFER(k) (xo_usb_pool + AT_WIFI_FAST + (k) * 4096u)
+_Static_assert(XO_EHCI_FREE_AT + WIFI_STAGE_BYTES <= FAST_BYTES, "the answer's buffer in the fast page");
+_Static_assert(WIFI_FAST_SLOTS <= XO_EHCI_STAY_MOST, "the frames' reads");
+
+/* What a transfer brought, handed over 64 bytes at a time as the ordinary controller's packets came, then the
+ * empty packet that ended a message of whole packets, once. */
+static u32 wifi_hand(const u8 *from, u32 *at, u32 *left, u32 *empty, u8 *out, u32 capacity, u32 *bytes) {
+    u32 n = *left < 64u ? *left : 64u;
+    if (n > capacity) n = capacity;
+    for (u32 i = 0; i < n; ++i) out[i] = from[*at + i];
+    *at += n;
+    *left -= n;
+    if (!n) *empty = 0;
+    *bytes = n;
+    return 0;
+}
+
+/* V1.43.0 (lot 3 of the review of 10 December 2026): the module's frames taken while a transfer of the fast
+ * controller waits. A send could wait a whole second for the module to take a frame while the six armed reads
+ * were full and nothing read them (on the console: five of six full when the controller stopped, sends of a
+ * second in the journal): the module, with nowhere to put what it had received, took nothing either. Now
+ * kernel/ehci.c calls wifi_fast_keep while it waits: the frames read are kept here, in their order, WIFI_HELD
+ * at most, and given before any other (wifi_fast_frame). */
+enum { WIFI_HELD = 12, WIFI_HELD_STRIDE = WIFI_FRAME_TD + 8 };      /* A frame's place: its length, then it. */
+static u8 wifi_held[WIFI_HELD * WIFI_HELD_STRIDE];
+static u8 *held_room = wifi_held;           /* Twelve of its own, until the kernel lends more (xo_usb_wifi_room). */
+static u32 held_most = WIFI_HELD;
+static u8 *held_at(u32 index) { return held_room + index * WIFI_HELD_STRIDE; }
+
+/* A larger room for the frames kept, lent for good (kernel/main.c: 128 KiB of the distributor, more than a
+ * whole window of the network drive): taken while none is kept; 1 when it was. The memory is the processor's
+ * only: no controller reads or writes it. */
+u32 xo_usb_wifi_room(u8 *memory, u32 bytes) {
+    if (wfast.held_count) return 0;
+    u32 most = memory ? bytes / WIFI_HELD_STRIDE : 0;
+    held_room = most > WIFI_HELD ? memory : wifi_held;
+    held_most = most > WIFI_HELD ? most : (u32)WIFI_HELD;
+    wfast.held_first = 0;
+    return 1;
+}
+
+static void wifi_fast_keep(void) {
+    while (wfast.held_count < held_most) {
+        u32 at = (wfast.held_first + wfast.held_count) % held_most, got = 0;
+        u32 code = xo_ehci_stay_poll(held_at(at) + 8, WIFI_FRAME_TD, &got);
+        if (code == 2u) {                   /* Too big: dropped, counted, the next one. */
+            wfast.stats.too_big++;
+            continue;
+        }
+        if (code) return;                   /* None now; or an error, which the next reader meets again. */
+        put32(held_at(at), got);
+        wfast.held_count++;
+        wfast.stats.kept++;
+    }
+}
+
+/* The module's next frame at high speed: one that was kept, else from the queue. xo_ehci_stay_poll's codes. */
+static u32 wifi_fast_frame(u8 *out, u32 capacity, u32 *bytes) {
+    if (!wfast.held_count) return xo_ehci_stay_poll(out, capacity, bytes);
+    const u8 *held = held_at(wfast.held_first);
+    u32 got = get32(held);
+    wfast.held_first = (wfast.held_first + 1u) % held_most;
+    wfast.held_count--;
+    if (got > capacity) return 2;
+    for (u32 i = 0; i < got; ++i) out[i] = held[8u + i];
+    *bytes = got;
+    return 0;
+}
+
+/* Its configuration taken again (the data toggles back to DATA0, as wifi_open does), then its data read by a
+ * queue that stays. */
+static u32 wifi_fast_open(void) {
+    u32 code = xo_ehci_control(wfast.port, wfast.address, 0x00, 9, wfast.configuration, 0, 0, 0, 0);
+    if (code) return code;
+    u8 *buffers[WIFI_FAST_SLOTS];
+    u32 buses[WIFI_FAST_SLOTS];
+    for (u32 k = 0; k < WIFI_FAST_SLOTS; ++k) {
+        buffers[k] = WIFI_FAST_BUFFER(k);
+        buses[k] = bus(buffers[k]);
+    }
+    code = xo_ehci_stay_open(wfast.port, wfast.address, WIFI_DATA_ENDPOINT, wfast.packet, buffers, buses,
+                             WIFI_FAST_SLOTS, WIFI_FAST_FRAME);
+    if (code) return code;
+    wfast.held_first = wfast.held_count = wfast.full_seen = 0;      /* V1.43.0. */
+    xo_ehci_waiting(wifi_fast_keep);
+    wfast.toggle[0][0] = wfast.toggle[0][1] = wfast.toggle[1][0] = wfast.toggle[1][1] = 0;
+    wfast.stage_left = wfast.stage_empty = wfast.part_empty = 0;
+    wfast.restarts_seen = wfast.told = 0;
+    wifi.controller = wfast.controller;
+    wifi.port = wfast.port;
+    wifi.packet = wfast.packet;
+    wifi.data = 1;
+    wifi.armed = 0;
+    wifi.part_left = 0;
+    wifi.fast = wifi.open = 1;
+    return 0;
+}
+
+/* V1.41.3: a hard error on one of the module's pipes at high speed (seen on the console with V1.41.2 after
+ * 1 min 30 of a film: the link lost, the controller still running, the module's plug still in service). What
+ * failed is written first: the error's code, its pipe (1 the queue of reads, 2 an answer, 3 a command sent,
+ * 4 a frame sent), then the controller's and the queue's state, taken BEFORE anything is closed. Then the pipes
+ * are taken up again in place: the configuration selected again (which clears a refused endpoint and puts the
+ * data toggles back, as at every opening) and the queue opened again. The link goes on; what was in flight is
+ * sent again by the connections. Three times in a row at most: WIFI_GOOD frames received forget them. Returns
+ * 1 when the pipes are up again. */
+enum { WIFI_FAIL_QUEUE = 1, WIFI_FAIL_ANSWER, WIFI_FAIL_COMMAND, WIFI_FAIL_FRAME, WIFI_STRIKES = 3, WIFI_GOOD = 200 };
+static struct {
+    u32 strikes, good;
+    struct xo_ehci_state state;
+} wfail;
+
+static void tell_words(const char *label, const u32 *words, u32 count) {
+    xo_console_puts(label);
+    for (u32 i = 0; i < count; ++i) {
+        xo_console_putc(' ');
+        xo_console_hex(words[i]);
+    }
+    xo_console_putc('\n');
+}
+
+/* The controller's command, status and list registers, its plugs, the queue of reads (its head's current and
+ * next descriptors and its token, its first and last reads, its restarts) and each read's token. */
+static void tell_state(const struct xo_ehci_state *s) {
+    u32 words[5] = {s->command, s->status, s->list, s->on, s->stays};
+    tell_words("USB RAPIDE : ETAT", words, 5);
+    tell_words("USB RAPIDE : PRISES", s->port, s->ports < 5u ? s->ports : 5u);
+    words[0] = s->current;
+    words[1] = s->onward;
+    words[2] = s->token;
+    words[3] = (s->first << 16) | s->last;
+    words[4] = s->restarts;
+    tell_words("USB RAPIDE : FILE", words, 5);
+    tell_words("USB RAPIDE : LECTURES", s->slot, 4);
+    tell_words("USB RAPIDE : LECTURES", s->slot + 4, 3);
+    /* V1.42.1 (V1.42.0 on the console: the controller stopped on a host system error, its list register
+     * holding an address that is no queue of ours): what tells where that address came from. Its PCI state;
+     * where each queue leads, as the memory holds it (the head, the two working queues, the queue that
+     * stays); the working queue in turn; and the first words of the memory, which a link of zero would have
+     * made it take for a queue. */
+    words[0] = s->pci;
+    tell_words("USB RAPIDE : PCI", words, 1);
+    tell_words("USB RAPIDE : TETES", s->link, 4);
+    tell_words("USB RAPIDE : TRAVAIL", s->work, 5);
+    xo_ram_low(words);
+    tell_words("USB RAPIDE : BAS", words, 4);
+}
+
+static u32 wifi_fast_fail(u32 where, u32 code) {
+    u32 words[3] = {code, where, wfail.strikes + 1u};
+    xo_ehci_state(&wfail.state);
+    wifi_close();
+    xo_console_color(XO_AMBER);
+    tell_words("USB RAPIDE : ERREUR", words, 3);
+    tell_state(&wfail.state);
+    xo_console_color(XO_WHITE);
+    wfast.told = 1;                         /* Said: not again when the link is called lost. */
+    if (++wfail.strikes > WIFI_STRIKES || wifi_fast_open()) return 0;
+    wfail.good = 0;
+    wfast.stats.recovered++;
+    xo_console_puts("MODULE WIFI : VOIES REPRISES\n");
+    return 1;
+}
+
+/* One message or frame, one transfer; an empty one after it when it fills its last packet. */
+static u32 wifi_fast_send(u32 pipe, const u8 *data, u32 bytes, u32 limit_ms) {
+    u32 endpoint = pipe ? WIFI_DATA_ENDPOINT : WIFI_COMMAND_ENDPOINT;
+    for (u32 i = 0; i < bytes; ++i) WIFI_TX[i] = data[i];
+    u32 code = xo_ehci_bulk(wfast.port, wfast.address, endpoint, 0, wfast.packet, WIFI_TX, bus(WIFI_TX), bytes, 0,
+                            limit_ms, &wfast.toggle[pipe][0]);
+    if (!code && bytes % wfast.packet == 0u)
+        code = xo_ehci_bulk(wfast.port, wfast.address, endpoint, 0, wfast.packet, WIFI_TX, bus(WIFI_TX), 0, 0,
+                            limit_ms, &wfast.toggle[pipe][0]);
+    /* V1.41.3: taken up again: this one is not sent (1: nothing happened), the pipes are there for the next. */
+    if (code > 1u && wifi_fast_fail(pipe ? WIFI_FAIL_FRAME : WIFI_FAIL_COMMAND, code)) return 1;
+    return code;
+}
+
+/* The command pipe: an answer read whole (1 KiB at a time), then handed over by packets. The data pipe: a
+ * frame from the queue that stays, `limit_ms` at most, then handed over the same way. */
+static u32 wifi_fast_receive(u32 pipe, u8 *out, u32 capacity, u32 *bytes, u32 limit_ms) {
+    u32 got = 0, code = 0;
+    if (pipe) {
+        if (!wifi.part_left && !wfast.part_empty) {
+            for (u32 ms = 0;; ++ms) {
+                code = wifi_fast_frame(wifi_part, sizeof(wifi_part), &got);      /* V1.43.0: a kept one first. */
+                if (code != 1u || ms >= limit_ms) break;
+                xo_delay_ms(1);
+            }
+            if (code > 2u && wifi_fast_fail(WIFI_FAIL_QUEUE, code)) return 1;      /* V1.41.3. */
+            if (code) return code;
+            wifi.part_at = 0;
+            wifi.part_left = got;
+            wfast.part_empty = got % 64u == 0u;
+        }
+        return wifi_hand(wifi_part, &wifi.part_at, &wifi.part_left, &wfast.part_empty, out, capacity, bytes);
+    }
+    if (!wfast.stage_left && !wfast.stage_empty) {
+        code = xo_ehci_take(wfast.port, wfast.address, WIFI_COMMAND_ENDPOINT, wfast.packet, WIFI_STAGE,
+                            bus(WIFI_STAGE), WIFI_STAGE_BYTES, &got, limit_ms, &wfast.toggle[0][1]);
+        if (code > 1u && wifi_fast_fail(WIFI_FAIL_ANSWER, code)) return 1;         /* V1.41.3. */
+        if (code) return code;
+        wfast.stage_at = 0;
+        wfast.stage_left = got;
+        wfast.stage_empty = got < WIFI_STAGE_BYTES && got % 64u == 0u;
+    }
+    return wifi_hand(WIFI_STAGE, &wfast.stage_at, &wfast.stage_left, &wfast.stage_empty, out, capacity, bytes);
+}
 void xo_usb_storage_on_turn(void (*hook)(void)) { storage_turn = hook; }
 
 /* bulk_on, the ED and its TDs given (the data pipe's OUT line). */
@@ -1189,6 +1492,20 @@ static u32 wifi_open(u32 index, u32 port, u32 configuration, u32 packet) {
 u32 xo_usb_wifi_open(u32 *controller, u32 *port, u32 *code) {
     u32 index = 0, at = 0, found = 0, packet = 0;
     if (code) *code = 0;
+#ifndef XO_IN_LOADER
+    if (wfast.kept) {                       /* V1.41.0: the module at high speed. */
+        if (controller) *controller = wfast.controller;
+        if (port) *port = wfast.port;
+        if (!wifi.open) {
+            u32 failure = wifi_fast_open();
+            if (failure) {
+                if (code) *code = failure;
+                return XO_USB_WIFI_REFUSED;
+            }
+        }
+        return XO_USB_WIFI_OPEN;
+    }
+#endif
     for (u32 c = 0; c < 2u && !found; ++c)
         for (u32 p = 0; p < xo_usb_ports(c) && !found; ++p)
             if (hc[c].device[p].kind != XO_USB_NONE && hc[c].device[p].vendor == WIFI_VENDOR
@@ -1219,6 +1536,7 @@ static u32 wifi_data_cancel(void);
 
 static u32 wifi_send(u32 pipe, const u8 *data, u32 bytes, u32 limit_ms) {
 #ifndef XO_IN_LOADER
+    if (wifi.fast) return wifi_fast_send(pipe, data, bytes, limit_ms);     /* V1.41.0. */
     if (pipe) {                             /* V1.6.0: one transfer, on the OUT line of its own. */
         u8 *out_line = block(wifi.controller) + AT_WIFI3_ED;
         for (u32 i = 0; i < bytes; ++i) WIFI_TX[i] = data[i];
@@ -1250,6 +1568,7 @@ static u32 wifi_send(u32 pipe, const u8 *data, u32 bytes, u32 limit_ms) {
     }
 }
 
+#ifdef XO_IN_LOADER
 /* Withdraws the read left pending on the data pipe, the way a timed-out
  * transfer is given up: skip the ED, let the controller leave it, drop the
  * request while keeping the data toggle. A packet that arrived in the
@@ -1277,18 +1596,40 @@ static u32 wifi_data_cancel(void) {
     wifi.armed = 0;
     return 0;
 }
+#else
+/* V1.40.1, the kernel's: the batch armed on the data pipe withdrawn, as a timed-out transfer is given up:
+ * skip the ED, let the controller leave it, drop the requests while keeping the data toggle. Returns 1 when a
+ * frame had already come for the next one to be taken: then nothing is touched, for the next poll. */
+static u32 wifi_data_cancel(void) {
+    if (!wifi.armed) return 0;
+    u8 *ed = block(wifi.controller) + AT_WIFI2_ED, *td = ed + 32u;
+    xo_dma_sync(ed, LINE);
+    if ((get32(ed + 8) & ~15u) != bus(td + wifi.rx_next * 16u)) return 1;
+    u32 flags = get32(ed);
+    put32(ed, flags | ED_SKIP);
+    xo_dma_sync(ed, LINE);
+    xo_delay_ms(2);                         /* The controller has left the ED. */
+    xo_dma_sync(ed, LINE);
+    if ((get32(ed + 8) & ~15u) != bus(td + wifi.rx_next * 16u)) {      /* A frame came in just before. */
+        put32(ed, flags);
+        xo_dma_sync(ed, LINE);
+        return 1;
+    }
+    put32(ed + 8, wifi.armed_end | (get32(ed + 8) & 2u));
+    put32(ed, flags);
+    xo_dma_sync(ed, LINE);
+    wifi.armed = 0;
+    return 0;
+}
+#endif
 
+#ifdef XO_IN_LOADER
 u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes) {
     if (bytes) *bytes = 0;
     if (!wifi.open || !wifi.data || !out || !bytes || capacity < 64u) return 3;
     u8 *line = block(wifi.controller) + AT_WIFI2_ED, *td = line + 32u;
-#ifdef XO_IN_LOADER
     u8 *buffer = block(wifi.controller) + AT_WIFI2_DATA + 64u;
     const u32 room = 64u;
-#else
-    u8 *buffer = WIFI_RX;                   /* V1.6.0: a whole frame, gathered by the controller. */
-    const u32 room = WIFI_FRAME_TD;
-#endif
     xo_dma_sync(line, LINE);
     u32 head = get32(line + 8);
     if (!wifi.armed) {
@@ -1315,19 +1656,126 @@ u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes) {
     u32 current = get32(td + wifi.armed_td * 16u + 4);
     u32 done = current ? current - bus(buffer) : room;
     wifi.armed = 0;
-#ifdef XO_IN_LOADER
     if (done > 64u) return 2;
-#else
-    if (done > room || done > capacity) return 2;
-#endif
     xo_dma_sync(buffer, room);
     for (u32 i = 0; i < done; ++i) out[i] = buffer[i];
     *bytes = done;
     return 0;
 }
+#else
+/* V1.40.1: the buffer of the batch's read of rank `rank`: the first page's, then the two pages after it. */
+static u8 *wifi_rx_buffer(u32 rank) { return rank ? WIFI_RING + (rank - 1u) * 2048u : WIFI_RX; }
+
+/* The batch's rank of TD place `place`. */
+static u32 wifi_rx_rank(u32 place) { return (place + WIFI_RX_SLOTS - wifi.rx_first) % WIFI_RX_SLOTS; }
+
+/* Five reads armed at once, from the ED's tail on (where its head is: the controller has none of them, so that
+ * the line may be written whole), each to the next TD place, the last one's next the new tail. */
+static void wifi_rx_arm(u8 *line) {
+    u8 *td = line + 32u;
+    u32 first = wifi.tail[1][1];
+    for (u32 rank = 0; rank + 1u < WIFI_RX_SLOTS; ++rank) {
+        u32 use = (first + rank) % WIFI_RX_SLOTS, next = (use + 1u) % WIFI_RX_SLOTS;
+        u8 *buffer = wifi_rx_buffer(rank);
+        xo_dma_sync(buffer, WIFI_FRAME_TD);
+        td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), WIFI_FRAME_TD, bus(td + next * 16u));
+    }
+    u32 tail = (first + WIFI_RX_SLOTS - 1u) % WIFI_RX_SLOTS;
+    put32(line + 4, bus(td + tail * 16u));
+    wifi.tail[1][1] = tail;
+    wifi.rx_first = wifi.rx_next = first;
+    wifi.rx_left = WIFI_RX_SLOTS - 1u;
+    wifi.armed = 1;
+    wifi.armed_end = bus(td + tail * 16u);
+    xo_dma_sync(line, LINE);
+    xo_mmio_write32le(ohci_base[wifi.controller] + OHCI_CMDSTATUS, OHCI_BLF);
+}
+
+/* V1.40.1, the kernel's: the batch's next frame, once the controller is past its read (the ED's head no longer
+ * on its TD); the batch armed again once its last one is taken, the ED idle then. Returns 0 with a frame, 1
+ * while none has come, 2 for a frame too big (dropped), 3 when nothing is open, 0x100 | the controller's code
+ * when the ED halted on this read (the module is closed). */
+u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes) {
+    if (bytes) *bytes = 0;
+    if (!wifi.open || !wifi.data || !out || !bytes || capacity < 64u) return 3;
+    if (wifi.fast) {                        /* V1.41.0: the queue that stays. V1.43.0: a kept frame first. */
+        u32 code = wifi_fast_frame(out, capacity, bytes);
+        if (code == 2u) {                   /* V1.41.1: too big for the caller: dropped, counted, nothing else. */
+            wfast.stats.too_big++;
+            return 1;
+        }
+        if (code > 2u) {                    /* V1.41.3: written, then taken up again when it can be. */
+            if (wifi_fast_fail(WIFI_FAIL_QUEUE, code)) return 1;
+            return 0x100u | (code & 0xffu);
+        }
+        if (!code) {
+            wfast.stats.frames++;
+            if (++wfail.good >= WIFI_GOOD) wfail.strikes = wfail.good = 0;
+        }
+        return code;
+    }
+    u8 *line = block(wifi.controller) + AT_WIFI2_ED, *td = line + 32u;
+    xo_dma_sync(line, LINE);
+    u32 head = get32(line + 8);
+    if (!wifi.armed) {
+        if ((head & 1u) || (head & ~15u) != get32(line + 4)) return 2;
+        wifi_rx_arm(line);
+        return 1;
+    }
+    u32 slot = wifi.rx_next;
+    u8 *mine = td + slot * 16u;
+    u32 code = get32(mine) >> 28;
+    if ((head & ~15u) == bus(mine)) {       /* The controller is not past it. */
+        if (!(head & 1u)) return 1;         /* Not yet. */
+        wifi_close();                       /* Halted, nothing more to come. */
+        return 0x100u | code;
+    }
+    if (code && (head & 1u)) {              /* This read is the one that failed. */
+        wifi_close();
+        return 0x100u | code;
+    }
+    u8 *buffer = wifi_rx_buffer(wifi_rx_rank(slot));
+    u32 current = get32(mine + 4);
+    u32 done = current ? current - bus(buffer) : WIFI_FRAME_TD;
+    u32 wrong = done > WIFI_FRAME_TD || done > capacity;
+    if (!wrong) {
+        xo_dma_sync(buffer, WIFI_FRAME_TD);
+        for (u32 i = 0; i < done; ++i) out[i] = buffer[i];
+        *bytes = done;
+    }
+    wifi.rx_next = (slot + 1u) % WIFI_RX_SLOTS;
+    if (--wifi.rx_left == 0u) {             /* The batch's last: the ED idle, all of them armed again. */
+        wifi.armed = 0;
+        if (!(head & 1u) && (head & ~15u) == get32(line + 4)) wifi_rx_arm(line);
+    }
+    return wrong ? 2u : 0u;
+}
+#endif
 
 static u32 wifi_receive(u32 pipe, u8 *out, u32 capacity, u32 *bytes, u32 limit_ms) {
     u32 got = 0;
+#ifndef XO_IN_LOADER
+    if (wifi.fast) return wifi_fast_receive(pipe, out, capacity, bytes, limit_ms);     /* V1.41.0. */
+    if (pipe) {
+        /* V1.40.1: a frame the batch already holds, handed over as the module would, 64 bytes at a time. */
+        if (!wifi.part_left && wifi_data_cancel()) {
+            u32 code = xo_usb_wifi_data_poll(wifi_part, sizeof(wifi_part), &got);
+            if (code) return code;
+            wifi.part_at = 0;
+            wifi.part_left = got;
+            if (!got) return 0;             /* An empty one: the end of a message. */
+        }
+        if (wifi.part_left) {
+            u32 n = wifi.part_left < 64u ? wifi.part_left : 64u;
+            if (n > capacity) n = capacity;
+            for (u32 i = 0; i < n; ++i) out[i] = wifi_part[wifi.part_at + i];
+            wifi.part_at += n;
+            wifi.part_left -= n;
+            *bytes = n;
+            return 0;
+        }
+    }
+#endif
     if (pipe && wifi_data_cancel()) {
         /* The pending read already holds the packet asked for. */
         return xo_usb_wifi_data_poll(out, 64, bytes);
@@ -1342,6 +1790,50 @@ static u32 wifi_receive(u32 pipe, u8 *out, u32 capacity, u32 *bytes, u32 limit_m
     *bytes = got;
     return 0;
 }
+
+#ifndef XO_IN_LOADER
+u32 xo_usb_wifi_is_fast(void) { return wfast.kept; }
+
+void xo_usb_wifi_take_stats(struct xo_usb_wifi_stats *out) {
+    if (!out) return;
+    u32 restarts = wifi.fast ? xo_ehci_stay_restarts() : wfast.restarts_seen;
+    out->fast = wifi.fast;
+    out->frames = wfast.stats.frames;
+    out->too_big = wfast.stats.too_big;
+    out->restarts = restarts - wfast.restarts_seen;
+    out->recovered = wfast.stats.recovered;
+    u32 full = wifi.fast ? xo_ehci_stay_full() : wfast.full_seen;       /* V1.43.0. */
+    out->kept = wfast.stats.kept;
+    out->full = full - wfast.full_seen;
+    wfast.full_seen = full;
+    wfast.restarts_seen = restarts;
+    wfast.stats.frames = wfast.stats.too_big = wfast.stats.recovered = wfast.stats.kept = 0;
+}
+
+/* V1.41.2: the fast controller as it stands, once for each time the module is opened at high speed, when the
+ * link is called lost and nothing was written yet (V1.41.3: a hard error writes it itself, before closing). */
+void xo_usb_wifi_tell(void) {
+    struct xo_ehci_state s;
+    if (!wfast.kept || wfast.told) return;
+    wfast.told = 1;
+    xo_ehci_state(&s);
+    xo_console_color(XO_AMBER);
+    tell_state(&s);
+    xo_console_color(XO_WHITE);
+}
+
+u32 xo_usb_wifi_slow(void) {
+    if (!wfast.kept) return 0;
+    if (wifi.fast) wifi_close();
+    xo_ehci_release(wfast.port);
+    wfast.kept = 0;
+    if (!(disk.bound && disk.fast)) xo_ehci_stop();
+    xo_console_color(XO_AMBER);
+    xo_console_puts("MODULE WIFI : RIEN A HAUTE VITESSE, RETOUR A 12 MBIT/S\n");
+    xo_console_color(XO_WHITE);
+    return 1;
+}
+#endif
 
 u32 xo_usb_wifi_send(const u8 *data, u32 bytes, u32 limit_ms) {
     if (!wifi.open || !data || !bytes || bytes > XO_USB_WIFI_MESSAGE) return 3;
@@ -1541,7 +2033,16 @@ static void pci_check(u32 index) {
     for (u32 p = 0; p < hc[index].ports; ++p) hc[index].seen[p] = 0;
 }
 
+#ifndef XO_IN_LOADER
+/* V1.46.0 (lot 4): the failures said while a device on a controller's own plug is identified, counted: that
+ * device is tried again (xo_usb_poll). Not those of a device behind the hub (`failures_off`). */
+static u32 failures, failures_off;
+#endif
+
 static void failure(const char *step, u32 code) {
+#ifndef XO_IN_LOADER
+    if (!failures_off) ++failures;
+#endif
     xo_console_color(XO_AMBER);
     xo_console_puts("  ECHEC ");
     xo_console_puts(step);
@@ -1966,8 +2467,34 @@ static void hub_attach(u32 c, u32 port, const struct target *to, u32 configurati
 }
 
 /* Everything on a port of the hub let go of (k), or on all of them (0). */
+/* V1.46.0 (lot 4): an address for a new device of controller `c`: the next one in turn that no device still
+ * there holds, from 1 to 127 and round again (they were given once each: after 126 plug-ins on a controller
+ * nothing was recognised any more). 0: every one is held. */
+static u32 hub_address[HUB_PORTS + 1u];        /* Of the devices behind the hub, by its ports; 0: none. */
+
+static u32 address_held(u32 c, u32 address) {
+    for (u32 p = 0; p < hc[c].ports; ++p)
+        if (hc[c].seen[p] && hc[c].address[p] == address) return 1;
+    if (hub.bound && hub.controller == c)
+        for (u32 k = 1; k <= HUB_PORTS; ++k)
+            if (hub_address[k] == address) return 1;
+    return 0;
+}
+
+static u32 address_take(u32 c) {
+    for (u32 tries = 0; tries < 127u; ++tries) {
+        u32 address = hc[c].next_address;
+        if (address < 1u || address > 127u) address = 1;
+        hc[c].next_address = address >= 127u ? 1u : address + 1u;
+        if (!address_held(c, address)) return address;
+    }
+    return 0;
+}
+
 static void hub_gone(u32 k) {
     u32 c = hub.controller;
+    for (u32 j = 1; j <= HUB_PORTS; ++j)
+        if (!k || j == k) hub_address[j] = 0;      /* V1.46.0: their addresses are free again. */
     if (kbd.bound && kbd.controller == c && kbd.port == hub.port && kbd_hub_port && (!k || kbd_hub_port == k)) {
         kbd_detach();
         xo_console_puts("CLAVIER DEBRANCHE\n");
@@ -1997,10 +2524,11 @@ static void hub_enumerate(u32 k, u32 low_speed) {
     if (code || got < 8u) { failure("DESCRIPTEUR", code); return; }
     u32 packet0 = data[7];
     if (packet0 != 8u && packet0 != 16u && packet0 != 32u && packet0 != 64u) packet0 = 8;
-    if (hc[c].next_address > 127u) { failure("PLUS D'ADRESSE", 0); return; }
-    u32 address = hc[c].next_address++;
+    u32 address = address_take(c);              /* V1.46.0: one that is free, not the next one for ever. */
+    if (!address) { failure("PLUS D'ADRESSE", 0); return; }
     code = control(c, &to, 0x00, 5, address, 0, 0, 0, 0);
     if (code) { failure("ADRESSE", code); return; }
+    hub_address[k] = address;
     xo_delay_ms(5);
     to.address = address;
     to.packet_bytes = packet0;
@@ -2094,7 +2622,9 @@ static void hub_service(void) {
             failure("REMISE A ZERO DU PORT DU HUB", status);
             continue;
         }
+        failures_off = 1;                       /* V1.46.0: not the hub's own plug: nothing is tried again for it. */
         hub_enumerate(k, (status & 0x200u) != 0);
+        failures_off = 0;
     }
 }
 
@@ -2208,8 +2738,13 @@ static void enumerate(u32 index, u32 port, u32 low_speed) {
     if (code || got < 8u) { failure("DESCRIPTEUR", code); diagnose(index); return; }
     u32 packet0 = data[7];
     if (packet0 != 8u && packet0 != 16u && packet0 != 32u && packet0 != 64u) packet0 = 8;
+#ifdef XO_IN_LOADER
     if (hc[index].next_address > 127u) { failure("PLUS D'ADRESSE", 0); return; }
     u32 address = hc[index].next_address++;
+#else
+    u32 address = address_take(index);          /* V1.46.0: one that is free, not the next one for ever. */
+    if (!address) { failure("PLUS D'ADRESSE", 0); return; }
+#endif
     code = control(index, &to, 0x00, 5, address, 0, 0, 0, 0);
     if (code) { failure("ADRESSE", code); return; }
     xo_delay_ms(5);
@@ -2355,8 +2890,76 @@ u32 xo_usb_storage_is_fast(void) { return disk.bound && disk.fast; }
  * the key there as if it had just been plugged in. */
 static void fast_drop(void) {
     disk.bound = disk.ready = disk.fast = 0;
+#ifndef XO_IN_LOADER
+    /* V1.41.0: the Wi-Fi module stays at high speed: only the key's plug goes back. */
+    if (wfast.kept && xo_ehci_on()) {
+        if (disk.fast_port != wfast.port) xo_ehci_release(disk.fast_port);
+        return;
+    }
+    if (wifi.fast) wifi_close();
+    wfast.kept = 0;
+#endif
     xo_ehci_stop();
 }
+
+#ifndef XO_IN_LOADER
+/* V1.41.0: a high-speed device beside the key, at the switch. The Wi-Fi module stays on this controller: reset
+ * again (a candidate key may have named it 1), named 2, its two pipes looked for up to 512 bytes; anything
+ * else, or a module that does not play along, goes back to the ordinary controller as before. */
+static void fast_other(u32 index, u32 port) {
+    u8 data[DATA_BYTES];
+    u32 got = 0, code = XO_EHCI_ERROR, packet = 0, data_packet = 0;
+    if (wfast.kept || xo_ehci_port(port) != XO_EHCI_PORT_FAST) {
+        xo_ehci_release(port);
+        return;
+    }
+    xo_delay_ms(50);
+    for (u32 attempt = 0; attempt < 3u; ++attempt) {
+        code = xo_ehci_control(port, 0, 0x80, 6, 0x0100, 0, data, 18, &got);
+        if (!code && got >= 18u) break;
+        if (!code) code = XO_EHCI_ERROR;
+        xo_delay_ms(100);
+    }
+    if (code || (data[8] | ((u32)data[9] << 8)) != WIFI_VENDOR || (data[10] | ((u32)data[11] << 8)) != WIFI_PRODUCT) {
+        xo_ehci_release(port);
+        return;
+    }
+    xo_delay_ms(50);
+    code = xo_ehci_control(port, 0, 0x00, 5, WIFI_FAST_ADDRESS, 0, 0, 0, 0);
+    if (!code) {
+        xo_delay_ms(5);
+        code = xo_ehci_control(port, WIFI_FAST_ADDRESS, 0x80, 6, 0x0200, 0, data, 9, &got);
+        if (!code && got < 9u) code = XO_EHCI_ERROR;
+    }
+    if (!code) {
+        u32 total = data[2] | ((u32)data[3] << 8);
+        if (total > DATA_BYTES) total = DATA_BYTES;
+        code = xo_ehci_control(port, WIFI_FAST_ADDRESS, 0x80, 6, 0x0200, 0, data, total, &got);
+    }
+    if (code || !find_wifi_pipe_sized(data, got, WIFI_COMMAND_ENDPOINT, &packet, 512u)
+        || !find_wifi_pipe_sized(data, got, WIFI_DATA_ENDPOINT, &data_packet, 512u) || data_packet != packet
+        || packet < 64u || WIFI_FAST_FRAME % packet || WIFI_STAGE_BYTES % packet) {
+        xo_ehci_release(port);
+        xo_console_color(XO_AMBER);
+        xo_console_puts("MODULE WIFI : RENDU AU CONTROLEUR ORDINAIRE\n");
+        xo_console_color(XO_WHITE);
+        return;
+    }
+    wfast.kept = 1;
+    wfail.strikes = wfail.good = 0;             /* V1.41.3. */
+    wfast.controller = index;
+    wfast.port = port;
+    wfast.address = WIFI_FAST_ADDRESS;
+    wfast.configuration = data[5];
+    wfast.packet = packet;
+    xo_console_puts("MODULE WIFI : HAUTE VITESSE, PAQUETS DE ");
+    xo_console_dec(packet);
+    xo_console_puts(" OCTETS\n");
+}
+#define FAST_OTHER(port) fast_other(index, (port))
+#else
+#define FAST_OTHER(port) xo_ehci_release(port)
+#endif
 
 u32 xo_usb_storage_shares(void) {
     u32 shares = 0;
@@ -2415,6 +3018,9 @@ u32 xo_usb_storage_fast(struct xo_usb_fast *report, u32 shared_allowed) {
         hc[index].seen[p] = 0;
         hc[index].device[p].kind = XO_USB_NONE;
     }
+#ifndef XO_IN_LOADER
+    wfast.kept = 0;
+#endif
     code = xo_ehci_start(index, xo_usb_pool + AT_FAST, bus(xo_usb_pool + AT_FAST));
     if (code) {
         report->stage_code = code;
@@ -2428,7 +3034,7 @@ u32 xo_usb_storage_fast(struct xo_usb_fast *report, u32 shared_allowed) {
         if (xo_ehci_port(port) != XO_EHCI_PORT_FAST) continue;
         report->fast_plugs++;
         if (found) {                            /* One key is enough. */
-            xo_ehci_release(port);
+            FAST_OTHER(port);
             continue;
         }
         /* Who it is, as on the ordinary controller: descriptor at address
@@ -2464,7 +3070,7 @@ u32 xo_usb_storage_fast(struct xo_usb_fast *report, u32 shared_allowed) {
         }
         if (!find_storage_sized(data, got, &in, &out, &packet, 512)) {
             failure_kind = XO_FAST_NOT_A_KEY;   /* A high-speed device that is not a key: the ordinary controller's. */
-            xo_ehci_release(port);
+            FAST_OTHER(port);                   /* V1.41.0: but the Wi-Fi module's. */
             continue;
         }
         code = xo_ehci_control(port, 1, 0x00, 9, configuration, 0, 0, 0, 0);
@@ -2509,12 +3115,14 @@ static u32 fast_turns, fast_told;
 
 static void fast_watch(void) {
     u32 states[XO_USB_MAX_PORTS];
-    if (!disk.bound || !disk.fast) {
+    /* V1.41.0: or the Wi-Fi module's, once the key is gone (its own plug in service is never given). */
+    u32 keep = (disk.bound && disk.fast) ? disk.fast_port : wfast.kept ? wfast.port : ~0u;
+    if (keep == ~0u) {
         fast_told = 0;
         return;
     }
     if (++fast_turns % 5u) return;             /* xo_usb_poll comes 20 times a second. */
-    u32 given = xo_ehci_watch(disk.fast_port, states);
+    u32 given = xo_ehci_watch(keep, states);
     if (!fast_told) {
         fast_told = 1;
         xo_console_puts("USB RAPIDE : PRISES");
@@ -2533,13 +3141,166 @@ static void fast_watch(void) {
 }
 #endif
 
+#ifndef XO_IN_LOADER
+/* V1.45.0 (lot 2): a plug the controller switched off with its device still there (an error on the line: the
+ * device is dead until it is plugged again) was never seen, and nothing told it. Told once each time, in 64
+ * columns at most (the text screen's width). V1.46.0: and put right (fast_recover, port_redo). Registers read only (the ordinary controllers' change bits were already written back
+ * every turn, as before). */
+static u32 fast_cut_told[2];
+
+static void fast_cut_watch(u32 which, u32 used, u32 port, const char *what) {
+    u32 cut = used && xo_ehci_cut(port);
+    if (cut && !fast_cut_told[which]) {
+        xo_console_color(XO_AMBER);
+        xo_console_puts("USB RAPIDE : PRISE ");
+        xo_console_dec(port);
+        xo_console_puts(" COUPEE, ");
+        xo_console_puts(what);
+        xo_console_puts(" TOUJOURS BRANCHE\n");
+        xo_console_color(XO_WHITE);
+    }
+    fast_cut_told[which] = cut;
+}
+#endif
+
+#ifndef XO_IN_LOADER
+/* ---- V1.46.0 (lot 4): what was only told is now put right, with what a plug-in already does ---- */
+enum { AGAIN_TRIES = 2, AGAIN_POLLS = 10, CUTS_MOST = 3, KEY_REVIVALS = 3 };
+static struct {
+    u8 tries, wait, cuts;                       /* Identifications tried again; polls until the next; cuts put right. */
+} again[2][XO_USB_MAX_PORTS];
+
+static void say(const char *text) {
+    xo_console_color(XO_AMBER);
+    xo_console_puts(text);
+    xo_console_color(XO_WHITE);
+}
+
+static void say_plug(u32 i, u32 p, const char *what, u32 count, u32 most) {
+    xo_console_color(XO_AMBER);
+    xo_console_puts("USB : PRISE ");
+    xo_console_dec(p);
+    xo_console_puts(" DU CONTROLEUR ");
+    xo_console_dec(i);
+    xo_console_puts(what);
+    if (most) {
+        xo_console_putc(' ');
+        xo_console_dec(count);
+        xo_console_puts(" SUR ");
+        xo_console_dec(most);
+    }
+    xo_console_putc('\n');
+    xo_console_color(XO_WHITE);
+}
+
+/* The fast controller stopped (a host system error: seen on the console with V1.42.0), or one of its plugs
+ * switched off, or a fast key that answers no more: the key and the module go back to the ordinary controller,
+ * which finds them again at its next look as if they had just been plugged in. Until now a stopped controller
+ * kept the module "at high speed" for ever: its plug still said "connected". */
+static void fast_recover(void) {
+    u32 key = disk.bound && disk.fast;
+    if (!key && !wfast.kept) return;
+    if (xo_ehci_stopped()) {
+        say("USB RAPIDE : CONTROLEUR ARRETE, RETOUR A LA VITESSE ORDINAIRE\n");
+        if (wifi.fast) wifi_close();
+        wfast.kept = 0;
+        key_sick = key_strikes = 0;
+        if (key) fast_drop();
+        else xo_ehci_stop();
+        return;
+    }
+    if (key && (key_sick || xo_ehci_cut(disk.fast_port))) {
+        key_sick = key_strikes = 0;
+        say("CLE USB : NE REPOND PLUS, RENDUE AU CONTROLEUR ORDINAIRE\n");
+        fast_drop();
+    }
+    if (wfast.kept && xo_ehci_cut(wfast.port)) {
+        say("MODULE WIFI : PRISE COUPEE, RENDU AU CONTROLEUR ORDINAIRE\n");
+        if (wifi.fast) wifi_close();
+        wfast.kept = 0;
+        if (disk.bound && disk.fast) xo_ehci_release(wfast.port);
+        else xo_ehci_stop();
+    }
+}
+
+/* A device still on its plug of an ordinary controller that must be found again as if it had just been plugged
+ * in: its plug was switched off by the controller; its identification failed and its next try is due; it is
+ * the key and it answers no more. Each a few times at most since the plug was last empty. */
+static u32 port_redo(u32 i, u32 p, u32 status) {
+    if ((status & PORT_ENABLE_CHANGE) && (status & PORT_CONNECTED) && !(status & PORT_ENABLED)
+        && !(status & PORT_CONNECT_CHANGE)) {
+        if (again[i][p].cuts >= CUTS_MOST) {
+            say_plug(i, p, ", ABANDON : A REBRANCHER", 0, 0);
+            return 0;
+        }
+        say_plug(i, p, ", REMISE EN ROUTE", ++again[i][p].cuts, CUTS_MOST);
+        return 1;
+    }
+    if (again[i][p].wait && !--again[i][p].wait) {
+        say_plug(i, p, ", NOUVEL ESSAI", again[i][p].tries, AGAIN_TRIES);
+        return 1;
+    }
+    if (key_sick && disk.bound && !disk.fast && disk.controller == i && disk.port == p) {
+        key_sick = key_strikes = 0;
+        if (key_revived >= KEY_REVIVALS) {
+            say("CLE USB : NE REPOND PLUS, A REBRANCHER\n");
+            return 0;
+        }
+        ++key_revived;
+        xo_console_color(XO_AMBER);
+        xo_console_puts("CLE USB : NE REPOND PLUS, REMISE EN ROUTE ");
+        xo_console_dec(key_revived);
+        xo_console_puts(" SUR 3\n");
+        xo_console_color(XO_WHITE);
+        return 1;
+    }
+    return 0;
+}
+
+static void again_reset(u32 i) {
+    for (u32 p = 0; p < XO_USB_MAX_PORTS; ++p) again[i][p].tries = again[i][p].wait = again[i][p].cuts = 0;
+    key_sick = key_strikes = key_revived = 0;
+}
+
+/* After an identification: failed, it is tried again in half a second, twice at most. */
+static void enumerated(u32 i, u32 p, u32 failed) {
+    key_sick = key_strikes = 0;                 /* Whatever was counted against the key before, or meanwhile. */
+    if (!failed) {
+        again[i][p].tries = again[i][p].wait = 0;
+        return;
+    }
+    if (again[i][p].tries >= AGAIN_TRIES) {
+        say_plug(i, p, ", ABANDON : A REBRANCHER", 0, 0);
+        return;
+    }
+    ++again[i][p].tries;
+    again[i][p].wait = AGAIN_POLLS;
+}
+#endif
+
 void xo_usb_poll(void) {
+#ifndef XO_IN_LOADER
+    fast_cut_watch(0, disk.bound && disk.fast, disk.fast_port, "CLE");
+    fast_cut_watch(1, wfast.kept, wfast.port, "MODULE WIFI");
+    fast_recover();                             /* V1.46.0. */
+    if (key_sick && !disk.bound) key_sick = key_strikes = 0;
+#endif
     if (disk.bound && disk.fast && !xo_ehci_connected(disk.fast_port)) {
         fast_drop();
         xo_console_color(XO_AMBER);
         xo_console_puts("CLE USB DEBRANCHEE\n");
         xo_console_color(XO_WHITE);
+#ifndef XO_IN_LOADER
+        key_revived = 0;                        /* V1.46.0: taken out by hand: counted afresh. */
+#endif
     }
+#ifndef XO_IN_LOADER
+    if (wfast.kept && !xo_ehci_connected(wfast.port)) {     /* V1.41.0: the module left the fast controller. */
+        if (wifi.fast) wifi_close();
+        wfast.kept = 0;
+        if (!(disk.bound && disk.fast)) xo_ehci_stop();
+    }
+#endif
     for (u32 i = 0; i < 2; ++i) {
         if (!hc[i].running) continue;
         if (hc[i].pci_countdown && !--hc[i].pci_countdown) pci_check(i);
@@ -2548,10 +3309,30 @@ void xo_usb_poll(void) {
             u32 status = xo_mmio_read32le(address);
             /* Change bits are cleared by writing them back; other bits zero. */
             if (status & PORT_CHANGES) xo_mmio_write32le(address, status & PORT_CHANGES);
+#ifndef XO_IN_LOADER
+            if ((status & PORT_ENABLE_CHANGE) && (status & PORT_CONNECTED) && !(status & PORT_ENABLED)
+                && !(status & PORT_CONNECT_CHANGE) && hc[i].seen[p]) {      /* V1.45.0: see fast_cut_watch. */
+                xo_console_color(XO_AMBER);
+                xo_console_puts("USB : PRISE ");
+                xo_console_dec(p);
+                xo_console_puts(" DU CONTROLEUR ");
+                xo_console_dec(i);
+                xo_console_puts(" COUPEE, APPAREIL TOUJOURS BRANCHE\n");
+                xo_console_color(XO_WHITE);
+            }
+#endif
             u32 state = status & (PORT_CONNECTED | PORT_LOW_SPEED);
             if (!(state & PORT_CONNECTED)) state = 0;
             /* A quick unplug and replug between two polls still counts. */
             u32 replaced = state && hc[i].seen[p] && (status & PORT_CONNECT_CHANGE);
+#ifndef XO_IN_LOADER
+            if (!state) {                       /* V1.46.0: an empty plug: everything counted afresh. */
+                if (hc[i].seen[p] && disk.bound && !disk.fast && disk.controller == i && disk.port == p) key_revived = 0;
+                again[i][p].tries = again[i][p].wait = again[i][p].cuts = 0;
+            } else if (state == hc[i].seen[p] && !replaced && port_redo(i, p, status)) {
+                replaced = 1;                   /* Found again as if it had just been plugged in. */
+            }
+#endif
             if (state == hc[i].seen[p] && !replaced) continue;
             if (hc[i].seen[p] && disk.bound && !disk.fast && disk.controller == i && disk.port == p) {
                 storage_detach();
@@ -2574,6 +3355,9 @@ void xo_usb_poll(void) {
 #endif
             hc[i].seen[p] = state;
             hc[i].device[p].kind = XO_USB_NONE;      /* Until it is identified again. */
+#ifndef XO_IN_LOADER
+            hc[i].address[p] = 0;                    /* V1.46.0: its address is free again (address_take). */
+#endif
             xo_console_color(state ? XO_GREEN : XO_AMBER);
             label("USB", i, " PORT ");
             xo_console_dec(p + 1u);
@@ -2583,7 +3367,13 @@ void xo_usb_poll(void) {
             xo_console_color(XO_WHITE);
             if (state) {
                 xo_delay_ms(100);            /* Let the plug settle. */
+#ifndef XO_IN_LOADER
+                u32 failed_before = failures;
+#endif
                 enumerate(i, p, state & PORT_LOW_SPEED);
+#ifndef XO_IN_LOADER
+                enumerated(i, p, failures != failed_before);         /* V1.46.0: tried again when it failed. */
+#endif
             }
         }
     }

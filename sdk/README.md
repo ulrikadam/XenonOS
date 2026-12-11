@@ -51,8 +51,8 @@ No Xbox SDK, no libxenon, no C library: a program only talks to the kernel.
 
 ## 2. Install the kit
 
-1. Unzip `XenonOS-SDK-v1.37.0.zip` anywhere. Open a terminal in the folder
-   `XenonOS-SDK-v1.37.0` (on Windows: in the Explorer, *File › Open Windows
+1. Unzip `XenonOS-SDK-v1.49.2.zip` anywhere. Open a terminal in the folder
+   `XenonOS-SDK-v1.49.2` (on Windows: in the Explorer, *File › Open Windows
    PowerShell*, or type `powershell` in the address bar).
 2. Fetch the compiler:
 
@@ -731,6 +731,14 @@ back (0: nothing, or the user asked for a new game). When the user stops the
 game from the guide button, `orders()` gives `XO_ORDER_QUIT`: keep the state,
 then end within 15 s.
 
+### A document past 4 GiB (version 17)
+
+Since XenonOS V1.40.0 a document may be bigger than 4 GiB (a DVD's film, its
+pieces one after the other): `doc_size_far(&high)` returns its size's low
+word and writes the high one; `doc_read_far(low, high, out, bytes)` reads
+from that offset as `doc_read` does. `doc_name` then says 0xffffffff, and
+`doc_read` reads the first 4 GiB.
+
 ### Everything at a glance
 
 | Version | Services | XenonOS |
@@ -750,6 +758,7 @@ then end within 15 s.
 | 14 | `net_open`, `net_state`, `net_send`, `net_receive`, `net_close`, `net_random`, `clock_utc` | V1.21.0 |
 | 15 | `film_show` | V1.25.0 |
 | 16 | `game_store`, `game_fetch` | V1.32.0 |
+| 17 | `doc_size_far`, `doc_read_far` | V1.40.0 |
 
 `include/xo_app.h` describes each one in its comments: it is the reference.
 

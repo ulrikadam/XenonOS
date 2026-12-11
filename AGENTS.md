@@ -473,6 +473,272 @@ réseau, NAS, etc.", chose SMB and "garder sur la clé"
   Wi-Fi's do. Keep it so: never reach `nas` from another thread.
 - `tests/test_v1360.py` runs the three modules against a drive written in
   Python from the specifications; keep it independent of the C.
+- V1.38.0 (the user's "fait toutes les améliorations", "si je ne mets pas de
+  nom de partage ça ne fonctionne pas", "comment enregistrer plusieurs
+  serveurs ?"): up to four servers (`XO_NAS_SERVERS`, the page's row
+  "Serveur"); a server without a share shows its shares, asked of IPC$'s
+  `srvsvc` pipe (MS-SRVS NetrShareEnum level 1 over MS-RPCE). That pipe is
+  the only thing ever opened with write rights (`PIPE_ACCESS`, to write the
+  question) and `FSCTL_PIPE_TRANSCEIVE` the only IOCTL: never open anything
+  else with a right that writes, never another IOCTL or pipe without the
+  user's decision (`tests/test_v1360.py` pins it). NAS.SAV's layout 2 holds
+  four servers (456 bytes); layout 1 (V1.36.0) is read as server 1, its
+  NTOWFv2 dropped when its user name exceeds 39 bytes or a domain was set.
+  Shares and user names are 39 bytes at most; the domain is always empty.
+  The journal says a server's number (1 to 4), never its address or names.
+- Read ahead: `kernel/nas.c` keeps one 64 KiB block and asks the next one
+  (`xo_smb_read_ask`) when a read goes on from where the last stopped; any
+  other request lets that answer go (`XO_SMB_DROPPED`), and the reader asks
+  again. Keep one READ ahead at most (the socket's ring is 64 KiB).
+- At home only (`xo_socks_home`), `kernel/sock.c` acknowledges every other
+  in-order segment (a PSH one at once, one owed sent within
+  `XO_SOCK_ACK_OWED_MS`, 10 ms since V1.39.0: 2 ms was shorter than the ~3 ms
+  between two Wi-Fi frames); the programs' Internet set acknowledges each
+  one, as before.
+- V1.39.0 (the user's "comme pour les rom de jeux partout dans lecteur
+  reseau ajoute lb/rb pour changer de page et X pour recherche"): on the
+  network drive only (`nas_here()` in `kernel/files.c`), LB/RB and
+  left/right turn pages round and X returns 20, for which `kernel/menu.c`
+  asks the words (`XO_TEXT_FILES_SEARCH`, last of its enum: the others keep
+  their numbers; not private). The folder is gone through whole for each
+  page (`nas_page`, the drive's list is in memory): never do so on a FAT or
+  FATX volume. The other volumes keep their buttons (RB/LB mark on the key).
+- Cinéma (`apps/video/media.c`): after `avformat_open_input`, the AVIO
+  context's `orig_buffer_size` goes back to 64 KiB and its
+  `short_seek_threshold` to 32 KiB (FFmpeg's MP4 reader made the first up to
+  16 MiB, read at once at each jump: a film of the network drive stood still
+  a minute), and the tracks not played are `AVDISCARD_ALL`. FFmpeg's own
+  files stay unchanged (their manifest).
+- V1.40.0 (the user's "tu vas implémenter la lecture de DVD vidéo"): DVD-Video
+  without protection. `kernel/vob.c` is pure (names, a title set's pieces,
+  the main film, a read across pieces from a 64-bit offset, a pack's
+  scrambling bits). `open_video` gathers a film given as `VTS_nn_k.VOB`
+  (k >= 1) before anything of the document changes (`dvd_ready`), and
+  refuses one whose first packs are scrambled or unread. The drive gets no
+  new command: CSS (REPORT KEY, SEND KEY, cracking keys) is the user's
+  decision, not taken. Version 17 of the services (`doc_size_far`,
+  `doc_read_far`, last in `struct xo_api` and in the requests: never
+  reorder) reads a document past 4 GiB; `doc_name` says 0xffffffff for one
+  of 4 GiB or more. Every other document is one file (`document.vob.parts =
+  0`). Cinéma's places are 64-bit; FFmpeg's `pcm-dvd.c` joined its files
+  (manifest) from the source downloaded on 6 December.
+- V1.40.0, the user's "Oui, ajoute-le": `kernel/sock.c` counts per connection
+  (out of order, again, sent again, ring full, window shut;
+  `xo_socks_take_stats` sums them and starts again from zero) and
+  `kernel/nas.c` one read's longest wait and the blocks asked ahead then let
+  go; `nas_beat` takes both every 5 s and says them only when there is
+  something (`TCP 5S`, `PIRE ATTENTE`), even in 5 s where nothing was read.
+  Numbers only, never a name or an address.
+- The Wi-Fi's next frame is armed as soon as the last one is copied out
+  (`xo_usb_wifi_data_poll`, under `#ifndef XO_IN_LOADER`: the small loader
+  stays `8dbc7e5a`).
+- V1.40.1, the user's "n'oublie pas ça aussi": a file's read on the network
+  drive waits 2 s (`XO_NAS_FILE_WAIT_MS`, `struct xo_smb.wait_ms`, 0 meaning
+  `XO_SMB_WAIT_MS`), then signs in again and asks with the whole 8 s; the
+  wait goes back to 0 before anything else. `nas_link_hang_up` says the
+  connection's state first (`xo_sock_view`; numbers only, each line within
+  `XO_NETLOG_WIDTH`). The kernel's data pipe arms five reads at once
+  (`wifi_rx_arm`: six TD places fill the IN line, so that `bulk_on`'s pairs,
+  `use ^ 1`, still used by the join's packet by packet reads, never leave
+  them; each read's buffer by its rank in the batch, `WIFI_RING` the two
+  pages after `WIFI_RX`, the pool 32 KiB). The line is written only while
+  the ED is idle (head = tail): never append to a live batch, the processor
+  would write back the controller's head. A frame the batch already holds
+  goes to a packet reader 64 bytes at a time (`wifi_part`). The small
+  loader keeps its own copies of the poll and the cancel.
+- Protected DVDs (CSS): asked for on 9 December ("comme VLC") and not done;
+  do not add an authentication or a decryption of the drive's sectors.
+- V1.41.0, the user's "Oui, prépare-le": the Wi-Fi module at USB high speed.
+  At the key's switch (`xo_usb_storage_fast`), every other high-speed device
+  goes through `fast_other` (kernel only; `FAST_OTHER` is the plain release
+  in the small loader): the module (045E:0765) is reset again, named 2, its
+  pipes found up to 512 bytes (`find_wifi_pipe_sized`), and kept (`wfast`);
+  anything else goes back as before. `kernel/ehci.c` keeps one queue that
+  stays (`xo_ehci_stay_*`, kernel only): linked for good after the list's
+  head, run()'s working queue linked in front of it (`AFTER_HEAD`), five
+  descriptors on lines of their own, the last one inactive; a read is given
+  back by blanking the one taken and arming the inactive one in front of
+  it. Never write a line the controller writes (the queue head after
+  `xo_ehci_stay_open`, an active descriptor). The module's messages and
+  frames go whole (`wifi_fast_send`, an empty packet after a message of
+  whole packets) and come whole (`xo_ehci_take` for answers, 1 KiB a time;
+  the queue for frames), then are handed out 64 bytes at a time with the
+  closing empty packet (`wifi_hand`), so that wifi.c and wifiscan.c stay as
+  they are. `xo_wifi_probe` gives the module back (`xo_usb_wifi_slow`) and
+  asks once more when nothing works at high speed. `fast_drop` keeps the
+  controller running for the module and releases only the key's plug. The
+  bus buffers are the ordinary way's frames (`WIFI_RX`, `WIFI_RING`,
+  `WIFI_TX`) and the fast page from `XO_EHCI_FREE_AT` (`WIFI_STAGE`).
+- V1.41.1 then V1.41.2 ("règle-moi ce foutu problème de wifi instable et
+  lent"). On the console V1.41.0's queue stopped after three minutes and the
+  module hung; V1.41.1 (reads armed on the events endpoint too, GET_STATUS
+  asked) lost the whole fast controller at rest. Kept: one queue that stays
+  (`xo_ehci_stay_*`, the data: 7 slots of 4 KiB in the pool's last seven
+  pages, `AT_WIFI_FAST`); the answers and events read when asked for
+  (`xo_ehci_take`, `WIFI_STAGE`). Rules learnt the hard way: arm a read in
+  two steps (`stay_arm`: pointers flushed while inactive, then the token
+  alone), as Linux's ehci-q.c fills its dummy; never write a queue head
+  while it is linked; after a transfer given up wait 2 ms before its
+  structures are touched (`run`, `stay_stop`); never send the module a USB
+  request or a command it was not seen to answer on the console (no
+  GET_STATUS); nothing asked of the module at rest. `xo_ehci_stay_poll`
+  starts a stopped queue again (head neither active nor halted, next "none",
+  three polls), toggle kept, counted. `xo_wifi_service` asks the module its
+  characteristics (`module_answers`, twice) only when a connection waits
+  (`QUIET_SENDS` frames of `xo_wifi_send`, `QUIET_MS` without a frame) and
+  calls the link lost without an answer; `xo_usb_wifi_tell` writes the fast
+  controller's state at a loss. At home a segment is sent again after
+  `XO_SOCK_HOME_RTO_MS` (250 ms; `first_rto`).
+- V1.41.3: on the console V1.41.2 lost the link on a hard error of a
+  transfer with the module, and nothing said which. `wifi_fast_fail(where,
+  code)` (the four pipes of `usb.c`'s high-speed way) takes the controller's
+  state BEFORE `wifi_close`, writes it with the code, then opens the pipes
+  again in place (`wifi_fast_open`: SET_CONFIGURATION, the queue) and the
+  link goes on; `WIFI_STRIKES` in a row at most, forgotten after `WIFI_GOOD`
+  frames. Always write an error's code where it is met, and read a state
+  before closing what it describes. On the cable, with no listener, each
+  journal line leaves twice (`xo_netlog_peek`, then `xo_netlog_take`).
+- V1.42.0 (M174, lot 1 of the review of the whole kernel of 10 December
+  2026: no new feature, nothing new asked of any device; tests in
+  `tests/test_v1420.py`). TCP, `kernel/sock.c`: an empty segment that is
+  not inside what we take (`seq != rcv` and not within `room_of`) is
+  answered (`probes`): it is the other side's probe of a window it believes
+  shut; never take that answer out. A window said open again after it was
+  shut is said again when no data follows (`XO_SOCK_REOPEN_MS`,
+  `XO_SOCK_REOPEN_SAYS`: 2, fewer than the three alike that make the other
+  side send a segment again). `XO_SOCK_RING` is twice a window (131072): a
+  block of the network drive asked ahead waits whole and the window stays
+  open; keep it above `XO_SMB_READ_MOST` and a message's headers.
+- V1.42.0, the key's writer, `kernel/fat_write.c`: two entries of one folder
+  left on one chain by a rename cut by the power are found by `twins`;
+  `delete_found` never gives back clusters another entry of the folder
+  starts on (in a tree: `tree.twins`, from the survey). A new entry whose
+  writing failed is looked for (`entry_stands`) before its clusters are
+  given back; when that cannot be said they are kept (lost at worst, never
+  under an entry). A file written whole in place of the one before goes
+  through `xo_fatw_replace` and nothing else (the games' saves, the
+  favourites): any new way to replace a file must too, and its readers look
+  for the name and for the name with ".new". Not covered: a move cut
+  between two folders (the two entries are then in different folders).
+- V1.42.0, `kernel/smb.c`: a length taken from the drive's answer is checked
+  whole before anything is subtracted from it (`tail` in `xo_smb_shares`).
+- V1.42.0: the kernel's own stack is 64 KiB (`arch/powerpc/kernel.ld`,
+  `scripts/verify_elf.py`), marked at its bottom and watched
+  (`kernel/stack.c`; `stack_boot` first thing in `kernel_main`,
+  `stack_watch` every turn of `step`). Big buffers stay static all the same.
+- V1.42.1 (after V1.42.0 on the console: the fast controller stopped on a
+  host system error, its list register holding an address that is no queue
+  of ours; the cause is NOT known). `kernel/ehci.c`, the kernel's build only
+  (the small loader's code must stay byte for byte: `8dbc7e5a`): two working
+  queues with their descriptors, used in turn (`work_turn`, `WORK_AT`,
+  `TD_AT`): a queue taken out of the list is never written again before
+  another transfer has run on the other one. Never go back to one queue
+  rewritten in place: EHCI 1.0 (4.8.2) lets the controller pass once more
+  through a queue just taken out, and the key and the Wi-Fi module share
+  this controller (`tests/test_v1421.py`, `Ehci.late` in
+  `tests/usb_sim.py`). A word the controller may be reading (the head's
+  link, an armed read's token) is written by `put32_whole`, one store. A
+  stopped controller is seen by `stopped` (its halted bit, or the fatal
+  error `xo_ehci_irq_ack` latches). `PATIENCE`: a read of one millisecond
+  looks 300 times, not 20 000. At a failure the journal adds `USB RAPIDE :
+  PCI`, `USB RAPIDE : TETES`, `TRAVAIL` and `BAS` (`xo_ehci_state`,
+  `xo_ram_low`): read only.
+- V1.43.0 (M175, lot 3: the Wi-Fi's reception at high speed; V1.42.1 held
+  15 minutes of a film on the console, which still came by fits). While
+  any transfer of the fast controller waits, `run` calls the hook given by
+  `xo_ehci_waiting`: `wifi_fast_keep` (`kernel/usb.c`) takes the module's
+  frames with `xo_ehci_stay_poll` and keeps them in order (`WIFI_HELD` of
+  its own, then the room `kernel/main.c` lends once with
+  `xo_usb_wifi_room`); every reader takes a kept frame first
+  (`wifi_fast_frame`). The hook must do nothing but that: it runs inside a
+  transfer (`in_run`: the queue that stays is not restarted then), and an
+  error is left for the next reader. `network()` takes every frame that
+  came, eight at most a turn (`xo_wifi_took`). What is refused is counted,
+  never changed: `xo_wifi_broken`, `xo_net_health` (a frame cut short, a
+  wrong checksum), the reads all full (`xo_ehci_stay_full`); two lines
+  beside `WIFI 5S`, written even when they say zero. That the module takes
+  nothing while it waits to be read is deduced from the journal, not
+  observed.
+- V1.44.0 (M176, selective acknowledgements, RFC 2018; on the console
+  V1.43.0 showed no damaged frame: what is missing is lost before the
+  kernel). `kernel/sock.c` builds every segment by `xo_net_tcp_with`
+  (`kernel/net.c`), with the options `options_of` gives: an opening says
+  the largest segment and "SACK permitted"; any other acknowledgement
+  names the stretches of `ahead[]`, the last one first (`keep_ahead` puts
+  the one that changed last, `join_ahead` keeps the order), only when the
+  other side permitted it (`s->sack`, read from its answer by
+  `xo_net_tcp_option`, which checks every length) and only while a
+  stretch is held. What the other side says it holds of ours is not read.
+  `xo_net_tcp` (the older stack of `kernel/tcp.c`) is as it was. The
+  journal says `TCP 5S : n ACCUSES SELECTIFS` whenever segments came out
+  of order. The sender in `tests/test_v1440.py` is a model of a Linux
+  sender, not the user's drive: its timings prove nothing about the
+  console. On the console the drive permits it and the film runs smoothly.
+- V1.45.0 (M177, lot 2: the console says what happens to it).
+  `kernel/watch.c` (pure, `include/watch.h`): thread 1 watches the main
+  loop's count of turns (`watch_guard` in `kernel/main.c`, set by
+  `xo_smp_guard_set` just before the main loop; it sees nothing while it
+  has a job); after a second without a turn thread 0's timer interrupt
+  answers where the loop stands (`xo_watch_sample`: the instruction, its
+  return, the callers read in the kernel's stack, every address checked,
+  memory only); the loop tells the journal when it turns again
+  (`watch_tell`: `FIL PRINCIPAL : ARRETE`, `ETAIT EN`); after 30 s the
+  guard writes four lines on the screen with `xo_video_cell`, never
+  through the text console, and never tells the user to switch off (a long
+  write to the key stands the loop still too). Any new code that keeps
+  thread 0 away from `step()` for a second will be told: that is the
+  point; hold the watch (`xo_watch_hold`) only where the loop cannot turn
+  by design (a program on the kernel's own thread). A fault of the kernel
+  on a helper thread is no longer drawn by that thread (`xo_crash_main`):
+  kept by `xo_watch_fault`, told by the main loop, the thread counted lost
+  (`xo_smp_gone`); never write R0, R3, R4 or CTR to the journal (a backup
+  may be in them). `xo_ehci_flawed` counts the fast controller's transfers
+  whose token carries the mark of a transmission error (read in the EHCI
+  specification, not observed); `xo_ehci_cut` and the ordinary
+  controllers' enable-change bit tell a plug switched off with its device
+  still there: told (and, since V1.46.0, put right). `scripts/ou.py` names
+  the functions of the addresses in the journal, from the ELF of the same
+  build. On the console the watch works: three stalls were placed at once.
+- V1.46.0 (M178, lot 4: the console gets up again by itself). The rule:
+  nothing new is sent to any device; a device is found again the way it is
+  when it is plugged in (`enumerate`), a fast plug is given back the way it
+  already was (`xo_ehci_release`, `xo_ehci_stop`, `fast_drop`). In
+  `kernel/usb.c`, kernel only (the small loader keeps its own lines, word
+  for word): `port_redo` (a plug switched off, an identification to try
+  again, a key that answers no more) makes `xo_usb_poll` treat the device
+  as just plugged in, each a few times at most since the plug was empty;
+  `enumerated` plans the next try when `failure()` was called meanwhile;
+  `scsi_at` only notes two link failures in a row (`key_sick`): never
+  reset a key inside a command; `fast_recover` gives the key and the
+  module back to the ordinary controller when the fast one is stopped
+  (`xo_ehci_stopped`) or one of its plugs is cut; `address_take` gives an
+  address no device still there holds (`hub_address` for those behind the
+  hub). `kernel/net.c`: a client that gave up asks afresh after
+  `XO_DHCP_AGAIN_MS`. `kernel/wifiscan.c`: the plan of the Wi-Fi's tries
+  never ends. `kernel/main.c`: `wifi_retry_in_program`, from
+  `attend_program`, only for a program that uses the network. That a real
+  key or module comes back after its plug is reset again is not known. On
+  the console nothing broke in ordinary use; the recoveries were not needed.
+- V1.47.0 (M179, lot 5: the hard disk and the key; no new command to any
+  device). `kernel/fat_write.c`: `give_back` frees a chain XO_FATW_BATCH
+  clusters at a time through `table_batch` (the same fence as taking them),
+  then `flush`; the entry is still deleted first (`delete_found`): keep
+  that order. `kernel/fatx_write.c`: `scan` gives a deleted entry's place
+  before the folder's end, inside XENONOS only (never in cluster 1, the
+  partition's own folder); the four writes of a folder's entry accept an
+  end or a deleted entry (`vacant`). The hard disk is still given no
+  command to empty its cache: `kernel/disk.c` counts its write commands
+  (`xo_disk_hard_writes`), `hard_watch` notes when the last one was, and
+  `power_off_wait` (`kernel/main.c`) holds the menu's switching off until
+  30 seconds have passed since; any new way to switch the console off must
+  wait the same way. On the console the wait was seen, 30 s after a copy.
+- V1.48.0 (M180): the section Jeux gives the N64's games to N64.XOA
+  (`kernel/games.c`), the port of mupen64-360 (GPL-2.0-or-later), work in
+  progress kept outside this repository until it works; the kernel's part
+  is that one line. V1.48.1: a game given as a plain file has no size
+  limit (`game_play`: the kernel never reads it, the emulator does); only
+  a game out of its .zip is limited (GAMES_ZIP_MOST, GAMES_ROM_MOST: held
+  in the kernel's memory).
 
 ## The developers' kit grows (V1.37.0, M169)
 
@@ -821,6 +1087,37 @@ crashes (not sending a crash over the network, not a program log). Rules:
   the journal first. A step is started by a button,
   never at power-on, logs before it touches the chip, and never waits
   without end. A new step is announced to the user before it is written.
+- The chip for programs (V1.49.0, the user's "A, par la puce" then "Oui,
+  commence"; `docs/PUCE-PROGRAMMES.md`, services `chip_*` of version 18,
+  `tests/test_v1490.py`): `kernel/chip_check.c` (pure, built for the PC)
+  checks everything before libxenon's code sees it: a shader's libxenon
+  file (every offset; the constants Xe_pUploadShaderConstants copies; the
+  vertex fetches Xe_ShaderApplyVFetchPatches rewrites, and the format they
+  need), then its code AS THE CHIP WILL RUN IT, after those patches: no
+  memory export (an alloc of kind 3, an export to 32-37), no loop, call or
+  return, jumps only to control words that were read, the last one that
+  does something an exec_end, fetches only through texture constants 0 to
+  15 and vertex constant 95, exports of its own kind; and each order of a
+  list, copied once into the kernel, every address the program's own in one
+  piece (xo_user_memory for one without rights), every draw inside its
+  vertices. Each list sets the sixteen textures and the vertices first (an
+  empty page of the kernel's where the program gave none) and ends with
+  the chip done (Xe_Sync). The code that calls libxenon (`xo_xe_chip_*`)
+  lives in `scripts/xe_draw_from_libxenon.py`'s model, after the scene's,
+  libxenon's functions only; its record is taken out of libxenon's room
+  (4 MiB since V1.49.0) when a program starts the chip. Never take a check
+  away; a new order, instruction or fetch is announced to the user first.
+  Not while the program's tasks run (team.c). program_control and
+  context_misc go to the chip as given, as libxenon sends them: a known
+  risk, written in the document. On the console (10 December 2026) PUCE
+  drew its cube about 60 times a second, nothing refused.
+- V1.49.1: the section Jeux gives the Master System's games to SMS.XOA
+  (`kernel/games.c`), an emulator written for XenonOS apart from this
+  repository; the kernel's part is that one line. A console's emulator is
+  named in that table only on the user's word.
+- V1.49.2: the same for the Mega Drive's games, to MD.XOA (the port of
+  Mednafen's Mega Drive module, written apart, on the user's "Oui,
+  ajoute-la" of 11 December 2026).
 - The chip draws the interface (V1.8.0, step 9 of `docs/3D.md`, the user's
   express decision): `chip_ui_*` in `kernel/main.c`. The one exception to
   "never at power-on": started once from the main loop after the fast key,

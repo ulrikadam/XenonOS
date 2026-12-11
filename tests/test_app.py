@@ -148,7 +148,7 @@ class LoaderTests(unittest.TestCase):
             with self.subTest(address=hex(address)):
                 self.refused(make_elf([(address, good, None, None)]), BAD_ADDRESS)
         self.refused(make_elf([(SHIFT + BASE, good, IMAGE_END - BASE + 1, None)]), BAD_ADDRESS)
-        self.refused(make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16, magic=USER_MAGIC, version=17) + tail, None, None)]),
+        self.refused(make_elf([(SHIFT + BASE, header(SHIFT + BASE + 16, magic=USER_MAGIC, version=19) + tail, None, None)]),
                      BAD_VERSION)
 
     def test_how_many_tasks_a_program_asks_for(self):
@@ -301,7 +301,7 @@ class LoaderTests(unittest.TestCase):
         tail = bytes(64)
         self.refused(make_elf([(BASE, header(magic=0x584f4151) + tail, None, None)]), BAD_HEADER)
         # Built for a newer kernel, or no version at all: refused. Older: accepted.
-        self.refused(make_elf([(BASE, header(version=17) + tail, None, None)]), BAD_VERSION)      # V1.32.0: 16 known.
+        self.refused(make_elf([(BASE, header(version=19) + tail, None, None)]), BAD_VERSION)      # V1.40.0: 17 known; V1.49.0: 18.
         self.refused(make_elf([(BASE, header(version=0xffffffff) + tail, None, None)]), BAD_VERSION)
         self.refused(make_elf([(BASE, header(version=0) + tail, None, None)]), BAD_VERSION)
         for version in (1, 2, 3, 4, 5, 6, 7, 8, 9):

@@ -214,6 +214,7 @@ class TeamTests(unittest.TestCase):
                                                "SOUND_PCM", "SOUND_WAITING", "GFX_BLIT", "GFX_PRESENT", "DOC_READ",
                                                "ORDERS", "G3D_DRAW", "G3D_SHOW",
                                                "FILM_SHOW",       # V1.25.0: numbers; the chip reads the picture.
+                                               "DOC_READ_FAR",    # V1.40.0: as DOC_READ, data, never a name.
                                                "CLEAR", "LOCATE", "COLOR", "PUTS", "DEC", "HEX")}   # Shown only.
         def allowed(): return {n for n in range(200) if self.lib.xo_team_may(MAIN, n)}
         self.assertEqual(allowed(), everything)                     # kernel/user.c judges the rest.

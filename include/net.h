@@ -77,8 +77,22 @@ u32 xo_net_tcp(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, 
 struct xo_net_segment {
     u32 from, from_port, seq, ack, flags, window, length;
     const u8 *data;
+    const u8 *options;                          /* V1.44.0: its options, as they came (untrusted). */
+    u32 options_bytes;
 };
+/* V1.44.0: a segment with options of its own (whole words of them, 40 bytes at most, written as they are),
+ * and the option `kind` looked for among those of a segment received. */
+u32 xo_net_tcp_with(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, const u8 to_mac[6], u32 to,
+                    u32 to_port, u32 seq, u32 ack, u32 flags, u32 window, const u8 *options, u32 options_bytes,
+                    const u8 *data, u32 length);
+u32 xo_net_tcp_option(const u8 *options, u32 bytes, u32 kind, const u8 **value, u32 *length);
 u32 xo_net_tcp_for(const u8 *frame, u32 length, u32 address, u32 port, struct xo_net_segment *out);
+/* V1.43.0: what is wrong with a frame received for `address` (IPv4): nothing, or it is not for it
+ * (XO_NET_FINE); its header's checksum is wrong; it says more bytes than came (cut short on the way); its TCP
+ * or UDP checksum is wrong. For the journal's counts only: the readers refuse such frames by themselves, and
+ * said nothing. */
+enum { XO_NET_FINE, XO_NET_BAD_HEADER, XO_NET_CUT_SHORT, XO_NET_BAD_SUM };
+u32 xo_net_health(const u8 *frame, u32 length, u32 address);
 
 /* ---- DHCP client messages. Used on the Wi-Fi link since the user's
  * decision of 2026-11-29 ("Oui, l'adresse"), and on the cable since M101.
@@ -107,7 +121,8 @@ u32 xo_dhcp_parse(const u8 *frame, u32 length, const u8 mac[6], u32 xid, struct 
  * up). */
 enum { XO_DHCP_IDLE, XO_DHCP_SELECTING, XO_DHCP_REQUESTING, XO_DHCP_BOUND, XO_DHCP_RENEWING, XO_DHCP_GAVE_UP };
 #define XO_DHCP_WAIT_MS 2000u               /* For an offer or an answer, */
-#define XO_DHCP_TRIES 4u                    /* this many times, then it gives up. */
+#define XO_DHCP_TRIES 4u                    /* this many times, then it gives up, */
+#define XO_DHCP_AGAIN_MS 30000u             /* V1.46.0: and asks afresh after this long (it gave up for good). */
 #define XO_DHCP_RENEW_EVERY_MS 10000u
 #define XO_DHCP_LONGEST 2000000u            /* Seconds of a lease counted at most (23 days). */
 struct xo_dhcp_client {

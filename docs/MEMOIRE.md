@@ -96,6 +96,25 @@ Une ligne part dans le journal :
 MEMOIRE : ZONES 0A LIBRE 00800000 ECRAN ........ ........ CODE 0000
 ```
 
+## La pile du noyau (V1.42.0)
+
+La pile du fil principal fait **64 Ko** (16 jusqu'à la V1.41.3, dont environ
+15 pris au plus profond, avec les variables du noyau juste dessous). Au
+démarrage, ce qui n'est pas encore utilisé est mis à zéro et une marque de 16
+mots est écrite tout en bas (`kernel/stack.c`). À chaque tour de la boucle
+principale la marque est regardée : écrasée, la pile est descendue jusqu'en
+bas et le noyau le dit, une fois, à l'écran et au journal. Toutes les 5 s, le
+mot le plus bas jamais écrit dit jusqu'où elle est allée ; le journal l'écrit
+quand cela grandit d'un Ko :
+
+```text
+PILE DU NOYAU : 14720 OCTETS AU PLUS SUR 65536
+PILE DU NOYAU : MARQUE ECRASEE, ETEINDRE ET RALLUMER LA CONSOLE
+```
+
+Les piles des cinq autres fils (8 Ko chacune) ne changent pas. La profondeur
+réelle sur la console n'est pas encore relevée.
+
 ## Le distributeur
 
 - Unité : le **bloc de 64 Ko**. Une demande est arrondie au bloc

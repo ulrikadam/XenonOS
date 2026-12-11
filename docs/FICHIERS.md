@@ -155,6 +155,14 @@ de Microsoft) :
   long), puis rend les grappes, la chaîne vérifiée avant ; un déplacement ou
   un renommage écrit la nouvelle fiche, puis marque l'ancienne : une coupure
   entre les deux laisse le fichier à deux endroits, jamais perdu ;
+- (V1.42.0) deux fiches d'un même dossier restées sur les mêmes grappes après
+  une telle coupure : effacer l'une ne rend plus les grappes de l'autre (le
+  dossier est relu avant ; pour un dossier effacé entier, c'est le relevé
+  d'avant qui le voit). Un déplacement coupé entre deux dossiers n'est pas vu
+  de cette façon : les deux fiches sont dans des dossiers différents ;
+- (V1.42.0) une fiche dont l'écriture a échoué est cherchée sur la clé avant
+  que ses grappes soient rendues ; si on ne peut pas le savoir, elles sont
+  gardées (perdues au pire, jamais sous une fiche) ;
 - deux fiches que le lecteur montre pareil (lettres accentuées montrées « ? »,
   noms coupés à 63, majuscules) : aucune n'est prise pour l'autre (refusé) ;
 - une copie écrit les grappes par séries de 16 secteurs au plus, relues et
@@ -184,3 +192,16 @@ perdu à la coupure).
 vers la clé en **371 s (environ 220 Ko/s)** : trop lent, d'où V1.31.1, dont la
 vitesse reste à mesurer (le journal compte maintenant les écritures, celles en
 série et les vidages : « CLE USB : ECRITURES ... »).
+
+## Supprimer un gros fichier de la clé (V1.47.0, M179)
+
+Les grappes d'un fichier supprimé (ou d'une copie arrêtée) étaient rendues
+une par une : des millions de commandes pour un fichier d'un gigaoctet,
+l'écran figé pendant des minutes. Elles sont rendues par paquets de 128,
+chaque secteur de la table écrit une fois par paquet, par le même chemin
+gardé que quand elles sont prises. La fiche est toujours effacée d'abord :
+une coupure de courant au milieu laisse des grappes perdues, jamais une fiche
+sur des grappes libres.
+
+Sur PC : 601 grappes rendues en 21 commandes d'écriture au lieu de plus de
+2 400. Sur la console : rien encore ; le gain réel dépend de la clé.

@@ -35,7 +35,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-SDK_VERSION = "1.37.0"                  # The XenonOS release this kit comes with (include/version.h).
+SDK_VERSION = "1.49.2"                  # The XenonOS release this kit comes with (include/version.h).
 HERE = Path(__file__).resolve().parent
 _sys.path.insert(0, str(HERE))                  # V1.37.0: outils.py, beside this file.
 EXE = ".exe" if sys.platform == "win32" else ""
@@ -73,7 +73,7 @@ LINK = ["-m", "elf32ppc", "--build-id=none", "--no-undefined", "--fatal-warnings
 USER_MAGIC, ALL_RIGHTS_MAGIC = 0x584F4155, 0x584F4150      # "XOAU", "XOAP"
 AREA = {USER_MAGIC: (0x30400000, 0x307F0000), ALL_RIGHTS_MAGIC: (0x00400000, 0x007F0000)}
 # The first release of XenonOS that offers each version of the services.
-SINCE = [(16, "V1.32.0"), (15, "V1.25.0"), (14, "V1.21.0"), (13, "V1.20.0"), (12, "V1.17.0"), (11, "V1.15.0"), (10, "V1.14.0"), (0, "V1.0.0")]
+SINCE = [(17, "V1.40.0"), (16, "V1.32.0"), (15, "V1.25.0"), (14, "V1.21.0"), (13, "V1.20.0"), (12, "V1.17.0"), (11, "V1.15.0"), (10, "V1.14.0"), (0, "V1.0.0")]
 NAME = re.compile(r"^[A-Za-z0-9_-]{1,8}$")
 
 

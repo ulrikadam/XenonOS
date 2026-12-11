@@ -159,6 +159,7 @@ u32 xo_team_may(u32 program, u32 thread, u32 request) {
     case XO_REQUEST_GFX_BLIT:
     case XO_REQUEST_GFX_PRESENT:
     case XO_REQUEST_DOC_READ:
+    case XO_REQUEST_DOC_READ_FAR:               /* V1.40.0. */
     case XO_REQUEST_ORDERS:
     case XO_REQUEST_G3D_DRAW:
     case XO_REQUEST_G3D_SHOW:

@@ -481,3 +481,14 @@ risque ne peut pas être garanti ; son choix : « Ouvert, réglable ».
   (gnudb.gnudb.org, pool.ntp.org) ; les programmes (services 14) peuvent ouvrir
   des connexions vers les adresses publiques. La console n'accepte aucune
   connexion venue de l'extérieur, et la box reste entre elle et Internet.
+
+## Le câble redemande son adresse (V1.46.0, M178)
+
+Quand la box ne répondait pas à quatre demandes (8 secondes), le câble
+restait sans adresse jusqu'à ce qu'on le débranche, ou qu'on appuie sur Y
+dans la page Réseau. Une box allumée après la console, ou plus lente qu'elle
+à démarrer, le laissait ainsi. Maintenant la demande repart toutes les
+30 secondes (`XO_DHCP_AGAIN_MS`), aussi longtemps qu'il le faut. L'adresse
+fixe 169.254.36.60 sert en attendant, comme avant.
+
+Sur la console : rien encore.

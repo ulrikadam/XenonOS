@@ -13,7 +13,7 @@
 #ifdef XO_IN_LOADER
 #define XO_USB_POOL_BYTES 20480u                /* The small loader's, unchanged. */
 #else
-#define XO_USB_POOL_BYTES 24576u                /* V1.6.0: and a page for the Wi-Fi's frames. */
+#define XO_USB_POOL_BYTES 61440u                /* V1.6.0: the Wi-Fi's frames; V1.40.1: two pages; V1.41.1: seven. */
 #endif
 #define XO_USB_RUN_SECTORS 16u         /* Sectors one read command can bring: 8 KiB. */
 
@@ -28,6 +28,9 @@ u32 xo_bus_address(const void *memory);
  * after the kernel wrote memory a controller will read, and before the
  * kernel reads memory a controller may have written. */
 void xo_dma_sync(const void *memory, u32 bytes);
+/* V1.42.1: the first 16 bytes of the memory as four little-endian words, as a controller reads them. Read
+ * only, for the state written when the fast controller fails. */
+void xo_ram_low(u32 out[4]);
 
 /* The only memory the controllers are ever given addresses of. */
 extern u8 xo_usb_pool[XO_USB_POOL_BYTES];
@@ -135,6 +138,31 @@ u32 xo_usb_wifi_data_receive(u8 *out, u32 capacity, u32 *bytes, u32 limit_ms);
  * come. Returns 0 with one packet, 1 when none has come yet. `capacity`
  * must be at least 64. A waiting read cancels the pending one first. */
 u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes);
+#ifndef XO_IN_LOADER
+/* V1.41.0: 1 while the module is at high speed, beside the fast key. */
+u32 xo_usb_wifi_is_fast(void);
+/* V1.41.1, V1.41.2: what the module at high speed did since the last call
+ * (then counted again from zero): frames taken, frames too big (dropped),
+ * times its queue of reads was started again. */
+struct xo_usb_wifi_stats {
+    u32 fast, frames, too_big, restarts;
+    u32 recovered;                      /* V1.41.3: times its pipes were taken up again after a hard error. */
+    u32 kept, full;                     /* V1.43.0: frames taken while a transfer waited; times every armed read
+                                         * was found done at once (the module had nowhere left to put a frame). */
+};
+void xo_usb_wifi_take_stats(struct xo_usb_wifi_stats *out);
+/* V1.43.0: a room for the module's frames kept while a transfer of the fast controller waits, lent for good
+ * (0: back to the driver's own twelve). Taken while none is kept: 1 when it was, 0 to be asked again. */
+u32 xo_usb_wifi_room(u8 *memory, u32 bytes);
+/* V1.41.2: the fast controller's state on the console (and so in the
+ * journal), when the module is or was at high speed: for a link that is
+ * lost. Registers read only. */
+void xo_usb_wifi_tell(void);
+/* V1.41.0: the module given back to the ordinary controller (nothing to be
+ * done with it at high speed), found there again by the next xo_usb_poll.
+ * Returns 1 when it was at high speed, 0 otherwise (nothing done). */
+u32 xo_usb_wifi_slow(void);
+#endif
 /* V1.6.0: called after each command of the key (kernel only), so that the
  * kernel's loop can drain the Wi-Fi meanwhile. 0: none. */
 void xo_usb_storage_on_turn(void (*hook)(void));

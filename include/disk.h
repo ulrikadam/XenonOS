@@ -169,6 +169,10 @@ u32 xo_disk_home_folders(struct xo_fat_entry *out, u32 most);
 u32 xo_disk_key_folders(struct xo_fat_entry *out, u32 most);
 /* 1 when a key is plugged in and its FAT32 volume read (the copy onto it is offered). */
 u32 xo_disk_key_ready(void);
+/* V1.47.0 (lot 5): the write commands given to the hard disk since power-on, counted, so that the kernel knows
+ * when the last one was: the disk is given no command to empty its cache (none was ever sent), it is left
+ * alone for 30 seconds before the console is switched off from the menu. */
+u32 xo_disk_hard_writes(void);
 /* V1.31.1: since power-on, the WRITE (10) commands sent to the key by its writer, those of them by runs (left
  * in the key's cache), and the SYNCHRONIZE CACHE commands (each single write has its own). For the journal. */
 void xo_disk_key_counts(u32 *out);

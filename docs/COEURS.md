@@ -615,3 +615,49 @@ soit comptée (un appareil, le gestionnaire d'alimentation, le disque, la
 minuterie), une milliseconde au plus (le rythme de la manette)
 (`xo_smp_rest_main_until`). Avant, il se reposait quelques microsecondes à
 chaque tour. Une image attend de même le retour de balayage compté.
+
+## Le fil principal surveillé (V1.45.0, M177)
+
+Jusqu'ici personne ne regardait le fil principal : ses tours de boucle
+étaient comptés, jamais lus. Une boucle sans fin, ou un appareil qui faisait
+attendre, figeait la console sans une ligne.
+
+- **Qui surveille** : le fil 1, à chaque tour de sa boucle où il n'a pas de
+  travail (`watch_guard`, branché par `xo_smp_guard_set` au début de la
+  boucle principale). Il ne voit rien pendant qu'il travaille lui-même.
+- **Ce qu'il regarde** : le compteur de tours (`heartbeat`, augmenté dans
+  `step`). Inchangé depuis une seconde : il demande où en est le fil
+  principal.
+- **Qui répond** : l'interruption de la minuterie du fil 0
+  (`xo_watch_sample`) : l'instruction interrompue, l'endroit où elle
+  retournerait, et les appelants trouvés dans la pile du noyau. Chaque
+  adresse de pile est vérifiée (sur un mot, dans la pile, au-dessus de la
+  précédente) ; rien n'est lu ailleurs. Si la minuterie est éteinte ou les
+  interruptions masquées, l'endroit reste inconnu, et c'est dit.
+- **Ce qui est dit** : quand la boucle repart, deux lignes au journal :
+
+  ```
+  FIL PRINCIPAL : ARRETE 3400 MS
+  FIL PRINCIPAL : ETAIT EN 00101A44 0018C5F0 0018CB90 0014D2A0
+  ```
+
+  `python scripts/ou.py --journal build/journal.txt` nomme les fonctions (il
+  lui faut le noyau de la même version dans `build/xenon.elf`).
+- **Après 30 secondes** sans un tour, le fil 1 écrit quatre lignes en haut de
+  l'écran, sans passer par la console de texte : `NOYAU OCCUPE OU BLOQUE
+  DEPUIS 30 S.`, les adresses, `S'IL ECRIT SUR UN DISQUE : ATTENDRE.`. Il ne
+  dit jamais d'éteindre : il ne sait pas distinguer un noyau occupé d'un noyau
+  bloqué, et une longue écriture sur la clé arrête la boucle elle aussi. Quand
+  la boucle repart, l'écran est redessiné et le journal ajoute `, DIT A
+  L'ECRAN`.
+- **Pas surveillé** : le démarrage, et un programme lancé sur le fil du noyau
+  (`xo_watch_hold`).
+
+Chaque mot partagé est écrit par un seul fil, en entier, comme dans
+`kernel/smp.c`.
+
+Sur la console (V1.45.0, le 10 décembre 2026) : il marche. Trois arrêts
+localisés dès le premier essai : 3,7 s au démarrage dans la lecture de
+l'identité de l'écran, 1,4 s à l'ouverture du NAS, 5,4 s dans l'attente d'une
+lecture du NAS. Les arrêts du tout début du démarrage (jusqu'à 11 s) restent
+sans endroit : la minuterie n'est allumée qu'une fois le menu affiché.

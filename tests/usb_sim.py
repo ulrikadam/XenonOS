@@ -11,7 +11,7 @@ OHCI = (0xea002000, 0xea004000)
 EHCI = (0xea003000, 0xea005000)
 PCI = (0xd0120000, 0xd0128000)           # Configuration space of the OHCI functions.
 CHANGES = 0x1f0000
-POOL_BUS, POOL_BYTES, BLOCK = 0x00180000, 24576, 4096       # V1.6.0: and the Wi-Fi's frames' page.
+POOL_BUS, POOL_BYTES, BLOCK = 0x00180000, 61440, 4096       # V1.6.0, V1.40.1, V1.41.1: the Wi-Fi's frames.
 
 
 def device_descriptor(vendor, product, device_class=0, packet0=8):
@@ -74,6 +74,8 @@ class Device:
             self.pending_address = value
         elif kind == 0x00 and request == 9:
             self.configured = value
+        elif kind == 0x80 and request == 0:      # V1.41.1: GET_STATUS, which every device answers.
+            self.response = b"\x00\x00"[:length]
         else:
             return False             # Stall anything unexpected.
         return True
@@ -258,13 +260,24 @@ class WifiModule(Device):
                            "07050102400000" "07058102400000" "07050202400000"
                            "07058202400000" "07050302400000" "07058302400000")
 
+    # V1.41.0: the same at high speed, 512-byte packets (the Linux driver's MWIFIEX_USB at high speed; the
+    # console's own were never read at high speed).
+    CONFIG_FAST = bytes.fromhex("09023C0001010480FA" "0904000006FFFFFF05"
+                                "07050102000200" "07058102000200" "07050202000200"
+                                "07058202000200" "07050302000200" "07058302000200")
+
     def __init__(self, mode="firmware"):
         super().__init__(0x045e, 0x0765, self.CONFIG, packet0=64)
         self.descriptor = self.DEVICE
+        self.config_fast = self.CONFIG_FAST
         self.mode = mode
         self.pending = []            # Messages waiting on endpoint 1 IN.
         self.stall_out = False       # Refuses the next message.
         self.deaf_data = False       # Takes no packet on the data pipe any more (M93).
+        self.deaf_fast = False       # V1.41.0: at high speed, neither takes nor gives anything (NAK).
+        self.full_at = None          # V1.43.0: takes no frame while so many of its own wait to be read.
+        self.hung = False            # V1.41.1: stopped: refuses every request, gives nothing, swallows what is sent.
+        self.stall_data = 0          # V1.41.3: refuses (STALL) this many reads of its data endpoint.
         self.packet_by_packet = True  # V1.6.0: its data answered one 64-byte packet at a time, as on the bus.
         self.stall_in = False
         self.start_ack = bytes.fromhex("B2ADA9B301010000")      # As observed (M17).
@@ -525,7 +538,22 @@ class WifiModule(Device):
             else:
                 self.pending.append(self.answer(command, sequence, 2))
 
+    @property
+    def packet(self):
+        return 512 if self.fast else 64                  # V1.41.0: at high speed, 512-byte packets.
+
+    def setup(self, packet):
+        if self.hung: return False                      # V1.41.1.
+        return super().setup(packet)
+
     def data_out(self, number, data):
+        if self.hung: return True                       # V1.41.1: into its buffer, and no further.
+        if number and self.fast and self.deaf_fast:     # V1.41.0.
+            return "NAK"
+        # V1.43.0: a module that takes no frame while `full_at` or more of its own wait to be read by the host
+        # (one pool of buffers for both ways; deduced from the console's journal, not observed as such).
+        if number == 2 and self.fast and self.full_at is not None and len(self.data_pending) >= self.full_at:
+            return "NAK"
         if number and self.stall_out:
             self.stall_out = False
             return "STALL"
@@ -537,14 +565,14 @@ class WifiModule(Device):
             # A transfer ends the frame when its last packet is short: a length
             # that is not a whole number of packets, or an empty transfer (one
             # packet at a time until V1.5.4, a whole frame since V1.6.0).
-            if len(data) % 64 or not data:
+            if len(data) % self.packet or not data:
                 whole, self.data_incoming = self.data_incoming, b""
                 self.frames.append(whole)
                 self.station_frame(whole)
             return True
         if number != 1: return True
         self.incoming += bytes(data)
-        if len(data) == 64: return True              # A full packet: the message goes on.
+        if data and len(data) % self.packet == 0: return True     # Whole packets: the message goes on.
         data, self.incoming = self.incoming, b""
         self.received.append(data)
         self.pending_after = []
@@ -556,12 +584,17 @@ class WifiModule(Device):
         if number == 0:
             return super().data_in(number, length)
         if not self.configured or number not in (1, 2): return None
+        if self.fast and self.deaf_fast: return None    # V1.41.0.
+        if self.hung: return None                       # V1.41.1.
+        if number == 2 and self.stall_data:             # V1.41.3.
+            self.stall_data -= 1
+            return "STALL"
         if number == 2:
             if self.data_outgoing is None:
                 if not self.data_pending: return None
-                message = self.data_pending.pop(0)
-                self.data_outgoing = [message[i:i + 64] for i in range(0, len(message), 64)] or [b""]
-                if message and len(message) % 64 == 0:
+                message, size = self.data_pending.pop(0), self.packet
+                self.data_outgoing = [message[i:i + size] for i in range(0, len(message), size)] or [b""]
+                if message and len(message) % size == 0:
                     self.data_outgoing.append(b"")      # Whole packets: an empty one ends the transfer.
             packet = self.data_outgoing.pop(0)
             if not self.data_outgoing: self.data_outgoing = None
@@ -571,9 +604,9 @@ class WifiModule(Device):
             return "STALL"
         if self.outgoing is None:
             if not self.pending: return None
-            message = self.pending.pop(0)
-            self.outgoing = [message[i:i + 64] for i in range(0, len(message), 64)] or [b""]
-            if message and len(message) % 64 == 0 and self.zero_packet: self.outgoing.append(b"")
+            message, size = self.pending.pop(0), self.packet
+            self.outgoing = [message[i:i + size] for i in range(0, len(message), size)] or [b""]
+            if message and len(message) % size == 0 and self.zero_packet: self.outgoing.append(b"")
         packet = self.outgoing.pop(0)
         if not self.outgoing: self.outgoing = None
         return packet[:length]
@@ -885,10 +918,29 @@ class Ehci:
         self.writes = []
         self.silent_ports = False        # Takes the plugs but sees no device on them.
         self.never_halts = False         # Told to stop, never says it has.
+        self.position = 0                # V1.41.0: where it is in its list, read after read.
+        self.cut_queue = None            # V1.41.2: after its next read of this endpoint, "the end": the queue stops.
+        # V1.42.1: what EHCI 1.0 (4.8.2) allows, and a look at the list register does not rule out: a
+        # controller that had read the head's old link passes once more through the queue just taken out of
+        # its list. `late`: it does, at the worst moment: when the kernel's flush brings that queue's new
+        # contents to the memory. It then holds the first `late_split` bytes as it read them before (the old
+        # link, endpoint and device) with the rest, and the descriptors, as they are now. Ruled out once it
+        # has served a queue linked since (it reaches one only from the head's new link), or a millisecond
+        # has passed (Simulator.delay). Read in the specification; nothing of it was observed on a console.
+        self.late, self.late_split = False, 16
+        self.late_queue = None           # (the queue taken out, its 48 bytes at that moment)
+        self.late_ring = set()           # What was linked when it was taken out.
+        self.late_visits = []            # What such visits did: (address, endpoint, pid, bytes asked, bytes done).
+        self.ring_before = []
         # V1.17.0: EHCI 1.0, 4.2.2: a device unplugged from a plug given back returns that plug to this
         # controller, where the next one is seen (until it is given back again). Off unless a test says so:
         # read in the specification, not observed on a console.
         self.routing = False
+        # V1.45.0: this many of the next transfers that end well carry the mark of a transmission error in
+        # their token (EHCI 1.0, table 3-16: set when no valid answer came, kept to the transfer's end; with
+        # an error count of zero, as the kernel writes it, the controller asks again without end). Read in
+        # the specification, not observed on a console.
+        self.flaky = 0
 
     # ---- plugs
     def owned(self, index):
@@ -942,11 +994,17 @@ class Ehci:
         self.serve()
         if off == 0x24: return self.sts
         if off == 0x38:
-            # Where the controller is in the list: at the head once nothing else is linked.
+            # Where the controller is in the list: at the head once nothing else is linked; V1.41.0: round the
+            # queues linked, read after read, the head among them.
             head = self.async_list & ~31
             if self.sim and self.sim.inside(head, 4):
-                following = self.sim.get32(head) & ~31
-                return following if following != head and self.running() else head
+                if not self.running(): return head
+                ring, queue = [head], self.sim.get32(head) & ~31
+                while queue != head and len(ring) < 8 and self.sim.inside(queue, 4):
+                    ring.append(queue)
+                    queue = self.sim.get32(queue) & ~31
+                self.position = (self.position + 1) % len(ring)
+                return ring[self.position]
             return self.async_list
         if off == 0x60: return self.configured
         if 0x64 <= off < 0x64 + 4 * self.ports: return self.portsc[(off - 0x64) // 4]
@@ -1020,9 +1078,24 @@ class Ehci:
                 return device
         return None
 
+    def ring(self):
+        """The queues linked behind the head, in their order."""
+        head = self.async_list & ~31
+        out, queue = [], head
+        while len(out) < 8 and self.sim.inside(queue, 48):
+            queue = self.sim.get32(queue) & ~31
+            if queue == head: break
+            out.append(queue)
+        return out
+
     def serve(self):
         if not (self.running() and self.cmd & 0x20 and self.configured & 1 and self.sim): return
         head = self.async_list & ~31
+        if self.late:                                       # V1.42.1: a queue taken out since the last look.
+            ring = self.ring()
+            gone = [q for q in self.ring_before if q not in ring]
+            if gone: self.late_queue, self.late_ring = (gone[-1], self.sim.get(gone[-1], 48)), set(self.ring_before)
+            self.ring_before = ring
         queue, seen = head, 0
         while seen < 8:
             seen += 1
@@ -1031,14 +1104,33 @@ class Ehci:
                 return
             following, info, _, _, _, _, token = self.sim.get32s(queue, 7)
             if not (info & 0x8000 and token & 0x40):        # Not the idle head.
+                before = len(self.transfers)
                 self.run(queue, info)
+                if (self.late_queue and len(self.transfers) > before and queue != self.late_queue[0]
+                        and queue not in self.late_ring):
+                    self.late_queue = None                  # Served from the head's new link: it is out for good.
             if following & 1 or following & 6 != 2: return
             queue = following & ~31
             if queue == head: return
 
-    def run(self, queue, info):
+    def synced(self, address, length):
+        """V1.42.1: the kernel's cache flushed over this stretch: its writes are in the memory now. The late
+        visit, when one is due and the queue taken out has just been written again."""
+        if not (self.late and self.late_queue and self.running() and self.cmd & 0x20): return
+        queue, old = self.late_queue
+        if not address <= queue < address + max(length, 1): return
+        new = self.sim.get(queue, 48)
+        if new == old: return
+        self.late_queue = None
+        self.sim.put(queue, old[:self.late_split] + new[self.late_split:])
+        before = len(self.transfers)
+        self.run(queue, struct.unpack_from("<I", old, 4)[0], turns=1)
+        self.late_visits += self.transfers[before:]
+        self.sim.put(queue, new[:12])                       # Its link, endpoint and capabilities: the kernel's own.
+
+    def run(self, queue, info, turns=8):
         sim = self.sim
-        for _ in range(8):
+        for _ in range(turns):
             token = sim.get32(queue + 24)
             if token & 0x40: return                         # Halted.
             if not token & 0x80:
@@ -1081,17 +1173,30 @@ class Ehci:
             elif pid == 1:
                 data = device.data_in(number, asked)
                 if data is None: return                     # Not ready: tried again later.
+                # V1.41.0: packet after packet, until a short one or the end, for a device that answers one
+                # packet at a time (the Wi-Fi module), as Ohci does.
+                while (getattr(device, "packet_by_packet", False) and number and packet and data
+                       and not isinstance(data, str) and len(data) % packet == 0 and len(data) < asked):
+                    more = device.data_in(number, min(packet, asked - len(data)))
+                    if more is None or isinstance(more, str): break
+                    data += more
+                    if len(more) < packet: break
                 if isinstance(data, str): halt = 0x40
                 else:
                     sim.put(buffer, data)
                     done, short = len(data), len(data) < asked
             else:
-                if device.data_out(number, sim.get(buffer, asked)) == "STALL": halt = 0x40
+                taken = device.data_out(number, sim.get(buffer, asked))
+                if taken == "NAK": return                   # V1.41.0: not taken: tried again later.
+                if taken == "STALL": halt = 0x40
                 else: done = asked
             self.transfers.append((info & 0x7f, number, pid, asked, done))
             packets = max(1, -(-done // packet)) if packet else 1
             toggle = (token ^ (0x80000000 if packets & 1 and not halt else 0)) & 0x80000000
             token = (token & 0x0000ff00 & ~0xff) | toggle | ((asked - done) << 16) | (token & 0x8c00) | halt
+            if self.flaky and not halt:
+                self.flaky -= 1
+                token |= 0x08
             sim.put32(queue + 24, token)
             sim.put32(descriptor + 8, token)
             if halt:
@@ -1099,8 +1204,29 @@ class Ehci:
                 return
             if token & 0x8000 or short: self.sts |= 1
             if short:
+                # V1.41.0, EHCI 1.0, 4.10.2: the alternate descriptor when it names one, else the next.
                 alternate = sim.get32(queue + 20)
-                sim.put32(queue + 16, alternate)
+                if not alternate & 1: sim.put32(queue + 16, alternate)
+            if self.cut_queue == number and pid == 1 and not halt:
+                # V1.41.2: as a controller that took a descriptor's old pointers with its new token: this
+                # read is done, and the queue head now says there is nothing after it.
+                sim.put32(queue + 16, 1)
+                self.cut_queue = None
+
+
+class EhciConfig:
+    """V1.42.1: the configuration block of one EHCI function: its command and state, read only. `word`: memory
+    and bus master on, a fast device; a test may add what a bus error leaves (bit 29: an address nobody
+    answered)."""
+
+    def __init__(self, identity=0x58071414):
+        self.identity, self.word, self.writes = identity, 0x02900006, []
+
+    def read(self, off):
+        return self.identity if off == 0x00 else self.word if off == 0x04 else 0
+
+    def write(self, off, value):
+        self.writes.append((off, value))
 
 
 class PciConfig:
@@ -1577,6 +1703,11 @@ class Simulator:
     def put32(self, address, value):
         self.put(address, struct.pack("<I", value & 0xffffffff))
 
+    def synced(self, address, length):
+        """V1.42.1: the kernel flushed its cache over a stretch of its memory (tests/host_usb_shim.c)."""
+        for base in EHCI:
+            if base in self.devices: self.devices[base].synced(address, length)
+
     # ---- platform hooks
     def find(self, address):
         return self.devices.get(address & ~0xfff), address & 0xfff
@@ -1622,4 +1753,8 @@ class Simulator:
             self.time += 1
             for base in OHCI:
                 if base in self.devices: self.devices[base].tick()
+            for base in EHCI:                            # V1.41.0: the queue that stays, as time passes.
+                if base in self.devices:
+                    self.devices[base].late_queue = None     # V1.42.1: a millisecond: long out of any queue.
+                    self.devices[base].serve()
             if SMC in self.devices: self.devices[SMC].tick()

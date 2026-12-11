@@ -446,7 +446,11 @@ class FilesTests(unittest.TestCase):
         self.lib.xo_files_after_picture(15)                          # V1.19.0: the other player waits behind.
         self.assertEqual(self.lines()[1:3], ["UN AUTRE LECTEUR ATTEND DERRIERE LE MENU :",
                                              "ARRETEZ-LE D'ABORD (BOUTON GUIDE)."])
-        self.lib.xo_files_after_picture(16)                          # Unknown: back to the list.
+        self.lib.xo_files_after_picture(16)                          # V1.40.0: a DVD protected.
+        self.assertEqual(self.lines()[1:3], ["CE DVD EST PROTEGE CONTRE LA COPIE (CSS) :", "XENONOS NE SAIT PAS LE LIRE."])
+        self.lib.xo_files_after_picture(17)                          # V1.40.0: a DVD's film not read.
+        self.assertEqual(self.lines()[1:3], ["LE DEBUT DE CE FILM NE SE LIT PAS :", "DVD PROTEGE (CSS), RAYE OU ABIME ?"])
+        self.lib.xo_files_after_picture(18)                          # Unknown: back to the list.
         self.assertEqual(self.lines()[0], "FICHIERS DE LA CLE USB")
 
     def test_paging_through_a_large_folder(self):

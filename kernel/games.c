@@ -31,12 +31,12 @@ static u32 ends_with(const char *name, const char *end) {
 static const struct xo_console_kind kinds[] = {
     {"NES", "NES", {".nes", 0, 0, 0}, "XNES.XOA"},
     {"SNES", "Super Nintendo", {".sfc", ".smc", 0, 0}, "XSNES.XOA"},       /* V1.32.0. */
-    {"N64", "Nintendo 64", {".n64", ".z64", ".v64", 0}, 0},
+    {"N64", "Nintendo 64", {".n64", ".z64", ".v64", 0}, "N64.XOA"},       /* V1.48.0. */
     {"GAMECUBE", "GameCube", {".iso", ".gcm", ".rvz", 0}, 0},
     {"WII", "Wii", {".iso", ".wbfs", ".rvz", 0}, 0},
     {"WIIU", "Wii U", {".wud", ".wux", ".rpx", 0}, 0},
-    {"MASTERSYSTEM", "Master System", {".sms", 0, 0, 0}, 0},
-    {"MEGADRIVE", "Mega Drive", {".md", ".gen", ".smd", ".bin"}, 0},
+    {"MASTERSYSTEM", "Master System", {".sms", 0, 0, 0}, "SMS.XOA"},     /* V1.49.1. */
+    {"MEGADRIVE", "Mega Drive", {".md", ".gen", ".smd", ".bin"}, "MD.XOA"},  /* V1.49.2. */
     {"SATURN", "Saturn", {".cue", ".chd", ".iso", 0}, 0},
     {"DREAMCAST", "Dreamcast", {".gdi", ".cdi", ".chd", 0}, 0},
     {"PS1", "PlayStation", {".cue", ".chd", ".pbp", ".iso"}, 0},

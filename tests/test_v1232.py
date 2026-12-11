@@ -74,6 +74,7 @@ static u32 pad_buttons(void) { return 0; }
 static u32 program_panel(u32 p, u32 helper) { (void)p; (void)helper; exit(8); return 0; }
 static u32 quit_confirmed(u32 p, u32 helper) { (void)p; (void)helper; exit(8); return 0; }
 static void serve_behind(void) {}
+static void wifi_retry_in_program(void) {}         /* V1.46.0: the Wi-Fi joined again for a program: not here. */
 static void g3d_let_go(void) {}
 #define CALL_FILM_SHOW 999u                         /* V1.25.0: never asked here (tests/test_v1250.py). */
 static u32 game_keeps(u32 p) { (void)p; return 0; }      /* V1.32.0: no game here (tests/test_v1320.py). */

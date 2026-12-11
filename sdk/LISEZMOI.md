@@ -54,8 +54,8 @@ noyau.
 
 ## 2. Installer le kit
 
-1. Décompressez `XenonOS-SDK-v1.37.0.zip` où vous voulez. Ouvrez un
-   terminal dans le dossier `XenonOS-SDK-v1.37.0` (sous Windows : dans
+1. Décompressez `XenonOS-SDK-v1.49.2.zip` où vous voulez. Ouvrez un
+   terminal dans le dossier `XenonOS-SDK-v1.49.2` (sous Windows : dans
    l'Explorateur, *Fichier › Ouvrir Windows PowerShell*, ou tapez
    `powershell` dans la barre d'adresse).
 2. Récupérez le compilateur :
@@ -763,6 +763,14 @@ demandé une nouvelle partie). Quand l'utilisateur arrête le jeu par le
 bouton guide, `orders()` donne `XO_ORDER_QUIT` : gardez l'état, puis
 terminez en moins de 15 s.
 
+### Un document de plus de 4 Go (version 17)
+
+Depuis XenonOS V1.40.0 un document peut dépasser 4 Go (le film d'un DVD,
+ses morceaux l'un après l'autre) : `doc_size_far(&haut)` rend le mot bas de
+sa taille et écrit le mot haut ; `doc_read_far(bas, haut, out, octets)` lit
+à partir de là comme `doc_read`. `doc_name` dit alors 0xffffffff, et
+`doc_read` lit les 4 premiers Go.
+
 ### Tout d'un coup d'œil
 
 | Version | Services | XenonOS |
@@ -782,6 +790,7 @@ terminez en moins de 15 s.
 | 14 | `net_open`, `net_state`, `net_send`, `net_receive`, `net_close`, `net_random`, `clock_utc` | V1.21.0 |
 | 15 | `film_show` | V1.25.0 |
 | 16 | `game_store`, `game_fetch` | V1.32.0 |
+| 17 | `doc_size_far`, `doc_read_far` | V1.40.0 |
 
 `include/xo_app.h` décrit chacun dans ses commentaires (en anglais) : c'est
 la référence.

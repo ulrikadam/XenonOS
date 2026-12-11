@@ -70,5 +70,11 @@ u32 xo_fatw_begin(const char *path, u32 stamp);
 u32 xo_fatw_append(u8 *data, u32 bytes);
 u32 xo_fatw_end(void);
 u32 xo_fatw_abandon(void);
+/* V1.42.0: the file `path` (its last name: `name`) written whole in place of the one before, through `fresh`
+ * (the same path and ".new"): `fresh` written, the old file deleted, `fresh` renamed. Cut by the power
+ * anywhere, a whole file stands under one of the two names, and the next call puts things right first: a
+ * `fresh` left alone takes the name, one left on the same clusters as the file is only taken away. Its folder
+ * must be there. */
+u32 xo_fatw_replace(const char *path, const char *fresh, const char *name, u8 *data, u32 bytes, u32 stamp);
 
 #endif

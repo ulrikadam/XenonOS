@@ -10,6 +10,8 @@
 #include "keyboard.h"
 #include "view.h"
 #include "french.h"
+#include "games.h"                      /* V1.39.0: the search's words. */
+#include "vob.h"                        /* V1.40.0: a DVD-Video's folder. */
 
 /* Browser for the FAT32 volume of the USB key. It only lists folders and
  * shows the text of a file page by page: nothing is ever written.
@@ -100,6 +102,59 @@ static void mark_all(void) {
             if (markable(&seen[i])) mark_copy(&marks.entry[marks.count++], &seen[i]);
         if (!more) break;
     }
+}
+
+/* V1.39.0 (the user's "comme pour les rom de jeux partout dans lecteur reseau ajoute lb/rb pour changer de
+ * page et X pour recherche"): on the network drive, LB and RB (left and right too) go from page to page, round,
+ * and X asks for words: the folder then shows only the entries whose name holds each of them, the case and the
+ * accents aside (xo_games_match, as in a list of games); B gives the whole folder back. Its list is in memory
+ * (kernel/nas.c): it is gone through whole for each page. */
+#define FILES_SEARCH_BYTES 32u
+static struct {
+    char text[FILES_SEARCH_BYTES];      /* The words, "" when none. */
+    u32 total, all;                     /* Entries shown (those found), and the folder's. */
+    u32 keep;                           /* An entry to come back to (its cluster + 1), once the search let go. */
+} finding;
+
+static u32 nas_here(void) { return xo_disk_source() == XO_DISK_NAS; }
+static void finding_clear(void) { finding.text[0] = 0; finding.total = finding.all = finding.keep = 0; }
+static u32 nas_pages(void) { return finding.total ? (finding.total + PAGE - 1u) / PAGE : 1u; }
+
+/* The page at files.top of the network drive's folder, among the entries found; files.top moved onto the page
+ * of the entry finding.keep names, when it is there, and onto the last page when it went past the end. */
+static u32 nas_page(struct xo_fat *fs) {
+    static struct xo_fat_entry seen[PAGE];
+    for (u32 pass = 0; pass < 2u; ++pass) {
+        u32 found = 0, all = 0, kept = 0xffffffffu;
+        files.count = files.more = 0;
+        for (u32 skip = 0; skip < 4096u + PAGE; skip += PAGE) {
+            u32 count = 0, more = 0;
+            u32 error = xo_fat_list(fs, files.cluster[files.depth], skip, seen, PAGE, &count, &more);
+            if (error) return error;
+            for (u32 i = 0; i < count; ++i, ++all) {
+                if (finding.text[0] && !xo_games_match(seen[i].name, finding.text)) continue;
+                if (finding.keep && seen[i].cluster + 1u == finding.keep) kept = found;
+                if (found >= files.top && files.count < PAGE) mark_copy(&files.page[files.count++], &seen[i]);
+                found++;
+            }
+            if (!more) break;
+        }
+        finding.total = found;
+        finding.all = all;
+        files.more = found > files.top + files.count;
+        if (finding.keep && kept != 0xffffffffu && kept / PAGE * PAGE != files.top) {
+            files.top = kept / PAGE * PAGE;
+            continue;
+        }
+        if (finding.keep && kept != 0xffffffffu) files.cursor = kept % PAGE;
+        finding.keep = 0;
+        if (!files.count && files.top && found) {
+            files.top = (found - 1u) / PAGE * PAGE;
+            continue;
+        }
+        break;
+    }
+    return XO_FAT_OK;
 }
 
 static void heading(const char *title) {
@@ -198,6 +253,8 @@ static u32 name_state(struct xo_fat *fs, u32 directory, const char *name) {
     return 0;
 }
 
+static u32 dvd_main;                    /* V1.40.0: inside VIDEO_TS, its main film's title set. */
+
 static void load(void) {
     struct xo_fat *fs = 0;
     for (u32 again = 0; again < 2u; ++again) {
@@ -213,12 +270,15 @@ static void load(void) {
             if (!files.problem) files.problem = XO_FAT_READ_ERROR;
             return;
         }
-        u32 error = xo_fat_list(fs, files.cluster[files.depth], files.top, files.page, PAGE,
+        u32 error = nas_here() ? nas_page(fs)       /* V1.39.0: its pages, its search. */
+                  : xo_fat_list(fs, files.cluster[files.depth], files.top, files.page, PAGE,
                                 &files.count, &files.more);
         files.problem = error ? 200u + error : 0;
         if (!error || !xo_disk_changed()) break;   /* Else it changed under this very listing. */
     }
     if (files.cursor >= files.count) files.cursor = files.count ? files.count - 1u : 0;
+    dvd_main = !files.problem && files.depth && xo_vob_dvd_folder(files.name[files.depth])   /* V1.40.0. */
+               ? xo_vob_main(fs, files.cluster[files.depth]) : 0;
     if (!files.problem && xo_disk_source() == XO_DISK_HARD) {
         if (!files.depth) files.home = name_state(fs, 0, "XENONOS");
         if (files.depth == 1u && same_name("XENONOS", files.name[1])) {
@@ -289,10 +349,48 @@ static u32 creatable(void) {
            && same_name("XENONOS", files.name[1]);
 }
 
+/* V1.40.0 (the user's "tu vas implémenter la lecture de DVD vidéo"): a folder VIDEO_TS is a DVD-Video's (on a
+ * disc, or copied onto the key, the hard disk, the network drive). Shown inside it: its main film (the title
+ * set whose pieces are the biggest, xo_vob_main) chosen on the way in; A on a film's first piece gives Cinéma
+ * the whole film (kernel/main.c, dvd_ready). */
+static u32 in_dvd(void) { return files.depth && xo_vob_dvd_folder(files.name[files.depth]); }
+
+/* What a piece is, for its row; 0 for anything else. */
+static const char *dvd_kind(const struct xo_fat_entry *e) {
+    u32 set = 0, part = 0, n = 0;
+    if (!in_dvd() || e->directory) return 0;
+    if (xo_vob_name(e->name, &set, &part)) return !part ? "Menu du DVD" : part > 1u ? "Suite du film"
+                                                  : set == dvd_main ? "Film du DVD" : "Autre film du DVD";
+    while (e->name[n]) ++n;
+    if (n > 4u && e->name[n - 4u] == '.' && (same_name("IFO", e->name + n - 3u) || same_name("BUP", e->name + n - 3u)))
+        return "Index du DVD";
+    return same_name("VIDEO_TS.VOB", e->name) ? "Menu du DVD" : 0;
+}
+
+/* Inside VIDEO_TS: the cursor on the main film's first piece, from the page it is on. */
+static void dvd_choose(void) {
+    char wanted[13] = {'V', 'T', 'S', '_', '0', '0', '_', '1', '.', 'V', 'O', 'B', 0};
+    if (!in_dvd() || !dvd_main) return;
+    wanted[4] = (char)('0' + dvd_main / 10u);
+    wanted[5] = (char)('0' + dvd_main % 10u);
+    for (u32 top = 0; top < 1024u; top += PAGE) {
+        files.top = top;
+        load();
+        for (u32 i = 0; i < files.count; ++i)
+            if (same_name(wanted, files.page[i].name)) {
+                files.cursor = i;
+                return;
+            }
+        if (!files.more) break;
+    }
+    files.top = files.cursor = 0;
+    load();
+}
+
 /* M125: a file's pictogram, from its kind. */
 static const char *unread(const char *name);
 static u32 file_icon(const struct xo_fat_entry *entry) {
-    if (entry->directory) return XO_ICON_FOLDER;
+    if (entry->directory) return xo_vob_dvd_folder(entry->name) ? XO_ICON_VIDEO : XO_ICON_FOLDER;   /* V1.40.0. */
     if (xo_disk_audio() || xo_wav_is(entry->name)) return XO_ICON_MUSIC;
     if (xo_image_is_bmp(entry->name) || xo_picture_is(entry->name)) return XO_ICON_IMAGE;
     if (xo_app_is_program(entry->name)) return XO_ICON_PLAY;
@@ -340,6 +438,25 @@ static void size_words(u32 bytes, char *out, u32 room) {
     }
 }
 
+/* V1.39.0: on the network drive, what was looked for and how many were found, the page among the pages. */
+static u32 nas_place(char *out, u32 room, u32 n) {
+    if (finding.text[0]) {
+        n = put_words(out, room, n, "  \xb7  \xab ");
+        n = put_words(out, room, n, finding.text);
+        n = put_words(out, room, n, " \xbb : ");
+        n = put_number(out, room, n, finding.total);
+        n = put_words(out, room, n, " sur ");
+        n = put_number(out, room, n, finding.all);
+    }
+    if (nas_pages() > 1u) {
+        n = put_words(out, room, n, "  \xb7  page ");
+        n = put_number(out, room, n, files.top / PAGE + 1u);
+        n = put_words(out, room, n, " sur ");
+        n = put_number(out, room, n, nas_pages());
+    }
+    return n;
+}
+
 /* The page's description: where it is, its entries, its buttons. */
 static void view_list(const char *keys) {
     u32 source = xo_disk_source();
@@ -354,24 +471,30 @@ static void view_list(const char *keys) {
         n = put_words(place, sizeof(place), n, "  /  ");
         n = put_words(place, sizeof(place), n, files.name[d]);
     }
+    if (nas_here() && !files.problem) n = nas_place(place, sizeof(place), n);
     xo_view_place(place);
     if (files.problem) {
         char said[96];
         xo_french_line(explain(files.problem), said, sizeof(said), 1);
         xo_view_empty(said);
     } else {
-        xo_view_empty("Ce dossier est vide");
+        xo_view_empty(nas_here() && finding.text[0] ? "Rien ne correspond \xe0 la recherche." : "Ce dossier est vide");
         for (u32 i = 0; i < files.count; ++i) {
             const struct xo_fat_entry *entry = &files.page[i];
             char detail[32];
             if (entry->directory) {
-                put_words(detail, sizeof(detail), 0, "Dossier");
+                put_words(detail, sizeof(detail), 0, xo_vob_dvd_folder(entry->name) ? "DVD vid\xe9o" : "Dossier");
             } else if (xo_disk_audio()) {
                 u32 seconds = entry->size / 176400u;
                 u32 m = put_number(detail, sizeof(detail), 0, seconds / 60u);
                 m = put_words(detail, sizeof(detail), m, ":");
                 if (seconds % 60u < 10u) m = put_words(detail, sizeof(detail), m, "0");
                 put_number(detail, sizeof(detail), m, seconds % 60u);
+            } else if (dvd_kind(entry)) {          /* V1.40.0: a DVD's piece, and its size. */
+                char size[16];
+                size_words(entry->size, size, sizeof(size));
+                put_words(detail, sizeof(detail), put_words(detail, sizeof(detail), put_words(detail, sizeof(detail), 0,
+                          dvd_kind(entry)), "  \xb7  "), size);
             } else {
                 size_words(entry->size, detail, sizeof(detail));
             }
@@ -384,7 +507,7 @@ static void view_list(const char *keys) {
             }
             xo_view_row(file_icon(entry), entry->name, detail, i == files.cursor ? XO_VIEW_CHOSEN : 0u);
         }
-        xo_view_scroll(files.top, 0, files.more);
+        xo_view_scroll(files.top, nas_here() ? finding.total : 0, files.more);
     }
     xo_view_keys_text(keys);
 }
@@ -409,6 +532,17 @@ static void draw_list(void) {
                     : xo_disk_source() == XO_DISK_HARD ? "RACINE DU DISQUE DUR"
                     : xo_disk_on_disc() ? "RACINE DU DISQUE" : "RACINE DE LA CLE");
     xo_console_putc('\n');
+    if (nas_here() && finding.text[0]) {           /* V1.39.0: the words looked for. */
+        char plain[FILES_SEARCH_BYTES];
+        xo_games_plain(finding.text, plain, sizeof(plain));
+        xo_console_puts("RECHERCHE : ");
+        xo_console_puts(plain);
+        xo_console_puts(", ");
+        xo_console_dec(finding.total);
+        xo_console_puts(" SUR ");
+        xo_console_dec(finding.all);
+        xo_console_putc('\n');
+    }
     u32 columns = xo_console_cols();
     u32 width = columns > 30u ? columns - 16u : 14u;        /* Room for the size. */
     for (u32 i = 0; i < files.count; ++i) {
@@ -423,7 +557,7 @@ static void draw_list(void) {
         }
         xo_console_putc(' ');
         if (entry->directory) {
-            xo_console_puts("<DOSSIER>");
+            xo_console_puts(xo_vob_dvd_folder(entry->name) ? "<DVD VIDEO>" : "<DOSSIER>");   /* V1.40.0. */
         } else if (xo_disk_audio()) {
             /* A track: its length, 176 400 bytes of sound a second. */
             u32 seconds = entry->size / 176400u;
@@ -437,8 +571,18 @@ static void draw_list(void) {
         xo_console_putc('\n');
     }
     xo_console_color(XO_GREY);
-    if (!files.count) xo_console_puts("  (DOSSIER VIDE)\n");
-    if (files.top || files.more) {
+    if (!files.count) xo_console_puts(nas_here() && finding.text[0] ? "  (RIEN NE CORRESPOND A LA RECHERCHE)\n"
+                                                                     : "  (DOSSIER VIDE)\n");
+    if (nas_here()) {                               /* V1.39.0: its pages, its search. */
+        if (nas_pages() > 1u) {
+            xo_console_puts("PAGE ");
+            xo_console_dec(files.top / PAGE + 1u);
+            xo_console_puts(" SUR ");
+            xo_console_dec(nas_pages());
+            xo_console_puts("   ");
+        }
+        xo_console_puts("LB RB : PAGE   X : CHERCHER\n");
+    } else if (files.top || files.more) {
         xo_console_puts("ELEMENTS ");
         xo_console_dec(files.top + 1u);
         xo_console_puts(" A ");
@@ -467,7 +611,8 @@ static void draw_list(void) {
         xo_console_puts("RB : MARQUER   LB : TOUT");
         xo_console_putc('\n');
     }
-    const char *keys = marks.count ? "A : OUVRIR     Y : COPIER LES FICHIERS MARQUES     B : RETOUR"
+    const char *keys = nas_here() ? (finding.text[0] ? "A : OUVRIR     B : TOUTE LA LISTE" : "A : OUVRIR     B : RETOUR")
+           : marks.count ? "A : OUVRIR     Y : COPIER LES FICHIERS MARQUES     B : RETOUR"
            : xo_disk_audio() ? (copiable() ? "A : ECOUTER     Y : COPIER EN WAV     B : RETOUR" : "A : ECOUTER     B : RETOUR")
            : measurable() && copiable() ? "A : OUVRIR  X : MESURER LA LECTURE  Y : COPIER  B : RETOUR"
            : measurable() ? "A : OUVRIR     X : MESURER LA LECTURE     B : RETOUR"
@@ -479,7 +624,12 @@ static void draw_list(void) {
            : copiable() ? "A : OUVRIR     Y : COPIER SUR LA CLE USB     B : RETOUR"     /* V1.31.0. */
            : "A : OUVRIR     B : RETOUR";
     footer(keys);
-    view_list(keys);                                /* M125: the page drawn as a list. */
+    view_list(nas_here() ? "A : OUVRIR" : keys);   /* M125: the page drawn as a list. */
+    if (nas_here()) {                               /* V1.39.0. */
+        xo_view_key(XO_BUTTON_X, "Chercher");
+        xo_view_key(XO_VIEW_BUTTONS | 1u << XO_BUTTON_LB | 1u << XO_BUTTON_RB, "Page");
+        xo_view_key(XO_BUTTON_B, finding.text[0] ? "Toute la liste" : "Retour");
+    }
     if (changeable()) xo_view_key(XO_BUTTON_START, "Effacer, d\xe9placer, renommer");
     if (creatable()) xo_view_key(XO_BUTTON_BACK, "Nouveau dossier");
     if (copy_source) xo_view_key(XO_BUTTON_RB, "Marquer");
@@ -1707,7 +1857,9 @@ void xo_files_after_picture(u32 problem) {
         "PAS ASSEZ DE MEMOIRE LIBRE POUR CETTE IMAGE :\nDES PROGRAMMES EN TIENNENT : FERME-LES, PUIS REESSAIE.",
         "CE SON SE LIT AVEC PULSAR.XOA,\nA COPIER DANS LE DOSSIER APP DE LA CLE USB.",
         "CETTE VIDEO SE LIT AVEC CINEMA.XOA,\nA COPIER DANS LE DOSSIER APP DE LA CLE USB.",
-        "UN AUTRE LECTEUR ATTEND DERRIERE LE MENU :\nARRETEZ-LE D'ABORD (BOUTON GUIDE)."
+        "UN AUTRE LECTEUR ATTEND DERRIERE LE MENU :\nARRETEZ-LE D'ABORD (BOUTON GUIDE).",
+        "CE DVD EST PROTEGE CONTRE LA COPIE (CSS) :\nXENONOS NE SAIT PAS LE LIRE.",
+        "LE DEBUT DE CE FILM NE SE LIT PAS :\nDVD PROTEGE (CSS), RAYE OU ABIME ?"
     };
     if (!problem || problem >= sizeof(problems) / sizeof(problems[0])) {
         files.viewing = LIST;                   /* Shown, or stopped with B. */
@@ -1758,6 +1910,7 @@ u32 xo_files_watch(u32 now_ms) {
 static void open_quietly(u32 disc) {
     xo_disk_select(disc);
     marks_clear();
+    finding_clear();                            /* V1.39.0. */
     files.depth = files.top = files.cursor = files.viewing = files.floor = files.direct = 0;
     files.cluster[0] = 0;
     load();
@@ -1772,6 +1925,26 @@ void xo_files_open(void) { open(XO_DISK_KEY); }
 void xo_files_open_disc(void) { open(XO_DISK_DISC); }
 void xo_files_open_hard(void) { open(XO_DISK_HARD); }
 void xo_files_open_nas(void) { open(XO_DISK_NAS); }
+
+/* V1.39.0: the network drive's search: what was typed last ("" when none), and the words typed (0: the keyboard
+ * let go, nothing changes): the folder shown again from its first page, only what holds each word. */
+const char *xo_files_search_text(void) { return finding.text; }
+
+void xo_files_search(const char *typed) {
+    if (typed) {
+        u32 k = 0, words = 0;
+        for (; typed[k] && k + 1u < FILES_SEARCH_BYTES; ++k) {
+            finding.text[k] = typed[k];
+            if (typed[k] != ' ') words = 1;
+        }
+        finding.text[k] = 0;
+        if (!words) finding.text[0] = 0;
+        finding.keep = 0;
+        files.top = files.cursor = 0;
+        load();
+    }
+    draw_list();
+}
 
 static u32 same_any_case(const char *a, const char *b) {
     for (u32 i = 0; i < XO_FAT_NAME_BYTES; ++i) {
@@ -2022,6 +2195,7 @@ u32 xo_files_input(u32 keys) {
     if (files.problem) {
         if (keys & XO_KEY_BACK) return 1;
         if (keys & XO_KEY_OK) {
+            finding_clear();
             files.depth = files.top = files.cursor = 0;
             load();
             draw_list();
@@ -2073,13 +2247,26 @@ u32 xo_files_input(u32 keys) {
             draw_file(entry);
         } else if (files.depth + 1u < DEPTH) {
             marks_clear();
+            finding_clear();                    /* V1.39.0: another folder, all of it. */
             files.depth++;
             files.cluster[files.depth] = entry->cluster;
             for (u32 i = 0; i < XO_FAT_NAME_BYTES; ++i) files.name[files.depth][i] = entry->name[i];
             files.top = files.cursor = 0;
             load();
+            dvd_choose();                       /* V1.40.0: a DVD's folder, on its main film. */
             draw_list();
         }
+    } else if ((keys & (XO_KEY_PREVIOUS | XO_KEY_NEXT)) && nas_here()) {
+        u32 pages = nas_pages(), page = files.top / PAGE;     /* V1.39.0: a page, round. */
+        if (pages > 1u) {
+            page = (keys & XO_KEY_NEXT) ? (page + 1u < pages ? page + 1u : 0u) : (page ? page - 1u : pages - 1u);
+            files.top = page * PAGE;
+            files.cursor = 0;
+            load();
+            draw_list();
+        }
+    } else if ((keys & XO_KEY_FOLDERS) && nas_here()) {
+        return 20;                                  /* V1.39.0: the caller asks for the words. */
     } else if ((keys & XO_KEY_MARK) && files.cursor < files.count && (marked(&files.page[files.cursor])
                || markable(&files.page[files.cursor]))) {
         marks.rip = 0;                              /* V1.8.0: one more, or one less; then the next row. */
@@ -2134,9 +2321,19 @@ u32 xo_files_input(u32 keys) {
         pick.row = 0;
         files.viewing = ACTIONS;
         draw_actions(&files.page[files.cursor]);
+    } else if ((keys & XO_KEY_BACK) && nas_here() && finding.text[0]) {
+        finding.keep = files.cursor < files.count ? files.page[files.cursor].cluster + 1u : 0;  /* V1.39.0: */
+        finding.text[0] = 0;                        /* the whole folder, the cursor on the entry it was on. */
+        files.top = files.cursor = 0;
+        load();
+        draw_list();
     } else if (keys & XO_KEY_BACK) {
-        if (files.depth <= files.floor) return 1;  /* M125: the folder Multimédia opened, or the root. */
+        if (files.depth <= files.floor) {           /* M125: the folder Multimédia opened, or the root. */
+            finding_clear();
+            return 1;
+        }
         marks_clear();
+        finding_clear();
         files.depth--;
         files.top = files.cursor = 0;
         load();

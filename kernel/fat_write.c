@@ -3,7 +3,7 @@
 /* See include/fat_write.h. Written from Microsoft's FAT specification (2000): the boot sector's fields, the
  * table of 28-bit entries (their top 4 bits kept as they are), directory entries of 32 bytes, long names in
  * pieces of 13 UCS-2 characters before their short entry, with its checksum. Everything read from the key is
- * checked before it is used as a sector number or a length. Thread 0's stack is 16 KiB: nothing here calls
+ * checked before it is used as a sector number or a length. Thread 0's stack is small (64 KiB): nothing here calls
  * itself, and the sectors live in static buffers (one operation at a time, thread 0 only). */
 
 #define SECTOR 512u
@@ -14,6 +14,7 @@
 #define TREE_DEPTH 8u
 #define TREE_FOLDERS 256u
 #define TREE_ENTRIES 16384u
+#define TREE_FIRSTS 2048u                       /* V1.42.0: a folder's entries compared with each other. */
 
 static struct {
     xo_fatw_read read;
@@ -335,14 +336,35 @@ static u32 chain_count(u32 first, u32 *count) {
     return XO_FATXW_OK;
 }
 
+/* A chain given back to the table. V1.47.0 (lot 5 of the review of 10 December 2026): by sectors of the table,
+ * XO_FATW_BATCH clusters at a time, as they are taken since V1.31.1 (table_batch: each entry read again just
+ * before, each sector through the fence by entry, every copy), then out of the key's cache. Until now one by
+ * one: for each cluster the table's sector read, and for each copy read, written and read back, so that a
+ * deleted file of a gibibyte stood the screen still for minutes. The chain is followed in the table's sectors
+ * as they are before the batch is written: a cluster it comes back to (a loop) is left as it is found. Called
+ * only when no file is being written by pieces: the batch's arrays are free. */
 static u32 give_back(u32 first) {
-    u32 c = first, next = 0;
-    for (u32 given = 0; c; ++given) {
-        if (!valid(c) || given > v.clusters) return XO_FATXW_BAD_CHAIN;
-        u32 code = fat_get(c, &next);
-        if (!code) code = untake(c);
+    u32 c = first, given = 0;
+    while (c) {
+        u32 n = 0, held = 0xffffffffu;
+        for (; c && n < XO_FATW_BATCH; ++n) {
+            if (!valid(c) || ++given > v.clusters) return XO_FATXW_BAD_CHAIN;
+            u32 lba = v.fat_lba + c / (SECTOR / 4u);
+            if (lba != held) {
+                if (v.read(lba, scan)) return XO_FATXW_READ_ERROR;
+                held = lba;
+            }
+            u32 next = le32(scan + (c % (SECTOR / 4u)) * 4u) & 0x0fffffffu;
+            at_entry[n] = c;
+            from[n] = next;
+            to[n] = FREE;
+            c = next >= 0x0ffffff8u ? 0u : next;
+        }
+        u32 code = table_batch(n, 1);
         if (code) return code;
-        c = next >= 0x0ffffff8u ? 0u : next;
+        v.taken -= (int)n;
+        code = flush();
+        if (code) return code;
     }
     return XO_FATXW_OK;
 }
@@ -623,7 +645,11 @@ static u32 free_run(u32 folder, u32 count, struct slot *out) {
     for (u32 s = 0; s < v.spc && !code; ++s) code = fenced(cluster_lba(added) + s, blank, 0u, SECTOR);
     if (!code) code = fat_set(last, added);
     if (code) {
-        untake(added);
+        /* V1.42.0: given back only while the folder's chain still ends before it. A link that was written and
+         * could not be read back would else lead the folder into a free cluster; kept, the folder is only one
+         * cleared cluster longer. */
+        u32 link = 0;
+        if (!fat_get(last, &link) && link >= 0x0ffffff8u) untake(added);
         return code;
     }
     for (u32 s = 0; s < v.spc && run < count; ++s)
@@ -687,6 +713,37 @@ static u32 mark_deleted(const struct found *f) {
     return XO_FATXW_OK;
 }
 
+/* V1.42.0: after a new entry's writing failed, whether it stands on the key all the same (a write that was
+ * done and could not be read back). 1: it stands, as it was meant; 0: it is not there; 2: it cannot be said.
+ * Until now its clusters were given back whatever the key held: an entry left on free clusters. */
+static u32 entry_stands(u32 folder, const char *name, u32 cluster, u32 size) {
+    static struct found f;
+    u32 there = 0;
+    if (lookup(folder, name, &f, &there)) return 2u;
+    if (!there) return 0u;
+    return f.cluster == cluster && f.size == size ? 1u : 2u;
+}
+
+/* V1.42.0: how many other live entries of its folder start on the same cluster as `f`: one after a rename, or
+ * the replacing of a file (xo_fatw_replace), cut by the power between the new entry written and the old one
+ * marked deleted. Both stand, on one chain; whichever is deleted first, the clusters stay the other's (the
+ * hard disk's writer has done so since M96: kernel/fatx_write.c, references). Only the entry's own folder is
+ * read: a move cut the same way leaves the two in different folders, and that one is not seen (docs). */
+struct twin { u32 cluster, lba, off, count; };
+static u32 twin_visit(struct found *f, void *context) {
+    struct twin *t = context;
+    const struct slot *own = &f->slot[f->slots - 1u];
+    if (f->cluster == t->cluster && (own->lba != t->lba || own->off != t->off)) t->count++;
+    return 0;
+}
+
+static u32 twins(const struct found *f, u32 *count) {
+    struct twin t = {f->cluster, f->slot[f->slots - 1u].lba, f->slot[f->slots - 1u].off, 0};
+    u32 code = walk(f->dir, twin_visit, &t);
+    *count = t.count;
+    return code;
+}
+
 static void model_entry(u8 *e, u32 attributes, u32 cluster, u32 size, u32 stamp) {
     for (u32 i = 0; i < 32u; ++i) e[i] = 0;
     e[11] = (u8)attributes;
@@ -729,11 +786,18 @@ static struct {
     u32 count;                                  /* Folders found, the top one first. */
     u32 cluster[TREE_FOLDERS + 1u];
     u8 depth[TREE_FOLDERS + 1u];
+    /* V1.42.0: where the entries of the folder being read start, and whether two of one folder started alike
+     * (or a folder had more entries than are kept): then each entry deleted looks for its twin (twins). */
+    u32 twins, firsts, first[TREE_FIRSTS];
 } tree;
 
 static u32 tree_visit(struct found *f, void *context) {
     (void)context;
     u32 clusters = 0, bytes = v.spc * SECTOR, code;
+    if (f->cluster) {                           /* V1.42.0. */
+        if (tree.firsts < TREE_FIRSTS) tree.first[tree.firsts++] = f->cluster;
+        else tree.twins = 1;
+    }
     if (++tree.entries > TREE_ENTRIES) code = XO_FATXW_TOO_MANY;
     else if (ends_with_sav(f->name) || (f->attributes & 0x01u)) code = XO_FATXW_PROTECTED;
     else if (f->attributes & 0x10u) {
@@ -760,14 +824,18 @@ static u32 tree_visit(struct found *f, void *context) {
 }
 
 static u32 tree_check(u32 top) {
-    tree.files = tree.entries = tree.bytes_k = tree.bad = 0;
+    tree.files = tree.entries = tree.bytes_k = tree.bad = tree.twins = 0;
     tree.count = 1;
     tree.cluster[0] = top;
     tree.depth[0] = 0;
     for (tree.at = 0; tree.at < tree.count; ++tree.at) {
+        tree.firsts = 0;
         u32 code = walk(tree.cluster[tree.at], tree_visit, 0);
         if (!code) code = tree.bad;
         if (code) return code;
+        for (u32 i = 1; i < tree.firsts && !tree.twins; ++i)
+            for (u32 k = 0; k < i && !tree.twins; ++k)
+                if (tree.first[k] == tree.first[i]) tree.twins = 1;
     }
     return XO_FATXW_OK;
 }
@@ -799,6 +867,11 @@ static u32 make_folder(const char *path, u32 stamp) {
     if (!code) {
         model_entry(e, 0x10u, made, 0, stamp);
         code = add_entry(at, name, e, 0);
+        if (code) {                             /* V1.42.0: its entry may stand all the same. */
+            u32 stands = entry_stands(at, name, made, 0);
+            if (stands == 1u) return XO_FATXW_OK;
+            if (stands == 2u) return code;      /* Not known: its cluster stays taken (lost at worst). */
+        }
     }
     if (code) untake(made);
     return code;
@@ -811,8 +884,10 @@ u32 xo_fatw_folder(const char *path, u32 stamp) {
     return code;
 }
 
-static u32 delete_found(const struct found *f) {
-    u32 clusters = 0, bytes = v.spc * SECTOR, code, there = 0;
+/* `alone`: the survey of the tree found no two entries of one folder on one cluster (tree.twins): not looked
+ * for again at each entry. */
+static u32 delete_found(const struct found *f, u32 alone) {
+    u32 clusters = 0, bytes = v.spc * SECTOR, code, there = 0, others = 0;
     if (f->attributes & 0x10u) {
         code = valid(f->cluster) ? lookup(f->cluster, 0, 0, &there) : XO_FATXW_BAD_CHAIN;
         if (!code && there) code = XO_FATXW_NOT_EMPTY;
@@ -821,8 +896,9 @@ static u32 delete_found(const struct found *f) {
         code = chain_count(f->cluster, &clusters);
         if (!code && clusters != (f->size / bytes + (f->size % bytes != 0))) code = XO_FATXW_BAD_CHAIN;
     }
+    if (!code && f->cluster && !alone) code = twins(f, &others);        /* V1.42.0. */
     if (!code) code = mark_deleted(f);
-    if (!code && f->cluster) code = give_back(f->cluster);
+    if (!code && f->cluster && !others) code = give_back(f->cluster);    /* Another one's too: they stay. */
     return code;
 }
 
@@ -832,7 +908,7 @@ u32 xo_fatw_delete(const char *path) {
     if (!code && xo_fatw_protected(path)) code = XO_FATXW_PROTECTED;
     if (!code) code = find(path, &f);
     if (!code && (f.attributes & 0x01u)) code = XO_FATXW_PROTECTED;     /* Read-only: the owner's word. */
-    if (!code) code = delete_found(&f);
+    if (!code) code = delete_found(&f, 0);
     settle();
     return code;
 }
@@ -904,7 +980,7 @@ static u32 delete_all(const char *path, xo_fatxw_tick tick, u32 *deleted) {
             at = f.cluster;
         }
         if (!code && ++done > total) code = XO_FATXW_BAD_CHAIN;     /* More than was counted. */
-        if (!code) code = delete_found(there ? &f : &top);
+        if (!code) code = delete_found(there ? &f : &top, there && !tree.twins);     /* The top's twin: beside it. */
         if (code) break;
         if (deleted) *deleted = done;
         if (!there) break;                      /* The top folder itself: the last. */
@@ -925,6 +1001,7 @@ u32 xo_fatw_delete_tree(const char *path, xo_fatxw_tick tick, u32 *deleted) {
 /* ---- a file by pieces ---- */
 static struct {
     u32 folder, first, last, size, stamp, failed;
+    u32 kept;                                   /* V1.42.0: its entry may be on the key: nothing given back. */
     char name[XO_FATW_NAME];
 } piece;
 
@@ -934,7 +1011,7 @@ u32 xo_fatw_begin(const char *path, u32 stamp) {
     if (!code) code = split(path, folder, piece.name);
     if (!code) code = room_for(folder, piece.name, 1, &piece.folder);
     if (code) return code;
-    piece.first = piece.last = piece.size = piece.failed = 0;
+    piece.first = piece.last = piece.size = piece.failed = piece.kept = 0;
     piece.stamp = stamp;
     pieces_on = 1;
     return XO_FATXW_OK;
@@ -1032,7 +1109,14 @@ u32 xo_fatw_end(void) {
     if (piece.failed) return XO_FATXW_BAD_CHUNK;
     model_entry(e, 0x20u, piece.size ? piece.first : 0u, piece.size, piece.stamp);
     u32 code = flush();                         /* V1.31.1: the clusters and the table on the key, then the entry. */
-    if (!code) code = add_entry(piece.folder, piece.name, e, 0);
+    if (!code) {
+        code = add_entry(piece.folder, piece.name, e, 0);
+        if (code) {                             /* V1.42.0: the entry may stand all the same. */
+            u32 stands = entry_stands(piece.folder, piece.name, piece.size ? piece.first : 0u, piece.size);
+            if (stands == 1u) code = XO_FATXW_OK;
+            else if (stands == 2u) piece.kept = 1;
+        }
+    }
     if (code) return code;                      /* The caller abandons: the clusters come back. */
     pieces_on = 0;
     settle();
@@ -1042,7 +1126,38 @@ u32 xo_fatw_end(void) {
 u32 xo_fatw_abandon(void) {
     if (!pieces_on) return XO_FATXW_NOT_OPEN;
     pieces_on = 0;
-    u32 code = piece.first ? give_back(piece.first) : XO_FATXW_OK;
+    u32 code = piece.first && !piece.kept ? give_back(piece.first) : XO_FATXW_OK;
     settle();
+    return code;
+}
+
+/* ---- V1.42.0: a file written whole in place of the one before (a game's state, the favourites) ----
+ * `fresh` (the file's name and ".new") is written first, the old file deleted, then `fresh` takes its name: cut
+ * anywhere, a whole file stands under one of the two names (the kernel's readers look for both). Kept here,
+ * out of kernel/disk.c, so that the tests cut the power at every write of the sequence itself. What is new:
+ * - the time before was cut after the old file went and before the new one took its name: the new one is the
+ *   only copy. It takes the name first; until now it was deleted first, and lost if this writing failed;
+ * - the time before was cut inside the renaming: both names stand on one chain. Deleting `fresh` leaves the
+ *   clusters to the file (delete_found); until now they were given back under it, and written over. */
+u32 xo_fatw_replace(const char *path, const char *fresh, const char *name, u8 *data, u32 bytes, u32 stamp) {
+    static struct found f;
+    u32 code = may_write();
+    if (!code && (!path || !fresh || !name || (!data && bytes))) code = XO_FATXW_BAD_NAME;
+    if (!code && (xo_fatw_protected(path) || xo_fatw_protected(fresh))) code = XO_FATXW_PROTECTED;
+    if (code) return code;
+    code = find(path, &f);
+    if (code == XO_FATXW_NOT_FOUND) {
+        code = find(fresh, &f);
+        if (!code) code = xo_fatw_rename(fresh, name);
+        else if (code == XO_FATXW_NOT_FOUND) code = XO_FATXW_OK;
+    }
+    if (!code && (code = xo_fatw_delete(fresh)) == XO_FATXW_NOT_FOUND) code = XO_FATXW_OK;
+    if (!code && !(code = xo_fatw_begin(fresh, stamp))) {
+        if (bytes) code = xo_fatw_append(data, bytes);
+        if (!code) code = xo_fatw_end();
+        if (code) xo_fatw_abandon();
+    }
+    if (!code && (code = xo_fatw_delete(path)) == XO_FATXW_NOT_FOUND) code = XO_FATXW_OK;
+    if (!code) code = xo_fatw_rename(fresh, name);
     return code;
 }

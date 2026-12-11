@@ -499,7 +499,8 @@ class ChipFormTests(unittest.TestCase):
 
     def test_only_libxenons_calls_go_to_the_chip(self):
         xe = (ROOT / "kernel/xe_draw.c").read_text(encoding="utf-8")
-        added = xe[xe.index("/* ---- V1.8.0 (the user's decision, 5 December 2026: the chip draws the"):]
+        added = xe[xe.index("/* ---- V1.8.0 (the user's decision, 5 December 2026: the chip draws the"):
+                   xe.index("/* ---- V1.49.0 (the user's \"A, par la puce\"")]      # V1.49.0: test_v1490.py.
         self.assertNotRegex(added, r"xo_mmio_|rput|put_word")
         self.assertEqual(sorted(set(re.findall(r"\bXe_\w+(?=\()", added))),
                          ["Xe_GetFramebufferSurface", "Xe_SetBlendOp", "Xe_SetDestBlend", "Xe_SetSrcBlend"])

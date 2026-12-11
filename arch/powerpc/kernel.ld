@@ -25,7 +25,7 @@ SECTIONS {
     .stack (NOLOAD) : {
         . = ALIGN(16);
         __stack_bottom = .;
-        . += 0x4000;
+        . += 0x10000;       /* V1.42.0: 64 KiB (16 until then, nearly all used at the deepest); include/stack.h. */
         __stack_top = .;
         /* Five stacks of 8 KiB for threads 1 to 5; not part of BSS. */
         __smp_stacks = .;

@@ -266,11 +266,13 @@ u32 xo_net_udp_for(const u8 *f, u32 length, u32 address, u32 port, u32 *from, u3
     return udp_bytes - 8u;
 }
 
-u32 xo_net_tcp(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, const u8 to_mac[6], u32 to,
-               u32 to_port, u32 seq, u32 ack, u32 flags, u32 window, const u8 *data, u32 length) {
-    u32 header = (flags & 0x02u) ? 24u : 20u;              /* An opening says our largest segment. */
+u32 xo_net_tcp_with(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, const u8 to_mac[6], u32 to,
+                    u32 to_port, u32 seq, u32 ack, u32 flags, u32 window, const u8 *options, u32 options_bytes,
+                    const u8 *data, u32 length) {
+    u32 header = 20u + options_bytes;
     if (!frame || !mac || !to_mac || (to_mac[0] & 1u) || !address || !to || !port || !to_port || port > 0xffffu
         || to_port > 0xffffu || flags > 0x3fu || (length && !data) || length > 1460u
+        || (options_bytes && !options) || (options_bytes & 3u) || options_bytes > 40u
         || capacity < 34u + header + length)
         return 0;
     copy(frame, to_mac, 6);
@@ -287,15 +289,42 @@ u32 xo_net_tcp(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, 
     put16(t + 14, window > 0xffffu ? 0xffffu : window);
     put16(t + 16, 0);
     put16(t + 18, 0);
-    if (header == 24u) {
-        t[20] = 2;                                          /* Largest segment: */
-        t[21] = 4;
-        put16(t + 22, 1460);
-    }
+    copy(t + 20, options, options_bytes);
     copy(t + header, data, length);
     u32 sum = add(0, frame + 26, 8) + 6u + header + length;
     put16(t + 16, fold(add(sum, t, header + length)));
     return 34u + header + length;
+}
+
+u32 xo_net_tcp(u8 *frame, u32 capacity, const u8 mac[6], u32 address, u32 port, const u8 to_mac[6], u32 to,
+               u32 to_port, u32 seq, u32 ack, u32 flags, u32 window, const u8 *data, u32 length) {
+    static const u8 largest[4] = {2, 4, 0x05, 0xb4};        /* An opening says our largest segment: 1460. */
+    u32 opening = (flags & 0x02u) != 0;
+    return xo_net_tcp_with(frame, capacity, mac, address, port, to_mac, to, to_port, seq, ack, flags, window,
+                           opening ? largest : 0, opening ? 4u : 0u, data, length);
+}
+
+/* V1.44.0: the option `kind` among a segment's options (untrusted: every length is checked): 1 with its value
+ * and the value's length, 0 when it is not there or the options are not well formed up to it. */
+u32 xo_net_tcp_option(const u8 *options, u32 bytes, u32 kind, const u8 **value, u32 *length) {
+    for (u32 at = 0; options && at < bytes;) {
+        u32 k = options[at];
+        if (k == 0u) return 0;                              /* The end of the list. */
+        if (k == 1u) {                                      /* Padding. */
+            ++at;
+            continue;
+        }
+        if (at + 1u >= bytes) return 0;
+        u32 size = options[at + 1u];
+        if (size < 2u || size > bytes - at) return 0;
+        if (k == kind) {
+            if (value) *value = options + at + 2u;
+            if (length) *length = size - 2u;
+            return 1;
+        }
+        at += size;
+    }
+    return 0;
 }
 
 u32 xo_net_tcp_for(const u8 *f, u32 length, u32 address, u32 port, struct xo_net_segment *s) {
@@ -318,7 +347,25 @@ u32 xo_net_tcp_for(const u8 *f, u32 length, u32 address, u32 port, struct xo_net
     s->window = be16(t + 14);
     s->data = t + offset;
     s->length = bytes - offset;
+    s->options = t + 20;                                    /* V1.44.0. */
+    s->options_bytes = offset - 20u;
     return 1;
+}
+
+/* V1.43.0: see include/net.h. The same checks as the readers above make, which say nothing when they refuse. */
+u32 xo_net_health(const u8 *f, u32 length, u32 address) {
+    if (!f || length < 34u || be16(f + 12) != 0x0800u) return XO_NET_FINE;
+    const u8 *ip = f + 14;
+    u32 header = (ip[0] & 15u) * 4u, total = be16(ip + 2);
+    if ((ip[0] >> 4) != 4u || header < 20u || header > length - 14u || be32(ip + 16) != address) return XO_NET_FINE;
+    if (fold(add(0, ip, header)) != 0u) return XO_NET_BAD_HEADER;
+    if (total < header || total > length - 14u) return XO_NET_CUT_SHORT;
+    if (be16(ip + 6) & 0x3fffu) return XO_NET_FINE;            /* A piece of a larger one: not judged. */
+    const u8 *t = ip + header;
+    u32 bytes = total - header, sum = add(0, ip + 12, 8) + ip[9] + bytes;
+    if (ip[9] == 6u && bytes >= 20u && fold(add(sum, t, bytes)) != 0u) return XO_NET_BAD_SUM;
+    if (ip[9] == 17u && bytes >= 8u && be16(t + 6) && fold(add(sum, t, bytes)) != 0u) return XO_NET_BAD_SUM;
+    return XO_NET_FINE;
 }
 
 u32 xo_net_input_as(const u8 mac[6], u32 address, const u8 *frame, u32 length, u8 *reply, u32 capacity,
@@ -517,7 +564,15 @@ static void hold(struct xo_dhcp_client *c, const struct xo_dhcp_lease *lease, u3
 u32 xo_dhcp_step(struct xo_dhcp_client *c, const u8 mac[6], u32 now_ms, const u8 *frame, u32 length,
                  u8 *out, u32 capacity) {
     struct xo_dhcp_lease got;
-    if (!c || !mac || c->state == XO_DHCP_IDLE || c->state == XO_DHCP_GAVE_UP) return 0;
+    if (!c || !mac || c->state == XO_DHCP_IDLE) return 0;
+    if (c->state == XO_DHCP_GAVE_UP) {
+        /* V1.46.0 (lot 4): a router slower to start than the console, or switched on later, left the cable
+         * without an address until the cable was pulled out. Asked afresh every XO_DHCP_AGAIN_MS, on the
+         * clock's step; `sent_at`: when it gave up. */
+        if (frame || now_ms - c->sent_at < XO_DHCP_AGAIN_MS) return 0;
+        c->state = XO_DHCP_SELECTING;
+        c->tries = c->refused = c->offered = c->server = 0;
+    }
     if (c->address && !c->noted) {
         c->bound_at = now_ms;
         c->noted = 1;
@@ -544,6 +599,7 @@ u32 xo_dhcp_step(struct xo_dhcp_client *c, const u8 mac[6], u32 now_ms, const u8
             again(c);
             if (++c->refused >= XO_DHCP_TRIES) {
                 c->state = XO_DHCP_GAVE_UP;
+                c->sent_at = now_ms;                /* V1.46.0: asked afresh XO_DHCP_AGAIN_MS from now. */
                 return 0;
             }
             c->tries = 1;                           /* Asked afresh after a pause: a router refusing */
@@ -570,6 +626,7 @@ u32 xo_dhcp_step(struct xo_dhcp_client *c, const u8 mac[6], u32 now_ms, const u8
     if (c->tries && now_ms - c->sent_at < XO_DHCP_WAIT_MS) return 0;
     if (c->tries >= XO_DHCP_TRIES) {
         c->state = XO_DHCP_GAVE_UP;
+        c->sent_at = now_ms;                        /* V1.46.0: asked afresh XO_DHCP_AGAIN_MS from now. */
         return 0;
     }
     ++c->tries;

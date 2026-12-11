@@ -59,6 +59,11 @@ void xo_cpu_pause_resume(void) {}
 void xo_cpu_dec_set(u32 ticks) { (void)ticks; }
 u32 xo_cpu_dec_get(void) { return 0; }
 void xo_cpu_hdec_set(u32 ticks) { (void)ticks; }
+/* V1.45.0: the timer's answer to the main loop's guard (include/watch.h): nothing here watches. */
+static u32 __stack_bottom[4], __stack_top[1];
+static void xo_watch_sample(u32 at, u32 back, u32 pointer, u32 user, const u8 *stack, u32 bottom, u32 top) {
+    (void)at; (void)back; (void)pointer; (void)user; (void)stack; (void)bottom; (void)top;
+}
 
 /* ---- thread 0's controller, the clock, the system controller */
 static u32 level = 0x7c, waiting = 0x7c, in_service, in_interrupt, masked;

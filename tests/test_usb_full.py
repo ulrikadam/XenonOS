@@ -27,10 +27,15 @@ def function(text, name):
 
 class WifiPathTests(unittest.TestCase):
     def test_a_whole_frame_per_transfer(self):
-        poll = function(USB, "u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes) {")
-        self.assertIn("u8 *buffer = WIFI_RX;", poll)
-        self.assertIn("const u32 room = WIFI_FRAME_TD;", poll)
-        self.assertIn("td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), room, end);", poll)
+        # V1.40.1: the kernel's own version (the small loader's comes first, 64 bytes a read).
+        kernel = USB[USB.index("/* V1.40.1: the buffer of the batch's read"):]
+        poll = function(kernel, "u32 xo_usb_wifi_data_poll(u8 *out, u32 capacity, u32 *bytes) {")
+        arm = function(kernel, "static void wifi_rx_arm(u8 *line) {")
+        self.assertIn("static u8 *wifi_rx_buffer(u32 rank) { return rank ? WIFI_RING + (rank - 1u) * 2048u : WIFI_RX; }",
+                      kernel)
+        self.assertIn("td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), WIFI_FRAME_TD, bus(td + next * 16u));", arm)
+        self.assertIn("u8 *buffer = wifi_rx_buffer(wifi_rx_rank(slot));", poll)
+        self.assertIn("u32 wrong = done > WIFI_FRAME_TD || done > capacity;", poll)
         self.assertIn("WIFI_FRAME_TD = XO_USB_WIFI_FRAME + 64u", USB)
         wifiscan = (ROOT / "kernel/wifiscan.c").read_text(encoding="utf-8")
         self.assertIn("xo_usb_wifi_data_poll(frame, sizeof(frame), &got);", wifiscan)
@@ -45,10 +50,12 @@ class WifiPathTests(unittest.TestCase):
         self.assertIn("wifi_data_pipe(data, memory + AT_WIFI3_ED, to.address, WIFI_DATA_ENDPOINT, packet, 0);", USB)
 
     def test_the_frames_in_the_pools_last_page(self):
-        self.assertIn("enum { AT_WIFI_FRAMES = AT_FAST + FAST_BYTES };", USB)
+        self.assertIn("enum { AT_WIFI_FRAMES = AT_FAST + FAST_BYTES, AT_WIFI_RING = AT_WIFI_FRAMES + 4096, "
+                      "WIFI_RX_SLOTS = 6 };", USB)
         self.assertIn("#define WIFI_RX (xo_usb_pool + AT_WIFI_FRAMES)", USB)
+        self.assertIn("#define WIFI_RING (xo_usb_pool + AT_WIFI_RING)", USB)
         usb_h = (ROOT / "include/usb.h").read_text(encoding="utf-8")
-        self.assertIn("#define XO_USB_POOL_BYTES 24576u", usb_h)
+        self.assertIn("#define XO_USB_POOL_BYTES 61440u", usb_h)
         self.assertIn("#define XO_USB_POOL_BYTES 20480u                /* The small loader's, unchanged. */", usb_h)
 
     def test_drained_between_two_commands_of_the_key(self):

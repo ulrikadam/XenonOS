@@ -82,8 +82,8 @@ class SameRulesTests(unittest.TestCase):
             self.assertGreater(size, 40000000)
         # What a program needs, in the order the guide gives (sdk/README.md, section 5).
         header = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
-        self.assertTrue("#define XO_API_VERSION 16u" in header)       # V1.25.0: a film's picture by the chip.
-        self.assertEqual(xoa.SINCE[0], (16, "V1.32.0"))
+        self.assertTrue("#define XO_API_VERSION 18u" in header)       # V1.40.0: a document past 4 GiB; V1.49.0: the chip.
+        self.assertEqual(xoa.SINCE[0], (17, "V1.40.0"))
 
 
 class SameBytesTests(unittest.TestCase):

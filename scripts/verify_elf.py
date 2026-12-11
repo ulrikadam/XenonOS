@@ -82,7 +82,7 @@ def verify(data):
     snapshot = symbols["xenonos_video_snapshot"]
     require(rw["address"] <= snapshot and snapshot + 40 <= rw["address"] + rw["file_size"], "video snapshot must be file-backed data")
     require(snapshot + 40 <= symbols["__bss_start"], "BSS would erase video snapshot")
-    require(symbols["__stack_top"] - symbols["__stack_bottom"] == 0x4000 and symbols["__stack_top"] % 16 == 0, "invalid stack")
+    require(symbols["__stack_top"] - symbols["__stack_bottom"] == 0x10000 and symbols["__stack_top"] % 16 == 0, "invalid stack")
     require(symbols["__stack_top"] <= rw["address"] + rw["memory_size"], "stack outside load segment")
     # Five 8 KiB stacks for threads 1 to 5, after BSS so thread 0 never clears them.
     require(symbols["__smp_stacks"] >= symbols["__stack_top"] and symbols["__smp_stacks"] % 16 == 0

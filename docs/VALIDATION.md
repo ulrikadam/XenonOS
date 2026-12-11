@@ -150,6 +150,1321 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.49.2 (M181 : les jeux Mega Drive donnés à MD.XOA) : tests PC
+
+Demandé par l'utilisateur le 11 décembre 2026 (« Oui, ajoute-la » : la
+ligne Mega Drive de la table des consoles).
+
+**Ce qui est fait.** L'onglet Jeux connaissait la Mega Drive (son dossier,
+les extensions `.md`, `.gen`, `.smd`, `.bin` de ses jeux) sans émulateur :
+ses jeux s'affichaient et ne se lançaient pas. Ils sont maintenant donnés à
+**MD.XOA**, cherché comme les autres émulateurs (à côté des jeux, puis
+`APP\Emulator\<son dossier>`, `APP\Emulator`, `APP`, la racine). Une
+ligne de `kernel/games.c` ; rien d'autre ne change dans le noyau. MD.XOA
+est un émulateur écrit à part pour XenonOS (le portage du module Mega Drive
+de Mednafen), pas dans ce dépôt.
+
+**Tests sur PC** (la suite entière : **2 205 tests, aucun échec, 7 sautés**) :
+`tests/test_v1492.py` (4 tests) : la Mega Drive a son émulateur, les
+autres consoles sont comme avant, ses jeux sont reconnus (`.md`, `.gen`,
+`.smd`, `.bin`, et `.zip`). `test_v1480.py` et `test_v1491.py`, qui
+voulaient la Mega Drive sans émulateur, ne la nomment plus.
+
+**Sur la console** : rien encore.
+
+## V1.49.1 (M181 : les jeux Master System donnés à SMS.XOA) : tests PC
+
+Demandé par l'utilisateur le 10 décembre 2026 (« avant de copier ajoute au
+noyau la lecture de mastersystem »).
+
+**Ce qui est fait.** L'onglet Jeux connaissait la Master System (son
+dossier, l'extension `.sms` de ses jeux) sans émulateur : ses jeux
+s'affichaient et ne se lançaient pas. Ils sont maintenant donnés à
+**SMS.XOA**, cherché comme les autres émulateurs (à côté des jeux, puis
+`APP\Emulator\<son dossier>`, `APP\Emulator`, `APP`, la racine). Une
+ligne de `kernel/games.c` ; rien d'autre ne change dans le noyau. SMS.XOA
+est un émulateur écrit à part pour XenonOS, pas dans ce dépôt.
+
+**Tests sur PC** (la suite entière : **2 201 tests, aucun échec, 7 sautés**) :
+`tests/test_v1491.py` (4 tests) : la Master System a son émulateur, les
+autres consoles sont comme avant, ses jeux sont reconnus (`.sms`, et `.zip`).
+
+**Sur la console** : rien encore.
+
+## V1.49.0 (M181 : la puce graphique pour les programmes) : tests PC
+
+Décidé par l'utilisateur le 10 décembre 2026 (« A, par la puce », puis
+« Oui, commence » sur le plan de [PUCE-PROGRAMMES.md](PUCE-PROGRAMMES.md)),
+pour le dessin de N64.XOA.
+
+**Ce qui est fait** : les services `chip_*` (version 18) ; la vérification
+de tout ce qu'un programme donne à la puce (`kernel/chip_check.c`) :
+l'en-tête de ses programmes de dessin, leurs instructions telles que la
+puce les exécutera (aucune écriture en mémoire, sauts bornés, lectures par
+les seuls emplacements que le noyau remplit), chaque ordre et chaque
+adresse d'une liste ; douze fonctions de libxenon de plus, par le script ;
+la réserve de libxenon à 4 Mo ; le programme d'exemple PUCE.XOA (le cube de
+libxenon, dessiné par les appels du programme).
+
+**Tests sur PC** (la suite entière : **2 197 tests, aucun échec, 7 sautés**) :
+`tests/test_v1490.py` (19 tests : les programmes de dessin du cube passent ;
+la même chose rendue fausse une manière à la fois est refusée : écriture en
+mémoire, réservation de mémoire, boucle, saut hors du déroulement, absence
+de fin, lecture par un autre emplacement, sortie d'une autre sorte, en-tête,
+constantes, format ; les listes, leurs bornes, leurs adresses ; le
+branchement). Les deux programmes de dessin de mupen64-360 passent aussi
+(vérifiés à part, leur fichier n'est pas dans le dépôt).
+
+**Sur la console** (le 10 décembre 2026, 21 h 45 à 21 h 50) : **réussi**.
+PUCE.XOA a obtenu la puce (`3D : PROGRAMME, ETAPES 111 RESULTAT 00`) et
+dessiné son cube environ 60 fois par seconde (309 images en 5 s environ) ;
+le noyau n'a refusé aucun programme de dessin ni aucune liste (aucune ligne
+`PUCE :`). L'interface reprend la puce ensuite, Cinéma montre son film par
+la puce (125 images sur 125) : « tout fonctionne ». Puis N64.XOA (hors de
+ce dépôt) a donné au service les deux programmes de dessin compilés de
+mupen64-360 : acceptés tous les deux.
+
+## V1.48.1 (M180 : un jeu en fichier simple n'a plus de limite de taille) : tests PC
+
+**Ce que la console a montré avec la V1.48.0** (le 10 décembre 2026 au
+soir) : la liste N64 s'affiche (240 jeux avec leur fiche), mais chaque jeu
+lancé répond « Jeu trop grand. » sur sa fiche ; N64.XOA n'est jamais lancé.
+L'onglet Jeux refusait tout jeu de plus de 4 Mo, une limite faite pour la NES
+et la Super Nintendo ; les jeux N64 font 8 à 64 Mo. Je ne l'avais pas vue en
+reliant la N64 à N64.XOA.
+
+**Ce qui est fait** (« Oui, lève-la ») : un jeu en fichier simple n'a plus de
+limite. Le noyau ne le lit pas : il le donne à l'émulateur comme document, et
+l'émulateur le lit lui-même sur la clé. Un jeu dans un `.zip` garde ses
+limites (archive de 8 Mo, jeu de 4 Mo) : c'est le noyau qui le décompresse
+dans sa propre mémoire.
+
+**Tests sur PC** (la suite entière : **2 178 tests, aucun échec, 7 sautés**) :
+`tests/test_v1481.py` (2 tests, la forme du code).
+
+**Sur la console** : rien encore.
+
+## V1.48.0 (M180 : les jeux N64 donnés à N64.XOA) : tests PC
+
+**Ce que disait le journal de la V1.47.0** (voir plus bas) : l'extinction par
+le menu attend bien le disque dur, copies réussies.
+
+**Ce qui est fait.** L'onglet Jeux connaissait la Nintendo 64 (son dossier,
+les extensions de ses jeux) sans émulateur : ses jeux s'affichaient et ne se
+lançaient pas. Ils sont maintenant donnés à **N64.XOA**, cherché comme
+XNES.XOA et XSNES.XOA (à côté des jeux, puis `APP\Emulator\N64`,
+`APP\Emulator`, `APP`, la racine). Une ligne de `kernel/games.c` ; rien
+d'autre ne change dans le noyau.
+
+N64.XOA est le portage de mupen64-360 (le portage de Wii64 et Mupen64 à la
+Xbox 360 par GliGli, GPL-2.0 ou ultérieure), en cours, **pas encore dans ce
+dépôt** : étape 1, le processeur de la N64 traduit en code PowerPC, la
+mémoire, le son, sans encore le dessin. Il montre combien d'images par
+seconde la N64 calcule sur la console, ce qui décide de la suite.
+
+**Tests sur PC** (la suite entière : **2 176 tests, aucun échec, 7 sautés**) :
+`tests/test_v1480.py` (5 tests) : la N64 a son émulateur, les autres
+consoles sont comme avant, ses jeux sont reconnus.
+
+**Sur la console** : rien encore.
+
+## V1.47.0 (M179 : consolidation, lot 5 : le disque dur et la clé) : tests PC
+
+**Ce que disait le journal de la V1.46.0** (voir plus bas) : rien de cassé en
+marche normale, aucune reprise déclenchée à tort.
+
+**Ce qui est fait** (« Oui, lot 5 »), trois choses, sans commande nouvelle à
+aucun appareil.
+
+1. **Sur la clé, les grappes d'un fichier supprimé sont rendues par
+   paquets** (`give_back`, `kernel/fat_write.c`). Elles étaient rendues une
+   par une : pour chacune, la table lue, puis chaque copie de la table lue,
+   écrite et relue. Un fichier d'un gigaoctet demandait ainsi des millions de
+   commandes, l'écran figé pendant des minutes, et usait la clé pour rien.
+   Maintenant 128 grappes à la fois, chaque secteur de la table écrit une
+   fois par paquet, par le même chemin gardé que quand elles sont prises
+   (chaque case relue juste avant, chaque copie, relecture après). L'ordre ne
+   change pas : la fiche est effacée d'abord, les grappes rendues ensuite.
+2. **Sur le disque dur, la place d'une fiche supprimée est reprise**
+   (`scan`, `kernel/fatx_write.c`). Elle ne l'était jamais : un dossier
+   acceptait 256 créations dans toute sa vie, quoi qu'on ait supprimé depuis.
+   Seulement **à l'intérieur de XENONOS** : dans le dossier de la partition
+   lui-même, où le noyau n'écrit qu'une fiche dans sa vie (XENONOS), ce que
+   d'autres ont supprimé reste intact, comme avant.
+3. **L'extinction par le menu attend le disque dur.** Tous les écrans qui
+   écrivent sur le disque disent « attends 30 secondes avant d'éteindre », et
+   rien ne le vérifiait. Le noyau compte maintenant ses commandes d'écriture
+   (`xo_disk_hard_writes`) ; si la dernière a moins de 30 secondes, l'extinction
+   attend le reste et l'affiche : `LE DISQUE DUR FINIT D'ECRIRE : EXTINCTION
+   DANS n S AU PLUS`. Aucune commande de vidage n'est envoyée au disque (il
+   n'en a jamais reçu) : il est seulement laissé tranquille.
+
+Le petit chargeur reste `8dbc7e5a`, la réserve passe à 1 157 Ko.
+
+**Tests sur PC** (la suite entière : **2 171 tests, aucun échec, 7 sautés**) :
+`tests/test_v1470.py` (16 tests) ; `tests/test_fatx_write.py` dit maintenant
+la règle telle qu'elle est écrite.
+
+- La clé : un fichier de 601 grappes supprimé en 21 commandes d'écriture au
+  lieu de plus de 2 400, toutes les grappes libres de nouveau, rien d'écrit
+  hors de la table et de la fiche ; le courant coupé à chaque commande laisse
+  toujours une clé entière (le fichier entier, ou parti) ; un fichier en
+  morceaux partout sur la clé est rendu sans toucher à ses voisins ; une
+  copie abandonnée rend tout.
+- Le disque dur : une place supprimée est reprise dans XENONOS, jamais dans
+  le dossier de la partition ; un dossier accepte 300 créations de suite ; un
+  dossier plein dont on supprime une fiche en accepte une de plus, pas deux ;
+  un fichier écrit par morceaux, déplacé ou renommé prend aussi une place
+  supprimée ; le courant coupé à chaque écriture laisse le nouveau fichier
+  entier ou absent, et les autres intacts.
+
+**Pas vérifié, et il faut le dire.** La clé et le disque sont ceux des
+essais ; leurs vérificateurs sont écrits à part du code du noyau, mais par
+moi. L'attente avant l'extinction est dans `kernel/main.c` : seul son texte
+est contrôlé. Et les 30 secondes elles-mêmes sont une prudence héritée, pas
+une mesure : je ne sais pas combien de temps ce disque garde ses écritures.
+
+**Sur la console** (le 10 décembre 2026, de 18 h 57 à 19 h 03) :
+**l'extinction qui attend marche.** Une copie de 82 Mo du disque dur vers la
+clé (165 s), une suppression sur le disque dur, une copie de 85 Mo de la clé
+vers XENONOS (72 s), puis l'extinction par le menu 5 s après : le journal dit
+`EXTINCTION : ATTENTE DE 25 S`, l'écran compte 25, 20, 15, 10, 5, et la
+console s'éteint 30 s après la dernière écriture. Pas essayé : la suppression
+d'un gros fichier de la clé ; la place reprise sur le disque dur n'est pas
+visible au journal.
+
+## V1.46.0 (M178 : consolidation, lot 4 : la console se relève seule) : tests PC
+
+**Ce que disait le journal de la V1.45.0** (voir plus bas) : le chien de
+garde marche, et il a tout de suite montré trois endroits où le noyau attend
+sans le dire. Reste l'autre moitié du constat du 10 décembre : quand quelque
+chose tombe, rien ne le relève. Une prise coupée, une clé qui ne répond plus,
+un contrôleur rapide arrêté, une box plus lente que la console : chaque panne
+restait jusqu'à l'extinction, ou jusqu'à ce qu'on rebranche à la main.
+
+**La règle de ce lot** : rien de nouveau n'est envoyé à aucun appareil. Un
+appareil est retrouvé **comme quand on le branche** (sa prise remise à zéro,
+puis reconnu), et une prise du contrôleur rapide est rendue comme elle
+l'était déjà. Le petit chargeur n'a rien de tout cela et reste `8dbc7e5a`.
+
+**Ce qui est fait** (« Oui, lot 4 »).
+
+1. **Un appareil mal reconnu est réessayé** : deux nouveaux essais, à une
+   demi-seconde d'écart (il n'y en avait qu'un). `USB : PRISE n DU CONTROLEUR
+   n, NOUVEL ESSAI 1 SUR 2`, puis `ABANDON : A REBRANCHER`.
+2. **Une prise coupée par un contrôleur ordinaire**, appareil toujours
+   branché : l'appareil est retrouvé, trois fois au plus tant que la prise
+   n'a pas été vidée. `USB : PRISE n DU CONTROLEUR n, REMISE EN ROUTE 1 SUR 3`.
+3. **Une clé qui ne répond plus** (deux commandes de suite sans réponse
+   valable) : elle est retrouvée au tour suivant, jamais au milieu d'une
+   commande, trois fois au plus. `CLE USB : NE REPOND PLUS, REMISE EN ROUTE
+   1 SUR 3`. Une clé à haute vitesse revient au contrôleur ordinaire, qui la
+   retrouve : `CLE USB : NE REPOND PLUS, RENDUE AU CONTROLEUR ORDINAIRE`.
+4. **Le contrôleur rapide arrêté** (l'erreur du système hôte vue le
+   10 décembre avec la V1.42.0) : la clé et le module Wi-Fi reviennent au
+   contrôleur ordinaire. `USB RAPIDE : CONTROLEUR ARRETE, RETOUR A LA VITESSE
+   ORDINAIRE`. Jusqu'ici le module restait « à haute vitesse » sur un
+   contrôleur mort, pour toujours. Une prise rapide coupée rend de même son
+   appareil : `MODULE WIFI : PRISE COUPEE, RENDU AU CONTROLEUR ORDINAIRE`.
+5. **Les adresses USB sont réutilisées** quand leur appareil est parti :
+   après 126 branchements sur un contrôleur, plus rien n'était reconnu.
+6. **Le câble redemande son adresse** toutes les 30 secondes (il abandonnait
+   pour de bon après quatre essais : une box allumée après la console
+   laissait le câble sans adresse).
+7. **Le Wi-Fi perdu** est rejoint toutes les demi-heures après ses huit
+   essais (il abandonnait), et aussi pendant qu'un programme qui se sert du
+   réseau est ouvert (seulement depuis le menu jusqu'ici). Un programme qui
+   ne se sert pas du réseau n'est pas retenu pour cela.
+
+La réserve reste à 1 161 Ko.
+
+**Tests sur PC** (la suite entière : **2 155 tests, aucun échec, 7 sautés**) :
+`tests/test_v1460.py` (20 tests) ; `tests/test_net.py`, `test_wifiretry.py`,
+`test_usb.py` et `test_v1450.py` disent maintenant ce qui se passe après.
+
+- Un appareil qui répond tard est reconnu au deuxième essai ; un appareil qui
+  ne répond jamais est laissé après trois essais, et repris à neuf quand on le
+  rebranche ; un appareil reconnu mais que le noyau ne suit pas n'est pas
+  réessayé.
+- Une manette dont la prise est coupée revient et répond de nouveau ; trois
+  fois au plus.
+- Trois cents branchements de suite sur une prise : toujours une adresse,
+  jamais celle d'un appareil encore branché.
+- Une clé muette deux fois de suite est retrouvée et relue ; une seule fois
+  entre deux commandes réussies ne compte pas ; trois remises au plus.
+- Contrôleur rapide arrêté : la clé se relit à vitesse ordinaire, le module
+  est retrouvé par le contrôleur ordinaire. Prise du module coupée : la clé
+  reste rapide. Prise de la clé coupée : le module reste rapide et la liaison
+  Wi-Fi répond toujours.
+- Aucune de ces reprises n'envoie de commande elle-même (contrôlé dans le
+  texte), et la clé n'est jamais remise à zéro au milieu d'une commande.
+
+**Pas vérifié, et il faut le dire.** Que la **vraie** clé ou le **vrai**
+module reviennent après une seconde remise à zéro de leur prise n'est pas
+connu : c'est ce qu'un rebranchement fait, mais les appareils sont ceux du
+simulateur. La reprise du Wi-Fi dans un programme est dans `kernel/main.c` :
+seul son texte est contrôlé. Et pour un film du NAS, une liaison perdue
+arrête toujours le film (la lecture rend « fin »), même si la liaison revient
+ensuite.
+
+**Sur la console** (le 10 décembre 2026, à partir de 18 h 30) : **rien de
+cassé en marche normale.** Au démarrage tous les appareils sont reconnus du
+premier coup (clavier, clé, concentrateur et souris, module Wi-Fi, récepteur
+de manettes), aucun nouvel essai, aucune remise en route ; la clé et le
+module passent à haute vitesse. Un concentrateur débranché puis rebranché
+pendant le film est retrouvé comme avant. Film : première image après 26 s,
+aucune connexion lâchée, 2,9 % du temps à attendre le NAS, aucune erreur USB.
+Les reprises elles-mêmes n'ont pas servi : aucune panne n'est arrivée.
+
+## V1.45.0 (M177 : consolidation, lot 2 : la console dit ce qui lui arrive) : tests PC
+
+**Ce que disait le journal de la V1.44.0** (voir plus bas) : le film est
+fluide, le réseau n'est plus ce qui freine. Reste ce que le tour du noyau du
+10 décembre avait trouvé dans tous les domaines : quand quelque chose se
+bloque ou casse, la console ne dit rien. Une boucle sans fin la fige sans
+trace ; une faute du noyau sur un fil d'aide est dessinée puis recouverte ;
+une prise USB coupée par le contrôleur passe inaperçue ; une erreur de
+transmission USB est redemandée sans fin sans jamais être comptée.
+
+**Ce qui est fait** (« Oui, lot 2 »).
+
+1. **Un chien de garde sur le fil principal** (`kernel/watch.c`, nouveau).
+   - Le fil 1 regarde le compteur de tours de la boucle principale (mille
+     fois par seconde quand il dort, sans arrêt sinon).
+   - Si le compteur n'a pas bougé depuis **une seconde**, il demande où en
+     est le fil principal. C'est l'interruption de la minuterie du fil 0 qui
+     répond : l'instruction interrompue, l'endroit où elle retournerait, puis
+     les fonctions appelantes lues dans la pile (huit adresses au plus,
+     chacune vérifiée ; lecture de mémoire seulement).
+   - Quand la boucle repart, elle l'écrit au journal :
+     `FIL PRINCIPAL : ARRETE 3400 MS` puis `FIL PRINCIPAL : ETAIT EN
+     0012AB34 0012CD00 …`.
+   - Après **30 secondes** sans un tour, le fil 1 l'écrit en haut de
+     l'écran (le journal ne peut pas partir tant que la boucle est
+     arrêtée) : `NOYAU OCCUPE OU BLOQUE DEPUIS 30 S.`, les adresses, et
+     `S'IL ECRIT SUR UN DISQUE : ATTENDRE.`. Il ne dit **jamais d'éteindre** :
+     une longue écriture sur la clé arrête la boucle elle aussi, et le garde
+     ne sait pas distinguer « occupé » de « bloqué ».
+   - Un outil nomme les fonctions à partir des adresses :
+     `python scripts/ou.py --journal build/journal.txt`.
+2. **Une faute du noyau sur un fil d'aide** n'est plus dessinée par ce fil
+   (la boucle principale redessinait par-dessus). Elle est gardée, et la
+   boucle principale l'écrit : `FAUTE DU NOYAU SUR UN FIL D'AIDE : FIL 3,
+   EXCEPTION 00000300`, puis l'adresse, le retour, la donnée, l'état et la
+   pile. Le fil est compté perdu (il ne reçoit plus de travail), et la faute
+   suivante aura son propre rapport. Une faute du fil principal garde son
+   écran rouge, comme avant.
+3. **Les erreurs de transmission de l'USB rapide** sont comptées (point W2
+   du tour du noyau) : `USB RAPIDE 5S : n TRANSFERTS AVEC ERREUR DE
+   TRANSMISSION`, seulement quand il y en a. Le contrôleur redemande tout
+   seul, comme avant ; rien d'autre ne change.
+4. **Une prise coupée par le contrôleur**, appareil toujours branché, est
+   dite une fois : `USB RAPIDE : PRISE n COUPEE, CLE TOUJOURS BRANCHE` (ou
+   `MODULE WIFI`), et `USB : PRISE n DU CONTROLEUR n COUPEE, APPAREIL
+   TOUJOURS BRANCHE` pour les contrôleurs ordinaires. Rien n'est encore fait
+   pour la remettre en route : ce sera le lot 4.
+
+Le contrôleur rapide arrêté était déjà reconnu et écrit depuis la V1.42.1.
+
+Aucun registre nouveau n'est écrit, aucune commande nouvelle n'est envoyée :
+des lectures de mémoire et de registres déjà lus. Le petit chargeur reste
+`8dbc7e5a`, la réserve passe à 1 161 Ko.
+
+**Tests sur PC** (la suite entière : **2 135 tests, aucun échec, 7 sautés**) :
+`tests/test_v1450.py` (30 tests).
+
+- Le chien de garde, seul, avec une horloge et une pile données par
+  l'essai : rien n'est dit d'une boucle qui tourne ni d'un arrêt de moins
+  d'une seconde ; un arrêt est dit une fois, avec sa durée et ses adresses ;
+  la pile n'est jamais lue hors de ses bornes (neuf chaînes fausses) ; huit
+  adresses au plus ; sans minuterie, « endroit inconnu » ; 30 secondes sont
+  dites à l'écran une seule fois par arrêt ; un programme qui tourne sur le
+  fil du noyau n'est pas un arrêt ; l'horloge qui repasse par zéro ne trompe
+  pas.
+- Les fautes : gardée pour la boucle principale, la première reste si une
+  autre arrive avant qu'elle soit dite.
+- L'USB, sur le contrôleur simulé : trois transferts marqués d'une erreur de
+  transmission sont comptés, toutes les réponses arrivent quand même ; ceux
+  de la clé comptent aussi ; une prise coupée est dite une fois, pas une
+  prise vide, ni rendue, ni en cours de remise à zéro.
+
+**Pas vérifié, et il faut le dire.** Le branchement dans `kernel/main.c` (le
+garde sur le fil 1, la réponse de la minuterie, l'écriture à l'écran) ne
+peut pas tourner sur PC : seul son texte est contrôlé. La marque qu'un vrai
+contrôleur laisse après une erreur de transmission est lue dans la norme
+EHCI, pas observée. Et le chien de garde ne voit rien quand le fil 1 est
+lui-même occupé par un travail.
+
+**À attendre au premier essai** : des lignes `FIL PRINCIPAL : ARRETE` là où
+le noyau fait déjà attendre sans le dire (une clé qui ne répond pas, une
+lecture du NAS qui traîne, un appareil qu'on branche). C'est le but : elles
+diront où.
+
+**Sur la console** (le 10 décembre 2026, à partir de 14 h 38) : **le chien
+de garde marche.** Six arrêts dits, trois avec leur endroit, nommés par
+`scripts/ou.py` : 3,7 s au démarrage dans la lecture de l'identité de l'écran
+(`xo_hdmi_sound_trial`, `xenos_ddc_read_edid`) ; 1,4 s à l'ouverture du NAS
+(`nas_link_connect`) ; 5,4 s pendant le film dans `nas_io_pump` (une
+connexion au NAS lâchée après 2,2 s de silence, puis reconnexion). Trois
+arrêts du tout début (1,1 s, 1,4 s et 11 s) sans endroit : la minuterie n'est
+allumée qu'une fois le menu affiché. Aucune erreur de transmission USB,
+aucune prise coupée, aucune faute, pas de bandeau à l'écran. Le film reste
+fluide (deux lectures, 9 minutes : 1,2 à 1,5 % d'images laissées, 3,5 à 4,8 %
+du temps à attendre le NAS). La connexion lâchée ne s'est pas reproduite.
+
+## V1.44.0 (M176 : les accusés sélectifs du TCP) : tests PC
+
+**Ce que disait le journal de la V1.43.0** (voir plus bas) : aucune trame
+n'arrive abîmée, et pourtant 7 à 9 % des segments arrivent après un trou. Les
+trames qui manquent se perdent donc **avant** le noyau (dans l'air ou dans le
+module), et le film attend le NAS la moitié du temps dans les passages
+denses.
+
+Quand un segment manque, la console savait seulement redire « j'attends
+toujours tel octet ». Elle gardait bien ce qui arrivait après le trou
+(quatre morceaux au plus, depuis la V1.23.7), mais ne le disait pas. Sans
+cette précision, celui qui envoie doit deviner : il lui faut trois accusés
+pareils, ou attendre (200 ms et plus sous Linux), et à la fin d'une rafale il
+n'a ni l'un ni l'autre vite.
+
+**Ce qui est fait** (« Oui, fais-le ») : les **accusés sélectifs** de la
+RFC 2018, dans `kernel/sock.c` et `kernel/net.c`.
+
+1. L'ouverture d'une connexion dit « accusés sélectifs permis », après la
+   taille de segment (huit octets d'options au lieu de quatre).
+2. Si l'autre côté le dit aussi dans sa réponse, chaque accusé envoyé
+   pendant qu'un trou est ouvert **nomme les morceaux gardés** : où chacun
+   commence et où il finit, le dernier changé en premier, quatre au plus
+   (tout ce que la console garde). Sans trou, aucun octet de plus.
+3. Si l'autre côté ne le permet pas, rien ne change : jamais un bloc.
+4. Les options reçues ne sont pas crues sur parole : chaque longueur est
+   vérifiée (`xo_net_tcp_option`).
+5. Un morceau qui rejoint la suite laisse les autres dans leur ordre (avant,
+   le dernier prenait sa place : sans effet tant que rien ne les nommait).
+6. Une ligne de plus au journal, dès qu'il y a eu des trous dans les cinq
+   secondes : `TCP 5S : n ACCUSES SELECTIFS`. Zéro à côté de segments hors
+   d'ordre voudra dire que le NAS n'a pas permis les accusés sélectifs.
+
+Ce que le NAS dit garder de **nos** envois n'est pas utilisé : la console
+envoie peu (des demandes de quelques dizaines d'octets).
+
+C'est du calcul seulement : aucun registre, aucune commande à un appareil.
+La connexion à internet (Boussole) passe par le même code et annonce donc la
+même chose ; la vieille pile de `kernel/tcp.c` ne change pas. Le petit
+chargeur reste `8dbc7e5a`, la réserve reste à 1 170 Ko.
+
+**Tests sur PC** (la suite entière : **2 105 tests, aucun échec, 7 sautés**) :
+`tests/test_v1440.py` (16 tests).
+
+- L'ouverture porte l'option ; les blocs sont justes, le plus récent en
+  premier, quand des morceaux se rejoignent et quand un trou se comble ;
+  quatre au plus, en mots entiers ; une demande envoyée pendant un trou les
+  porte aussi ; une remise à zéro n'en porte pas.
+- Jamais de bloc quand l'autre côté ne l'a pas permis ; des options mal
+  formées (longueur nulle, trop longue, coupée) ne cassent rien.
+- **Un émetteur écrit pour l'essai**, comme je comprends qu'un Linux
+  travaille (avec les blocs : il renvoie tout de suite ce qui précède un
+  morceau gardé, et sonde la fin d'une rafale après 10 ms ; sans : trois
+  accusés pareils, ou 200 ms). Sur 522 Ko avec neuf pertes placées aux
+  endroits qui font mal (le dernier segment d'une rafale, l'avant-dernier,
+  deux de suite, un renvoi perdu lui aussi) : chaque octet arrive, dans
+  l'ordre, des deux façons ; les pertes coûtent **1 808 ms sans les blocs,
+  47 ms avec**.
+
+**Pas vérifié, et il faut le dire.** Ces deux chiffres sont ceux de **mon
+modèle**, pas du NAS : je ne sais pas quel système il fait tourner ni
+comment il est réglé. S'il ne permet pas les accusés sélectifs, cette version
+ne change rien (la ligne du journal le dira). S'il les permet, le gain réel
+dépend de lui. Et les trames continueront de se perdre avant le noyau : cette
+version ne les empêche pas, elle aide à s'en remettre plus vite.
+
+**Sur la console** (le 10 décembre 2026, à partir de 13 h 58, le même film
+du NAS par le Wi-Fi à haute vitesse) : **le film est fluide** (« c'est le
+jour et la nuit »). Le NAS permet les accusés sélectifs : 15 739 envoyés en
+25 minutes. Première image après 28 s (36 s avant). Le lecteur n'attend plus
+le NAS que 4,5 % du temps (30 % avant), trois attentes de plus d'une seconde
+en 25 minutes (34 en 15 minutes avant), 1,6 s au pire ; le réseau donne ce
+que le film demande, jusqu'à 755 Ko/s sur cinq secondes. Les trames se
+perdent toujours avant le noyau (4,8 % de segments hors d'ordre, aucune trame
+courte, aucune somme fausse) : c'est la reprise qui a changé. 3 % des images
+laissées (13 % avant). Aucune connexion lâchée, aucune erreur USB en
+25 minutes (le film tournait encore), pile à 13 344 octets au plus.
+**Nouvelle limite : le décodage.** Dans les passages denses (300 à 500 Ko/s
+de film), une image coûte environ 30 ms à décoder contre 8 au début ; Cinéma
+passe alors à une image sur deux (`ALLEGE 3`) et y reste. Mis de côté sur sa
+demande (« Pas maintenant »).
+
+## V1.43.0 (M175 : consolidation, lot 3 : la réception Wi-Fi) : tests PC
+
+**Ce que disait le journal de la V1.42.1** (voir plus bas) : le contrôleur
+USB rapide a tenu 15 minutes de film, sans erreur. Mais le film saccade
+toujours : 8 % des segments arrivent après un trou, une image sur cinq est
+laissée. Dès les premières secondes, à 40 trames par seconde seulement, 30 %
+des segments étaient hors d'ordre : ce n'est donc pas seulement une affaire
+de vitesse. Et le journal ne pouvait pas dire si ces trames se perdent dans
+l'air ou s'abîment chez nous : le noyau rejette une trame incomplète ou une
+somme fausse **sans rien compter**.
+
+**Ce qui est fait** (« Oui, lot 3 »).
+
+1. **Lire pendant qu'un envoi attend.** Quand le module ne prend pas tout de
+   suite une trame, le noyau attendait jusqu'à une seconde, sans rien lire.
+   Pendant ce temps les six lectures armées se remplissaient (cinq sur six
+   étaient pleines quand la V1.42.0 s'est arrêtée), et le module, qui
+   n'avait plus où poser ce qu'il recevait, ne prenait rien non plus. Chacun
+   attendait l'autre. Maintenant, pendant qu'un transfert attend, le
+   contrôleur rapide (`kernel/ehci.c`) fait prendre les trames arrivées
+   (`wifi_fast_keep`, `kernel/usb.c`) ; elles sont gardées dans l'ordre et
+   servies avant toute autre. Douze places d'office, puis 128 Ko prêtés par
+   le distributeur (plus qu'une fenêtre entière du NAS), sans toucher à la
+   réserve du noyau.
+2. **Lire tout ce qui est arrivé à chaque tour** de la boucle principale,
+   huit trames au plus, au lieu d'une seule ; les accusés qu'elles demandent
+   partent aussitôt.
+3. **Compter ce qui est rejeté**, et l'écrire à côté de la ligne `WIFI 5S`,
+   toujours, même à zéro :
+   - `WIFI 5S : PIRE ENVOI n MS, n RATES, PLEINES n, GARDEES n` : l'envoi le
+     plus long, les envois ratés, les fois où toutes les lectures armées
+     étaient pleines, les trames prises pendant qu'un transfert attendait ;
+   - `WIFI 5S : TRAMES COURTES n, SOMMES FAUSSES n` : les trames plus courtes
+     que ce que dit leur en-tête (celui du module ou celui d'IP), et celles
+     dont la somme de contrôle est fausse.
+
+   Des trames courtes ou des sommes fausses en nombre diront que les trames
+   s'abîment chez nous ; des zéros, qu'elles se perdent avant d'arriver.
+
+Le petit chargeur reste `8dbc7e5a`, la réserve passe à **1 170 Ko** (les
+douze places d'office). Aucun registre nouveau, aucune commande nouvelle au
+module.
+
+**Tests sur PC** (la suite entière : **2 089 tests, aucun échec, 7 sautés**) :
+`tests/test_v1430.py` (18 tests). Le module simulé reçoit un défaut de plus :
+il ne prend aucune trame tant que trois des siennes attendent d'être lues.
+
+- **Avant** (la même version, sans la lecture pendant l'attente) : chaque
+  réponse attend une seconde et échoue ; après cinq, la liaison est déclarée
+  perdue.
+- **Maintenant** : quatorze trames d'un coup, toutes répondues, dans l'ordre,
+  en quelques millisecondes, aucun envoi raté ; cinquante d'un coup (plus
+  qu'une fenêtre du NAS) avec la place prêtée ; la clé lue à côté.
+- Toutes les trames arrivées prises en un tour, huit au plus ; une trame
+  incomplète comptée et écartée, la suivante servie ; les lectures toutes
+  pleines comptées ; les trames coupées, les sommes fausses et les en-têtes
+  faux reconnus, ce qui n'est pas pour la console laissé de côté.
+
+**Pas vérifié, et il faut le dire.** Que le vrai module se comporte comme
+celui du simulateur n'est pas connu : son refus de prendre des trames tant
+qu'on ne le lit pas est **déduit** du journal (envois d'une seconde,
+lectures pleines), pas observé. Si les trames se perdent dans l'air, ce lot
+ne rendra pas le film fluide ; il dira au moins où elles se perdent.
+
+**Sur la console** (le 10 décembre 2026, de 13 h 31 à 13 h 46, le même film
+du NAS par le Wi-Fi à haute vitesse, 15 minutes ; le journal a un trou de
+deux minutes, l'écoute s'était arrêtée sur le PC) :
+`TRAMES COURTES 0, SOMMES FAUSSES 0` sur les 152 relevés lus : **aucune trame
+n'est abîmée chez nous**, celles qui manquent n'arrivent jamais au noyau.
+`PIRE ENVOI` 46 ms au plus, aucun envoi raté (avant : jusqu'à une seconde).
+Les lectures sont encore toutes pleines par moments (`PLEINES` jusqu'à 24 par
+relevé, `GARDEES` jusqu'à 46), mais sans lien avec les pertes : 173 segments
+hors d'ordre avec zéro lecture pleine, zéro hors d'ordre avec neuf pleines.
+Première image après 36 s (57 s en V1.42.1), une pointe à 880 Ko/s au
+départ ; sur tout le film 234 Ko/s, 6,8 % de segments hors d'ordre, une
+image sur huit laissée (une sur cinq en V1.42.1). Le lecteur attend le NAS
+30 % du temps, la moitié dans les passages denses ; 34 attentes de plus d'une
+seconde, 2,7 s au pire. **Aucune connexion lâchée** (quatre en V1.42.1),
+aucune erreur USB, la pile à 13 312 octets au plus. D'où la V1.44.0.
+
+## V1.42.1 (M174 : le contrôleur USB rapide, deux files de travail, le relevé d'une panne) : tests PC
+
+**Ce que disait le journal de la V1.42.0** (voir plus bas) : après 5 min 10 s
+d'un film par le Wi-Fi à haute vitesse, `USB RAPIDE : ERREUR 00000003 00000004`
+(le contrôleur parti pendant l'envoi d'une trame), puis `ETAT 00080020
+0000A010 B7D1C5A0` : le contrôleur s'est arrêté lui-même sur une « erreur du
+système hôte », et son registre de la file suivante valait `B7D1C5A0`, qui
+n'est aucune de nos files (elles sont en `0023xxxx`). Au même instant
+l'interruption `00000068` (l'erreur du contrôleur d'entrées-sorties) arrêtait
+le service des interruptions. La clé, sur le même contrôleur, est partie
+avec lui.
+
+**Ce que la relecture a trouvé** (`kernel/ehci.c`, « Oui, cherche ») :
+**aucune écriture fautive unique**. Je ne sais pas d'où vient cette adresse.
+Trois faiblesses, corrigées ici :
+
+1. **La file de travail était réécrite sur place.** Chaque transfert (une
+   trame, une commande de la clé) réécrivait la même file, quelques
+   microsecondes après l'avoir retirée de la liste, sur la seule foi d'un
+   regard au registre de la liste. La norme EHCI (4.8.2) ne promet rien de
+   tel : un contrôleur qui avait déjà lu l'ancien lien repasse une fois par
+   la file retirée. S'il la lit pendant qu'on la réécrit, il prend l'ancienne
+   destination avec le nouveau transfert : une trame vers le mauvais point du
+   module, ou une commande de la clé envoyée au module, puisque les deux
+   partagent ce contrôleur depuis la V1.41.0. Il y a maintenant **deux files
+   de travail, utilisées tour à tour** : celle qu'on vient de retirer reste
+   telle quelle pendant tout le transfert suivant.
+2. **Les liens étaient écrits octet par octet** (vu dans le noyau construit) :
+   pendant un instant, la mémoire tenait un lien moitié ancien, moitié
+   nouveau, qui désignait un descripteur à la place d'une file. Le lien de la
+   tête et le jeton d'une lecture armée partent maintenant d'un seul coup.
+3. **Un contrôleur arrêté n'était pas reconnu.** Il l'est : par un transfert
+   et par la file des lectures (son bit « arrêté », ou l'erreur fatale que le
+   service des interruptions acquitte). La liaison est déclarée perdue tout
+   de suite au lieu d'attendre.
+
+Et une lenteur : la lecture des événements du module, une fois par seconde,
+regardait 20 000 fois avant de compter sa milliseconde : des dizaines de
+millisecondes pendant lesquelles rien d'autre n'était servi. Elle regarde 300
+fois.
+
+**Si la panne revient, le journal en dira plus** (quatre lignes de plus,
+lues seulement) : `USB RAPIDE : PCI` (l'état PCI du contrôleur : le bit 29
+dit une adresse à laquelle personne n'a répondu), `TETES` (où mène chaque
+file, telle que la mémoire la tient), `TRAVAIL` (la file de travail en
+cours), `BAS` (les premiers mots de la mémoire : si l'adresse folle s'y
+trouve, le contrôleur a suivi un lien nul).
+
+Le petit chargeur reste `8dbc7e5a` (son code n'a pas bougé d'un octet), la
+réserve **1 190 Ko**. Aucun registre nouveau n'est écrit ; un registre de plus
+est lu (l'état PCI du contrôleur rapide, comme celui de l'ordinaire depuis la
+V1.9.1).
+
+**Tests sur PC** (la suite entière : **2 071 tests, aucun échec, 7 sautés**) :
+`tests/test_v1421.py` (14 tests). Le simulateur reçoit un contrôleur qui
+fait ce que la norme permet : il repasse une fois par la file qu'on vient de
+retirer, au pire moment.
+
+- Avec **l'ancienne façon** (une file réécrite sur place), une commande de la
+  clé part vers le module Wi-Fi, et la clé ne la reçoit jamais : le défaut
+  est reproduit.
+- Avec **les deux files**, la visite trouve la file telle quelle et ne fait
+  rien : les fichiers de la clé sont lus, les pings rendus, chaque transfert
+  va au bon appareil. Les deux files alternent sans exception, et pas un
+  octet de l'une ne change pendant un transfert sur l'autre.
+- Un contrôleur arrêté est vu en quelques tours, avec ou sans son bit
+  d'erreur ; les quatre lignes nouvelles sont écrites.
+- La lecture des événements : moins de 2 000 regards (plus de 40 000 avant),
+  et un événement est toujours lu.
+- Dans le noyau construit, les liens partent bien d'une seule écriture.
+
+**Pas vérifié, et il faut le dire.** Ce que fait le contrôleur de la
+console n'est pas connu : la « visite tardive » est lue dans la norme, pas
+observée. Rien ne prouve que ces corrections suppriment l'erreur du système
+hôte ; elles suppriment des défauts réels qui peuvent la causer.
+
+**Sur la console** (le 10 décembre 2026, de 13 h 00 à 13 h 18, le même film
+du NAS par le Wi-Fi à haute vitesse) : **15 minutes de film sans erreur USB**
+ni liaison perdue (la V1.42.0 était tombée à 5 min 10 s, la V1.41.2 à
+1 min 30), aucune interruption inattendue ; le film arrêté à la main. Rien
+ne prouve que la panne ne reviendra pas : elle est venue à des moments très
+différents. Le film saccade toujours autant : 187 Ko/s en moyenne, 8,0 % de
+segments hors d'ordre (30 % dans les premières secondes), une image sur cinq
+laissée, quatre connexions au NAS lâchées (trois après 2 s de silence avec
+un trou). La fenêtre TCP jamais fermée, la pile à 13 280 octets au plus.
+D'où la V1.43.0.
+
+## V1.42.0 (M174 : consolidation, lot 1 : TCP, sauvegardes, partages, pile) : tests PC
+
+**D'où vient cette version.** Du tour complet du noyau du 10 décembre 2026
+(« j'ai l'impression qu'en chipotant tout ça on abîme la stabilité du
+système »), puis de « Lot 1 ». Aucune fonction nouvelle : les quatre défauts
+graves du tour qu'un PC peut prouver en entier. Aucun appareil n'est touché :
+pas de registre nouveau, pas de commande nouvelle au module Wi-Fi, au disque
+ni à la clé. Elle contient la V1.41.3, jamais copiée.
+
+**1. Le TCP (`kernel/sock.c`) : la fenêtre qui ne se rouvrait pas.**
+
+- *Ce qui se passait.* Le lecteur réseau demande le morceau suivant d'avance.
+  Sa réponse (65 620 octets) arrivait pendant que le programme travaillait et
+  remplissait l'anneau de réception (65 536 octets) : la fenêtre était dite
+  fermée à chaque morceau (`FENETRE FERMEE`, 209 lignes au journal du 9). Sa
+  réouverture tenait à un seul accusé, qui ne porte rien que le NAS
+  redemanderait. Perdu en route, le NAS croyait la fenêtre fermée et sondait
+  (un segment vide numéroté un octet avant le suivant, la façon de Linux) ;
+  la console ne répondait pas à ce segment-là. Les deux attendaient, et la
+  connexion était lâchée au bout de 2 s. Le journal le montre dans 6 arrêts
+  sur 7 : quelque chose reçu 0,35 à 1,6 s avant, rien à lire, rien à renvoyer.
+- *Ce qui est fait.* Un segment vide qui n'est pas là où la console en est
+  reçoit une réponse (ce qu'elle attend, la place qu'elle a), comme la norme
+  le demande pour tout segment qu'on ne prend pas. Une fenêtre redite ouverte
+  est redite 50 ms plus tard si aucune donnée ne suit, deux fois au plus.
+  L'anneau passe à 131 072 octets : une réponse du NAS y attend entière et la
+  fenêtre reste ouverte.
+- *Au journal* : `TCP 5S : n SONDES REPONDUES, FENETRE REDITE n`, quand il y
+  a quelque chose. Des sondes répondues pendant un film diront que
+  l'explication était la bonne.
+
+**2. L'écriture sur la clé (`kernel/fat_write.c`) : les sauvegardes.**
+
+- *Deux fiches sur les mêmes grappes.* Un renommage écrit la nouvelle fiche,
+  puis marque l'ancienne. Coupé entre les deux, les deux restent, sur les
+  mêmes grappes. Effacer l'une rendait les grappes de l'autre : la sauvegarde
+  d'un jeu se retrouvait sur des grappes libres, écrasée à l'écriture
+  suivante. Maintenant, avant de rendre des grappes, le dossier est relu : si
+  une autre fiche commence au même endroit, seule la fiche est retirée (le
+  disque dur le fait depuis M96). Pour un dossier effacé entier, c'est le
+  relevé d'avant qui le voit, sans relire le dossier à chaque fichier.
+- *Un fichier remplacé* (les parties gardées, les favoris) : la suite
+  (écrire le nouveau à côté, effacer l'ancien, renommer) est passée dans
+  l'écrivain (`xo_fatw_replace`) pour que les essais y coupent le courant.
+  Un nouveau fichier resté seul après une coupure prend d'abord son nom :
+  avant, il était effacé en premier, et perdu si l'écriture suivante échouait.
+- *Une fiche dont l'écriture a échoué* est cherchée sur la clé avant que ses
+  grappes soient rendues : une écriture faite mais mal relue laissait une
+  fiche sur des grappes libres. Si on ne peut pas le savoir, les grappes sont
+  gardées (perdues au pire). De même pour la grappe ajoutée à un dossier.
+
+**3. La liste des partages (`kernel/smb.c`).** Une réponse du serveur qui
+annonçait une signature et contenait moins que prévu faisait passer une
+longueur sous zéro : près de 4 Go étaient copiés par-dessus la mémoire. La
+longueur est maintenant vérifiée entière avant d'être soustraite.
+
+**4. La pile du noyau.** Elle faisait 16 Ko, avec les variables du noyau
+juste dessous et rien pour dire quand elle les atteignait ; le chemin le plus
+profond compté dans le noyau construit en prenait environ 15. Elle fait
+64 Ko. Une marque est écrite tout en bas au démarrage et regardée à chaque
+tour (`PILE DU NOYAU : MARQUE ECRASEE, ETEINDRE ET RALLUMER LA CONSOLE`), et
+le journal dit jusqu'où elle est descendue, quand cela grandit d'un Ko
+(`PILE DU NOYAU : n OCTETS AU PLUS SUR 65536`).
+
+**Trouvé en route.** Un essai ancien (la recherche dans une liste de jeux)
+échouait quand il passait après un autre dans le même processus : le menu
+gardait « ouvert depuis la page d'une plateforme » d'un démarrage à l'autre.
+`xo_menu_start` le remet à zéro. Sur la console le menu ne démarre qu'une
+fois : rien n'y changeait.
+
+Le petit chargeur reste `8dbc7e5a`, la réserve passe à **1 190 Ko** (48 Ko
+pour la pile, 8 pour comparer les fiches d'un dossier, le reste en code) ;
+les deux essais qui la surveillent demandent maintenant plus de 1 150 Ko
+(1 200 avant).
+
+**Tests sur PC** (la suite entière : **2 057 tests, aucun échec, 7 sautés**) :
+`tests/test_v1420.py` (29 tests).
+
+- *TCP* : un serveur dont la fenêtre est fermée, puis l'accusé de
+  réouverture perdu : la page arrive quand même, par la redite ; les trois
+  accusés perdus : par la sonde ; jamais plus de deux redites ; un segment
+  vide à sa place ou devant, dans la fenêtre : aucune réponse (pas d'accusés
+  en boucle) ; une réponse de 65 620 octets attend entière, fenêtre jamais
+  fermée. Chaque règle retirée : la page n'arrive plus, comme avant.
+- *Clé* : un renommage coupé à chaque écriture, puis l'un ou l'autre nom
+  effacé : l'autre garde ses octets, le dernier rend les grappes ; un fichier
+  remplacé coupé à chaque écriture, puis remplacé encore et coupé encore :
+  toujours une copie entière sous l'un des deux noms, pour le vérificateur et
+  pour le vrai lecteur du noyau (`kernel/fat.c`) ; un dossier effacé entier
+  avec deux noms sur une chaîne, arrêté après chaque fiche ; chaque lecture
+  de chaque travail (copie, dossier, renommage, remplacement) en échec, une
+  fois ou pour de bon : jamais une fiche sur des grappes libres. Huit règles
+  retirées une à une : toutes remarquées.
+- *Partages* : la réponse piégée est refusée ; une vraie signature est
+  enjambée ; la même réponse donnée à l'ancien code dans un processus à part :
+  il n'en revient pas.
+- *Pile* : la marque, sa lecture bit par bit, la profondeur ; la taille dans
+  le noyau construit.
+
+Essais anciens ajustés : la taille de l'anneau (`test_v1210`, `test_v1237`,
+`test_v1400`, `test_v1401`), deux textes de `test_v1310`, et son
+vérificateur, qui prend maintenant le dernier nom long complet avant une
+fiche, comme le lecteur du noyau.
+
+**Pas vérifié sur PC, et limites.**
+
+- Que les arrêts de 2 s viennent bien de là : c'est très probable (la
+  signature est au journal), pas prouvé ; le serveur des essais est écrit par
+  moi, d'après ce que fait Linux.
+- Un **déplacement** coupé entre deux dossiers laisse les deux fiches dans
+  des dossiers différents : celui-là n'est pas vu (seul le dossier de la
+  fiche est relu).
+- La profondeur réelle de la pile sur la console : le journal la dira.
+- La cause de la perte du Wi-Fi à haute vitesse reste inconnue (les lignes
+  de la V1.41.3 la diront).
+
+**Sur la console** (le 10 décembre 2026, de 12 h 00 à 12 h 07, un film MP4
+du NAS par le Wi-Fi à haute vitesse) :
+
+- **TCP** : `FENETRE FERMEE 0` à chaque ligne (2 à 16 par 5 s la veille),
+  aucune sonde. L'ancienne forme des arrêts (quelque chose reçu moins de 2 s
+  avant) n'est pas revenue.
+- **Mais le film saccade encore** : 212 Ko/s en moyenne, 6,5 % de segments
+  hors d'ordre, une image sur cinq laissée. Trois arrêts de 2 s d'un autre
+  genre : silence total, dont deux avec un trou que le NAS aurait dû
+  combler. La réception Wi-Fi se tait par moments. L'explication donnée pour
+  les arrêts n'en couvrait qu'une partie.
+- **Pile** : 13 280 octets au plus (81 % des 16 Ko d'avant).
+- **Après 5 min 10 s, le contrôleur USB rapide s'est arrêté** : `USB RAPIDE :
+  ERREUR 00000003 00000004 00000001`, `ETAT 00080020 0000A010 B7D1C5A0` (une
+  erreur du système hôte, une adresse de file qui n'est pas des nôtres),
+  l'interruption `00000068` au même instant. Le module est revenu seul à
+  12 Mbit/s ; la clé, sur le même contrôleur, n'était plus lue : `WIFI.SAV`
+  illisible, pas de reconnexion automatique, reconnexion à la main. Aucune
+  ligne par le câble pendant 80 s (non expliqué). D'où la V1.42.1.
+
+## V1.41.3 (M173 : le Wi-Fi rapide, l'erreur écrite et la liaison reprise) : tests PC
+
+**Ce que disait le journal de la V1.41.2** (voir plus bas) : 26 s au menu
+sans incident (là où la V1.41.1 tombait), puis 1 min 30 de film, puis `WIFI :
+LIAISON PERDUE (VOIE DE DONNEES)` : une erreur franche d'un transfert avec le
+module. Le contrôleur rapide tournait toujours, la prise du module était
+toujours en service, la clé marchait, et le film s'est arrêté en 3 s au lieu
+de rester figé. Mais rien ne disait quel transfert avait échoué ni comment :
+**mon oubli** (le code n'était pas écrit, et l'état de la file était lu après
+sa fermeture). Aucune file relancée : l'explication de la V1.41.2 pour la
+panne de la V1.41.0 n'est pas confirmée par cet essai.
+
+**Ce qui est fait.**
+
+- **L'erreur est écrite** (`kernel/usb.c`) : son code, sa voie (1 la file des
+  lectures, 2 une réponse, 3 une commande envoyée, 4 une trame envoyée), puis
+  l'état du contrôleur et de la file, **pris avant de rien fermer** (`USB
+  RAPIDE : ERREUR code voie fois`, puis `ETAT`, `PRISES`, `FILE`, `LECTURES`).
+- **La liaison est reprise sur place** : la configuration du module est
+  choisie de nouveau (ce qui lève un refus et remet l'alternance des données,
+  comme à chaque ouverture), la file des lectures rouverte, et la liaison
+  continue (`MODULE WIFI : VOIES REPRISES`). Ce qui était en route est renvoyé
+  par les connexions. Trois fois de suite au plus ; 200 trames reçues les font
+  oublier ; au-delà, la liaison est déclarée perdue comme avant, avec le code
+  (`WIFI : VOIE DE DONNEES, CODE ...`, `WIFI : DERNIER ENVOI, CODE ...`).
+- **Le journal** : `WIFI RAPIDE 5S : n TROP GRANDES, FILE RELANCEE n, VOIES
+  REPRISES n` ; par le câble, quand aucun PC ne commande, chaque ligne part
+  deux fois (une sur dix se perdait ; l'écoute écarte la copie).
+
+Le petit chargeur reste `8dbc7e5a`, la réserve **1 250 Ko**. Aucun registre
+nouveau, aucune demande nouvelle au module (choisir sa configuration est ce
+que le noyau fait à chaque ouverture depuis M16).
+
+**Tests sur PC** (la suite entière : **2 028 tests, aucun échec, 7 sautés**) :
+`tests/test_v1413.py` (6 tests) : une lecture refusée par le module simulé,
+la liaison jamais déclarée perdue, les pings d'avant et d'après rendus,
+l'erreur et l'état écrits avant la fermeture, la clé lue à côté ; une trame
+envoyée refusée, la liaison qui continue (ce qui était en route est perdu) ;
+des refus sans fin : trois reprises, puis la liaison perdue avec son code ;
+cinq refus espacés de 220 trames, tous repris.
+
+**Pas vérifié sur PC** : la cause de l'erreur sur la console (inconnue : le
+prochain journal la dira) ; qu'une reprise sur place suffise au vrai module.
+
+**Sur la console** : rien encore.
+
+## V1.41.2 (M173 : le Wi-Fi rapide, stable et moins lent) : tests PC
+
+**La demande** (9 décembre 2026, après l'essai de la V1.41.1 : « le wifi n'a
+pas tenu ») : « règle-moi ce foutu problème de wifi instable et lent ».
+
+**Ce que disaient les deux journaux.** V1.41.0 : trois minutes de film à haute
+vitesse, puis plus aucune donnée du module, qui ne répondait plus à rien.
+V1.41.1 (voir plus bas) : 25 s après le démarrage, au menu, tout le contrôleur
+rapide s'arrête (le module et la clé), avec une interruption d'un numéro
+inattendu, la première de tous les journaux. Et dans tous les journaux du
+lecteur réseau, des attentes d'une seconde pile (`PIRE ATTENTE 10xx MS`) à
+côté de `1 RENVOYES`.
+
+**Ce que j'en tire, par ordre de certitude.**
+
+1. *Certain* : le noyau renvoyait un segment TCP non accusé après **une
+   seconde**. Chaque demande perdue en route vers le NAS coûtait donc une
+   seconde de film, plusieurs fois par minute.
+2. *Très probable* (V1.41.0) : une lecture était armée d'un seul coup dans la
+   file du contrôleur. Un contrôleur qui lit les pointeurs d'un descripteur
+   puis son état en deux fois pouvait prendre les anciens pointeurs (« fin de
+   liste ») avec le nouvel état (« prête ») : il faisait cette lecture, puis
+   arrêtait la file pour de bon. Le module, que plus personne ne lisait, se
+   figeait alors, comme en décembre (M92). Linux écrit ce descripteur en deux
+   temps pour cette raison.
+3. *Possible* (V1.41.1) : les deux nouveautés de cette version, toutes deux
+   actives au repos : des lectures toujours armées sur la voie des événements,
+   et une demande d'état (« GET_STATUS ») que ce module n'avait jamais reçue.
+   Je ne sais pas laquelle a fait tomber le contrôleur : les deux sont retirées.
+
+**Ce qui est fait.**
+
+- **La file des lectures** (`kernel/ehci.c`) : une lecture est armée **en deux
+  temps** (ses pointeurs en mémoire d'abord, encore inactive ; puis son état
+  seul change) ; la file est **surveillée** : si le contrôleur dit « plus
+  rien » alors qu'une lecture est armée, elle est retirée, réarmée et reliée,
+  en gardant l'alternance des données, et c'est compté (`WIFI RAPIDE 5S : ...
+  FILE DES LECTURES RELANCEE n FOIS`) ; un transfert abandonné est laissé deux
+  millisecondes avant que ses structures resservent.
+- **Le module** (`kernel/usb.c`) : la façon de la V1.41.0, qui avait tenu au
+  repos : une seule file, pour les données (six lectures de 4 Ko, gardées de
+  la V1.41.1) ; les réponses et les événements lus à la demande. Plus de
+  demande d'état.
+- **Un module qui se tait** (`kernel/wifiscan.c`) : seulement quand une
+  connexion attend (quatre trames d'une connexion parties, rien revenu depuis
+  3 s ; les lignes du journal ne comptent plus : jamais au repos), le noyau lui
+  demande ce qu'il a toujours su dire, ses caractéristiques (la première
+  commande de la recherche), deux fois. Sans réponse : `WIFI : LIAISON PERDUE
+  (LE MODULE NE REPOND PLUS)`, et l'état du contrôleur rapide en cinq lignes
+  (`USB RAPIDE : ETAT / PRISES / FILE / LECTURES`), écrit aussi aux autres
+  coupures.
+- **Moins lent** (`kernel/sock.c`) : à la maison (le lecteur réseau), un
+  segment non accusé est renvoyé après **250 ms** au lieu d'une seconde.
+- **Le journal** (`kernel/main.c`) : les lignes attendent deux secondes quand
+  le câble vient d'être branché (les cinq premières s'étaient perdues, dont le
+  numéro de l'interruption) ; ce numéro est maintenant dans la ligne qui dit
+  que le service s'arrête.
+
+La réserve passe de 1 252 à **1 250 Ko**. Le petit chargeur reste `8dbc7e5a`.
+Aucun registre nouveau n'est écrit, aucune commande nouvelle n'est envoyée au
+module.
+
+**Tests sur PC** (la suite entière : **2 022 tests, aucun échec, 7 sautés**) :
+`tests/test_v1412.py` (7 tests) : une file coupée par le contrôleur simulé,
+relancée sans perdre une trame, deux fois, la clé lue à côté ; aucune relance
+quand tout va bien ; un segment perdu renvoyé après un quart de seconde à la
+maison, une seconde ailleurs ; l'ordre des deux temps, par la forme ; le
+journal. `tests/test_v1411.py` (11 tests) suit : le module figé trouvé par ses
+caractéristiques, jamais de demande d'état, et le journal seul qui ne fait
+rien demander au module.
+
+**Pas vérifié sur PC, et dit comme tel** : que la file coupée soit bien ce qui
+a figé le module sur la console (le PC ne peut que simuler la coupure) ; ce
+qui a arrêté le contrôleur en V1.41.1. Si cela se reproduit, le journal aura
+cette fois le numéro de l'interruption et l'état du contrôleur. Un module figé
+ne repart toujours pas sans redémarrer la console.
+
+**Sur la console** (le 9 décembre 2026, de 22 h 52 à 22 h 55) : haute
+vitesse au démarrage, 26 s au menu sans incident, un film MP4 du NAS parti en
+36 s, lu 1 min 30 (600 Ko/s au plus pendant l'index), deux reconnexions au
+NAS de 2 s (le NAS ne répondait pas, comme avant) ; puis `WIFI : LIAISON
+PERDUE (VOIE DE DONNEES)` : une erreur franche, le film arrêté en 3 s, le
+contrôleur rapide et la clé toujours en marche (`ETAT 00080021 00008000`,
+prises `00001005`), aucune interruption inattendue, aucune file relancée. Le
+code de l'erreur n'était pas écrit : d'où la V1.41.3.
+
+## V1.41.1 (M173 : le module Wi-Fi à haute vitesse, lu comme le lit Linux) : tests PC
+
+**La demande** (9 décembre 2026, après l'essai de la V1.41.0) : je proposais de
+remettre le module à 12 Mbit/s ; sa réponse : « non il faut absolument garder
+la vitesse rapide, Microsoft y est bien arrivé, pourquoi pas nous ? ».
+
+**Ce que disait le journal de la V1.41.0** (voir plus bas) : la haute vitesse
+marche (722 Ko/s depuis le NAS), mais le module s'est arrêté au bout de trois
+minutes d'un film ; il ne répondait plus à rien, même rendu au contrôleur
+ordinaire, et la console a attendu 22 minutes des lectures qui ne pouvaient
+pas venir.
+
+**Ce que fait Linux, et pas nous jusqu'ici** (`mwifiex`, lus le 9 décembre
+dans `usb.h` et `decl.h`) : six lectures de 4 Ko toujours armées sur la voie
+des données du module (`MWIFIEX_RX_DATA_URB`, `MWIFIEX_RX_DATA_BUF_SIZE`), et
+une lecture de 2 Ko toujours armée sur sa voie des commandes et des événements
+(`MWIFIEX_RX_CMD_BUF_SIZE`). XenonOS avait quatre lectures de 2 Ko, et ne
+lisait les événements du module qu'une fois par seconde au plus : à haut
+débit, ils pouvaient s'accumuler dans le module. C'est la piste la plus
+sérieuse, pas une certitude.
+
+**Ce qui est fait** ([WIFI.md](WIFI.md)) :
+
+- **comme Linux** (`kernel/ehci.c`, `kernel/usb.c`) : deux files qui restent
+  au lieu d'une, l'une sur les données (six lectures de 4 Ko armées), l'autre
+  sur les commandes et les événements (deux lectures de 2 Ko armées) ; les
+  événements du module sont pris dès qu'ils arrivent et comptés ; celui qui
+  dit que la liaison est perdue est gardé pour le noyau, comme avant ;
+- **une trame trop grande** est laissée et comptée, sans couper la liaison ;
+- **un module qui se tait est vu tout de suite** (`kernel/wifiscan.c`) : quand
+  rien n'est revenu depuis 3 s alors que 20 trames au moins sont parties, le
+  noyau demande au module son état par sa voie de contrôle (une demande
+  standard de l'USB, toutes les 3 s au plus). Sans réponse, la liaison est
+  déclarée perdue aussitôt (`WIFI : LIAISON PERDUE (LE MODULE NE REPOND
+  PLUS)`, avec l'état du contrôleur) : les lectures du NAS échouent, le film
+  s'arrête, au lieu de 22 minutes d'attente. Un module calme qui répond est
+  laissé en paix ;
+- **le journal** dit toutes les 5 s, quand il y a quelque chose : `WIFI
+  RAPIDE 5S : n TROP GRANDES, n EVENEMENTS, DERNIER xxxx, n EN RETARD`.
+
+Le réservoir de l'USB grandit de 28 Ko (sept pages pour les trames de 4 Ko) :
+la réserve passe de 1 280 à **1 252 Ko**. Le petit chargeur reste `8dbc7e5a`.
+Aucune commande nouvelle n'est envoyée au module (la demande d'état est une
+demande standard que tout appareil USB reçoit), aucun registre nouveau n'est
+écrit.
+
+**Tests sur PC** (la suite entière : **2 015 tests, aucun échec, 7 sautés**) :
+`tests/test_v1411.py` (11 tests), à haute vitesse et à vitesse ordinaire :
+quarante événements d'un coup, tous pris (à haute vitesse) sans gêner les
+pings ; l'événement « liaison perdue » toujours vu ; une trame de 2 690 octets
+laissée sans couper la liaison ; un module qui se fige comme celui de la
+console (sa voie de contrôle refuse tout, rien ne revient, ce qui part est
+avalé) trouvé en quelques secondes et la liaison déclarée perdue ; un module
+calme mais vivant laissé en paix dix secondes. `tests/test_v1410.py` suit :
+six trames gardées, des lectures de 4 Ko, des réponses de plus de 1 Ko lues
+en une fois.
+
+**Pas vérifié sur PC** : la cause de l'arrêt du module sur la console (le PC
+ne la reproduit pas). Si le module s'arrête encore, le journal le dira en
+quelques secondes avec l'état du contrôleur, et la ligne `WIFI RAPIDE 5S`
+dira combien d'événements il envoyait. Un module arrêté ne revient pas sans
+redémarrer la console.
+
+**Sur la console** (le 9 décembre 2026, de 22 h 00 à 22 h 02, câble branché
+après coup) : haute vitesse au démarrage, Wi-Fi retrouvé en 4,3 s ; puis, au
+menu, vers 22 h 01, plus rien ne passe par le Wi-Fi ; une interruption d'un
+numéro inattendu arrête le service des interruptions (son numéro était sur une
+ligne perdue), les envois échouent (`LIAISON PERDUE (ENVOIS SANS REPONSE)`) et
+la clé ne se lit plus : tout le contrôleur rapide est tombé, 25 s après le
+menu. Pire que la V1.41.0 : d'où la V1.41.2.
+
+## V1.41.0 (M173 : le module Wi-Fi à haute vitesse) : tests PC
+
+**La demande** (9 décembre 2026) : « est-ce que l'on gère bien à 100 % la
+puce wifi ? ». Non : la plus grosse limite était la vitesse. Le module est
+un appareil USB 2.0 rapide (480 Mbit/s : on l'a vu en sortir quand la clé y
+est passée, M43B), mais le noyau le menait par le contrôleur ordinaire, à
+12 Mbit/s, ce qui plafonne autour de 1 Mo/s (500 Ko/s mesurés avec le NAS).
+À « Je prépare le passage du module Wi-Fi en USB rapide ? », sa réponse :
+« Oui, prépare-le ».
+
+**Ce qui est fait** ([WIFI.md](WIFI.md), [USB.md](USB.md)) :
+
+- **le module reste sur le contrôleur rapide** (`kernel/usb.c`) : quand la
+  clé passe à haute vitesse (au démarrage, avec ses voisins, comme sur sa
+  console : clé à l'avant, module et récepteur des manettes sur le même
+  contrôleur), le module n'est plus rendu au contrôleur ordinaire. Il est
+  remis à zéro, nommé 2 (la clé est 1), ses voies cherchées jusqu'à
+  512 octets par paquet. Le journal dit `MODULE WIFI : HAUTE VITESSE,
+  PAQUETS DE 512 OCTETS` ;
+- **une file de lectures qui reste** (`kernel/ehci.c`) : les données du
+  module sont lues par une file liée pour de bon derrière la tête de la
+  liste du contrôleur, quatre lectures armées à tout moment, chacune avec
+  sa trame. Une lecture est ajoutée comme la norme EHCI le permet pendant
+  que le contrôleur tourne : le dernier descripteur est inactif et le
+  contrôleur ne fait que le lire ; il est rempli, puis un nouveau dernier
+  préparé derrière lui. Le processeur n'écrit jamais une ligne que le
+  contrôleur écrit. Les transferts de la clé passent devant cette file ;
+- **les messages et les trames en entier** : une commande ou une trame
+  envoyée est un seul transfert (un paquet vide après elle si elle remplit
+  son dernier paquet) ; une réponse est lue par 1 Ko. Le reste du noyau,
+  écrit pour les paquets de 64 octets du contrôleur ordinaire, les reçoit
+  toujours par 64 octets, avec le paquet vide qui finit un message de
+  paquets entiers : rien d'autre ne change dans le Wi-Fi ;
+- **un retour en arrière** (`kernel/wifi.c`) : si le module ne répond rien
+  à haute vitesse, il est rendu au contrôleur ordinaire, retrouvé là et
+  interrogé de nouveau, comme avant (`MODULE WIFI : RIEN A HAUTE VITESSE,
+  RETOUR A 12 MBIT/S`). Un module dont la description à haute vitesse ne
+  convient pas repart de même (`MODULE WIFI : RENDU AU CONTROLEUR
+  ORDINAIRE`). Le Wi-Fi, et donc le journal, ne devraient pas être perdus ;
+- **la clé débranchée ne coupe plus rien** : seule sa prise est rendue au
+  contrôleur ordinaire, le module reste rapide ; rebranchée, la clé est
+  lue à la vitesse ordinaire jusqu'au prochain démarrage.
+
+Aucune commande nouvelle n'est envoyée au module, et aucun registre nouveau
+n'est écrit : celles et ceux du passage de la clé à haute vitesse (M43,
+M44). Le noyau grandit de 8 Ko : la réserve passe de 1 288 à **1 280 Ko**.
+Le petit chargeur reste `8dbc7e5a`. Aucun programme ne change.
+
+**Tests sur PC** (la suite entière : **2 004 tests, aucun échec, 7 sautés**) :
+`tests/test_v1410.py` (16 tests), contre le module simulé à haute
+vitesse et la box écrite en Python : le micrologiciel lancé, les réseaux
+entendus, l'échange des clés, l'adresse, des pings ; des trames de toutes
+tailles (dont trois de paquets entiers) dans leur ordre ; quatre trames
+gardées pendant que le noyau est ailleurs ; la clé lue à côté pendant que
+des trames attendent ; la clé débranchée puis rebranchée, le Wi-Fi resté en
+marche ; une nouvelle connexion au Wi-Fi ; vingt réseaux sur un canal (une
+réponse lue en deux fois) ; un module muet à haute vitesse rendu au
+contrôleur ordinaire, qui marche là ; et un module qui n'est pas rapide,
+mené comme avant. `tests/test_ehci.py` : le module reste près de la clé, et
+un module dont la description ne convient pas repart, sa prise bien rendue
+(M44). Le simulateur du contrôleur rapide suit maintenant la norme après un
+paquet court (il arrêtait la file).
+
+**Pas vérifié sur PC** : la description du module à haute vitesse (jamais
+lue sur la console : celle du simulateur suit le pilote Linux) ; le débit
+réel. Le module reste en 802.11g (54 Mbit/s au plus sur l'air) : ce sera la
+limite suivante.
+
+**Sur la console** (le 9 décembre 2026, de 21 h 04 à 21 h 29, d'après le
+journal, puis par le câble) : `MODULE WIFI : HAUTE VITESSE, PAQUETS DE 512
+OCTETS` au démarrage, le Wi-Fi retrouvé en 7,2 s ; un film MP4 du NAS part en
+33 s (39 à 43 s avant) ; jusqu'à **722 Ko/s** depuis le NAS et 752 Ko/s par le
+Wi-Fi (environ 530 avant), 3,9 % de segments hors d'ordre (5,6 % avant). Mais
+**le module s'est arrêté à 21 h 07**, après trois minutes, pendant la plus
+forte lecture : plus rien n'est venu, la liaison n'a pas été déclarée perdue,
+et le film est resté figé 22 minutes. Le câble branché, la lecture a repris
+par lui ; la reconnexion a rendu le module au contrôleur ordinaire (`RIEN A
+HAUTE VITESSE, RETOUR A 12 MBIT/S`), où il ne répondait pas davantage
+(`ECHEC DESCRIPTEUR`) : arrêté jusqu'au redémarrage, comme en M92. D'où la
+V1.41.1.
+
+## V1.40.1 (M172 : le lecteur réseau après l'essai du soir) : tests PC
+
+**La demande** (9 décembre 2026, après le journal de la V1.40.0) : « n'oublie
+pas ça aussi », sur les trois corrections que je proposais : pendant un
+film, n'attendre que 2 secondes avant de se reconnecter, au lieu de 8 ; noter
+au journal l'état de la connexion quand une lecture attend ; donner plusieurs
+tampons à la réception Wi-Fi.
+
+**Ce que disait le journal** (V1.40.0, de 19 h 28 à 19 h 36) : sur 57 826
+trames reçues, 3 228 segments arrivés **hors d'ordre** (5,6 % : un segment
+perdu avant eux), 80 en double, 11 renvoyés par la console, l'anneau jamais
+plein. **Six arrêts de 8 à 9 s**, chacun après un saut dans le film : la
+réponse du NAS à une lecture ne venait pas, la console attendait ses 8 s,
+se reconnectait et redemandait. Pourquoi la réponse se perd, le journal ne
+le disait pas.
+
+**Ce qui est fait** ([LECTEUR-RESEAU.md](LECTEUR-RESEAU.md)) :
+
+- **2 secondes** (`kernel/nas.c`, `kernel/smb.c`) : une lecture de fichier
+  attend sa réponse 2 s (`XO_NAS_FILE_WAIT_MS`), puis le module se
+  reconnecte et redemande, cette fois avec l'attente entière de 8 s (un NAS
+  dont les disques se réveillent). Tout le reste (la connexion, les listes)
+  attend toujours 8 s ;
+- **l'état de la connexion au journal** (`kernel/sock.c`, `kernel/main.c`) :
+  quand la connexion au NAS est lâchée (avant de se reconnecter, ou à la
+  fin), deux lignes disent depuis quand rien n'est venu, si un morceau était
+  demandé d'avance, ce qui restait à lire, les fenêtres (la sienne et celle
+  du NAS), ce qui n'était pas encore accusé, les trous gardés et les essais.
+  Des nombres seulement ;
+- **cinq tampons pour la réception Wi-Fi** (`kernel/usb.c`, dans le noyau
+  seulement) : la console arme cinq lectures à la fois, chacune avec sa
+  trame à elle (une seule jusqu'ici) ; le module peut donc lui donner cinq
+  trames pendant qu'elle est occupée ailleurs. Les cinq sont réarmées
+  ensemble quand la dernière est prise, jamais pendant que le contrôleur
+  écrit à côté. Le réservoir de l'USB passe de 24 à 32 Ko ;
+- **une trame déjà reçue n'est plus jetée** pendant une connexion au Wi-Fi :
+  l'association et l'échange des clés lisent ce canal par paquets de
+  64 octets ; une trame déjà arrivée entière leur est maintenant donnée par
+  morceaux de 64 octets (jusqu'ici elle était jetée, et avec elle le premier
+  message des clés de la box quand on se reconnectait en restant connecté).
+
+Le noyau grandit de 12 Ko (dont 10 de tampons) : la réserve passe de 1 300 à
+**1 288 Ko**. Le petit chargeur reste `8dbc7e5a`. Aucun programme ne change.
+
+**Tests sur PC** (la suite entière : **1 987 tests, aucun échec, 7 sautés**) :
+`tests/test_v1401.py` (8 tests) : un NAS qui perd sa réponse à une lecture
+(la lecture reprend après 2 s, pas 8, et le film lu est juste) ; la
+connexion qui attend toujours 8 s ; l'état d'une connexion TCP (ce qui reste
+à lire, la fenêtre dite, le temps sans rien recevoir, une connexion d'un
+autre programme refusée) ; les deux lignes du journal, sans un nom et dans
+leurs 100 caractères ; douze trames arrivées d'un coup, cinq gardées par le
+contrôleur pendant que le noyau est ailleurs, toutes prises dans leur
+ordre ; une nouvelle connexion au Wi-Fi, après une déconnexion ou en
+restant connecté, puis les trames de nouveau par lots (avec l'ancien pilote,
+ces deux derniers essais échouent).
+
+**Pas vérifié sur PC** : la perte des réponses du NAS sur la console (le PC
+ne la reproduit pas : on la simule) ; si les cinq tampons font baisser les
+5,6 % de segments hors d'ordre, seul le journal le dira.
+
+**Sur la console** : rien encore.
+
+## V1.40.0 (M172 : les DVD vidéo) : tests PC
+
+**La demande** (9 décembre 2026, pendant l'essai de la V1.39.0) : « tu vas
+implémenter la lecture de DVD vidéo ». Je lui ai dit d'emblée que les DVD du
+commerce sont presque tous protégés (CSS) et que les lire demanderait des
+commandes nouvelles au lecteur et de casser cette protection : sa décision.
+Ce qui est fait vaut pour les DVD **non protégés** (gravés, faits maison,
+d'un caméscope ou d'un enregistreur), et pour un DVD copié dans un dossier
+(sur la clé, le disque dur ou le lecteur réseau).
+
+**Ce qui est fait** ([LECTEUR-VIDEO.md](LECTEUR-VIDEO.md)) :
+
+- **le navigateur** (`kernel/files.c`) montre le dossier `VIDEO_TS` comme
+  « DVD vidéo » ; en y entrant, le curseur est déjà sur le **film
+  principal** (le titre dont les morceaux sont les plus gros), et chaque
+  fichier dit ce qu'il est : « Film du DVD », « Autre film du DVD »,
+  « Suite du film », « Menu du DVD », « Index du DVD » ;
+- **le film entier** (`kernel/vob.c`, `kernel/main.c`) : A sur le premier
+  morceau d'un film (`VTS_nn_1.VOB`) donne à Cinéma tous ses morceaux
+  (`VTS_nn_2.VOB`, `VTS_nn_3.VOB`... jusqu'à 9), lus l'un après l'autre
+  comme un seul fichier. Un film peut passer 4 Go : **la version 17 des
+  services des programmes** ajoute `doc_size_far` et `doc_read_far` (la
+  taille et la lecture sur deux mots) ;
+- **un DVD protégé est dit tel** : avant de donner le film, le noyau lit ses
+  premiers paquets ; un paquet chiffré (les deux bits de brouillage de
+  l'en-tête MPEG, que pose CSS) ou un début illisible le refuse, avec un
+  message (« CE DVD EST PROTEGE CONTRE LA COPIE (CSS) »). **Aucune commande
+  nouvelle n'est envoyée au lecteur** : il lit seulement, comme avant ;
+- **Cinéma** compte ses positions sur 64 bits et lit par la version 17 ; le
+  son PCM des DVD (LPCM) est ajouté (`pcm-dvd.c` de FFmpeg 9.1, déjà
+  téléchargé le 6 décembre, au manifeste) ; l'AC-3 et le MP2 l'étaient
+  déjà. Pas le DTS : il est gros, et un DVD qui en a porte toujours aussi
+  une piste AC-3 ;
+- **le relevé du lecteur réseau** (après l'essai de la V1.39.0, « Oui,
+  ajoute-le ») : le NAS ne donne parfois plus rien pendant 4 à 9 s. Pour en
+  trouver la cause, `kernel/sock.c` compte ce qui arrive hors d'ordre (un
+  segment manque avant), en double (le NAS l'a renvoyé), ce que la console
+  renvoie elle-même, un anneau trop plein pour un segment, et les accusés
+  qui disent une fenêtre fermée ; `kernel/nas.c` la plus longue attente d'une
+  lecture et les morceaux demandés d'avance puis lâchés. Le journal les dit
+  toutes les 5 s quand il y a quelque chose à dire : `TCP 5S : ...` et
+  `LECTEUR RESEAU 5S : PIRE ATTENTE n MS, n BLOCS D'AVANCE LACHES` (au-delà
+  d'une seconde d'attente, ou un bloc lâché), même pendant 5 s où rien
+  n'est arrivé ;
+
+Le noyau grandit de 10 Ko : la réserve passe de 1 310 à **1 300 Ko**. Le
+petit chargeur reste `8dbc7e5a`. Cinéma change ; Boussole et Comète
+grandissent de 8 octets (la table des services des programmes sans droits
+a deux entrées de plus) sans rien changer d'autre : leurs copies de la clé
+marchent telles quelles.
+
+**Tests sur PC** (la suite entière : **1 979 tests, aucun échec, 7 sautés**) :
+`tests/test_v1400.py` (22 tests) : les noms (`VTS_nn_k.VOB`, `VIDEO_TS`, et
+ce qui n'en est pas) ; les morceaux d'un film rassemblés (depuis n'importe
+quel morceau, un morceau manquant qui arrête le film, un menu qui n'en est
+pas un) ; le film principal ; la lecture à travers les morceaux (60 endroits
+au hasard) et au-delà de 4 Go (un film de 7 Go en trois morceaux de 3 Go) ;
+les paquets en clair, brouillés, de navigation, et ce qui n'est pas un
+paquet, et les vrais paquets d'un film d'essai ; le navigateur sur un DVD
+(son dossier, le curseur sur le film principal, jusque sur sa deuxième page,
+le nom de chaque fichier, A qui donne le film) ; Cinéma avec un film au son
+PCM (ses deux secondes entendues), puis avec un film de plus de 4 Go, lu par
+la version 17 jusqu'à sa fin au-delà de 4 Go, et par un noyau plus ancien
+sans elle ; les vérifications de la version 17 pour un programme sans
+droits, et, par la forme, le film refusé avant d'être donné ; le relevé :
+un segment hors d'ordre, des accusés perdus 1,5 s (le serveur renvoie ce
+qu'elle avait déjà), une demande perdue (renvoyée), une fenêtre fermée sans
+jamais plus reçu que la place, les compteurs remis à zéro une fois pris ; un
+morceau demandé d'avance puis lâché ; le journal qui le dit avant de se taire
+quand rien n'a été lu, sans jamais un nom.
+
+**Pas vérifié sur PC** : un vrai lecteur avec un vrai DVD. La vitesse du
+lecteur de la console sur un DVD n'est pas connue (460 Ko/s mesurés sur un
+CD de données en décembre ; un DVD vidéo demande en moyenne 600 à 750 Ko/s,
+jusqu'à 1,2 Mo/s) : le journal de Cinéma le dira (`VIDEO : ... LU n KO/S`).
+
+**Sur la console** (le 9 décembre 2026, de 19 h 28 à 19 h 38, d'après le
+journal) : un DVD du commerce est refusé comme prévu (« LE DEBUT DU FILM DU
+DVD NE SE LIT PAS » : le lecteur n'en donne pas les premiers secteurs). Le
+relevé du lecteur réseau dit **5,6 % de segments hors d'ordre** et six arrêts
+de 8 à 9 s, chacun après un saut dans le film : la V1.40.1 en vient.
+
+## V1.39.0 (M171 : les pages et la recherche du lecteur réseau, Cinéma et le NAS) : tests PC
+
+**La demande** (9 décembre 2026, après l'essai de la V1.38.0 sur la
+console) : « oui les 2 corrections » (le film figé, les accusés du Wi-Fi), et
+« comme pour les ROM de jeux, partout dans le lecteur réseau, ajoute LB/RB
+pour changer de page et X pour recherche ».
+
+**Ce qui est fait** :
+
+- **les pages et la recherche du lecteur réseau** (`kernel/files.c`,
+  `kernel/menu.c`) : dans chaque dossier du lecteur réseau (la page des
+  serveurs, celle des partages, les dossiers), LB et RB, gauche et droite
+  aussi, passent d'une page à l'autre (après la dernière, la première),
+  « PAGE 2 SUR 3 » ; X ouvre le clavier de l'écran, START ne garde que les
+  éléments dont le nom contient chaque mot tapé, sans tenir compte des
+  majuscules ni des accents (comme pour les jeux), et leurs pages ;
+  B rend tout le dossier, le curseur sur l'élément où il était ; entrer
+  dans un autre dossier repart sans recherche. Les autres volumes gardent
+  leurs boutons (sur la clé, RB et LB marquent toujours les fichiers) ;
+- **Cinéma ne lit plus 16 Mo d'un coup** (`apps/video/media.c`) : pour un
+  fichier qu'il ne sait pas nommer, le lecteur MP4 de FFmpeg
+  (`ff_configure_buffers_for_index`) agrandissait sa mémoire de lecture au
+  double de l'écart entre deux pistes dans le fichier, jusqu'à 16 Mo, puis
+  la remplissait d'un seul coup à chaque saut. Dans le film essayé, deux
+  pistes de sous-titres rangées quatre à cinq minutes plus loin que leur
+  moment donnaient cet écart : une seconde de blocage sur la clé, une demi-
+  minute sur le NAS. Après l'ouverture, Cinéma remet cette mémoire à 64 Ko
+  et le saut court de FFmpeg à 32 Ko, et ne lit plus les pistes qu'il ne
+  joue pas (les autres sons, les sous-titres). Les fichiers de FFmpeg ne
+  changent pas ;
+- **les accusés TCP vers le NAS** (`kernel/sock.c`) : l'accusé dû attend
+  désormais 10 ms la trame suivante (`XO_SOCK_ACK_OWED_MS`), au lieu de 2 ms,
+  plus court que les 3 ms environ entre deux trames du Wi-Fi : la console
+  accusait encore chaque segment (1 729 envois pour 1 761 trames reçues), et
+  ces envois prenaient le tiers du temps.
+
+Le noyau grandit de 4 Ko : la réserve passe de 1 314 à **1 310 Ko**. Le
+petit chargeur reste `8dbc7e5a`. Seul Cinéma change parmi les programmes.
+
+**Tests sur PC** (la suite entière : **1 957 tests, aucun échec, 7 sautés**) :
+`tests/test_v1390.py` (12 tests) ouvre le navigateur sur un lecteur réseau
+écrit en Python (41 éléments) : LB, RB, gauche et droite d'une page à
+l'autre et en boucle ; une page seule ; la recherche (10 trouvés sur 41,
+puis 30 sur trois pages, aucun, un mot accentué, rien de tapé), B qui rend
+tout le dossier sur le bon élément, le clavier abandonné, un autre dossier
+sans recherche ; la description de la page (le lieu, « page 1 sur 3 », les
+boutons) ; Cinéma sur cinq films d'exemple : jamais plus de 192 Ko lus en
+une étape (la V1.38.0 en lisait jusqu'à 377 Ko, le film entier) ; les accusés
+avec une trame toutes les 3 ms : à la maison entre 40 et 65 % des segments
+(avec 2 ms, l'essai échoue), ailleurs chacun.
+
+Le film de la console a été rejoué sur le PC par Cinéma compilé pour le PC,
+lu depuis le NAS de l'utilisateur sans être copié, avec le temps de lecture
+mesuré sur la console (500 Ko/s) : la V1.38.0 restait figée 65 à 98 s en
+lisant 33 à 50 Mo d'un coup ; avec la correction, plus aucune lecture de
+plus de 64 Ko, 78 Mo lus au lieu de 210 pour les quatre premières minutes.
+Restent 17 s au départ (l'index de 9 Mo est à la fin du fichier) et une
+attente de 7 s à un passage plus gourmand.
+
+**Pas vérifié sur PC** : la vitesse gagnée par les accusés sur la console
+(les lignes `WIFI 5S` diront combien de trames sont envoyées).
+
+**Sur la console** (le 9 décembre 2026, de 18 h 48 à 19 h 15, d'après le
+journal) : le film MP4 qui s'était figé part en **39 s** (71 s en V1.38.0 :
+une vingtaine de secondes pour lire son index de 9 Mo à la fin du fichier,
+une quinzaine pour le traiter), puis se lit **24 minutes d'affilée sans
+blocage d'une minute** ; un second film part en 43 s. Les accusés : **0,55
+envoi par trame reçue** (0,98 en V1.38.0). Le débit ne monte pas pour autant
+(520 Ko/s au plus) : la limite est ailleurs. Restent des arrêts de 4 à 9 s
+où rien n'arrive du NAS, une dizaine en 27 minutes, chacun quand Cinéma
+saute ailleurs dans le fichier : cause inconnue, d'où le relevé de la
+V1.40.0. Les pages et la recherche ne laissent rien au journal.
+
+## V1.38.0 (M170 : le lecteur réseau, plusieurs serveurs, leurs partages, plus vite) : tests PC
+
+**La demande** (9 décembre 2026, après l'essai de la V1.36.0 sur la
+console) : « oui fait toutes les améliorations », « si je ne mets pas de nom
+de partage ça ne fonctionne pas c'est embêtant, la plupart des serveurs ont
+plusieurs partages », « et comment enregistrer plusieurs serveurs ? ».
+
+**Ce qui est fait** ([LECTEUR-RESEAU.md](LECTEUR-RESEAU.md)) :
+
+- **quatre serveurs** : la page Réglages › Réseau › Lecteur réseau a une
+  première ligne « Serveur 1 sur 4 » (gauche et droite, ou A) ; Fichiers et
+  Multimédia › Lecteur réseau montrent tous les serveurs réglés (un seul :
+  on entre directement chez lui) ; « Ouvrir » ouvre le serveur montré,
+  « Oublier » n'oublie que lui ;
+- **le partage peut rester vide** : la liste des partages du serveur est
+  demandée à sa conduite `srvsvc` du partage `IPC$` (MS-SRVS NetrShareEnum
+  par MS-RPCE, une IOCTL `FSCTL_PIPE_TRANSCEIVE`), les partages cachés, les
+  imprimantes et `IPC$` écartés ; passer d'un partage à l'autre ferme le
+  précédent (`TREE_DISCONNECT`). Cette conduite est la seule chose jamais
+  ouverte avec le droit d'écrire ; fichiers et dossiers restent en lecture
+  seule ;
+- **la lecture d'avance** : un fichier est lu par morceaux de 64 Ko ; quand
+  le programme lit la suite, le morceau suivant est demandé aussitôt et
+  arrive pendant qu'il se sert du premier ;
+- **le Wi-Fi** : la trame suivante est armée dès que la précédente est
+  copiée (`kernel/usb.c`, noyau seulement) ; vers le NAS (mode maison de
+  `kernel/sock.c`), un segment TCP sur deux est accusé (la fin d'un message
+  aussitôt, un accusé dû au plus 2 ms après) ;
+- **le journal** : toutes les 5 s pendant une lecture, `LECTEUR RESEAU 5S`
+  (ce qui a été lu, les morceaux attendus, ceux venus d'avance, l'attente) et
+  `WIFI 5S` (trames reçues, envoyées au NAS, temps de leur envoi) ; le numéro
+  du serveur dans les autres lignes, jamais son adresse ni ses noms ;
+- **NAS.SAV** forme 2 (quatre serveurs, 456 octets) ; celui de la V1.36.0
+  est repris comme serveur 1. Le partage et l'utilisateur font 39
+  caractères au plus.
+
+Le noyau grandit de 17 Ko : la réserve passe de 1 331 à **1 314 Ko**. Le
+petit chargeur reste `8dbc7e5a`. Les programmes de la clé ne changent pas.
+
+**Tests sur PC** (la suite entière : **1 945 tests, aucun échec, 7 sautés**) :
+`tests/test_v1380.py` (17 tests) fait donner au NAS écrit en Python la liste
+de ses partages (cachés, imprimante et `IPC$` écartés ; en fragments de
+50 octets et en réponses coupées à 100 octets ; refusée), sert deux serveurs
+(la page du haut, chaque serveur, le changement de serveur et de partage),
+vérifie la lecture d'avance (un film lu d'un bout à l'autre : deux morceaux
+attendus, tous les autres venus d'avance, rien demandé deux fois ; une liste
+demandée au milieu ; des sauts au hasard sans rien demander d'avance ; la
+connexion coupée pendant un morceau demandé d'avance), NAS.SAV (quatre
+serveurs ; l'ancienne forme reprise, son empreinte perdue avec un domaine ou
+un nom trop long), la ligne « Serveur » du menu, et les accusés de réception
+(à la maison entre 40 et 70 % des segments, ailleurs chacun). Les 23 essais
+de `tests/test_v1360.py` passent sur le nouveau code.
+
+**Pas vérifié sur PC** : la liste des partages d'un vrai NAS (Samba,
+Synology, QNAP, Windows), plusieurs serveurs réels, la vitesse obtenue par
+le Wi-Fi de la console : les lignes `LECTEUR RESEAU 5S` et `WIFI 5S` du
+journal la diront. Un serveur qui refuse la liste aux invités demande de
+taper le partage ou de donner un compte.
+
+**Sur la console** (le 9 décembre 2026 vers 17 h 30, d'après le journal) :
+le serveur 1 connecté en invité, le partage changé et gardé sur la clé ; le
+NAS lu à environ **500 Ko/s** (2,5 Mo par 5 s, contre 300 Ko/s en V1.36.0) ;
+un film AVI parti en 21 s et lu sans à-coup. Un film MP4 s'est figé environ
+70 s pendant que Cinéma lisait 33 Mo d'un coup (« je crois qu'elle a
+planté » : la console répondait toujours, et le film a repris seul) :
+corrigé en V1.39.0, comme les accusés, encore un par segment.
+
 ## V1.37.0 (M169 : le kit de développement agrandi) : tests PC
 
 **La demande** (9 décembre 2026) : « il faut améliorer considérablement le
@@ -248,7 +1563,14 @@ montré) et le mode maison de la pile TCP sont essayés aussi.
 **Pas vérifié sur PC** : un vrai NAS (Synology, QNAP, Windows), le Wi-Fi de
 la console vers le NAS, la vitesse de lecture d'une musique ou d'un film.
 
-**Sur la console** : rien encore.
+**Sur la console** (9 décembre 2026, par le Wi-Fi, en invité) : connecté en
+SMB 2.1 ; deux noms de partage refusés (« DOSSIER PARTAGE INCONNU ») avant
+le bon ; dossiers parcourus ; deux films AVI (MPEG-4, son MP3) lus en entier
+par Cinéma. Mais lent : 25 puis 18 secondes avant la première image (1 à
+3 s depuis la clé), environ 20 images montrées par seconde sur 24 (une sur
+six sautée), 15 à 17 ms de lecture par image (1 à 5 depuis la clé), soit
+environ 300 Ko/s. D'où la V1.38.0. L'utilisateur trouve aussi gênant de
+devoir taper un partage, et veut plusieurs serveurs.
 
 ## V1.35.0 (M167 : l'Atelier retiré, de la place dans le noyau) : tests PC
 

@@ -69,6 +69,54 @@ void xo_ehci_last(struct xo_ehci_report *report);
  * standard's), or not; what it asked for, cleared. */
 void xo_ehci_irq(u32 on);
 u32 xo_ehci_irq_ack(void);
+
+/* V1.41.0 to V1.41.2: a queue that stays (the Wi-Fi module's data): one
+ * bulk IN endpoint read again and again into `slots` buffers (2 to
+ * XO_EHCI_STAY_MOST) of `bytes` each (a whole number of packets, in the USB
+ * pool, `buses` their addresses), all of them but one armed at any time. Its
+ * structures use the page from byte 1024 to XO_EHCI_FREE_AT; the rest of the
+ * page is the caller's. */
+#define XO_EHCI_STAY_MOST 7u
+#define XO_EHCI_FREE_AT 3072u
+u32 xo_ehci_stay_open(u32 port, u32 address, u32 endpoint, u32 packet, u8 *const *buffers, const u32 *buses,
+                      u32 slots, u32 bytes);
+/* The next read done: 0 with its bytes copied to `out`, 1 while none is, 2
+ * for one bigger than `capacity` (dropped), 3 when no queue stays, or the
+ * controller's failure (the queue halted, the device gone): then close it.
+ * V1.41.2: a queue the controller has stopped serving is started again. */
+u32 xo_ehci_stay_poll(u8 *out, u32 capacity, u32 *bytes);
+void xo_ehci_stay_close(void);
+u32 xo_ehci_stay_on(void);
+u32 xo_ehci_stay_restarts(void);            /* V1.41.2: times it was started again since it was opened. */
+/* V1.43.0: times every armed read was found done at once since it was opened (the device had nowhere left to
+ * put a frame); and `hook`, called again and again while any transfer of this controller waits (0: none), so
+ * that the caller takes what the queue has read meanwhile with xo_ehci_stay_poll, and nothing else. */
+u32 xo_ehci_stay_full(void);
+void xo_ehci_waiting(void (*hook)(void));
+/* V1.45.0 (lot 2, the review's W2): transfers of this controller, since power-on, in which a transaction met
+ * a transmission error (no valid answer from the device: the mark the controller leaves in a descriptor's
+ * token). The controller asks again by itself, without counting (as it is told to): until now nothing told
+ * a device that answers badly from one that is slow. And whether the controller switched a plug off with its
+ * device still there (connected, ours, not enabled): such a device stays dead until it is plugged again. */
+u32 xo_ehci_flawed(void);
+u32 xo_ehci_cut(u32 port);
+/* V1.46.0 (lot 4): it is on and runs no more (halted, its fatal error seen, or its registers gone): nothing
+ * will come of it until it is stopped and started again. Registers read only. */
+u32 xo_ehci_stopped(void);
+/* One bulk IN transfer (the module's answers) that may end with no answer in
+ * time after some whole packets came: they are given, and the rest of the
+ * message comes with the next one. */
+u32 xo_ehci_take(u32 port, u32 address, u32 endpoint, u32 packet, u8 *buffer, u32 bus, u32 length, u32 *actual,
+                 u32 limit_ms, u32 *toggle);
+/* V1.41.2: the controller as it stands, for the journal: its command, status
+ * and list registers, its plugs, then the queue that stays (its head's
+ * current and next descriptors and token, each read's token). Read only. */
+struct xo_ehci_state {
+    u32 on, command, status, list, ports, port[8];
+    u32 stays, current, onward, token, slots, first, last, restarts, slot[XO_EHCI_STAY_MOST];
+    u32 pci, link[4], work[5];                  /* V1.42.1: see xo_ehci_state. */
+};
+void xo_ehci_state(struct xo_ehci_state *out);
 #endif
 
 #endif

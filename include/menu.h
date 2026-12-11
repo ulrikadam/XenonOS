@@ -40,7 +40,8 @@ enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_A
        XO_ACTION_CONSOLE, XO_ACTION_GAME_CARD, XO_ACTION_GAME_PLAY,   /* a console, a game's card, a game to play. */
        XO_ACTION_MEDIA_PLACES, XO_ACTION_MEDIA_OPEN,       /* V1.28.0: where a kind of media is; one of them opened. */
        XO_ACTION_FAVORITES, XO_ACTION_GAME_FAVORITE,       /* V1.32.0: the favourites' list; a game made one, or not. */
-       XO_ACTION_NAS_TEXT, XO_ACTION_NAS_FORGET, XO_ACTION_NAS_OPEN };  /* V1.36.0: the network drive. */
+       XO_ACTION_NAS_TEXT, XO_ACTION_NAS_FORGET, XO_ACTION_NAS_OPEN,    /* V1.36.0: the network drive. */
+       XO_ACTION_NAS_SLOT };                               /* V1.38.0: another of its servers shown. */
 
 #define XO_MENU_ITEMS 13u               /* The launcher of M34 (kernel/launcher.c): its tiles. */
 /* M124: the main menu in sections (docs/INTERFACE.md), LB and RB between them. */
@@ -205,7 +206,8 @@ const char *xo_menu_page_heading(void);
  * today the search in a list of games (X): the rows whose name holds every word typed, the case and the
  * accents aside. Its room (`most` rows) is the caller's; without it X does nothing. */
 enum { XO_TEXT_NONE, XO_TEXT_SEARCH,
-       XO_TEXT_NAS_ADDRESS, XO_TEXT_NAS_SHARE, XO_TEXT_NAS_USER, XO_TEXT_NAS_PASSWORD };    /* V1.36.0. */
+       XO_TEXT_NAS_ADDRESS, XO_TEXT_NAS_SHARE, XO_TEXT_NAS_USER, XO_TEXT_NAS_PASSWORD,      /* V1.36.0. */
+       XO_TEXT_FILES_SEARCH };                    /* V1.39.0: words looked for in a network drive's folder. */
 #define XO_MENU_SEARCH_BYTES 32u
 void xo_menu_set_search_room(u32 *room, u32 most);
 const char *xo_menu_search(void);       /* The list's search, "" when none. */
@@ -213,9 +215,14 @@ u32 xo_menu_text_for(void);             /* What the keyboard on the screen is as
 /* 1 while the keyboard on the screen is shown (the trial, the Wi-Fi's password, a name, a text asked). */
 u32 xo_menu_typing(void);
 /* V1.36.0: the network drive as Réglages › Réseau › Lecteur réseau shows it, the caller's (the password never,
- * only whether one is kept); `ready`: an address and a share given. What was typed for it (XO_TEXT_NAS_*),
- * once: copied, then erased from the menu; XO_TEXT_NONE when nothing waits. */
-void xo_menu_set_nas(const char *address, const char *share, const char *user, u32 password, u32 ready);
+ * only whether one is kept). V1.38.0: the server shown (xo_menu_nas_slot), `ready`: its address given; `any`:
+ * one server at least given. What was typed for it (XO_TEXT_NAS_*), once: copied, then erased from the menu;
+ * XO_TEXT_NONE when nothing waits. */
+void xo_menu_set_nas(const char *address, const char *share, const char *user, u32 password, u32 ready, u32 any);
+u32 xo_menu_nas_slot(void);             /* V1.38.0: the server the page shows, 0 to 3. */
+/* V1.38.0: what XO_ACTION_NAS_OPEN opens: every server (0xffffffff, from Fichiers and Multimédia), or the one
+ * the page shows. */
+u32 xo_menu_nas_target(void);
 u32 xo_menu_answer(char *out, u32 capacity);
 /* The game shown `step` rows from the chosen one (those found while searching), or 0xffffffff. */
 u32 xo_menu_game_near(int step);

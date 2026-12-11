@@ -152,20 +152,23 @@ def places(lib):
 
 def unread_kept(lib):
     k, junk = Link(lib), b"\xee" * 1300
-    for at in range(0, 60000, 1000): k.give(at, STREAM[at:at + 1000])
-    check(k.said()[-1] == (60000, 5536), "60 000 bytes kept, room for 5 536")
-    k.give(60000 + 5536, junk)                          # Just past the room.
-    k.give(60000 + 5536 + 30000, junk)                  # Far past it: would land in what is not read.
-    k.give(60000 + 5000, junk)                          # Astride the end of the room: 536 bytes fit.
-    k.give(57000, junk)                                 # Had already,
+    kept = 126000                                       # V1.42.0: the ring is 131072 bytes (it was 65536,
+    room = test_v1210.RING - kept                       # with 60 000 kept and the same last 536 bytes).
+    split = room - 536
+    for at in range(0, kept, 1000): k.give(at, STREAM[at:at + 1000])
+    check(k.said()[-1] == (kept, room), "126 000 bytes kept, room for 5 072")
+    k.give(kept + room, junk)                           # Just past the room.
+    k.give(kept + room + 30000, junk)                   # Far past it: would land in what is not read.
+    k.give(kept + split, junk)                          # Astride the end of the room: 536 bytes fit.
+    k.give(kept - 3000, junk)                           # Had already,
     k.give(0, junk)
-    k.give(60000, junk, far=0x7fffffff)                 # and half the numbers away, either way.
-    k.give(60000, junk, far=-0x7fffffff)
+    k.give(kept, junk, far=0x7fffffff)                  # and half the numbers away, either way.
+    k.give(kept, junk, far=-0x7fffffff)
     k.said()
-    check(k.read(60000) == STREAM[:60000], "what was not read yet is untouched")
-    for at in range(60000, 65000, 1000): k.give(at, STREAM[at:at + 1000])
-    check(k.said()[-1][0] == 65536, "the stretch cut at the room's end follows")
-    check(k.read() == STREAM[60000:65000] + junk[:536], "and no byte more")
+    check(k.read(kept) == STREAM[:kept], "what was not read yet is untouched")
+    for at in range(kept, kept + split, 1000): k.give(at, STREAM[at:min(at + 1000, kept + split)])
+    check(k.said()[-1][0] == test_v1210.RING, "the stretch cut at the room's end follows")
+    check(k.read() == STREAM[kept:kept + split] + junk[:536], "and no byte more")
 
 
 def end_ahead(lib):

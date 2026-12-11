@@ -13,6 +13,7 @@ static const FFCodec * const codec_list[] = {
     &ff_mp3_decoder,
     &ff_vorbis_decoder,
     &ff_pcm_alaw_decoder,
+    &ff_pcm_dvd_decoder,
     &ff_pcm_f32le_decoder,
     &ff_pcm_mulaw_decoder,
     &ff_pcm_s16be_decoder,

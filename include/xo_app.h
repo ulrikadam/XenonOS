@@ -15,7 +15,7 @@
 #define XO_APP_STACK_BYTES 0x00010000u  /* Top of the area: program stack. */
 #define XO_APP_MAGIC 0x584f4150u        /* "XOAP" */
 #define XO_FILM_SHARP 0x80000000u       /* V1.26.1: film_show's shown width, not smoothed. */
-#define XO_API_VERSION 16u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
+#define XO_API_VERSION 18u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
                                          * 8 all of them for programs without rights, 9 tasks,
                                          * 10 the other players' pads and the mouse, 11 the
                                          * document opened and sound made by the program, 12 the
@@ -23,7 +23,9 @@
                                          * 13 the vector unit (V1.20.0), 14 the Internet (V1.21.0),
                                          * 15 a film's picture shown by the chip (V1.25.0), 16 a
                                          * game's state and battery memory, and the order to
-                                         * keep them and end (V1.32.0). */
+                                         * keep them and end (V1.32.0), 17 a document bigger
+                                         * than 4 GiB, a DVD's film (V1.40.0), 18 the graphics
+                                         * chip for the program (V1.49.0). */
 
 /* A program without rights (docs/PROTECTION.md): what scripts/build.py
  * makes of every program that does not ask for all rights. It is linked
@@ -80,7 +82,13 @@ enum {
      * its height, the points of a row, the width and height it is shown at). */
     XO_REQUEST_FILM_SHOW,
     /* Version 16: a game's file kept (its kind, the bytes, how many), given back (its kind, where, room). */
-    XO_REQUEST_GAME_STORE, XO_REQUEST_GAME_FETCH
+    XO_REQUEST_GAME_STORE, XO_REQUEST_GAME_FETCH,
+    /* Version 17: the document's size (where to write its high word); a piece of it (where in it, low word
+     * then high word, where to copy it, how many bytes). */
+    XO_REQUEST_DOC_SIZE_FAR, XO_REQUEST_DOC_READ_FAR,
+    /* Version 18: the graphics chip (the background); a shader (its bytes, how many, its kind, the vertex
+     * format, its elements); a list of orders (where, how many words); the chip given back. */
+    XO_REQUEST_CHIP_START, XO_REQUEST_CHIP_SHADER, XO_REQUEST_CHIP_RUN, XO_REQUEST_CHIP_END
 };
 /* Version 13 (V1.20.0): the processor's vector unit (VMX) for a program
  * without rights that needs version 13 or more: AltiVec's 32 registers
@@ -121,6 +129,36 @@ enum { XO_ORDER_NONE, XO_ORDER_PAUSE, XO_ORDER_NEXT, XO_ORDER_PREVIOUS, XO_ORDER
 #define XO_GAME_STATE 0u
 #define XO_GAME_BATTERY 1u
 #define XO_GAME_STORE_MOST (1u << 20)
+/* Version 18 (V1.49.0, docs/PUCE-PROGRAMMES.md): chip_run's orders. Each is a word, the order << 24 with
+ * the number of words that follow it, then those words. Addresses are the program's own: all of what they
+ * name in one piece of its memory. Numbers (constants, the alpha reference) are 32-bit floating point. */
+enum {
+    XO_CHIP_TEXTURE = 1,    /* slot (0-15), address (a multiple of 4096; 0: none), width, height (1-4096), points
+                             * a row (a multiple of 32, 4096 at most), XO_CHIP_FORMAT_*, settings
+                             * (XO_CHIP_SMOOTH, the addressing across << 4 and down << 8, libxenon's XE_TEXADDR_*) */
+    XO_CHIP_STREAM,         /* the vertices: address (a multiple of 4), bytes */
+    XO_CHIP_SHADERS,        /* vertex shader, pixel shader: numbers chip_shader gave */
+    XO_CHIP_VS_CONSTANTS,   /* first (0-255), count, then 4 numbers for each */
+    XO_CHIP_PS_CONSTANTS,   /* the same for the pixel shader */
+    XO_CHIP_BOOL,           /* kind (XO_CHIP_VERTEX_SHADER, _PIXEL_), index (0-127), value (0 or 1) */
+    XO_CHIP_BLEND,          /* colour: source, operation, destination; alpha: the same (libxenon's XE_BLEND*) */
+    XO_CHIP_DEPTH,          /* test (0 or 1), write (0 or 1), function (0-7) */
+    XO_CHIP_ALPHA,          /* test (0 or 1), function (0-7), reference */
+    XO_CHIP_CULL,           /* mode (0-7, libxenon's XE_CULL_*) */
+    XO_CHIP_FILL,           /* front, back (0-7) */
+    XO_CHIP_SCISSOR,        /* on (0 or 1), left, top, right, bottom (points of the screen) */
+    XO_CHIP_CLEAR,          /* colour, what (1 the colour, 2 the depth, 3 both) */
+    XO_CHIP_DRAW,           /* type (libxenon's XE_PRIMTYPE_*), first vertex, primitives */
+    XO_CHIP_SHOW            /* the colour the next image starts from: the image goes to the screen (last) */
+};
+#define XO_CHIP_VERTEX_SHADER 0u
+#define XO_CHIP_PIXEL_SHADER 1u
+#define XO_CHIP_FORMAT_ARGB 0u      /* 32 bits a point: libxenon's XE_FMT_8888 | XE_FMT_ARGB */
+#define XO_CHIP_FORMAT_BGRA 1u      /* XE_FMT_8888 | XE_FMT_BGRA, as the screen holds it */
+#define XO_CHIP_SMOOTH 1u
+#define XO_CHIP_SETTINGS 0x771u     /* The settings' bits that mean something. */
+#define XO_CHIP_LIST_MOST 0x40000u  /* Words in one list. */
+#define XO_CHIP_SHADERS_MOST 512u   /* Shaders a program may give. */
 /* Version 11: frames given to sound_pcm at once, at most; frames a second. */
 #define XO_PCM_MOST 4096u
 #define XO_PCM_RATE_LEAST 4000u
@@ -381,6 +419,29 @@ struct xo_api {
      * state, then end; after 15 s the kernel stops it. */
     u32 (*game_store)(u32 kind, const void *data, u32 bytes);
     u32 (*game_fetch)(u32 kind, void *out, u32 room);
+    /* Version 17 (V1.40.0, the user's "tu vas implémenter la lecture de DVD vidéo"): a document may be bigger
+     * than 4 GiB, a DVD's film made of its pieces (VTS_nn_1.VOB, VTS_nn_2.VOB...) one after the other.
+     * doc_size_far returns its size's low word and writes the high one at `high`; doc_read_far reads as
+     * doc_read does, at the offset (low, high). doc_name then returns 0xffffffff for a document of 4 GiB or
+     * more, and doc_read reads its first 4 GiB. */
+    u32 (*doc_size_far)(u32 *high);
+    u32 (*doc_read_far)(u32 low, u32 high, void *out, u32 bytes);
+    /* Version 18 (V1.49.0, docs/PUCE-PROGRAMMES.md): the graphics chip for the program, as libxenon's
+     * programs have it on XeLL, everything checked before the chip sees it. chip_start takes the image and
+     * the chip as g3d_start does (1 when ready; `rgb` the first background). chip_shader gives a shader in
+     * libxenon's file format (what Xe_LoadShaderFromMemory reads), of XO_CHIP_VERTEX_SHADER (with its
+     * vertex format: `elements` triples usage, index, type, libxenon's XenosVBFElement) or
+     * XO_CHIP_PIXEL_SHADER (none); the kernel keeps its own copy and reads every instruction: one that would
+     * make the chip write memory, jump, or read through a constant the kernel does not fill for the
+     * program (textures 0 to 15, the vertices' 95), and the shader is refused. Returns its number, from 1,
+     * or 0. chip_run gives a list of orders (XO_CHIP_*), all checked before any is sent; the chip has
+     * finished with the program's memory when it returns. Returns 0, or the reason it was refused (1 and
+     * up) with the refused order's word in the high half. The program empties its processor's cache of
+     * what the chip reads (dcbst) before chip_run. chip_end gives the image back to the gfx_ functions. */
+    u32 (*chip_start)(u32 rgb);
+    u32 (*chip_shader)(const void *shader, u32 bytes, u32 kind, const u32 *format, u32 elements);
+    u32 (*chip_run)(const u32 *list, u32 words);
+    void (*chip_end)(void);
 };
 
 typedef u32 (*xo_app_main)(const struct xo_api *api);
@@ -508,6 +569,18 @@ XO_USER_UNUSED u32 xo_user_game_store(u32 kind, const void *data, u32 bytes) {
 XO_USER_UNUSED u32 xo_user_game_fetch(u32 kind, void *out, u32 room) {
     return xo_request(XO_REQUEST_GAME_FETCH, kind, (u32)out, room, 0, 0, 0);
 }
+XO_USER_UNUSED u32 xo_user_doc_size_far(u32 *high) { return xo_request(XO_REQUEST_DOC_SIZE_FAR, (u32)high, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_doc_read_far(u32 low, u32 high, void *out, u32 bytes) {
+    return xo_request(XO_REQUEST_DOC_READ_FAR, low, high, (u32)out, bytes, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_chip_start(u32 rgb) { return xo_request(XO_REQUEST_CHIP_START, rgb, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_chip_shader(const void *shader, u32 bytes, u32 kind, const u32 *format, u32 elements) {
+    return xo_request(XO_REQUEST_CHIP_SHADER, (u32)shader, bytes, kind, (u32)format, elements, 0);
+}
+XO_USER_UNUSED u32 xo_user_chip_run(const u32 *list, u32 words) {
+    return xo_request(XO_REQUEST_CHIP_RUN, (u32)list, words, 0, 0, 0, 0);
+}
+XO_USER_UNUSED void xo_user_chip_end(void) { xo_request(XO_REQUEST_CHIP_END, 0, 0, 0, 0, 0, 0); }
 #define XO_APP(function) \
     static struct xo_api xo_user_api = { \
         0, 0, 0, xo_user_clear, xo_user_locate, xo_user_color, xo_user_puts, xo_user_dec, xo_user_hex, \
@@ -519,7 +592,9 @@ XO_USER_UNUSED u32 xo_user_game_fetch(u32 kind, void *out, u32 room) {
         0, xo_user_task_start, xo_user_task_done, xo_user_task_wait, xo_user_player_pad, xo_user_mouse, \
         xo_user_doc_name, xo_user_doc_read, xo_user_pcm, xo_user_waiting, xo_user_orders, xo_user_doc_next, \
         xo_user_net_open, xo_user_net_state, xo_user_net_send, xo_user_net_receive, xo_user_net_close, \
-        xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch}; \
+        xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch, \
+        xo_user_doc_size_far, xo_user_doc_read_far, xo_user_chip_start, xo_user_chip_shader, xo_user_chip_run, \
+        xo_user_chip_end}; \
     /* Where the kernel starts the program: the table is completed, the \
      * program runs, and its result goes back with the last request. */ \
     static u32 xo_user_start(const struct xo_api *unused) { \

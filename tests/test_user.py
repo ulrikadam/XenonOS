@@ -110,7 +110,10 @@ class RequestTests(unittest.TestCase):
                                                                   "XO_REQUEST_NET_CLOSE", "XO_REQUEST_NET_RANDOM",
                                                                   "XO_REQUEST_CLOCK",      # V1.21.0.
                                                                   "XO_REQUEST_FILM_SHOW",   # V1.25.0.
-                                                                  "XO_REQUEST_GAME_STORE", "XO_REQUEST_GAME_FETCH"])  # V1.32.0.
+                                                                  "XO_REQUEST_GAME_STORE", "XO_REQUEST_GAME_FETCH",   # V1.32.0.
+                                                                  "XO_REQUEST_DOC_SIZE_FAR", "XO_REQUEST_DOC_READ_FAR",   # V1.40.0.
+                                                                  "XO_REQUEST_CHIP_START", "XO_REQUEST_CHIP_SHADER",
+                                                                  "XO_REQUEST_CHIP_RUN", "XO_REQUEST_CHIP_END"])  # V1.49.0.
 
     def test_what_the_kernel_answers_itself_and_what_is_unknown_never_pass(self):
         for number in (NUMBER["EXIT"], NUMBER["INFO"], NUMBER["MEMORY_TAKE"], NUMBER["MEMORY_GIVE"], 29, 63, 65,

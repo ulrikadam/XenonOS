@@ -1615,9 +1615,8 @@ FAULTS = [
      "    if ((code = write_table()) != XO_FATXW_OK) return code;\n"),
     ("a deleted place taken again", "                if (size == 0u || size == 0xffu) {",
      "                if (size == 0u || size == 0xffu || size == 0xe5u) {"),
-    ("the place after not checked",
-     "                if (end_seen) return size == 0u || size == 0xffu ? XO_FATXW_OK : XO_FATXW_BAD_CHAIN;",
-     "                if (end_seen) return XO_FATXW_OK;"),
+    ("the place after not checked",                         # V1.47.0: the same rule, as it is written now.
+     "                    if (size != 0u && size != 0xffu) return XO_FATXW_BAD_CHAIN;\n", ""),
     ("outside XENONOS",
      "    if (lengths[0] != sizeof(home) - 1u || !same((const u8 *)home, names[0], lengths[0])) return XO_FATXW_OUTSIDE;\n",
      ""),
@@ -1629,7 +1628,7 @@ FAULTS = [
     ("the clusters not given back", "                table_set(w.fresh, c, 0u);\n                changed = 1;\n",
      "                changed = 1;\n"),
     ("given back under an entry",
-     "    if (w.fresh[st.slot_offset] != 0u && w.fresh[st.slot_offset] != 0xffu) return XO_FATXW_CHANGED;\n"
+     "    if (!vacant(w.fresh[st.slot_offset])) return XO_FATXW_CHANGED;\n"
      "    for (u32 r = 0; r < st.runs; ++r) {", "    for (u32 r = 0; r < st.runs; ++r) {"),
     ("the chain not linked", "        table_set(w.fresh, st.last, c);\n    }\n    st.cached = BAD;", "    }\n    st.cached = BAD;"),
     ("a used cluster taken by pieces", "        if (table_value(st.table, c) == 0u) {\n            *found = c;",

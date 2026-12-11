@@ -433,7 +433,7 @@ class GroupFormTests(unittest.TestCase):
         self.assertEqual(wifi.count("link.online = 0;"), 1)                # Only where the keys are forgotten too.
         down = wifi[wifi.index("static void link_down(void) {"):]
         self.assertIn("xo_wpa_group_forget(&group_keys);", down[:down.index("\n}\n")])
-        self.assertEqual(wifi.count("link_down();"), 4)
+        self.assertEqual(wifi.count("link_down();"), 5)                     # V1.41.1: and the module silent.
         self.assertEqual(wifi.count("xo_wpa_group_forget(&group_keys);"), 2)  # The link gone; or never kept.
         self.assertEqual(wifi.count("xo_wpa_group_keep(&group_keys, &wpa);"), 1)
         message = wifi[wifi.index("static void group_message(const u8 *eapol, u32 bytes) {"):]

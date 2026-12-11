@@ -10,6 +10,7 @@
 #include <string.h>
 #include "libavformat/avformat.h"
 #include "libavformat/avio.h"
+#include "libavformat/avio_internal.h"          /* V1.39.0: its reading memory set back (media_ouvre). */
 #include "libavcodec/avcodec.h"
 #include "libavutil/avutil.h"
 #include "libavutil/cpu.h"
@@ -45,8 +46,8 @@ static struct {
     int premiere, nombre;
     int fin_lecture, video_vidange, audio_vidange, video_fini, audio_fini;
     int64_t depuis_ms;                          /* After a seek: what comes before is dropped. */
-    uint32_t taille, position;
-    uint32_t (*lire)(uint32_t at, void *out, uint32_t bytes);
+    uint64_t taille, position;                  /* V1.40.0: 64 bits, a DVD's film may pass 4 GiB. */
+    uint32_t (*lire)(uint64_t at, void *out, uint32_t bytes);
 } m;
 
 struct media_infos media;
@@ -70,7 +71,7 @@ static int lit(void *opaque, uint8_t *out, int bytes) {
     (void)opaque;
     if (m.position >= m.taille) return AVERROR_EOF;
     uint32_t n = (uint32_t)bytes;
-    if (n > m.taille - m.position) n = m.taille - m.position;
+    if ((uint64_t)n > m.taille - m.position) n = (uint32_t)(m.taille - m.position);
     uint32_t got = m.lire(m.position, out, n);
     if (!got) return AVERROR(EIO);              /* Its volume went away, or a read failed. */
     m.position += got;
@@ -88,7 +89,7 @@ static int64_t cherche(void *opaque, int64_t offset, int whence) {
     default: return AVERROR(EINVAL);
     }
     if (at < 0 || at > (int64_t)m.taille) return AVERROR(EINVAL);
-    m.position = (uint32_t)at;
+    m.position = (uint64_t)at;
     return at;
 }
 
@@ -143,7 +144,7 @@ static AVCodecContext *ouvre_decodeur(int index, const AVCodec *codec, int image
 void media_vectoriel(int oui) { av_force_cpu_flags(oui ? -1 : 0); }
 int media_vectoriel_actif(void) { return (av_get_cpu_flags() & AV_CPU_FLAG_ALTIVEC) != 0; }
 
-int media_ouvre(uint32_t taille, uint32_t (*lire)(uint32_t at, void *out, uint32_t bytes), char *pourquoi,
+int media_ouvre(uint64_t taille, uint32_t (*lire)(uint64_t at, void *out, uint32_t bytes), char *pourquoi,
                 size_t place) {
     memset(&m, 0, sizeof(m));
     memset(&media, 0, sizeof(media));
@@ -179,6 +180,13 @@ int media_ouvre(uint32_t taille, uint32_t (*lire)(uint32_t at, void *out, uint32
         copie(pourquoi, place, "Ce fichier n'est pas une vid\xe9o que ce lecteur sait lire.");
         return 0;
     }
+    /* V1.39.0 (a film of the network drive stood still a minute): for a file it cannot name, FFmpeg's MP4 reader
+     * (ff_configure_buffers_for_index) makes the reading memory twice as big as two tracks lie apart in it, up
+     * to 16 MiB, and then fills it at once, each time it goes elsewhere in the file: a second on the key, half
+     * a minute on the network drive. It is read 64 KiB at a time again, and a short jump read through no
+     * further than FFmpeg's own (32 KiB, SHORT_SEEK_THRESHOLD of aviobuf.c). */
+    ffiocontext(m.io)->orig_buffer_size = TAMPON;
+    ffiocontext(m.io)->short_seek_threshold = 32 * 1024;
     if (avformat_find_stream_info(m.format, 0) < 0) {
         copie(pourquoi, place, "Cette vid\xe9o est abim\xe9" "e ou incompl\xe8te.");
         return 0;
@@ -211,6 +219,10 @@ int media_ouvre(uint32_t taille, uint32_t (*lire)(uint32_t at, void *out, uint32
         m.audio = ouvre_decodeur(m.audio_index, ac, 0);
         if (!m.audio) m.audio_index = -1;
     }
+    /* V1.39.0: the tracks it does not play (other sounds, subtitles) are no longer read: less to bring, and
+     * no jump to a subtitle kept far from its time. */
+    for (unsigned i = 0; i < m.format->nb_streams; ++i)
+        if ((int)i != m.video_index && (int)i != m.audio_index) m.format->streams[i]->discard = AVDISCARD_ALL;
     /* What the screen tells about it. */
     media.largeur = vp->width;
     media.hauteur = vp->height;

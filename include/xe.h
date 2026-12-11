@@ -94,7 +94,7 @@ void xo_xe_forget(void);    /* For the tests: as before any start. Touches nothi
  * always the same block. `shown` is the image the chip shows, as it says
  * itself (xo_gpu_screen), and `pixels` that image as the processor sees it:
  * the chip writes its drawing there. */
-#define XO_DRAW_MEMORY_BYTES 0x40000u
+#define XO_DRAW_MEMORY_BYTES 0x400000u /* V1.49.0: 4 MiB (256 KiB before): the programs' shaders (docs/PUCE-PROGRAMMES.md). */
 #define XO_DRAW_MEMORY_ALIGN 0x10000u
 enum {
     XO_DRAW_OK,
@@ -170,6 +170,17 @@ u32 xo_xe_scene_draw(u32 mesh, const u32 *pose, const u32 *light, u32 picture);
 u32 xo_xe_scene_show(u32 color, struct xo_draw_report *report);
 void xo_xe_scene_end(void);
 u32 xo_xe_scene_on(void);
+/* V1.49.0 (docs/PUCE-PROGRAMMES.md): the chip for a program, services chip_* of version 18. Started as the
+ * scene is (libxenon's room from its start); a shader in libxenon's file format, read once from `given` and
+ * checked (kernel/chip_check.c) before and after libxenon instantiates it: its number from 1, or 0 and why
+ * (XO_CHIP_*); the kind and vertex size of a shader, for the list's check; a list that passed xo_chip_list,
+ * its addresses the chip's own, each order one of libxenon's calls, the chip done when it returns. */
+u32 xo_xe_chip_start(u8 *memory, u32 bus, const struct xo_gpu_screen *shown, volatile u32 *pixels, u32 color,
+                     struct xo_draw_report *report);
+u32 xo_xe_chip_shader(const u8 *given, u32 bytes, u32 kind, const u32 *format, u32 elements, u32 *why);
+u32 xo_xe_chip_kind(u32 number, u32 kind, u32 *stride);
+u32 xo_xe_chip_run(const u32 *list, u32 words, struct xo_draw_report *report);
+u32 xo_xe_chip_on(void);
 void xo_xe_draw_forget(void);       /* For the tests. */
 
 #endif

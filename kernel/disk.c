@@ -316,16 +316,21 @@ struct xo_fat *xo_disk_current(u32 *problem) {
  * on screen: the driver's gate is open only around this call, and every
  * sector goes through the writer's fence (kernel/fatx_write.c). */
 /* V1.23.5: whatever is written, the reader keeps nothing of the last file it read. */
+static u32 hard_writes;                         /* V1.47.0: counted (xo_disk_hard_writes). */
 static u32 hard_write(u32 sector, const u8 *data) {
     xo_fatx_forget();
+    ++hard_writes;
     return xo_hdd_write(sector, data);
 }
 /* M94: a whole cluster by one command, for the copy. */
 static u32 hard_read_many(u32 sector, u32 count, u8 *out) { return xo_hdd_read_many(sector, count, out); }
 static u32 hard_write_many(u32 sector, u32 count, const u8 *data) {
     xo_fatx_forget();
+    ++hard_writes;
     return xo_hdd_write_many(sector, count, data);
 }
+
+u32 xo_disk_hard_writes(void) { return hard_writes; }
 
 /* V1.31.0: the key's writer (kernel/fat_write.c) and its own doors: whatever is written, the key's reader keeps
  * nothing of what it read (its sectors, its place in a chain, a listing under way); the sectors written are
@@ -390,14 +395,7 @@ u32 xo_disk_key_replace(const char *folder, const char *name, u8 *data, u32 byte
         && join_path(fresh_name, sizeof(fresh_name), name, ".new", 0) && join_path(fresh, sizeof(fresh), folder, "/", fresh_name))
         code = xo_fatw_protected(path) || xo_fatw_protected(folder) ? XO_FATXW_PROTECTED : key_writer();   /* Before anything. */
     if (!code && (code = xo_fatw_folder(folder, stamp)) == XO_FATXW_EXISTS) code = XO_FATXW_OK;
-    if (!code && (code = xo_fatw_delete(fresh)) == XO_FATXW_NOT_FOUND) code = XO_FATXW_OK;
-    if (!code && !(code = xo_fatw_begin(fresh, stamp))) {
-        if (bytes) code = xo_fatw_append(data, bytes);
-        if (!code) code = xo_fatw_end();
-        if (code) xo_fatw_abandon();
-    }
-    if (!code && (code = xo_fatw_delete(path)) == XO_FATXW_NOT_FOUND) code = XO_FATXW_OK;
-    if (!code) code = xo_fatw_rename(fresh, name);
+    if (!code) code = xo_fatw_replace(path, fresh, name, data, bytes, stamp);      /* V1.42.0: the writer's own. */
     xo_fat_forget(&volume);
     if (written) *written = key_written - before;
     return code;

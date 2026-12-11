@@ -21,9 +21,9 @@ aux programmes (étape suivante, V1.20.0).
 
 | | |
 | --- | --- |
-| Fichiers | MP4, M4V, MOV, 3GP ; MKV, WEBM ; AVI ; MPG, MPEG, VOB (MPEG-PS) ; TS, M2TS (MPEG-TS) |
+| Fichiers | MP4, M4V, MOV, 3GP ; MKV, WEBM ; AVI ; MPG, MPEG, VOB (MPEG-PS) ; TS, M2TS (MPEG-TS) ; les DVD vidéo non protégés (V1.40.0) |
 | Images | H.264 (8 et 10 bits), MPEG-4 partie 2 (Xvid, DivX 4 et 5), MPEG-1, MPEG-2, VP8, Motion JPEG, H.263 |
-| Sons | AAC, MP3, MP2, MP1, AC-3 (5.1 ramené en stéréo), Vorbis, PCM, ADPCM |
+| Sons | AAC, MP3, MP2, MP1, AC-3 (5.1 ramené en stéréo), Vorbis, PCM, le PCM des DVD (V1.40.0), ADPCM |
 | Refusés, avec un message | VP9, HEVC (H.265), AV1, WMV, le vieux DivX 3 (MS-MPEG-4) ; plus de 1920 × 1080 |
 
 Un fichier vidéo choisi dans l'explorateur (clé, disque dur, disque)
@@ -397,6 +397,72 @@ ait attendu le retour d'image et copié l'image vers l'écran.
 Sur la console (V1.23.2, le 7 décembre 2026) : les AVI sont montrés à 125
 images sur 125, 8 à 33 ms de retard au plus. Le 720p attend V1.23.3.
 
+## Les MP4 lus par morceaux de 64 Ko (V1.39.0)
+
+Sur la console, le 9 décembre 2026, un film MP4 lu sur le NAS est resté figé
+une minute. Rejoué sur le PC (Cinéma compilé pour le PC, le fichier lu sur
+le NAS sans être copié), la cause s'est montrée : pour un fichier qu'il ne
+sait pas nommer (Cinéma lui donne ses octets lui-même), le lecteur MP4 de
+FFmpeg (`ff_configure_buffers_for_index`, dans `seek.c`) agrandit sa mémoire
+de lecture au double du plus grand écart entre deux pistes dans le fichier,
+jusqu'à 16 Mo, et règle son « saut court » à la moitié ; puis il remplit
+cette mémoire d'un coup à chaque saut. Dans ce film, deux pistes de
+sous-titres étaient rangées quatre à cinq minutes plus loin que leur
+moment : 16 Mo lus d'un coup, une seconde sur la clé, une demi-minute sur
+le NAS. Même un MP4 bien rangé y perdait : deux secondes de film lues d'un
+coup.
+
+Depuis la V1.39.0, juste après l'ouverture, Cinéma remet cette mémoire à
+lire 64 Ko à la fois et le saut court à 32 Ko, la valeur de FFmpeg
+(`media_ouvre`, avec les champs de `avio_internal.h` : les fichiers de
+FFmpeg ne changent pas), et ne lit plus les pistes qu'il ne joue pas (les
+autres sons, les sous-titres : `AVDISCARD_ALL`). Sur ce film, 78 Mo lus au
+lieu de 210 pour les quatre premières minutes, et plus jamais plus de 64 Ko
+d'un coup. Seuls MP4 et MOV étaient concernés : AVI, MKV, MPG et TS lisent
+comme avant.
+
+## Les DVD vidéo (V1.40.0)
+
+Demandé le 9 décembre 2026 : « tu vas implémenter la lecture de DVD
+vidéo ». Ce qui se lit : les DVD **non protégés** (gravés, faits maison,
+d'un caméscope ou d'un enregistreur de salon), dans le lecteur de la
+console, et un DVD copié tel quel dans un dossier (sur la clé, le disque dur
+ou le lecteur réseau : un dossier `VIDEO_TS`).
+
+**Comment s'en servir** : Multimédia › CD et DVD (ou Fichiers › Disque),
+puis le dossier `VIDEO_TS`, que le navigateur montre comme « DVD vidéo ».
+En y entrant, le curseur est déjà sur le **film principal** : A le lance.
+Les autres fichiers disent ce qu'ils sont (« Autre film du DVD » pour un
+bonus, « Suite du film », « Menu du DVD », « Index du DVD »).
+
+**Comment c'est fait** : un DVD range chaque film en morceaux d'1 Go au
+plus, `VTS_nn_1.VOB`, `VTS_nn_2.VOB`... (`nn` est le numéro du « titre »,
+`VTS_nn_0.VOB` son menu). `kernel/vob.c` rassemble les morceaux qui se
+suivent et le noyau les donne à Cinéma comme **un seul document**, lu d'un
+morceau à l'autre sans coupure ; le film principal est le titre dont les
+morceaux sont les plus gros. Les fichiers d'index (IFO) ne sont pas lus :
+pas de menus, pas de chapitres. Un film peut dépasser 4 Go : la version 17
+des services (`doc_size_far`, `doc_read_far`) le lit au-delà, et Cinéma
+compte ses positions sur 64 bits.
+
+**Les DVD protégés** : avant de donner le film, le noyau en lit les
+premiers paquets (au plus 64, 128 Ko). CSS chiffre les paquets d'image et de
+son et le dit dans deux bits de leur en-tête ; un paquet ainsi marqué, ou un
+début de film que le lecteur refuse de lire, et le film est refusé avec un
+message. Aucune commande nouvelle n'est envoyée au lecteur pour cela : il
+lit, comme avant. Lire un DVD protégé demanderait de lui envoyer les
+commandes d'authentification (REPORT KEY, SEND KEY) et de casser CSS : ce
+n'est pas fait, c'est une décision à prendre.
+
+**Le son** : l'AC-3 (Dolby Digital, ramené en stéréo) et le MP2 étaient
+déjà lus ; le son PCM des DVD (LPCM) l'est depuis V1.40.0 (`pcm-dvd.c` de
+FFmpeg 9.1). Pas le DTS (un DVD qui en a porte toujours une piste AC-3,
+choisie alors).
+
+**Pas encore essayé sur la console.** La vitesse du lecteur sur un DVD
+n'est pas connue : 460 Ko/s avaient été mesurés sur un CD de données, et un
+DVD vidéo demande en moyenne 600 à 750 Ko/s. Le journal le dira.
+
 ## Limites, honnêtement
 
 - **Sur la console** (V1.21.1 et V1.22.0, le 7 décembre 2026) : un AVI SD
@@ -407,7 +473,9 @@ images sur 125, 8 à 33 ms de retard au plus. Le 720p attend V1.23.3.
   s'allège alors, au prix de saccades).
 - Pas de sous-titres, pas de choix de piste son, pas d'Opus (il demanderait
   la bibliothèque de rééchantillonnage de FFmpeg), pas de VP9 ni de HEVC.
-- Les DVD du commerce sont chiffrés : ils ne se lisent pas (et le lecteur
-  de disques n'envoie aucune commande de clé).
+- Les DVD du commerce sont chiffrés (CSS) : ils ne se lisent pas, et le
+  noyau le dit (V1.40.0) ; le lecteur de disques n'envoie aucune commande de
+  clé. Un DVD non protégé se lit sans ses menus ni ses chapitres : son film
+  principal, ou un autre de ses titres choisi dans le dossier.
 - En pause, le dernier tiers de seconde de son déjà donné au noyau est
   encore entendu.

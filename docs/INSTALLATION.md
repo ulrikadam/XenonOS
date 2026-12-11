@@ -142,10 +142,10 @@ de ce dossier.
 
 ## Bon à savoir
 
-- `NAS.SAV` (V1.36.0) garde l'adresse du lecteur réseau, son partage, son
-  utilisateur et une empreinte qui vaut le mot de passe (NTOWFv2, pas le mot
-  de passe lui-même) **sans chiffrement** : qui lit la clé peut ouvrir ce
-  partage avec ce compte. Préférez un compte du NAS en lecture seule.
+- `NAS.SAV` (V1.36.0) garde l'adresse des lecteurs réseau (quatre depuis
+  V1.38.0), leur partage, leur utilisateur et une empreinte qui vaut le mot
+  de passe (NTOWFv2, pas le mot de passe lui-même) **sans chiffrement** :
+  qui lit la clé peut ouvrir ces partages avec ces comptes. Préférez un compte du NAS en lecture seule.
 - `WIFI.SAV` garde les clés dérivées de vos réseaux **sans chiffrement** :
   qui lit la clé USB peut les rejoindre. « Oublier » dans Réseau l'efface.
 - Après la sauvegarde facultative (Réglages › Avancé › Sauvegarde),

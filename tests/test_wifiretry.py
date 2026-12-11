@@ -15,8 +15,9 @@ PLAN = [10000, 30000, 60000, 120000, 300000, 600000, 1200000, 1800000]
 
 def run_loss_rules(lib):
     """Every rule of the losses and the plan, in one go (AssertionError: the rule broken)."""
-    assert [lib.xo_wifi_retry_wait(i) for i in range(len(PLAN) + 2)] == PLAN + [0, 0], "the plan of the tries"
-    assert lib.xo_wifi_retry_wait(0xffffffff) == 0, "a try without end"
+    # V1.46.0: after the eighth, every half hour for as long as it takes (it gave up for good).
+    assert [lib.xo_wifi_retry_wait(i) for i in range(len(PLAN) + 2)] == PLAN + [1800000, 1800000], "the plan of the tries"
+    assert lib.xo_wifi_retry_wait(0xffffffff) == 1800000, "never given up"
     t = test_wificonnect.ConnectTests("test_disconnecting")
     t.lib = lib
     t.setUp()
@@ -86,8 +87,9 @@ FAULTS = [
     ("a link left on purpose counted as lost",
      "void xo_wifi_disconnect(void) {\n    static struct xo_wifi_join left;\n    if (!link.online) return;",
      "void xo_wifi_disconnect(void) {\n    static struct xo_wifi_join left;\n    if (!link.online) return;\n    ++link_losses;"),
-    ("a try without end", "    return attempt < sizeof(waits) / sizeof(waits[0]) ? waits[attempt] : 0;",
-     "    return waits[attempt % (sizeof(waits) / sizeof(waits[0]))];"),
+    ("never given up",                          # V1.46.0: as it was before: nothing after the eighth try.
+     "    return waits[attempt < sizeof(waits) / sizeof(waits[0]) ? attempt : sizeof(waits) / sizeof(waits[0]) - 1u];",
+     "    return attempt < sizeof(waits) / sizeof(waits[0]) ? waits[attempt] : 0;"),
     ("the plan of the tries", "{10000u, 30000u, 60000u,", "{1000u, 30000u, 60000u,"),
 ]
 
@@ -107,8 +109,14 @@ class RetryFormTests(unittest.TestCase):
                       "            && (xo_menu_screen() == XO_MENU_MAIN || xo_menu_screen() == XO_MENU_NETWORK)\n"
                       "            && loop.uptime_ms - loop.wifi_retry_from >= loop.wifi_retry_wait) {\n"
                       "            wifi_retry_now();", main)
-        # The loop's, and since V1.5.3 one right after the backup when it lost the Wi-Fi (backup_run).
-        self.assertEqual(main.count("wifi_retry_now();"), 2)
+        # The loop's, since V1.5.3 one right after the backup when it lost the Wi-Fi (backup_run), and since
+        # V1.46.0 one while a program that uses the network is in front (wifi_retry_in_program).
+        self.assertEqual(main.count("wifi_retry_now();"), 3)
+        inside = main[main.index("static void wifi_retry_in_program(void) {"):]
+        inside = inside[:inside.index(chr(10) + "}" + chr(10))]
+        self.assertIn("    if (!(socks_memory || nas_net_memory) || loop.working) return;", inside)
+        self.assertIn("    if (loop.uptime_ms - loop.wifi_retry_from < loop.wifi_retry_wait) return;", inside)
+        self.assertEqual(inside.count("wifi_retry_now();"), 1)
         run = main[main.index("static void backup_run(void) {"):]
         run = run[:run.index(chr(10) + "}" + chr(10))]
         self.assertIn("    if (wifi_before && !xo_wifi_online()) {", run)
@@ -122,12 +130,12 @@ class RetryFormTests(unittest.TestCase):
         plan = main[main.index("static void wifi_retry_plan(u32 attempt) {"):]
         plan = plan[:plan.index("\n}\n")]
         self.assertIn("    loop.wifi_retrying = wait != 0;", plan)
-        self.assertEqual(main.count("wifi_retry_plan(0);"), 1)
+        self.assertEqual(main.count("wifi_retry_plan(0);"), 2)      # V1.46.0: the menu's, and a program's turn.
         renew = main[main.index("            xo_netlog_line(\"RESEAU : ADRESSES REDEMANDEES\");"):]
         self.assertIn("            if (!xo_wifi_online()) {            /* M107: the Wi-Fi joined again, now. */",
                       renew[:400])
         wifi = (ROOT / "kernel/wifiscan.c").read_text(encoding="utf-8")
-        self.assertEqual(wifi.count("++link_losses;"), 4)
+        self.assertEqual(wifi.count("++link_losses;"), 5)        # V1.41.1: and the module that no longer answers.
         leave = wifi[wifi.index("void xo_wifi_disconnect(void) {"):]
         self.assertNotIn("link_losses", leave[:leave.index("\n}\n")])
 

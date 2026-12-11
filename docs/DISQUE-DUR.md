@@ -715,3 +715,25 @@ Demandé par l'utilisateur le 5 décembre 2026.
   copie ordinaire ; un nom déjà pris devient « nom (2) » ; B arrête le
   fichier en cours (tout ce qu'il a pris est rendu) et la suite ; ce qui
   est déjà copié reste.
+
+## Les places reprises et l'extinction qui attend (V1.47.0, M179)
+
+- **La place d'une fiche supprimée est reprise**, dans XENONOS seulement.
+  Jusqu'ici une nouvelle fiche allait toujours à la fin du dossier : un
+  dossier de 256 places était « plein » après 256 créations, même vide. La
+  première place supprimée est maintenant prise d'abord ; la fin du dossier
+  ne bouge pas. Dans le dossier de la partition lui-même (où le noyau
+  n'écrit que la fiche XENONOS), rien ne change : ce que d'autres y ont
+  supprimé reste.
+- La barrière ne change pas : un seul emplacement de 64 octets du dossier
+  peut être écrit, celui que la recherche a trouvé, et il doit être une fin
+  de dossier ou une fiche supprimée au moment de l'écriture.
+- **L'extinction par le menu attend** ce qui reste des 30 secondes depuis la
+  dernière commande d'écriture, et l'affiche. Le disque ne reçoit toujours
+  aucune commande de vidage de son cache : il est laissé tranquille. Le
+  bouton d'alimentation de la console, lui, n'attend rien : l'avertissement
+  des écrans reste vrai.
+
+Sur la console (V1.47.0, le 10 décembre 2026) : l'extinction a attendu
+25 secondes après une copie de 85 Mo, compte à rebours affiché, et la
+console s'est éteinte 30 secondes après la dernière écriture.

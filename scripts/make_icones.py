@@ -27,7 +27,7 @@ LABEL_BYTES = 24
 
 # The name each program gives itself (the user's names for three of them).
 LABELS = {"bonjour": "Bonjour", "chrono": "Chrono", "comete": "Comète", "cube3d": "Cube 3D", "garde": "Garde",
-          "lecteur": "Pulsar", "navigue": "Boussole", "taches": "Tâches", "video": "Cinéma"}
+          "lecteur": "Pulsar", "navigue": "Boussole", "puce": "Puce", "taches": "Tâches", "video": "Cinéma"}
 
 
 # ---- shapes: each says how much of it covers (x, y), in a square of side 1 ----
@@ -128,6 +128,17 @@ def cube3d():
     return union(top, *edges, *inner)
 
 
+def puce():
+    """V1.49.0: a chip, its pins on four sides, a triangle on it: what the chip draws for a program."""
+    pins = []
+    for k in range(4):
+        p = 0.32 + k * 0.12
+        pins += [segment(p, 0.08, p, 0.20, 0.05), segment(p, 0.80, p, 0.92, 0.05),
+                 segment(0.08, p, 0.20, p, 0.05), segment(0.80, p, 0.92, p, 0.05)]
+    body = minus(box(0.20, 0.20, 0.80, 0.80, 0.06), polygon([(0.50, 0.32), (0.68, 0.66), (0.32, 0.66)]))
+    return union(body, *pins)
+
+
 def chrono():
     """A stopwatch: its face, its button, its hand."""
     return union(ring(0.5, 0.57, 0.31, 0.07), box(0.43, 0.10, 0.57, 0.17, 0.02), segment(0.5, 0.17, 0.5, 0.26, 0.06),
@@ -159,7 +170,7 @@ def taches():
 
 
 DRAWINGS = {"bonjour": bonjour, "chrono": chrono, "comete": comete, "cube3d": cube3d, "garde": garde,
-            "lecteur": pulsar, "navigue": boussole, "taches": taches, "video": cinema}
+            "lecteur": pulsar, "navigue": boussole, "puce": puce, "taches": taches, "video": cinema}
 
 
 def levels(shape, side):

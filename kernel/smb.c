@@ -8,7 +8,8 @@
 #define INFO_MOST 1024u                         /* The NAS's description of itself (NTLM's target info). */
 #define TEXT_MOST 64u                           /* Characters of a user or domain name sent. */
 
-enum { NEGOTIATE = 0, SESSION_SETUP = 1, TREE_CONNECT = 3, CREATE = 5, CLOSE = 6, READ = 8, QUERY_DIRECTORY = 14 };
+enum { NEGOTIATE = 0, SESSION_SETUP = 1, TREE_CONNECT = 3, TREE_DISCONNECT = 4, CREATE = 5, CLOSE = 6, READ = 8,
+       IOCTL = 11, QUERY_DIRECTORY = 14 };
 #define FLAG_RESPONSE 0x1u
 #define FLAG_ASYNC 0x2u
 #define FLAG_SIGNED 0x8u
@@ -18,6 +19,7 @@ enum { NEGOTIATE = 0, SESSION_SETUP = 1, TREE_CONNECT = 3, CREATE = 5, CLOSE = 6
 #define STATUS_MORE_PROCESSING 0xc0000016u
 #define STATUS_END_OF_FILE 0xc0000011u
 #define STATUS_NO_SUCH_FILE 0xc000000fu
+#define STATUS_BUFFER_OVERFLOW 0x80000005u     /* A pipe's message longer than asked: the rest follows. */
 
 /* NTLM: Unicode, the target's name and description, signing (SMB's own), NTLM, extended session security,
  * 128 and 56 bits, a random session key sent under RC4. */
@@ -110,6 +112,9 @@ static void sign(struct xo_smb *s, u8 *h, u32 size, u8 out[16]) {
     wipe(mac, sizeof(mac));
 }
 
+/* V1.40.1: the caller's wait (a film's read), else the usual one. */
+static u32 longest(const struct xo_smb *s) { return s->wait_ms ? s->wait_ms : XO_SMB_WAIT_MS; }
+
 static u32 send_all(struct xo_smb *s, const u8 *data, u32 bytes) {
     u32 sent = 0, since = s->io.now_ms(s->io.self);
     for (;;) {
@@ -118,7 +123,7 @@ static u32 send_all(struct xo_smb *s, const u8 *data, u32 bytes) {
         if (sent >= bytes) return XO_SMB_OK;
         if (n) since = s->io.now_ms(s->io.self);
         if (!s->io.pump(s->io.self)) return XO_SMB_CLOSED;
-        if (s->io.now_ms(s->io.self) - since > XO_SMB_WAIT_MS) return XO_SMB_NO_ANSWER;
+        if (s->io.now_ms(s->io.self) - since > longest(s)) return XO_SMB_NO_ANSWER;
     }
 }
 
@@ -133,15 +138,15 @@ static u32 receive_all(struct xo_smb *s, u8 *out, u32 bytes) {
             got += s->io.receive(s->io.self, out + got, bytes - got);
             return got >= bytes ? XO_SMB_OK : XO_SMB_CLOSED;
         }
-        if (s->io.now_ms(s->io.self) - since > XO_SMB_WAIT_MS) return XO_SMB_NO_ANSWER;
+        if (s->io.now_ms(s->io.self) - since > longest(s)) return XO_SMB_NO_ANSWER;
     }
 }
 
-/* Sends the request whose body is `bytes` long (request() wrote its header), then waits for its answer:
- * the answer's body and its length; its status in s->status. */
-static u32 exchange(struct xo_smb *s, u32 bytes, const u8 **body, u32 *length) {
+/* Sends the request whose body is `bytes` long (request() wrote its header): its message number in *id. */
+static u32 ask(struct xo_smb *s, u32 bytes, u32 *id) {
     u8 *frame = s->buffer, *h = frame + FRAME;
-    u32 size = HEADER + bytes, id = s->message_id;
+    u32 size = HEADER + bytes;
+    *id = s->message_id;
     if (size > XO_SMB_BUFFER - FRAME) return XO_SMB_TOO_BIG;
     frame[0] = 0;
     frame[1] = (u8)(size >> 16);
@@ -152,8 +157,14 @@ static u32 exchange(struct xo_smb *s, u32 bytes, const u8 **body, u32 *length) {
         sign(s, h, size, h + 48);
     }
     s->message_id += 1u;
-    u32 error = send_all(s, frame, FRAME + size);
-    if (error) return error;
+    return send_all(s, frame, FRAME + size);
+}
+
+/* Waits for the answer to message `id`: its body and its length; its status in s->status. Another one's is
+ * let go (V1.38.0: the READ asked ahead with it). */
+static u32 answer(struct xo_smb *s, u32 id, const u8 **body, u32 *length) {
+    u8 *frame = s->buffer, *h = frame + FRAME;
+    u32 size, error;
     for (;;) {
         error = receive_all(s, frame, FRAME);
         if (error) return error;
@@ -166,7 +177,10 @@ static u32 exchange(struct xo_smb *s, u32 bytes, const u8 **body, u32 *length) {
             return XO_SMB_BAD_ANSWER;
         u32 flags = get32(h + 16), status = get32(h + 8);
         if (!(flags & FLAG_RESPONSE)) return XO_SMB_BAD_ANSWER;
-        if (get32(h + 24) != id || get32(h + 28)) continue;        /* Not this one's (a break, a late one). */
+        if (get32(h + 24) != id || get32(h + 28)) {                 /* Not this one's (a break, a late one). */
+            if (s->pending && get32(h + 24) == s->pending_id && !get32(h + 28)) s->pending = 0;
+            continue;
+        }
         if ((flags & FLAG_ASYNC) && status == STATUS_PENDING) continue;     /* A promise: the answer follows. */
         if (s->signing || s->checking) {
             /* Signed: checked. Not signed, once signed in: refused when it says yes; an error stays one. */
@@ -184,6 +198,11 @@ static u32 exchange(struct xo_smb *s, u32 bytes, const u8 **body, u32 *length) {
         *length = size - HEADER;
         return XO_SMB_OK;
     }
+}
+
+static u32 exchange(struct xo_smb *s, u32 bytes, const u8 **body, u32 *length) {
+    u32 id, error = ask(s, bytes, &id);
+    return error ? error : answer(s, id, body, length);
 }
 
 /* ---- Negotiate ---- */
@@ -469,13 +488,22 @@ static u32 put_text(u8 *out, u32 n, const char *text) {
 }
 
 u32 xo_smb_tree(struct xo_smb *s, const char *server, const char *share) {
+    u8 name[2u * 128u];
+    u32 chars = xo_smb_utf16(share, name, 128u);
+    return xo_smb_tree16(s, server, name, chars, 0);
+}
+
+u32 xo_smb_tree16(struct xo_smb *s, const char *server, const u8 *share, u32 chars, u32 pipe) {
     const u8 *r;
     u32 n;
+    if (!chars || chars > XO_SMB_NAME_MOST) return XO_SMB_NO_SHARE;
     u8 *b = request(s, TREE_CONNECT);
-    u32 chars = put_text(b + 8, 0, "\\\\");
-    chars = put_text(b + 8, chars, server);
-    chars = put_text(b + 8, chars, "\\");
-    chars = put_text(b + 8, chars, share);
+    zero(b - HEADER + 36u, 4);                  /* No tree yet. */
+    u32 at = put_text(b + 8, 0, "\\\\");
+    at = put_text(b + 8, at, server);
+    at = put_text(b + 8, at, "\\");
+    copy(b + 8 + 2u * at, share, 2u * chars);
+    chars += at;
     put16(b, 9);
     put16(b + 2, 0);
     put16(b + 4, HEADER + 8u);
@@ -484,13 +512,25 @@ u32 xo_smb_tree(struct xo_smb *s, const char *server, const char *share) {
     if (error) return error;
     if (s->status) return failure(s->status);
     if (n < 16u || get16(r) != 16u) return XO_SMB_BAD_ANSWER;
-    if (r[2] != 1u) return XO_SMB_NO_SHARE;     /* Not a disk: a printer or a pipe. */
+    if (r[2] != (pipe ? 2u : 1u)) return XO_SMB_NO_SHARE;     /* Not a disk: a printer or a pipe. */
     copy(s->tree, r - HEADER + 36u, 4);
     return XO_SMB_OK;
 }
 
-u32 xo_smb_open(struct xo_smb *s, const u8 *path, u32 chars, u32 directory, u8 handle[16], u32 *size_low,
-                u32 *size_high) {
+u32 xo_smb_tree_close(struct xo_smb *s) {
+    const u8 *r;
+    u32 n;
+    u8 *b = request(s, TREE_DISCONNECT);
+    zero(b, 4);
+    put16(b, 4);
+    u32 error = exchange(s, 4, &r, &n);
+    zero(s->tree, 4);
+    if (error) return error;
+    return s->status ? failure(s->status) : XO_SMB_OK;
+}
+
+static u32 create(struct xo_smb *s, const u8 *path, u32 chars, u32 access, u32 options, u8 handle[16],
+                  u32 *size_low, u32 *size_high) {
     const u8 *r;
     u32 n;
     if (chars > XO_SMB_PATH_MOST) return XO_SMB_BAD_REQUEST;
@@ -498,11 +538,10 @@ u32 xo_smb_open(struct xo_smb *s, const u8 *path, u32 chars, u32 directory, u8 h
     zero(b, 64);
     put16(b, 57);
     put32(b + 4, 2);                            /* Impersonation. */
-    /* Read only: to list (and read the attributes), or to read the file. Nothing that writes. */
-    put32(b + 24, directory ? 0x00100081u : 0x00120089u);
+    put32(b + 24, access);
     put32(b + 32, 7);                           /* Others may do anything meanwhile. */
     put32(b + 36, 1);                           /* Open what is there, never create. */
-    put32(b + 40, directory ? 1u : 0x40u);      /* A folder, or a file that is not one. */
+    put32(b + 40, options);
     put16(b + 44, HEADER + 56u);
     put16(b + 46, 2u * chars);
     copy(b + 56, path, 2u * chars);
@@ -514,6 +553,14 @@ u32 xo_smb_open(struct xo_smb *s, const u8 *path, u32 chars, u32 directory, u8 h
     if (size_low) *size_low = get32(r + 48);
     if (size_high) *size_high = get32(r + 52);
     return XO_SMB_OK;
+}
+
+u32 xo_smb_open(struct xo_smb *s, const u8 *path, u32 chars, u32 directory, u8 handle[16], u32 *size_low,
+                u32 *size_high) {
+    /* Read only: to list (and read the attributes), or to read the file. Nothing that writes. A folder, or
+     * a file that is not one. */
+    return create(s, path, chars, directory ? 0x00100081u : 0x00120089u, directory ? 1u : 0x40u, handle, size_low,
+                  size_high);
 }
 
 u32 xo_smb_list(struct xo_smb *s, const u8 handle[16], u32 restart, xo_smb_entry each, void *self) {
@@ -552,12 +599,7 @@ u32 xo_smb_list(struct xo_smb *s, const u8 handle[16], u32 restart, xo_smb_entry
     }
 }
 
-u32 xo_smb_read(struct xo_smb *s, const u8 handle[16], u32 offset, u8 *out, u32 bytes, u32 *done) {
-    const u8 *r;
-    u32 n;
-    *done = 0;
-    if (bytes > s->max_read) bytes = s->max_read;
-    if (!bytes) return XO_SMB_OK;
+static void read_request(struct xo_smb *s, const u8 handle[16], u32 offset, u32 bytes) {
     u8 *b = request(s, READ);
     zero(b, 49);
     put16(b, 49);
@@ -565,10 +607,14 @@ u32 xo_smb_read(struct xo_smb *s, const u8 handle[16], u32 offset, u8 *out, u32 
     put32(b + 4, bytes);
     put32(b + 8, offset);
     copy(b + 16, handle, 16);
-    u32 error = exchange(s, 49, &r, &n);
-    if (error) return error;
+}
+
+/* A READ's answer: its bytes into `out` (`bytes` were asked). A pipe's message longer than that is no
+ * error (`more` set). */
+static u32 read_answer(struct xo_smb *s, const u8 *r, u32 n, u8 *out, u32 bytes, u32 *done, u32 *more) {
+    if (more) *more = s->status == STATUS_BUFFER_OVERFLOW;
     if (s->status == STATUS_END_OF_FILE) return XO_SMB_END;
-    if (s->status) return failure(s->status);
+    if (s->status && !(more && *more)) return failure(s->status);
     if (n < 16u || get16(r) != 17u) return XO_SMB_BAD_ANSWER;
     u32 at = r[2], length = get32(r + 4);
     if (!length) return XO_SMB_END;
@@ -577,6 +623,258 @@ u32 xo_smb_read(struct xo_smb *s, const u8 handle[16], u32 offset, u8 *out, u32 
     copy(out, r - HEADER + at, length);
     *done = length;
     return XO_SMB_OK;
+}
+
+u32 xo_smb_read(struct xo_smb *s, const u8 handle[16], u32 offset, u8 *out, u32 bytes, u32 *done) {
+    const u8 *r;
+    u32 n;
+    *done = 0;
+    if (bytes > s->max_read) bytes = s->max_read;
+    if (!bytes) return XO_SMB_OK;
+    read_request(s, handle, offset, bytes);
+    u32 error = exchange(s, 49, &r, &n);
+    return error ? error : read_answer(s, r, n, out, bytes, done, 0);
+}
+
+u32 xo_smb_read_ask(struct xo_smb *s, const u8 handle[16], u32 offset, u32 bytes) {
+    u32 id;
+    s->pending = 0;
+    if (bytes > s->max_read) bytes = s->max_read;
+    if (!bytes) return XO_SMB_BAD_REQUEST;
+    read_request(s, handle, offset, bytes);
+    u32 error = ask(s, 49, &id);
+    if (error) return error;
+    s->pending = 1;
+    s->pending_id = id;
+    s->pending_bytes = bytes;
+    return XO_SMB_OK;
+}
+
+u32 xo_smb_read_take(struct xo_smb *s, u8 *out, u32 *done) {
+    const u8 *r;
+    u32 n;
+    *done = 0;
+    if (!s->pending) return XO_SMB_DROPPED;
+    s->pending = 0;
+    u32 error = answer(s, s->pending_id, &r, &n);
+    return error ? error : read_answer(s, r, n, out, s->pending_bytes, done, 0);
+}
+
+/* ---- V1.38.0: the server's shares, from its "srvsvc" pipe ([MS-SRVS] over [MS-RPCE]) ---- */
+
+#define FSCTL_PIPE_TRANSCEIVE 0x0011c017u
+#define RPC_FRAGMENT 4280u                      /* The fragments' size offered: [MS-RPCE]'s usual one. */
+#define RPC_LAST 0x02u
+#define SHARES_MOST 512u                        /* Shares read at most. */
+
+/* What a Windows client asks for a pipe: to write the question and read the answer. Only this pipe. */
+#define PIPE_ACCESS 0x0012019fu
+
+static const u8 srvsvc_name[12] = {'s', 0, 'r', 0, 'v', 0, 's', 0, 'v', 0, 'c', 0};
+/* SRVSVC 4b324fc8-1670-01d3-1278-5a47bf6ee188 version 3.0, then NDR 8a885d04-1ceb-11c9-9fe8-08002b104860
+ * version 2, as they travel. */
+static const u8 srvsvc_syntax[20] = {0xc8, 0x4f, 0x32, 0x4b, 0x70, 0x16, 0xd3, 0x01, 0x12, 0x78, 0x5a, 0x47,
+                                     0xbf, 0x6e, 0xe1, 0x88, 3, 0, 0, 0};
+static const u8 ndr_syntax[20] = {0x04, 0x5d, 0x88, 0x8a, 0xeb, 0x1c, 0xc9, 0x11, 0x9f, 0xe8, 0x08, 0x00,
+                                  0x2b, 0x10, 0x48, 0x60, 2, 0, 0, 0};
+
+static void rpc_header(u8 *p, u32 type, u32 length, u32 call) {
+    zero(p, 16);
+    p[0] = 5;                                   /* Version 5.0. */
+    p[2] = (u8)type;
+    p[3] = 0x03;                                /* First and last fragment. */
+    p[4] = 0x10;                                /* Little end first, ASCII, IEEE. */
+    put16(p + 8, length);
+    put32(p + 12, call);
+}
+
+/* One question written into the pipe and its answer (whole fragments, as many as it takes) into `out`. */
+static u32 transceive(struct xo_smb *s, const u8 handle[16], const u8 *in, u32 in_bytes, u8 *out, u32 capacity,
+                      u32 *got) {
+    const u8 *r;
+    u32 n, more = 0, have = 0;
+    *got = 0;
+    u8 *b = request(s, IOCTL);
+    zero(b, 56);
+    put16(b, 57);
+    put32(b + 4, FSCTL_PIPE_TRANSCEIVE);
+    copy(b + 8, handle, 16);
+    put32(b + 24, HEADER + 56u);
+    put32(b + 28, in_bytes);
+    put32(b + 44, RPC_FRAGMENT);                /* The answer: one fragment at most, the rest read after. */
+    put32(b + 48, 1);                           /* A file system's control. */
+    copy(b + 56, in, in_bytes);
+    u32 error = exchange(s, 56u + in_bytes, &r, &n);
+    if (error) return error;
+    if (s->status && s->status != STATUS_BUFFER_OVERFLOW) return failure(s->status);
+    more = s->status == STATUS_BUFFER_OVERFLOW;
+    if (n < 48u || get16(r) != 49u) return XO_SMB_BAD_ANSWER;
+    u32 at = get32(r + 32), length = get32(r + 36);
+    if (length && (at < HEADER + 48u || at - HEADER > n || length > n - (at - HEADER))) return XO_SMB_BAD_ANSWER;
+    if (length > capacity) return XO_SMB_TOO_BIG;
+    copy(out, r - HEADER + at, length);
+    have = length;
+    /* The rest of a fragment (more), then the next fragments, until the last one is whole. */
+    for (u32 turns = 0;; ++turns) {
+        u32 whole = 0;
+        for (u32 p = 0; p + 16u <= have;) {
+            u32 size = get16(out + p + 8);
+            if (size < 16u) return XO_SMB_BAD_ANSWER;
+            if (p + size > have) break;
+            if (out[p + 3] & RPC_LAST) {
+                whole = 1;
+                break;
+            }
+            p += size;
+        }
+        if (whole && !more) break;
+        if (turns > 256u || have >= capacity) return XO_SMB_TOO_BIG;
+        u32 piece = 0;
+        u32 room = capacity - have < RPC_FRAGMENT ? capacity - have : RPC_FRAGMENT;
+        read_request(s, handle, 0, room);
+        error = exchange(s, 49, &r, &n);
+        if (error) return error;
+        error = read_answer(s, r, n, out + have, room, &piece, &more);
+        if (error) return error;
+        if (!piece) return XO_SMB_BAD_ANSWER;
+        have += piece;
+    }
+    *got = have;
+    return XO_SMB_OK;
+}
+
+/* NDR, little end first: a 32-bit number at *at (aligned to 4 first). 0 when it does not fit. */
+static u32 ndr32(const u8 *p, u32 end, u32 *at, u32 *value) {
+    u32 i = (*at + 3u) & ~3u;
+    if (i > end || end - i < 4u) return 0;
+    *value = get32(p + i);
+    *at = i + 4u;
+    return 1;
+}
+
+/* A conformant and varying string: its characters at *name (its final zero left out), `*bytes` long. */
+static u32 ndr_string(const u8 *p, u32 end, u32 *at, const u8 **name, u32 *bytes) {
+    u32 most, offset, count;
+    if (!ndr32(p, end, at, &most) || !ndr32(p, end, at, &offset) || !ndr32(p, end, at, &count)) return 0;
+    if (offset || count > most || count > XO_SMB_NAME_MOST + 1u || end - *at < 2u * count) return 0;
+    *name = p + *at;
+    *bytes = 2u * count;
+    *at += 2u * count;
+    if (*bytes >= 2u && !(*name)[*bytes - 2u] && !(*name)[*bytes - 1u]) *bytes -= 2u;
+    return 1;
+}
+
+/* NetrShareEnum's answer, level 1: the shares of files, each told. */
+static u32 shares_of(const u8 *p, u32 end, xo_smb_share each, void *self) {
+    u32 at = 0, level, arm, container, count, buffer, most, kinds[3];
+    if (!ndr32(p, end, &at, &level) || !ndr32(p, end, &at, &arm) || !ndr32(p, end, &at, &container)
+        || level != 1u || arm != 1u)
+        return XO_SMB_BAD_ANSWER;
+    if (!container) return XO_SMB_OK;
+    if (!ndr32(p, end, &at, &count) || !ndr32(p, end, &at, &buffer)) return XO_SMB_BAD_ANSWER;
+    if (!buffer || !count) return XO_SMB_OK;
+    if (!ndr32(p, end, &at, &most) || most < count || count > SHARES_MOST || end - at < 12u * count)
+        return XO_SMB_BAD_ANSWER;
+    u32 first = at;
+    at += 12u * count;
+    for (u32 i = 0; i < count; ++i) {
+        const u8 *name = 0, *remark;
+        u32 bytes = 0, remark_bytes;
+        for (u32 k = 0; k < 3u; ++k) kinds[k] = get32(p + first + 12u * i + 4u * k);
+        if (kinds[0] && !ndr_string(p, end, &at, &name, &bytes)) return XO_SMB_BAD_ANSWER;
+        if (kinds[2] && !ndr_string(p, end, &at, &remark, &remark_bytes)) return XO_SMB_BAD_ANSWER;
+        u32 hidden = bytes >= 2u && name[bytes - 2u] == '$' && !name[bytes - 1u];
+        /* A share of files (STYPE_DISKTREE), not one of the system's (STYPE_SPECIAL), not hidden. */
+        if (name && bytes && (kinds[1] & 0xffu) == 0u && !(kinds[1] & 0x80000000u) && !hidden)
+            each(self, name, bytes);
+    }
+    return XO_SMB_OK;
+}
+
+u32 xo_smb_shares(struct xo_smb *s, const char *server, u8 *room, u32 capacity, xo_smb_share each, void *self) {
+    u8 handle[16], q[200];
+    u32 got = 0;
+    if (capacity < 16384u) return XO_SMB_TOO_BIG;
+    u32 error = create(s, srvsvc_name, 6, PIPE_ACCESS, 0, handle, 0, 0);
+    if (error) return error;
+    /* The bind: SRVSVC 3.0 in NDR. */
+    rpc_header(q, 11, 72, 1);
+    put16(q + 16, RPC_FRAGMENT);
+    put16(q + 18, RPC_FRAGMENT);
+    put32(q + 20, 0);
+    q[24] = 1;                                  /* One context, */
+    q[25] = q[26] = q[27] = 0;
+    put16(q + 28, 0);                           /* number 0, */
+    q[30] = 1;                                  /* one way to write. */
+    q[31] = 0;
+    copy(q + 32, srvsvc_syntax, 20);
+    copy(q + 52, ndr_syntax, 20);
+    error = transceive(s, handle, q, 72, room, capacity, &got);
+    if (!error && (got < 28u || room[2] != 12u || (room[4] & 0xf0u) != 0x10u)) error = XO_SMB_BAD_ANSWER;
+    if (!error) {
+        u32 at = 26u + get16(room + 24);        /* Past the address it gives, aligned to 4. */
+        at = (at + 3u) & ~3u;
+        if (at + 8u > got || !room[at] || get16(room + at + 4)) error = XO_SMB_REFUSED;    /* Not accepted. */
+    }
+    if (!error) {
+        /* NetrShareEnum (15): \\server, level 1 with no container yet, as many as there are, from the start. */
+        u8 name[2u * (XO_SMB_NAME_MOST + 3u)];
+        u32 chars = put_text(name, 0, "\\\\");
+        chars = put_text(name, chars, server);
+        name[2u * chars] = name[2u * chars + 1u] = 0;
+        chars += 1u;
+        u32 at = 24u;
+        put32(q + at, 0x00020000u);             /* The server's name: there, */
+        put32(q + at + 4, chars);
+        put32(q + at + 8, 0);
+        put32(q + at + 12, chars);
+        at += 16u;
+        if (at + 2u * chars + 48u > sizeof(q)) error = XO_SMB_BAD_REQUEST;
+        else {
+            copy(q + at, name, 2u * chars);
+            at += 2u * chars;
+            while (at & 3u) q[at++] = 0;
+            put32(q + at, 1);                   /* Level 1, */
+            put32(q + at + 4, 1);               /* its arm, */
+            put32(q + at + 8, 0x00020004u);     /* a container, */
+            put32(q + at + 12, 0);              /* empty, */
+            put32(q + at + 16, 0);              /* without its array. */
+            put32(q + at + 20, 0xffffffffu);    /* As much as it has. */
+            put32(q + at + 24, 0x00020008u);    /* Where to resume: */
+            put32(q + at + 28, 0);              /* from the start. */
+            at += 32u;
+            rpc_header(q, 0, at, 2);
+            put32(q + 16, at - 24u);
+            put16(q + 20, 0);
+            put16(q + 22, 15);
+            error = transceive(s, handle, q, at, room, capacity, &got);
+        }
+    }
+    if (!error) {
+        /* The fragments' stubs, one after the other, at the room's start. */
+        u32 stub = 0;
+        for (u32 p = 0; !error && p + 24u <= got;) {
+            u32 size = get16(room + p + 8), auth = get16(room + p + 10), last = room[p + 3] & RPC_LAST;
+            /* V1.42.0: what follows the stub, counted whole (its verifier and the 8 bytes before it). With
+             * `size < 24u + auth` alone, a fragment that said a verifier and held less than 8 bytes more made
+             * `bytes` wrap around, and nearly 4 GiB were copied over the room (the review of 10 December
+             * 2026). The drive's answer is untrusted. */
+            u32 tail = auth ? auth + 8u : 0u;
+            if (room[p + 2] == 3u) error = XO_SMB_REFUSED;                  /* A fault. */
+            else if (room[p + 2] != 2u || get32(room + p + 12) != 2u || size < 24u + tail || p + size > got)
+                error = XO_SMB_BAD_ANSWER;
+            else {
+                u32 bytes = size - 24u - tail;
+                for (u32 i = 0; i < bytes; ++i) room[stub + i] = room[p + 24u + i];
+                stub += bytes;
+                p += size;
+                if (last) break;
+            }
+        }
+        if (!error) error = shares_of(room, stub, each, self);
+    }
+    u32 closed = xo_smb_close(s, handle);
+    return error ? error : closed;
 }
 
 u32 xo_smb_close(struct xo_smb *s, const u8 handle[16]) {

@@ -67,6 +67,8 @@ static struct {
     u8 bssid[6];
     u32 received, sent, failed, failure, logged;
     u32 misses;                             /* Sends failed in a row (M93). */
+    u32 heard_at, quiet_sends, asked_at;    /* V1.41.1: the last frame, sends since, the module last asked. */
+    u32 took, broken;                       /* V1.43.0: the last service took a frame; frames that were not whole. */
 } link;
 /* What the box's next group key needs (M102): kept while the link is up.
  * Secret: never printed or logged. */
@@ -1058,6 +1060,23 @@ static u8 packet[XO_NET_FRAME_MAX], reply_packet[XO_NET_FRAME_MAX];
 #define LOG_SEND_MS 200u
 #define MISSES_MOST 5u
 
+/* V1.41.3: a line of the journal that ends with a code, eight hexadecimal digits. */
+static void say_code(const char *label, u32 code) {
+    char line[XO_NETLOG_WIDTH];
+    u32 n = 0;
+    for (; label[n] && n < XO_NETLOG_WIDTH - 9u; ++n) line[n] = label[n];
+    for (u32 shift = 32; shift;) {
+        shift -= 4;
+        line[n++] = "0123456789ABCDEF"[(code >> shift) & 15u];
+    }
+    line[n] = 0;
+    xo_netlog_line(line);
+}
+#define QUIET_SENDS 4u                      /* V1.41.1: a connection's frames sent with nothing back (V1.41.2:
+                                             * the journal's lines no longer count: never asked at rest)... */
+#define QUIET_MS 3000u                      /* ...for so long: the module is asked whether it is still there, */
+#define QUIET_ASK_MS 5000u                  /* V1.41.2: every so often at most. */
+
 static u32 send_packet_within(const u8 *eth, u32 bytes, u32 limit_ms) {
     if (bytes > XO_NET_FRAME_MAX) return 3;
     for (u32 i = 0; i < 20u; ++i) wire[i] = 0;
@@ -1072,6 +1091,8 @@ static u32 send_packet_within(const u8 *eth, u32 bytes, u32 limit_ms) {
             link_down();
             ++link_losses;
             xo_netlog_line("WIFI : LIAISON PERDUE (ENVOIS SANS REPONSE)");
+            say_code("WIFI : DERNIER ENVOI, CODE ", code);      /* V1.41.3. */
+            xo_usb_wifi_tell();                 /* V1.41.2. */
         }
     } else {
         link.sent++;
@@ -1143,6 +1164,7 @@ static void lease_and_serve(u32 row, struct xo_wifi_link *out) {
     for (u32 i = 0; i < 6u; ++i) link.bssid[i] = heard[row].bssid[i];
     link.address = lease.address;
     link.received = link.sent = link.failed = link.failure = link.logged = link.misses = 0;
+    link.took = link.broken = 0;
     link.online = 1;
     out->kept = 1;
     xo_dhcp_bound(&wifi_dhcp, xid, &lease);         /* Its time starts at the next turn (M101). */
@@ -1193,6 +1215,18 @@ static void group_message(const u8 *eapol, u32 bytes) {
 
 u32 xo_wifi_group_renewals(void) { return group_renewals; }
 
+/* V1.41.2: does the module still answer? Its characteristics asked as the scan asks them, half a second
+ * waited; the answer holds its hardware address, erased at once. */
+static u32 module_answers(void) {
+    static struct xo_wifi_scan asked;
+    u32 bytes = 0;
+    for (u32 i = 0; i < 63u; ++i) outbox[12 + i] = 0;
+    for (u32 i = 0; i < 6u; ++i) outbox[12 + 8 + i] = 0xff;
+    u32 failed = command(&asked, COMMAND_GET_HW_SPEC, 63, 500, &bytes);
+    for (u32 i = 0; i < sizeof(inbox); ++i) inbox[i] = 0;
+    return !failed;
+}
+
 /* One turn of the link, without waiting: at most one frame is taken, ARP
  * and ping are answered, a command datagram is handed back. */
 void xo_wifi_service(struct xo_net_command *command) {
@@ -1204,11 +1238,35 @@ void xo_wifi_service(struct xo_net_command *command) {
         link_down();
         ++link_losses;
         xo_netlog_line("WIFI : LIAISON PERDUE (VOIE DE DONNEES)");
+        say_code("WIFI : VOIE DE DONNEES, CODE ", code);       /* V1.41.3: which, at last. */
+        xo_usb_wifi_tell();                     /* V1.41.2. */
         return;
+    }
+    if (!code) {
+        link.heard_at = wifi_now;
+        link.quiet_sends = 0;
+        link.took = 1;                          /* V1.43.0. */
+    } else if (link.quiet_sends >= QUIET_SENDS && wifi_now - link.heard_at >= QUIET_MS
+               && wifi_now - link.asked_at >= QUIET_ASK_MS) {
+        /* V1.41.1: nothing back for a while although frames went: is the module still there? On 9 December
+         * it stopped in a film, and the console waited 22 minutes on reads that could not come. V1.41.2: asked
+         * what it always answers, its characteristics (the scan's first command), twice at most; V1.41.1's
+         * status request on its control pipe had never been heard by this module before. */
+        link.asked_at = wifi_now;
+        if (!module_answers() && !module_answers()) {
+            link_down();
+            ++link_losses;
+            xo_netlog_line("WIFI : LIAISON PERDUE (LE MODULE NE REPOND PLUS)");
+            xo_usb_wifi_tell();
+            return;
+        }
     }
     if (code) return;
     link.received++;
-    if (frame_rest(got, &offset, &length)) return;
+    if (frame_rest(got, &offset, &length)) {
+        link.broken++;                          /* V1.43.0: shorter than its own header says, or no frame at all. */
+        return;
+    }
     const u8 *f = frame + offset;
     const u8 *payload = contents(f, &length, &ethertype);
     if (!payload || 14u + length > sizeof(packet)) return;
@@ -1231,9 +1289,21 @@ void xo_wifi_service(struct xo_net_command *command) {
 
 void xo_wifi_on_frame(void (*hook)(const u8 *frame, u32 length)) { frame_hook = hook; }
 
+/* V1.43.0: 1 when the last xo_wifi_service took a frame (asked once: back to 0); the frames that were not
+ * whole, since the link came up. */
+u32 xo_wifi_took(void) {
+    u32 took = link.took;
+    link.took = 0;
+    return took;
+}
+
+u32 xo_wifi_broken(void) { return link.broken; }
+
 u32 xo_wifi_send(const u8 *eth, u32 bytes) {
     if (!eth || !link.online || !link.address) return 1;
-    return send_packet(eth, bytes);
+    u32 code = send_packet(eth, bytes);
+    if (!code) link.quiet_sends++;              /* V1.41.2: a connection's frame: something should come back. */
+    return code;
 }
 
 const u8 *xo_wifi_mac(void) { return own; }
@@ -1243,7 +1313,8 @@ u32 xo_wifi_losses(void) { return link_losses; }
 /* M107: the waits before each new try, then none (about 69 minutes in all). */
 u32 xo_wifi_retry_wait(u32 attempt) {
     static const u32 waits[] = {10000u, 30000u, 60000u, 120000u, 300000u, 600000u, 1200000u, 1800000u};
-    return attempt < sizeof(waits) / sizeof(waits[0]) ? waits[attempt] : 0;
+    /* V1.46.0 (lot 4): after the eighth try, every half hour for as long as it takes (it gave up for good). */
+    return waits[attempt < sizeof(waits) / sizeof(waits[0]) ? attempt : sizeof(waits) / sizeof(waits[0]) - 1u];
 }
 
 void xo_wifi_lease(u32 now_ms) {

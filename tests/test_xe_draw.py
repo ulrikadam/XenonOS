@@ -31,8 +31,8 @@ from test_xe_edram import BUS, BYTES, CHIP, EBUS, KERNEL_BLOCK, RING
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = json.loads((ROOT / "tests/xe_draw_golden.json").read_text(encoding="utf-8"))
-LIBXENON_SHA256 = "d6d2a45a4051d8150c3b35918444f1a47fdd40a4b46bc715b6b9486b1ed3226d"
-DBUS, DBYTES, SMALL = GOLDEN["bus"], 0x40000, 0x8000
+LIBXENON_SHA256 = "f5e967737554ccac0895b5e56ecf9ae5a7aca85846aa8ae50b20b652444947ce"  # V1.49.0: twelve setters and Xe_Clear more (d6d2a45a before)
+DBUS, DBYTES, SMALL = GOLDEN["bus"], 0x400000, 0x40000     # V1.49.0: 0x40000, 0x8000 before.
 FB, PITCH, WIDTH, HEIGHT = GOLDEN["screen"]
 COLOR = GOLDEN["color"]
 PICTURE = GOLDEN["picture"]                         # Where the image the cube carries would be.

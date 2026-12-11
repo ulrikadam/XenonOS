@@ -981,3 +981,29 @@ Le vecteur `0x100` mène aussi à l'entrée commune dès que le sommeil des
 fils est allumé ([COEURS.md](COEURS.md)) : c'est par lui qu'un fil
 endormi se réveille. Une entrée par ce vecteur sans la marque d'un fil
 endormi reste inattendue et masque le fil.
+
+## Une faute du noyau sur un fil d'aide (V1.45.0, M177)
+
+Une faute du noyau sur un fil autre que le fil principal dessinait l'écran
+rouge depuis ce fil ; le fil principal, qui continuait, redessinait
+par-dessus, et rien n'était noté nulle part. Une seconde faute n'avait plus
+de rapport du tout.
+
+Depuis la V1.45.0 (`xo_crash_main`) : le fil qui a fauté ne dessine plus. Il
+garde son rapport (`xo_watch_fault`), libère le cadre pour la faute suivante
+et s'arrête pour de bon. La boucle principale l'écrit au journal :
+
+```
+FAUTE DU NOYAU SUR UN FIL D'AIDE : FIL 3, EXCEPTION 00000300
+FAUTE : ADRESSE 00150000 RETOUR 00150040 DONNEE 00000010 DSISR 40000000 ETAT 00009030 PILE 00320000
+```
+
+Le fil est compté perdu (`xo_smp_gone`) : il ne reçoit plus de travail ; un
+programme qui tournait dessus est trouvé « ne répond plus ». Les registres que
+l'écran rouge cache pendant une sauvegarde (R0, R3, R4, CTR) ne sont jamais
+écrits au journal. `python scripts/ou.py` nomme les fonctions.
+
+Une faute du **fil principal** ne change pas : écran rouge, noyau arrêté.
+
+Sur la console (V1.45.0, le 10 décembre 2026) : aucune faute n'est arrivée ;
+ce chemin n'a donc pas encore servi sur la console.

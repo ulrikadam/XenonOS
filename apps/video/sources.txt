@@ -161,6 +161,7 @@ tiers third_party/ffmpeg/libavcodec/packet.c
 tiers third_party/ffmpeg/libavcodec/parser.c
 tiers third_party/ffmpeg/libavcodec/parsers.c
 tiers third_party/ffmpeg/libavcodec/pcm.c
+tiers third_party/ffmpeg/libavcodec/pcm-dvd.c
 tiers third_party/ffmpeg/libavcodec/profiles.c
 tiers third_party/ffmpeg/libavcodec/qsv_api.c
 tiers third_party/ffmpeg/libavcodec/raw.c

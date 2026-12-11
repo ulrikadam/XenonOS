@@ -38,7 +38,7 @@ HOST = ROOT / "build/host-tests"
 LEFT, RIGHT, LB, RB, Y = 0x0004, 0x0008, 0x0100, 0x0200, 0x8000
 ENDED = "Lecture termin\xe9e"
 FFMPEG = shutil.which("ffmpeg")
-MANIFEST_SHA256 = "b33d8589381c2887ceafe6842efbabbca7980981c33f87196ceed921476fefd8"   # V1.23.0: pthread*.c.
+MANIFEST_SHA256 = "308757c705fb2860a1aa78f8afd78d766b685531bf1e5960bca100c0025ba2fb"   # V1.40.0: pcm-dvd.c.
 _COMPILED = []
 PC_FLAGS = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
             "-mno-stack-arg-probe", "-nostdinc", "-O2", "-I", str(ROOT / "include"),

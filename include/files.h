@@ -25,6 +25,10 @@ void xo_files_open_disc(void);
 /* The same browser on the internal hard disk, read only (docs/DISQUE-DUR.md). */
 void xo_files_open_hard(void);
 void xo_files_open_nas(void);                   /* V1.36.0: the network drive (read only). */
+/* V1.39.0: the network drive's search (X): what was typed last, "" when none; the words typed (0: the
+ * keyboard let go), the folder shown again with only what holds each word. */
+const char *xo_files_search_text(void);
+void xo_files_search(const char *typed);
 /* M124: the browser on the key at its root's program `name`, its launch
  * already asked; 1 when found, else 0 (the root's list is shown). */
 u32 xo_files_open_program(const char *name);
@@ -46,7 +50,8 @@ u32 xo_files_open_media(u32 kind, u32 place);
  * the user chose a track of an audio CD that the caller should play, 5 for
  * a sound file (.WAV) to play, 6 when the user confirmed the creation of
  * the folder XENONOS on the hard disk (M88): the caller writes it, then
- * calls xo_files_after_home. */
+ * calls xo_files_after_home. V1.39.0: 20 when X asks, on the network
+ * drive, for the words to look for (xo_files_search). */
 u32 xo_files_input(u32 keys);
 /* The outcome of that creation: an XO_FATXW_* code and the sectors written. */
 void xo_files_after_home(u32 code, u32 written);
@@ -107,7 +112,8 @@ void xo_files_resume(const char *name, u32 failed, u32 code);
  * `problem` is an XO_IMAGE_* error code or one of these. */
 enum { XO_FILES_PICTURE_UNSUPPORTED = 7, XO_FILES_PICTURE_MEMORY, XO_FILES_SOUND_BAD,
        XO_FILES_SOUND_UNSUPPORTED, XO_FILES_TOO_BIG, XO_FILES_NO_MEMORY, XO_FILES_NO_PLAYER,
-       XO_FILES_NO_VIDEO_PLAYER, XO_FILES_PLAYER_BUSY };      /* V1.19.0 */
+       XO_FILES_NO_VIDEO_PLAYER, XO_FILES_PLAYER_BUSY,        /* V1.19.0 */
+       XO_FILES_DVD_PROTECTED, XO_FILES_DVD_UNREADABLE };    /* V1.40.0: a DVD's film refused. */
 void xo_files_after_picture(u32 problem);
 /* V1.17.0: 1 for a sound LECTEUR.XOA plays (MP3, AAC, FLAC, OGG, AIFF, WAV...). */
 u32 xo_files_playable(const char *name);

@@ -30,6 +30,7 @@ import re
 import subprocess
 import sys
 import unittest
+import vob_shim  # noqa: E402
 from pathlib import Path
 
 from native_video import find_zig
@@ -70,7 +71,7 @@ static u32 rnd(u32 n) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 
 /* ---- what the kernel's other parts hold */
 static struct { u32 app_running, app_remote, app_stop, app_lost, uptime_ms; } loop;
 static struct { u32 on, app, face; } ui = {1, 0, 0};
-static struct { u32 on, stale; } g3d;
+static struct { u32 on, stale, chip; } g3d;     /* V1.49.0: chip. */
 static struct { u32 on; } film;                     /* V1.25.0: no film by the chip here (tests/test_v1250.py). */
 static void film_let_go(void) {}
 static struct { u32 width, height, bytes; } video = {64, 32, 64 * 32 * 4};
@@ -274,8 +275,12 @@ u32 xo_smp_run(xo_smp_job job, void *argument) {
     m[launching].alive = 1;
     return 2;
 }
+static void wifi_retry_in_program(void) {}     /* V1.46.0: the Wi-Fi joined again for a program: not here. */
+static u32 watch_held;                  /* V1.45.0: the main loop's watch is held while a program runs here. */
+static void xo_watch_hold(u32 on) { watch_held = on; }
 static u32 xo_app_call(u32 entry, const void *table, u32 top) {
     (void)entry; (void)table; (void)top;
+    MUST(watch_held);
     for (u32 q = 0; q < XO_PROGRAMS; ++q) if (q != launching) MUST(!holds(q));
     return 77;
 }
@@ -748,8 +753,10 @@ def build(name, change=None):
     calls = main[start:main.index("};", start) + 2]
     start = main.index("enum { OPEN_NONE")
     records = main[start:main.index("    return opened[program].save;" + NL + "}" + NL, start) + 36] + NL
+    records = vob_shim.TEXT + records                    # V1.40.0: a DVD's film.
     start = main.index("/* What the panel of a program in front offers. */")
-    kernel = NAS_STUB + main[start:main.index("/* Loads the program chosen in the file browser and runs it to its end. */", start)]
+    dvd = main[main.index("static struct xo_vob dvd_next;"):main.index("static u32 api_doc_name(char *name, u32 capacity) {")]
+    kernel = NAS_STUB + dvd + main[start:main.index("/* Loads the program chosen in the file browser and runs it to its end. */", start)]   # V1.40.0: dvd.
     start = main.index("/* ---- a program in front, and one that waits")
     kernel += main[start:main.index("/* ---- the graphics chip, read only (docs/PUCE-GRAPHIQUE.md) ----", start)]   # V1.35.0
     out = ROOT / "build/host-tests"

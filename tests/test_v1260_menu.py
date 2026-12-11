@@ -189,6 +189,10 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 #define XO_FAT_NAME_BYTES 64u
 struct xo_fat { int unused; };
+struct xo_vob { u32 parts, cluster[9], size[9], low, high; };     /* V1.40.0: a DVD's film (never one here). */
+static u32 xo_vob_read(struct xo_fat *fs, const struct xo_vob *v, u32 a, u32 b, void *c, u32 d, u32 *e) {
+    (void)fs; (void)v; (void)a; (void)b; (void)c; (void)d; (void)e; return 1;
+}
 @RECORD@
 static u32 serving, volume_asked;
 static struct xo_fat *document_volume(void) { volume_asked++; return 0; }

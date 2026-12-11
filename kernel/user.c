@@ -2,6 +2,7 @@
 #include "app.h"
 #include "vm.h"
 #include "xe.h"
+#include "chip_check.h"                    /* V1.49.0 */
 #include "zones.h"
 
 /* The checks of what a program without rights asks (include/user.h). A
@@ -88,6 +89,24 @@ u32 xo_user_check(u32 program, const u32 *request, u32 *values) {
     case XO_REQUEST_DOC_READ:               /* where in it, out, bytes */
         values[1] = xo_user_memory(program, b, c, 1);
         return values[1] != 0;
+    case XO_REQUEST_DOC_SIZE_FAR:           /* V1.40.0: where its high word goes */
+        values[0] = xo_user_memory(program, a, 4, 4);
+        return values[0] != 0;
+    case XO_REQUEST_DOC_READ_FAR:           /* V1.40.0: where in it (low, high), out, bytes */
+        values[2] = xo_user_memory(program, c, d, 1);
+        return values[2] != 0;
+    case XO_REQUEST_CHIP_START:             /* V1.49.0 (docs/PUCE-PROGRAMMES.md): the background */
+    case XO_REQUEST_CHIP_END:
+        return 1;
+    case XO_REQUEST_CHIP_SHADER:            /* shader, bytes, kind, format, elements: all checked again by thread 0 */
+        if (b < 36u || b > XO_CHIP_BLOB_MOST || c > XO_CHIP_KIND_PIXEL || e > XO_CHIP_ELEMENTS_MOST) return 0;
+        values[0] = xo_user_memory(program, a, b, 4);
+        values[3] = e ? xo_user_memory(program, d, e * 12u, 4) : 0;
+        return values[0] && (!e || values[3]);
+    case XO_REQUEST_CHIP_RUN:               /* list, words: the addresses in it are the program's, checked by thread 0 */
+        if (!b || b > XO_CHIP_LIST_MOST) return 0;
+        values[0] = xo_user_memory(program, a, b * 4u, 4);
+        return values[0] != 0;
     case XO_REQUEST_SOUND_PCM:              /* samples, frames, rate, channels; no frames: the end */
         if (b > XO_PCM_MOST) return 0;
         if (!b) return 1;

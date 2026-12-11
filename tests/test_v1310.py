@@ -73,7 +73,8 @@ void *memcpy(void *to, const void *from, __SIZE_TYPE__ count) {
 }
 """
 EXPORTS = ("open", "bulk", "protected", "name_valid", "folder", "delete", "move", "rename", "survey",
-           "delete_tree", "cluster_bytes", "begin", "append", "end", "abandon")
+           "delete_tree", "cluster_bytes", "begin", "append", "end", "abandon",
+           "replace")                       # V1.42.0 (tests/test_v1420.py).
 _built = 0
 
 
@@ -114,7 +115,8 @@ def build(change=None):
                     ("delete", [text_p]), ("move", [text_p, text_p]), ("rename", [text_p, text_p]),
                     ("survey", [text_p, word, word, word]), ("delete_tree", [text_p, ctypes.c_void_p, word]),
                     ("cluster_bytes", []), ("begin", [text_p, ctypes.c_uint32]),
-                    ("append", [ctypes.c_void_p, ctypes.c_uint32]), ("end", []), ("abandon", [])):
+                    ("append", [ctypes.c_void_p, ctypes.c_uint32]), ("end", []), ("abandon", []),
+                    ("replace", [text_p, text_p, text_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32])):
         getattr(lib, "xo_fatw_" + f).argtypes = args
     for e in EXPORTS:
         if e != "bulk":
@@ -359,6 +361,11 @@ def check(sectors, before=None, cut=False):
                 pending.append(e)
                 continue
             short = e[:11]
+            if pending and cut:
+                # V1.42.0: pieces left by a cut may stand right before a whole name written later: a reader
+                # takes the last set, from its piece marked the first (the kernel's reader, kernel/fat.c).
+                starts = [k for k, piece in enumerate(pending) if piece[0] & 0x40]
+                pending = pending[starts[-1]:] if starts else []
             if pending and cut and (pending[0][13] != checksum(short) or not pending[0][0] & 0x40
                                     or pending[0][0] & 0x1f != len(pending)):
                 pending = []                        # Left by a cut: no reader takes it.
@@ -985,12 +992,12 @@ FAULTS = [
      "    else if (f->attributes & 0x01u) code = XO_FATXW_PROTECTED;"),
     ("read-only deleted", "    if (!code && (f.attributes & 0x01u)) code = XO_FATXW_PROTECTED;     /* Read-only: the owner's word. */\n",
      ""),
-    ("a chain that does not fit its size", "        if (!code && clusters != (f->size / bytes + (f->size % bytes != 0))) code = XO_FATXW_BAD_CHAIN;\n    }\n    if (!code) code = mark_deleted(f);",
-     "        if (!code && !bytes) code = XO_FATXW_BAD_CHAIN;\n    }\n    if (!code) code = mark_deleted(f);"),
+    ("a chain that does not fit its size", "        if (!code && clusters != (f->size / bytes + (f->size % bytes != 0))) code = XO_FATXW_BAD_CHAIN;\n    }\n    if (!code && f->cluster && !alone)",
+     "        if (!code && !bytes) code = XO_FATXW_BAD_CHAIN;\n    }\n    if (!code && f->cluster && !alone)"),
     ("the long name's checksum", "        e[13] = (u8)sum;\n", "        e[13] = (u8)(sum ^ 1u);\n"),
     ("short names alike", "        if (!s.taken) return XO_FATXW_OK;\n", "        return XO_FATXW_OK;\n"),
     ("the long name left behind", "    for (u32 k = f->slots; k-- > 0u;) {", "    for (u32 k = f->slots; k-- > f->slots - 1u;) {"),
-    ("clusters not given back", "    if (!code && f->cluster) code = give_back(f->cluster);\n", ""),
+    ("clusters not given back", "    if (!code && f->cluster && !others) code = give_back(f->cluster);    /* Another one's too: they stay. */\n", ""),
     ("FSInfo's count", "        u32 after = free_count - (u32)taken;", "        u32 after = free_count;"),
     ("unmirrored tables opened", "    if (le16(b + 40) & 0x80u) return 0;", ""),
     ("two names alike taken", "    return !code && l.there > 1u ? XO_FATXW_BAD_NAME : code;", "    return code;"),

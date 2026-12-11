@@ -715,7 +715,9 @@ def run_dhcp_rules(lib):
         assert asked(d.step(now + 2001))[:2] == (DISCOVER, xid), "asked afresh after a refusal"
         now += 2001
         asked(d.step(now, box_answer(xid, OFFER)))
-    assert d.c.state == GAVE_UP and d.step(now + 60000) == b"", "refusals never end"
+    assert d.c.state == GAVE_UP and d.step(now + 30000) == b"", "refusals never end"
+    # V1.46.0: not for good: asked afresh half a minute after it gave up.
+    assert asked(d.step(now + 30001))[0] == DISCOVER and d.c.state == SELECTING, "asked afresh after half a minute"
     # Four tries, two seconds apart, then it gives up.
     d.start(20)
     sends = [t for t in range(0, 12001, 500) if d.step(t)]

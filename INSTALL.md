@@ -134,9 +134,10 @@ More details: [README.md](README.md) and the French documentation in
 
 ## Good to know
 
-- `NAS.SAV` (V1.36.0) keeps the network drive's address, share, user and a
-  password-equivalent hash (NTOWFv2, not the password) **unencrypted**: anyone
-  who reads the key can open that share as that user. Prefer a read-only
+- `NAS.SAV` (V1.36.0) keeps the network drives' addresses, shares, users and
+  password-equivalent hashes (NTOWFv2, not the passwords; four drives since
+  V1.38.0) **unencrypted**: anyone who reads the key can open those shares
+  as those users. Prefer a read-only
   account on the NAS for the console.
 - `WIFI.SAV` keeps your networks' derived keys **unencrypted**: anyone who
   reads the key can join them. "Oublier" in Réseau clears it.

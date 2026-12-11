@@ -82,7 +82,7 @@ static u32 is_init_answer(const struct xo_wifi_message *m) {
         && get16(m->data + 4) == (COMMAND_FUNC_INIT | COMMAND_ANSWER);
 }
 
-u32 xo_wifi_probe(struct xo_wifi_probe *out, u32 start) {
+static u32 probe_once(struct xo_wifi_probe *out, u32 start) {
     u32 failed = 0;
     if (!out) return XO_WIFI_ABSENT;
     for (u32 i = 0; i < sizeof(*out); ++i) ((u8 *)out)[i] = 0;
@@ -134,6 +134,17 @@ u32 xo_wifi_probe(struct xo_wifi_probe *out, u32 start) {
         }
     }
     return out->outcome = out->initialised ? XO_WIFI_OK : XO_WIFI_NO_INIT;
+}
+
+u32 xo_wifi_probe(struct xo_wifi_probe *out, u32 start) {
+    u32 outcome = probe_once(out, start);
+    /* V1.41.0: nothing to be done with the module at high speed: given back to the ordinary controller,
+     * found there again, then asked once more, the way it always was. */
+    if (out && outcome != XO_WIFI_OK && xo_usb_wifi_slow()) {
+        xo_usb_poll();
+        outcome = probe_once(out, start);
+    }
+    return outcome;
 }
 
 /* ---- on the console ---- */

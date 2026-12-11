@@ -251,6 +251,13 @@ void xo_smp_hold(u32 thread, u32 on) {
     barrier();
 }
 
+void xo_smp_gone(u32 thread) {
+    if (!thread || thread >= XO_SMP_THREADS) return;
+    barrier();
+    lost = lost | (1u << thread);
+    barrier();
+}
+
 u32 xo_smp_beats(u32 thread) {
     return thread < XO_SMP_THREADS ? slots[thread].beats : 0;
 }

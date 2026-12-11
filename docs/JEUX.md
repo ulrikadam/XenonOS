@@ -41,7 +41,10 @@ APP\Emulator\SNES\XSNES.XOA  le dossier de la console) ; celui de la Super Ninte
 - L'émulateur d'une console est cherché à côté de ses jeux, puis (depuis
   V1.32.0, l'arborescence de l'utilisateur) dans `APP\Emulator\<console>`
   (`NES`, `SNES`...), puis dans `APP\Emulator`, puis dans `APP` et à la
-  racine. La NES a XNES.XOA, la Super Nintendo XSNES.XOA (V1.32.0) ; une
+  racine. La NES a XNES.XOA, la Super Nintendo XSNES.XOA (V1.32.0), la
+  Nintendo 64 N64.XOA (V1.48.0 : le portage de mupen64-360, en cours), la
+  Master System SMS.XOA (V1.49.1), la Mega Drive MD.XOA (V1.49.2), tous
+  deux écrits à part pour XenonOS ; une
   autre console se montre mais dit qu'elle n'en a pas encore.
 
 ## Dans le menu
@@ -108,7 +111,11 @@ des jeux en favoris », et les émulateurs rangés dans `APP\Emulator\NES` et
   l'arrête comme avant). Chaque fichier est écrit en entier par l'écrivain de
   la clé (`xo_disk_key_replace`) : le nouveau à côté (`.new`), l'ancien effacé,
   le nouveau renommé : une coupure laisse l'ancien ou le nouveau, jamais aucun
-  des deux (`tests/test_v1320.py`).
+  des deux (`tests/test_v1320.py`). Depuis la V1.42.0 la suite est dans
+  l'écrivain lui-même (`xo_fatw_replace`), coupée à chaque écriture par les
+  essais, deux fois de suite : un nouveau fichier resté seul prend d'abord
+  son nom, et deux noms restés sur les mêmes grappes ne s'abîment plus
+  (`tests/test_v1420.py`).
 - **Les émulateurs** (programmes à part, `outputs/XNES-v1.1.zip` et
   `outputs/XSNES-v0.6.zip`, tirés des versions 1.0 bêta et 0.5 de
   l'utilisateur, GPL-2.0) : l'image agrandie par la puce graphique (comme XNES
@@ -187,9 +194,12 @@ implémentera les connexions serveur/réseau) ».
 
 Sur la fiche, en orange : pas encore d'émulateur pour cette console ;
 l'émulateur absent de la clé ; un lecteur (Pulsar, Cinéma) qui attend
-derrière le menu avec son document ; une archive trop grande (8 Mo), un jeu
-trop grand (4 Mo), une archive sans jeu de la console, abîmée (contrôle
-faux), protégée ou ZIP64. Depuis V1.27.0, au journal, une image refusée
+derrière le menu avec son document ; une archive trop grande (8 Mo) ou dont
+le jeu dépasse 4 Mo, une archive sans jeu de la console, abîmée (contrôle
+faux), protégée ou ZIP64. Un jeu en fichier simple n'a pas de limite depuis
+V1.48.1 : le noyau ne le lit pas, l'émulateur le lit lui-même sur la clé
+(avant, tout jeu de plus de 4 Mo était refusé, « Jeu trop grand. » : les
+jeux N64 font 8 à 64 Mo). Depuis V1.27.0, au journal, une image refusée
 (« JEUX : IMAGE REFUSEE, CODE .. », trois fois au plus), jamais son nom.
 
 ## L'image, comment elle vient (V1.27.0)

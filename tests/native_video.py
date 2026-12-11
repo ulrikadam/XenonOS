@@ -171,6 +171,18 @@ EXPORTS = {
                                       ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]),
     "xo_files_open": (None, []),
     "xo_files_input": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_files_open_nas": (None, []),                              # V1.39.0 (tests/test_v1390.py).
+    "xo_files_search_text": (ctypes.c_char_p, []),
+    "xo_files_search": (None, [ctypes.c_char_p]),
+    "xo_disk_set_nas": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    # V1.40.0: a DVD's films (kernel/vob.c, tests/test_v1400.py).
+    "xo_vob_name": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_vob_dvd_folder": (ctypes.c_uint32, [ctypes.c_char_p]),
+    "xo_vob_gather": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_vob_main": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_vob_read": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                      ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_vob_pack": (ctypes.c_uint32, [ctypes.c_char_p]),
     "xo_test_fat_bytes": (ctypes.c_uint32, []),
     "xo_console_goto": (None, [ctypes.c_uint32, ctypes.c_uint32]),
     "xo_app_load": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]),
@@ -215,6 +227,12 @@ EXPORTS = {
     "xo_film_card": (None, [ctypes.c_void_p] + [ctypes.c_uint32] * 3),
     "xo_film_bar": (None, [ctypes.c_void_p] + [ctypes.c_uint32] * 5),
     # V1.26.0: the games (kernel/games.c, tests/test_v1260.py).
+    # V1.49.0: the chip for programs, what a program gives it checked (kernel/chip_check.c).
+    "xo_chip_shader_layout": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+                                               ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_chip_microcode": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_chip_list": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_chip_vertices": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
     "xo_games_kind": (ctypes.c_void_p, [ctypes.c_char_p]),
     "xo_games_is_game": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p]),
     "xo_games_is_zip": (ctypes.c_uint32, [ctypes.c_char_p]),
@@ -312,7 +330,10 @@ EXPORTS = {
     "xo_menu_search": (ctypes.c_char_p, []),
     "xo_menu_text_for": (ctypes.c_uint32, []),
     # V1.36.0: the network drive's settings (tests/test_v1360.py).
-    "xo_menu_set_nas": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_set_nas": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+                               ctypes.c_uint32]),                  # V1.38.0: one server at least given.
+    "xo_menu_nas_slot": (ctypes.c_uint32, []),                     # V1.38.0.
+    "xo_menu_nas_target": (ctypes.c_uint32, []),
     "xo_menu_answer": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_menu_typing": (ctypes.c_uint32, []),
     "xo_menu_game_near": (ctypes.c_uint32, [ctypes.c_int]),
@@ -693,12 +714,22 @@ EXPORTS = {
     "xo_smp_post": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
     "xo_smp_done": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
     "xo_smp_hold": (None, [ctypes.c_uint32, ctypes.c_uint32]),          # V1.23.8.
+    "xo_smp_gone": (None, [ctypes.c_uint32]),                           # V1.45.0 (tests/test_v1450.py).
+    "xo_ehci_flawed": (ctypes.c_uint32, []),
+    "xo_ehci_cut": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_ehci_stopped": (ctypes.c_uint32, []),                           # V1.46.0 (tests/test_v1460.py).
     "xo_wpa_start_key": (None, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
                                 ctypes.c_char_p, ctypes.c_char_p]),
     "xo_wifi_service": (None, [ctypes.c_void_p]),
     "xo_wifi_log": (None, []),
     "xo_wifi_watch": (None, []),
     "xo_wifi_counters": (None, [ctypes.c_void_p]),
+    "xo_wifi_took": (ctypes.c_uint32, []),                           # V1.43.0 (tests/test_v1430.py).
+    "xo_usb_wifi_room": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_wifi_broken": (ctypes.c_uint32, []),
+    "xo_net_health": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_net_tcp_option": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                            ctypes.c_void_p]),     # V1.44.0 (tests/test_v1440.py).
     "xo_wifi_disconnect": (None, []),
     "xo_netlog_peek": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_menu_list_row": (ctypes.c_uint32, []),
@@ -721,6 +752,8 @@ EXPORTS = {
     "xo_netlog_direct": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_test_pool": (ctypes.c_void_p, []),
     "xo_test_sync_calls": (ctypes.c_uint32, []),
+    "xo_test_set_sync_hook": (None, [ctypes.c_void_p]),              # V1.42.1 (tests/test_v1421.py).
+    "xo_test_set_low": (None, [ctypes.c_void_p]),
     "xo_screen_crash": (ctypes.c_uint32, [ctypes.POINTER(CrashFrame), ctypes.POINTER(Config),
                                           ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32]),
     "xo_usb_probe": (ctypes.c_uint32, []),
@@ -955,6 +988,8 @@ EXPORTS = {
     "xo_irq_may_pause": (ctypes.c_uint32, [ctypes.c_uint32]),
     "xo_smp_guard_set": (None, [ctypes.c_void_p]),
     "xo_usb_storage_fast": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_usb_wifi_is_fast": (ctypes.c_uint32, []),                       # V1.41.0 (tests/test_v1410.py).
+    "xo_usb_wifi_take_stats": (None, [ctypes.c_void_p]),                 # V1.41.1 (tests/test_v1411.py).
     "xo_usb_storage_shares": (ctypes.c_uint32, []),
     "xo_usb_storage_is_fast": (ctypes.c_uint32, []),
     "xo_ehci_on": (ctypes.c_uint32, []),
@@ -1001,7 +1036,7 @@ class OfProgram:
 # The public number shown on the screen (include/version.h, since V1.0.0).
 VERSION = re.search(r'#define XO_VERSION "([^"]+)"', (ROOT / "include/version.h").read_text(encoding="utf-8")).group(1)
 
-RENDERER_SOURCES = ("film", "games", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "edid",
+RENDERER_SOURCES = ("chip_check", "film", "games", "vob", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "edid",
                  "../tests/host_usb_shim")
 _variants = 0
 

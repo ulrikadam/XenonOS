@@ -198,10 +198,15 @@ static u32 good_name(const char *name, u32 length) {
 struct found { u32 here, folder, cluster, sector, offset, size; };     /* Where the entry stands (M96). */
 
 /* Looks for `name` in a folder, and for the place a new entry would take:
- * the first end of the folder, if the place after it ends the folder too
- * (or there is none). A deleted entry's place is never taken again. */
+ * the first deleted entry's (V1.47.0, lot 5 of the review of 10 December
+ * 2026: it was never taken again, and a folder took 256 creations in its
+ * whole life whatever was deleted since); else the first end of the folder,
+ * if the place after it ends the folder too (or there is none). Never a
+ * deleted entry of the partition's own folder (cluster 1), where the only
+ * entry ever written is XENONOS itself: what others deleted there stays. */
 static u32 scan(u32 folder, const char *name, u32 length, struct found *f) {
     u32 cluster = folder, examined = 0, end_seen = 0;
+    u32 gone_set = 0, gone_sector = 0, gone_offset = 0;
     f->here = f->folder = f->cluster = f->sector = f->offset = f->size = 0;
     w.slot_set = 0;
     if (cluster < 1u || cluster > w.clusters) return XO_FATXW_BAD_CHAIN;
@@ -213,7 +218,14 @@ static u32 scan(u32 folder, const char *name, u32 length, struct found *f) {
             for (u32 at = 0; at < SECTOR; at += ENTRY) {
                 const u8 *p = w.fresh + at;
                 u32 size = p[0];
-                if (end_seen) return size == 0u || size == 0xffu ? XO_FATXW_OK : XO_FATXW_BAD_CHAIN;
+                if (end_seen) {
+                    if (size != 0u && size != 0xffu) return XO_FATXW_BAD_CHAIN;
+                    if (gone_set) {             /* V1.47.0: a deleted entry's place first. */
+                        w.slot_sector = gone_sector;
+                        w.slot_offset = gone_offset;
+                    }
+                    return XO_FATXW_OK;
+                }
                 if (size == 0u || size == 0xffu) {
                     w.slot_set = 1;
                     w.slot_sector = number;
@@ -222,7 +234,14 @@ static u32 scan(u32 folder, const char *name, u32 length, struct found *f) {
                     continue;
                 }
                 if (++examined > ENTRIES_LIMIT) return XO_FATXW_BAD_CHAIN;
-                if (size == 0xe5u) continue;
+                if (size == 0xe5u) {
+                    if (!gone_set && folder != 1u) {
+                        gone_set = 1;
+                        gone_sector = number;
+                        gone_offset = at;
+                    }
+                    continue;
+                }
                 if (size > NAME_MOST) return XO_FATXW_BAD_CHAIN;
                 u32 place = be32(p + 0x2c);
                 if (place > w.clusters) return XO_FATXW_BAD_CHAIN;
@@ -239,8 +258,16 @@ static u32 scan(u32 folder, const char *name, u32 length, struct found *f) {
         cluster = next(cluster);
         if (cluster == BAD) return XO_FATXW_BAD_CHAIN;
     }
+    if (gone_set) {                             /* V1.47.0: a full folder, or the last place: a deleted one's. */
+        w.slot_set = 1;
+        w.slot_sector = gone_sector;
+        w.slot_offset = gone_offset;
+    }
     return XO_FATXW_OK;
 }
+
+/* V1.47.0: the place found may be written: an end of the folder, or a deleted entry. */
+static u32 vacant(u32 mark) { return mark == 0u || mark == 0xffu || mark == 0xe5u; }
 
 /* `count` free clusters, the lowest first. */
 static u32 take(u32 count) {
@@ -291,7 +318,7 @@ static u32 write_table(void) {
 static u32 write_entry(const char *name, u32 length, u32 folder, u32 size, u32 stamp) {
     if (get(w.slot_sector, w.fresh)) return XO_FATXW_READ_ERROR;
     u8 *p = w.fresh + w.slot_offset;
-    if (p[0] != 0u && p[0] != 0xffu) return XO_FATXW_CHANGED;
+    if (!vacant(p[0])) return XO_FATXW_CHANGED;
     p[0] = (u8)length;
     p[1] = folder ? FOLDER_BIT : 0u;
     for (u32 i = 0; i < NAME_MOST; ++i) p[2u + i] = i < length ? (u8)name[i] : 0xffu;
@@ -768,7 +795,7 @@ u32 xo_fatxw_move(const char *path, const char *folder_path) {
     for (u32 i = 0; i < ENTRY; ++i) entry[i] = w.fresh[f.offset + i];
     /* 1. The new entry, the same 64 bytes, in the folder it goes to. */
     if (get(slot_sector, w.fresh)) return XO_FATXW_READ_ERROR;
-    if (w.fresh[slot_offset] != 0u && w.fresh[slot_offset] != 0xffu) return XO_FATXW_CHANGED;
+    if (!vacant(w.fresh[slot_offset])) return XO_FATXW_CHANGED;
     for (u32 i = 0; i < ENTRY; ++i) w.fresh[slot_offset + i] = entry[i];
     w.slot_set = 1;
     w.slot_sector = slot_sector;
@@ -972,7 +999,7 @@ u32 xo_fatxw_end(void) {
     if (st.broken) return XO_FATXW_BAD_CHUNK;
     if (get(st.slot_sector, w.fresh)) return XO_FATXW_READ_ERROR;
     u8 *p = w.fresh + st.slot_offset;
-    if (p[0] != 0u && p[0] != 0xffu) {
+    if (!vacant(p[0])) {
         st.broken = 1;
         return XO_FATXW_CHANGED;
     }
@@ -1006,7 +1033,7 @@ u32 xo_fatxw_end(void) {
 static u32 give_back(void) {
     u32 code;
     if (get(st.slot_sector, w.fresh)) return XO_FATXW_READ_ERROR;
-    if (w.fresh[st.slot_offset] != 0u && w.fresh[st.slot_offset] != 0xffu) return XO_FATXW_CHANGED;
+    if (!vacant(w.fresh[st.slot_offset])) return XO_FATXW_CHANGED;
     for (u32 r = 0; r < st.runs; ++r) {
         for (u32 k = 0; k < st.run_count[r];) {
             u32 number = table_sector(st.run_first[r] + k), changed = 0;

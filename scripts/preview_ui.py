@@ -170,7 +170,7 @@ def main():
     s.save("apercu-interface-note.png")
     t += 5000
     # V1.35.0: no Workshop. V1.36.0: Réglages › Réseau, then its network drive, with made-up values.
-    lib.xo_menu_set_nas(b"192.168.1.20", b"Musique", b"console", 1, 1)
+    lib.xo_menu_set_nas(b"192.168.1.20", b"Musique", b"console", 1, 1, 1)   # V1.38.0: one server at least.
     s.goto("RESEAU")
     s.press("A")
     t = s.settle(t, "apercu-interface-reglages-reseau.png")

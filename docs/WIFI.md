@@ -1,10 +1,13 @@
-# Wifi : étude en cours (M15, M16)
+# Wifi
 
-**XenonOS ne gère pas le wifi.** Le 29 novembre 2026, l'utilisateur a demandé
-« la gestion du wifi », a d'abord choisi l'Ethernet (M14), puis a demandé
-d'étudier le wifi (« Oui, étudie le wifi »), en sachant que l'issue est
-incertaine. Ce document dit ce qui est établi, par quelle source, et ce qui
-reste à faire.
+**XenonOS rejoint les réseaux WPA2 par le module wifi interne de la console
+et garde la liaison** (M22 à M24, puis M26, M102, M107 ; depuis V1.41.0, à
+haute vitesse quand la clé y est). Ce document a commencé comme une étude :
+le 29 novembre 2026, l'utilisateur a demandé « la gestion du wifi », a
+d'abord choisi l'Ethernet (M14), puis a demandé d'étudier le wifi (« Oui,
+étudie le wifi »), en sachant que l'issue était incertaine. Il dit ce qui a
+été établi, par quelle source, dans l'ordre où cela s'est fait ; ce que le
+pilote ne fait pas est à la fin.
 
 ## Ce que le noyau fait aujourd'hui
 
@@ -418,6 +421,115 @@ voulue jamais, le calendrier et sa fin ; **sept défauts volontaires** sur
 `kernel/wifiscan.c`, chacun vu ; la forme de `kernel/main.c` (où et quand
 les essais sont faits). **Pas encore vu sur la console.**
 
+## Le module à haute vitesse (V1.41.0)
+
+Demandé par l'utilisateur le 9 décembre 2026 (« est-ce que l'on gère bien à
+100 % la puce wifi ? », puis « Oui, prépare-le »). Le module est un appareil
+USB 2.0 rapide (480 Mbit/s) ; jusqu'à V1.40.1 le noyau le menait par le
+contrôleur ordinaire, à 12 Mbit/s, environ 1 Mo/s au plus (500 Ko/s mesurés
+avec le NAS).
+
+- **Quand** : quand la clé passe à haute vitesse sur le contrôleur qui porte
+  aussi le module (sur la console de l'utilisateur, clé à l'avant, au
+  démarrage). Le module reste alors sur le contrôleur rapide, nommé 2, à
+  512 octets par paquet ; le journal dit `MODULE WIFI : HAUTE VITESSE,
+  PAQUETS DE 512 OCTETS`. Sans clé rapide sur ce contrôleur, rien ne change.
+- **Comment** : ses données sont lues par une file qui reste liée au
+  contrôleur, quatre lectures armées à tout moment ; ses commandes et ses
+  trames partent chacune en un seul transfert. Le reste du pilote (le
+  micrologiciel, la recherche, la connexion, les clés) reçoit toujours les
+  messages par 64 octets, comme avant : il ne change pas.
+- **Retour** : un module qui ne répond rien à haute vitesse est rendu au
+  contrôleur ordinaire et interrogé de nouveau (`MODULE WIFI : RIEN A HAUTE
+  VITESSE, RETOUR A 12 MBIT/S`) ; un module dont la description ne convient
+  pas aussi (`MODULE WIFI : RENDU AU CONTROLEUR ORDINAIRE`).
+- **La clé** débranchée laisse le module rapide ; rebranchée, elle est lue à
+  la vitesse ordinaire jusqu'au prochain démarrage.
+- **Sur la console (V1.41.0, 9 décembre)** : la haute vitesse marche (722 Ko/s
+  depuis le NAS, 530 avant), mais le module s'est arrêté au bout de trois
+  minutes d'un film, sans plus répondre à rien, jusqu'au redémarrage.
+- **V1.41.1** (« il faut absolument garder la vitesse rapide ») : le module
+  est lu comme le lit Linux (`mwifiex`, `usb.h` et `decl.h`) : six lectures
+  de 4 Ko toujours armées sur ses données, des lectures toujours armées sur
+  ses commandes et ses événements, ses événements pris dès qu'ils arrivent
+  (jusque-là une fois par seconde au plus : ils pouvaient s'accumuler dans
+  le module). Le journal dit toutes les 5 s `WIFI RAPIDE 5S : n TROP
+  GRANDES, n EVENEMENTS, DERNIER xxxx, n EN RETARD`.
+- **Sur la console (V1.41.1)** : pire. 25 s après le menu, tout le
+  contrôleur rapide (le module et la clé) s'est arrêté, avec une interruption
+  d'un numéro inattendu.
+- **V1.41.2** (« règle-moi ce foutu problème de wifi instable et lent ») :
+  retour à la façon de la V1.41.0, qui avait tenu au repos (une seule file,
+  pour les données, six lectures de 4 Ko ; les réponses et les événements lus
+  à la demande ; plus de demande d'état au module), et ce qui l'avait très
+  probablement arrêtée, soigné : une lecture est armée **en deux temps** (ses
+  pointeurs d'abord, puis son état seul), comme le fait Linux, pour qu'un
+  contrôleur qui la lit en deux fois ne prenne jamais « fin de liste » avec
+  « prête » ; et la file est surveillée et relancée toute seule (`WIFI RAPIDE
+  5S : ... FILE DES LECTURES RELANCEE n FOIS`).
+- **Sur la console (V1.41.2)** : 26 s au menu et 1 min 30 de film, puis la
+  liaison perdue sur une erreur franche d'un transfert avec le module ; le
+  film arrêté en 3 s, le contrôleur rapide et la clé toujours en marche.
+- **V1.41.3** : une telle erreur est écrite d'abord (`USB RAPIDE : ERREUR
+  code voie fois`, puis l'état du contrôleur et de la file pris avant de rien
+  fermer), puis la liaison est **reprise sur place** : la configuration du
+  module choisie de nouveau, la file rouverte (`MODULE WIFI : VOIES
+  REPRISES`), trois fois de suite au plus.
+- **Sur la console (V1.42.0, le 10 décembre 2026)** : 5 min 10 s de film,
+  puis le contrôleur rapide arrêté sur une « erreur du système hôte » : son
+  registre de la file suivante valait `B7D1C5A0`, qui n'est aucune de nos
+  files. La clé, sur le même contrôleur, est partie avec lui ; le module est
+  revenu seul à 12 Mbit/s. D'où vient cette adresse n'est pas connu.
+- **V1.42.1** : trois faiblesses du pilote corrigées (`kernel/ehci.c`). La
+  file de travail n'est plus réécrite sur place : **deux files, utilisées
+  tour à tour**, pour qu'un contrôleur qui repasse par celle qu'on vient de
+  retirer la trouve telle quelle (avant, il pouvait envoyer une commande de
+  la clé au module). Les liens partent d'une seule écriture. Un contrôleur
+  arrêté est reconnu tout de suite. Et si la panne revient, quatre lignes de
+  plus : `USB RAPIDE : PCI / TETES / TRAVAIL / BAS`. La lecture des
+  événements du module, une fois par seconde, ne fige plus le noyau des
+  dizaines de millisecondes.
+- **Sur la console (V1.42.1)** : 15 minutes de film sans erreur USB. Le film
+  saccade toujours : 8 % de segments hors d'ordre.
+- **V1.43.0, la réception** : pendant qu'un envoi attend que le module prenne
+  la trame, le noyau lit maintenant les trames que le module a pour lui
+  (avant, rien n'était lu, les six lectures se remplissaient, et le module
+  ne prenait plus rien : chacun attendait l'autre, jusqu'à une seconde).
+  Elles sont gardées dans l'ordre, douze d'office puis 128 Ko prêtés. Toutes
+  les trames arrivées sont prises à chaque tour (huit au plus). Et deux
+  lignes disent ce qui est rejeté ou attend : `WIFI 5S : PIRE ENVOI n MS, n
+  RATES, PLEINES n, GARDEES n` et `WIFI 5S : TRAMES COURTES n, SOMMES FAUSSES
+  n`. Ce que fait le vrai module quand on ne le lit pas est déduit du
+  journal, pas observé.
+- **Sur la console (V1.43.0)** : 15 minutes de film, aucune trame courte,
+  aucune somme fausse, aucun envoi de plus de 46 ms, aucune connexion
+  lâchée. Les trames qui manquent (6,8 % de segments hors d'ordre) se
+  perdent donc avant le noyau, dans l'air ou dans le module ; le film
+  saccade toujours. La V1.44.0 ne touche pas au Wi-Fi : elle
+  aide le TCP à se remettre plus vite d'une perte
+  ([LECTEUR-RESEAU.md](LECTEUR-RESEAU.md)).
+- **Un module qui se tait** (à toute vitesse, V1.41.2) : quand une connexion
+  attend (quatre de ses trames parties, rien revenu depuis 3 s ; jamais au
+  repos), le noyau lui demande ses caractéristiques, deux fois ; sans réponse,
+  `WIFI : LIAISON PERDUE (LE MODULE NE REPOND PLUS)` et l'état du contrôleur
+  rapide en cinq lignes (`USB RAPIDE : ETAT / PRISES / FILE / LECTURES`) ; les
+  lectures du NAS échouent au lieu d'attendre.
+
+## Ce que le pilote ne fait pas (9 décembre 2026)
+
+- **802.11n** : l'association est construite comme pour un réseau sans
+  802.11n, donc au plus les débits du 802.11g (54 Mbit/s sur l'air).
+- **D'autres sécurités** : seuls les réseaux WPA2 avec AES (CCMP), à nom
+  visible et avec mot de passe, sont rejoints ; pas les réseaux ouverts,
+  WEP, WPA ancien (TKIP), WPA3, ni les réseaux cachés ; une box qui
+  redemande la clé propre à la console n'est pas suivie.
+- **La connexion au démarrage** fige le menu 4 à 12 s (la « façon 2 »
+  choisie, un menu utilisable pendant la connexion, n'est pas faite).
+- **Un envoi est attendu** jusqu'à ce que le module l'ait pris.
+- **Veille du module** : son micrologiciel la refuse.
+- La recherche écoute seulement, canaux 1 à 13 (voulu), et les réseaux
+  retenus ne sont pas chiffrés dans `WIFI.SAV`.
+
 ## Limites que le noyau s'impose
 
 - N'envoyer au module que des commandes dont l'effet disparaît à
@@ -448,3 +560,19 @@ les essais sont faits). **Pas encore vu sur la console.**
 - Linux, `drivers/net/wireless/marvell/mwifiex` : `usb.c`, `usb.h`, `main.h`,
   `decl.h`, `fw.h`.
 - Bugzilla du noyau Linux, rapport 211497.
+
+## Une liaison perdue (V1.46.0, M178)
+
+- Après ses huit essais (10 s, 30 s, 1 min, 2, 5, 10, 20 puis 30 min), la
+  reconnexion n'abandonne plus : un essai toutes les demi-heures.
+- Elle se fait aussi pendant qu'un programme qui se sert du réseau est ouvert
+  (les connexions des programmes, le lecteur réseau), aux mêmes moments ;
+  jusqu'ici seulement depuis le menu ou la page Réseau. Un programme qui ne
+  se sert pas du réseau n'est pas retenu pour cela.
+- Limite : un film lu sur le NAS s'arrête quand la liaison tombe (la lecture
+  rend « fin »), même si la liaison revient ensuite.
+- Le module à haute vitesse dont le contrôleur s'arrête, ou dont la prise est
+  coupée, revient au contrôleur ordinaire ([USB.md](USB.md)) ; la liaison est
+  alors perdue et rejointe comme ci-dessus, à la vitesse ordinaire.
+
+Sur la console : rien encore.

@@ -284,6 +284,37 @@ PAS AU DEMARRAGE, VOISINS n`, et le passage reste à la demande
 (« Matériel », START). La reconnexion wifi attend que cette décision soit
 prise, parce qu'elle lit la clé.
 
+### Le module wifi à haute vitesse (V1.41.0)
+
+Jusqu'à V1.40.1, au passage, le module wifi interne (appareil à haute
+vitesse lui aussi) était rendu au contrôleur ordinaire. Depuis V1.41.0 il
+reste sur le contrôleur rapide, à côté de la clé (voir [WIFI.md](WIFI.md)) :
+
+- au passage, chaque appareil rapide qui n'est pas la clé est remis à zéro
+  et regardé : le module (`045E:0765`) est nommé 2 et ses voies cherchées
+  jusqu'à 512 octets ; tout autre appareil, ou un module dont la description
+  ne convient pas, est rendu comme avant ;
+- `kernel/ehci.c` tient une **file qui reste** (les données du module :
+  sept descripteurs de 4 Ko dont six armés, comme Linux ; la V1.41.1 en
+  tenait une seconde sur les événements, retirée en V1.41.2) : sa tête liée
+  pour de bon derrière la tête de la liste, ses descripteurs sur des lignes
+  à eux. Le dernier est inactif : le contrôleur ne fait que le lire, et c'est
+  lui qui est rempli quand une lecture est rendue, un nouveau dernier préparé
+  derrière. Depuis V1.41.2 il est rempli **en deux temps** : ses pointeurs
+  arrivent en mémoire pendant qu'il est encore inactif, puis son état seul
+  change (un contrôleur qui lit les deux à deux moments ne peut plus prendre
+  « fin de liste » avec « prêt », ce qui arrêtait la file). Le processeur
+  n'écrit jamais une ligne que le contrôleur écrit. Une file que le
+  contrôleur ne sert plus (sa tête dit « plus rien » alors qu'une lecture est
+  armée) est retirée, réarmée et reliée, l'alternance des données gardée ;
+- un transfert abandonné (pas de réponse à temps, refusé) est laissé deux
+  millisecondes avant que ses structures soient relues et réécrites ;
+- les transferts de la clé (une file à la fois, comme avant) sont liés
+  devant cette file, et la liste lui est rendue après ;
+- la clé débranchée ou refusée : seule sa prise est rendue au contrôleur
+  ordinaire, le contrôleur rapide continue pour le module ; le module parti,
+  le contrôleur rapide s'arrête si la clé n'y est plus.
+
 ### Les autres prises du contrôleur rapide (V1.17.0)
 
 Vu sur la console avec V1.16.0 : **la souris ne marchait qu'après un
@@ -422,3 +453,51 @@ seulement (`kernel/usb.c`, hors du petit chargeur, qui ne change pas).
 - **Limites** : un hub, une souris, un clavier ; cinq liaisons de plus par
   contrôleur (une manette 5 ou plus : « PLUS DE PLACE ») ; les appareils
   derrière le hub vont à la vitesse ordinaire.
+
+## Ce que le contrôleur dit maintenant (V1.45.0, M177)
+
+- **Erreurs de transmission (USB rapide).** Quand un appareil ne donne pas de
+  réponse valable, le contrôleur redemande tout seul, sans limite (le noyau
+  le lui demande ainsi), et rien ne le disait : un appareil qui répond mal
+  ressemblait à un appareil lent. La marque que le contrôleur laisse dans le
+  descripteur est maintenant lue à la fin de chaque transfert et comptée
+  (`xo_ehci_flawed`) : `USB RAPIDE 5S : n TRANSFERTS AVEC ERREUR DE
+  TRANSMISSION`, seulement quand il y en a. Rien d'autre ne change.
+- **Prise coupée.** Un contrôleur peut couper une prise de lui-même après une
+  erreur sur la ligne, l'appareil restant branché : l'appareil est alors mort
+  jusqu'à ce qu'on le rebranche. C'est dit une fois : `USB RAPIDE : PRISE n
+  COUPEE, CLE TOUJOURS BRANCHE` (ou `MODULE WIFI`), `USB : PRISE n DU
+  CONTROLEUR n COUPEE, APPAREIL TOUJOURS BRANCHE`. La remise en route viendra
+  avec le lot 4.
+
+Registres lus seulement. La marque d'erreur est lue dans la norme EHCI, pas
+observée sur la console.
+
+## Ce qui se relève seul (V1.46.0, M178)
+
+Rien de nouveau n'est envoyé aux appareils : tout passe par ce qu'un
+branchement fait déjà (`enumerate` : la prise remise à zéro, puis l'appareil
+reconnu) et par ce qui rend déjà une prise au contrôleur ordinaire.
+
+| Ce qui arrive | Ce que fait le noyau | Limite |
+| --- | --- | --- |
+| Un appareil n'est pas reconnu au branchement | Nouvel essai une demi-seconde plus tard | 2 nouveaux essais |
+| Un contrôleur ordinaire coupe une prise, appareil toujours là | L'appareil est retrouvé comme s'il venait d'être branché | 3 fois par branchement |
+| La clé ne répond plus (2 commandes de suite) | Retrouvée au tour suivant, jamais au milieu d'une commande | 3 fois par branchement |
+| La clé à haute vitesse ne répond plus, ou sa prise est coupée | Rendue au contrôleur ordinaire, qui la retrouve | |
+| La prise rapide du module Wi-Fi est coupée | Le module est rendu au contrôleur ordinaire ; la clé reste rapide | |
+| Le contrôleur rapide est arrêté | La clé et le module reviennent au contrôleur ordinaire | |
+
+Une clé retrouvée est une clé « tout juste branchée » pour le reste du noyau
+(nouvelle génération) : un fichier ouvert dessus ne l'est plus. Une fois
+revenus à la vitesse ordinaire, la clé et le module y restent jusqu'à
+l'extinction.
+
+Les **adresses** données aux appareils (1 à 127 par contrôleur) sont
+maintenant reprises quand l'appareil part (`address_take`) : avant, après 126
+branchements plus rien n'était reconnu.
+
+Sur la console (V1.46.0, le 10 décembre 2026) : rien de cassé en marche
+normale, aucune reprise déclenchée à tort ; elles n'ont pas eu à servir. Que
+la vraie clé et le vrai module reviennent après une seconde remise à zéro de
+leur prise n'est donc toujours pas connu.

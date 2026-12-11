@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import unittest
+import vob_shim  # noqa: E402
 from pathlib import Path
 from fat_image import FatImage
 from native_video import (BACKGROUND, DELAY_HOOK, READ_HOOK, WRITE_HOOK, Config, FatEntry, MenuInfo, OfProgram, PadState,
@@ -776,6 +777,7 @@ EXPORT u32 test_from(void) { return read_from; }
     def setUpClass(cls):
         record = MAIN[MAIN.index("static struct {\n    u32 given, program;"):]
         record = record[:record.index("} document;") + len("} document;")]
+        record = vob_shim.TEXT + record                  # V1.40.0: a DVD's film.
         part = NAS_STUB + MAIN[MAIN.index("/* V1.15.0: the document (version 11)."):MAIN.index("/* V1.15.0: sound made by a program")]
         HOST.mkdir(parents=True, exist_ok=True)
         source = HOST / "v1150_document.c"

@@ -667,6 +667,35 @@ static u32 s_doc_read(u32 offset, void *to, u32 bytes) {
     fclose(f);
     return got;
 }
+/* V1.40.0: version 17, a document of 4 GiB or more (its size's two words, a piece from (low, high)). */
+#ifdef _WIN32
+#define S_SEEK _fseeki64
+#define S_TELL _ftelli64
+#else
+#define S_SEEK fseeko
+#define S_TELL ftello
+#endif
+static u32 s_doc_size_far(u32 *high) {
+    turn();
+    unsigned long long size = 0;
+    FILE *f = document[0] ? fopen(document, "rb") : 0;
+    if (f) {
+        S_SEEK(f, 0, SEEK_END);
+        size = (unsigned long long)S_TELL(f);
+        fclose(f);
+    }
+    if (high) *high = (u32)(size >> 32);
+    return (u32)size;
+}
+static u32 s_doc_read_far(u32 low, u32 high, void *to, u32 bytes) {
+    turn();
+    FILE *f = document[0] ? fopen(document, "rb") : 0;
+    if (!f) return 0;
+    S_SEEK(f, (long long)(((unsigned long long)high << 32) | low), SEEK_SET);
+    u32 got = (u32)fread(to, 1, bytes, f);
+    fclose(f);
+    return got;
+}
 static u32 s_orders(void) {
     turn();
     return 0;
@@ -911,6 +940,8 @@ EXPORT u32 xo_sim_run(void) {
     table.film_show = s_film_show;
     table.game_store = s_game_store;
     table.game_fetch = s_game_fetch;
+    table.doc_size_far = s_doc_size_far;                /* V1.40.0. */
+    table.doc_read_far = s_doc_read_far;
     memcpy(&api, &table, sizeof(api));
 #ifdef _WIN32
     program_thread = GetCurrentThreadId();

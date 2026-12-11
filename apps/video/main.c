@@ -65,11 +65,14 @@ _Noreturn void video_fatal(const char *why) {
 }
 
 /* ---- the kernel's services, for the other files ---- */
-static uint32_t lire_document(uint32_t at, void *out, uint32_t bytes) {
+/* V1.40.0: from 4 GiB on (a DVD's film), through version 17's doc_read_far. */
+static uint32_t lire_document(uint64_t at, void *out, uint32_t bytes) {
     uint32_t fait = 0;
     while (fait < bytes) {                      /* By pieces of 64 KiB: the key's turn comes between. */
         uint32_t n = bytes - fait > 65536u ? 65536u : bytes - fait;
-        uint32_t got = xo->doc_read(at + fait, (uint8_t *)out + fait, n);
+        uint64_t ici = at + fait;
+        uint32_t got = xo->version >= 17u ? xo->doc_read_far((uint32_t)ici, (uint32_t)(ici >> 32), (uint8_t *)out + fait, n)
+                     : (ici >> 32) ? 0 : xo->doc_read((uint32_t)ici, (uint8_t *)out + fait, n);
         if (!got) break;
         fait += got;
         mesure.octets += got;
@@ -428,7 +431,18 @@ static void titre_de(const char *nom, char *titre, size_t place) {
     if (point && point != titre) *point = 0;
 }
 
-static int film(const char *nom, uint32_t taille) {
+/* V1.40.0: the document's whole size (version 17: a DVD's film may pass 4 GiB), and what CINEMA.SAV keeps it by
+ * beside its name: its size's low word (doc_name says 0xffffffff for every film of 4 GiB or more). */
+static uint64_t taille_entiere(uint32_t taille, uint32_t *cle) {
+    uint32_t haut = 0, bas = taille;
+    if (xo->version >= 17u) bas = xo->doc_size_far(&haut);
+    *cle = bas;
+    return ((uint64_t)haut << 32) | bas;
+}
+
+static int film(const char *nom, uint32_t taille_nom) {
+    uint32_t taille;
+    uint64_t tout = taille_entiere(taille_nom, &taille);
     char titre[160], format[96], pourquoi[160];
     titre_de(nom, titre, sizeof(titre));
     vue_la = interface_avant = 0;
@@ -436,7 +450,7 @@ static int film(const char *nom, uint32_t taille) {
     prete_puce = puce.avant = 0;                /* V1.25.0: the messages are the canvas's. */
     ecran_message(titre, "Ouverture de la vid\xe9o...", "", 0);
     montre_tout();
-    if (!media_ouvre(taille, lire_document, pourquoi, sizeof(pourquoi))) {
+    if (!media_ouvre(tout, lire_document, pourquoi, sizeof(pourquoi))) {
         media_ferme();
         ecran_message(titre, "Cette vid\xe9o ne peut pas \xeatre lue.", pourquoi, 1);
         montre_tout();

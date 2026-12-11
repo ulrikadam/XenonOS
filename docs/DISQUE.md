@@ -359,6 +359,14 @@ défauts volontaires de plus, chacun vu. **Essayé le 4 décembre 2026 par
 l'utilisateur, réussi** : page ouverte tiroir vide, CD mis, une piste de
 49 Mo copiée en 78 s ; B au milieu d'une seconde copie, rien n'est resté.
 
+## Les DVD vidéo (V1.40.0)
+
+Un DVD vidéo non protégé se lit depuis son dossier `VIDEO_TS`, montré comme
+« DVD vidéo » : voir [LECTEUR-VIDEO.md](LECTEUR-VIDEO.md). Le lecteur reçoit
+les mêmes commandes de lecture qu'avant, rien de plus ; un DVD protégé (CSS)
+est reconnu à ses paquets chiffrés, ou à son début illisible, et refusé
+avec un message.
+
 ## Ce qui est exclu, et pourquoi
 
 - **Les disques de jeux Xbox et Xbox 360.** Le lecteur ne les ouvre

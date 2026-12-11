@@ -169,6 +169,11 @@ void xo_wifi_tick(void);
 struct xo_net_command;
 u32 xo_wifi_online(void);
 void xo_wifi_service(struct xo_net_command *command);
+/* V1.43.0: 1 when the last xo_wifi_service took a frame (then 0 until the next one does): the caller serves
+ * again, so that every frame that came is taken in one turn. And the frames that were not whole (shorter than
+ * their own header says) since the link came up: refused as before, counted now. */
+u32 xo_wifi_took(void);
+u32 xo_wifi_broken(void);
 void xo_wifi_log(void);
 void xo_wifi_watch(void);
 /* Since the link came up: frames received, frames sent, sends that failed,
