@@ -274,6 +274,12 @@ class Shelf:
         self.lib.xo_menu_set_console_places(makers, brew, len(rows))
         self.lib.xo_menu_set_favorites(0)
         self.lib.xo_menu_set_games(names, folders, own, None, len(games))
+        # 15 December 2026: the menu keeps the logos' places without copying them; they are taken back when the
+        # test ends, before Python gives their memory back (tests/test_v1630.py, bare_menu: the faces of another
+        # module of the same process read them, now and then, in memory that was no longer there).
+        if hasattr(test, "addCleanup"):
+            test.addCleanup(self.lib.xo_menu_set_homebrew_logo, None, 0)
+            test.addCleanup(self.lib.xo_menu_set_logos, None, None, None, None, 0)
 
     def logo(self, w, h, word):
         points = (ctypes.c_uint32 * (w * h))(*([word] * (w * h)))
@@ -529,8 +535,8 @@ class FormTests(unittest.TestCase):
         picture = function(MAIN, "static u32 game_picture_file(struct xo_fat *fs, u32 row) {")
         self.assertIn("if (shelf.favorites && shelf.xml_console != shelf_console(row) + 1u) return 0;", picture)
         self.assertIn("folder = shelf.console[shelf_console(row)].cluster;", picture)
-        opened = function(MAIN, "static void favorites_open(void) {")
-        self.assertLess(opened.index("for (u32 c = 0; c < shelf.consoles; ++c)"), opened.index("for (u32 k = 0; k < fav.count"))
+        opened = function(MAIN, "static void shelf_from(const struct xo_favorite *list, u32 count, const char *heading) {")   # V1.54.0.
+        self.assertLess(opened.index("for (u32 c = 0; c < shelf.consoles; ++c)"), opened.index("for (u32 k = 0; list && k < count"))
 
     def test_the_time_of_a_game_s_files_in_milliseconds(self):
         store = function(MAIN, "static u32 api_game_store(u32 kind, u32 data, u32 bytes) {")

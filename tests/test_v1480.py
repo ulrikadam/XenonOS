@@ -43,7 +43,7 @@ class KindTests(unittest.TestCase):
     def test_the_others_as_they_were(self):
         self.assertEqual(self.kind(b"NES").emulator, b"XNES.XOA")
         self.assertEqual(self.kind(b"Snes").emulator, b"XSNES.XOA")
-        for folder in (b"Gamecube", b"Wii", b"PS1", b"XBOX360"):  # The Mega Drive has had MD.XOA since V1.49.2 (test_v1492.py).
+        for folder in (b"Gamecube", b"Wii", b"XBOX360"):          # PlayStation has had PS1.XOA since V1.73.0 (test_v1730.py).  # The Mega Drive has had MD.XOA since V1.49.2 (test_v1492.py).
             self.assertIsNone(self.kind(folder).emulator, folder)
 
     def test_its_games(self):

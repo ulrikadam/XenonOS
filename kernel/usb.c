@@ -1219,7 +1219,20 @@ u32 xo_usb_wifi_room(u8 *memory, u32 bytes) {
     return 1;
 }
 
+/* V1.56.0 (the user's "Oui, derrière le menu"): the kernel's turn while the Wi-Fi waits at high speed
+ * (xo_usb_on_wait); never inside itself. */
+static void (*wait_turn)(void);
+static u32 wait_turn_inside;
+
+static void wifi_wait_turn(void) {
+    if (!wait_turn || wait_turn_inside) return;
+    wait_turn_inside = 1;
+    wait_turn();
+    wait_turn_inside = 0;
+}
+
 static void wifi_fast_keep(void) {
+    wifi_wait_turn();                       /* V1.56.0: before, so that what came meanwhile is kept below. */
     while (wfast.held_count < held_most) {
         u32 at = (wfast.held_first + wfast.held_count) % held_most, got = 0;
         u32 code = xo_ehci_stay_poll(held_at(at) + 8, WIFI_FRAME_TD, &got);
@@ -1366,6 +1379,7 @@ static u32 wifi_fast_receive(u32 pipe, u8 *out, u32 capacity, u32 *bytes, u32 li
                 code = wifi_fast_frame(wifi_part, sizeof(wifi_part), &got);      /* V1.43.0: a kept one first. */
                 if (code != 1u || ms >= limit_ms) break;
                 xo_delay_ms(1);
+                wifi_wait_turn();                   /* V1.56.0. */
             }
             if (code > 2u && wifi_fast_fail(WIFI_FAIL_QUEUE, code)) return 1;      /* V1.41.3. */
             if (code) return code;
@@ -1387,6 +1401,7 @@ static u32 wifi_fast_receive(u32 pipe, u8 *out, u32 capacity, u32 *bytes, u32 li
     return wifi_hand(WIFI_STAGE, &wfast.stage_at, &wfast.stage_left, &wfast.stage_empty, out, capacity, bytes);
 }
 void xo_usb_storage_on_turn(void (*hook)(void)) { storage_turn = hook; }
+void xo_usb_on_wait(void (*hook)(void)) { wait_turn = hook; }
 
 /* bulk_on, the ED and its TDs given (the data pipe's OUT line). */
 static u32 bulk_line(u32 controller, u8 *line, u32 *tail, u32 in, u8 *buffer, u32 length, u32 limit_ms) {

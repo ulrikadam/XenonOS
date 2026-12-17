@@ -1225,7 +1225,13 @@ static void draw_copy_many(void) {
             xo_console_puts(chosen ? chosen : "MUSIQUE");
             xo_console_putc('/');
         }
-        xo_console_puts("CD 01, UN NOUVEAU DOSSIER\n(CD 02 S'IL EXISTE DEJA, ET AINSI DE SUITE)");
+        if (xo_disk_album_folder()[0]) {        /* V1.82.0: the album's name, each track its title's. */
+            xo_console_puts(xo_disk_album_folder());
+            xo_console_puts(", UN NOUVEAU DOSSIER\n(SUIVI DE (2) S'IL EXISTE DEJA, ET AINSI DE SUITE)"
+                            "\nCHAQUE PISTE AU NOM DE SON TITRE");
+        } else {
+            xo_console_puts("CD 01, UN NOUVEAU DOSSIER\n(CD 02 S'IL EXISTE DEJA, ET AINSI DE SUITE)");
+        }
     } else {
         xo_console_puts(target_key ? "COPIER CES FICHIERS DU DISQUE DUR SUR LA CLE USB :\n\n"
                         : xo_disk_source() == XO_DISK_KEY ? "COPIER CES FICHIERS DE LA CLE USB SUR LE DISQUE DUR :\n\n"
@@ -1923,6 +1929,14 @@ static void open(u32 disc) {
 
 void xo_files_open(void) { open(XO_DISK_KEY); }
 void xo_files_open_disc(void) { open(XO_DISK_DISC); }
+u32 xo_files_disc_game(void) { return xo_disk_source() == XO_DISK_DISC && xo_disk_playstation(); }    /* V1.82.0. */
+
+u32 xo_files_names_changed(void) {
+    if (xo_disk_source() != XO_DISK_DISC || !xo_disk_audio() || files.viewing != LIST || files.depth) return 0;
+    load();
+    draw_list();
+    return 1;
+}
 void xo_files_open_hard(void) { open(XO_DISK_HARD); }
 void xo_files_open_nas(void) { open(XO_DISK_NAS); }
 
@@ -2033,6 +2047,50 @@ u32 xo_files_open_game(const char *folder, const char *name) {
         }
     }
     open_quietly(XO_DISK_KEY);
+    draw_list();
+    return 0;
+}
+
+/* V1.77.0: see include/files.h. */
+u32 xo_files_path(char *out, u32 room) {
+    u32 n = 0;
+    if (!out || !room) return 0;
+    for (u32 d = 1; d <= files.depth; ++d) {
+        if (d > 1u) {
+            if (n + 1u >= room) return 0;
+            out[n++] = '/';
+        }
+        for (u32 k = 0; k < XO_FAT_NAME_BYTES && files.name[d][k]; ++k) {
+            if (n + 1u >= room) return 0;
+            out[n++] = files.name[d][k];
+        }
+    }
+    out[n] = 0;
+    return 1;
+}
+
+u32 xo_files_open_file(u32 source, const char *path, const char *name) {
+    open_quietly(source);
+    if (path && name && !files.problem && enter_path(path)) {
+        for (u32 pages = 0; pages < 64u; ++pages) {
+            for (u32 i = 0; i < files.count; ++i) {
+                const struct xo_fat_entry *entry = &files.page[i];
+                if (entry->directory || !same_any_case(entry->name, name)) continue;
+                files.cursor = i;
+                files.direct = 1;
+                draw_list();
+                files.viewing = TRACK;                  /* As A on it leaves the browser: the caller plays it. */
+                return 1;
+            }
+            if (!files.more) break;
+            files.top += PAGE;
+            files.cursor = 0;
+            load();
+        }
+        files.top = files.cursor = 0;                   /* Not there any more: its folder, from its first page. */
+        load();
+    }
+    files.direct = 1;
     draw_list();
     return 0;
 }

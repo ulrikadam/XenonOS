@@ -1,0 +1,91 @@
+/* MD.XOA: std::vector as ymfm uses it (push_back, resize, size, [], empty), on the C library's memory. Written
+ * for XenonOS (after N64.XOA's), GPL-2.0. The elements are plain numbers: copied as C++ copies them. Without
+ * exceptions: memory that cannot be had stops the program (video_fatal). */
+#ifndef MD_VECTOR
+#define MD_VECTOR
+#include <stddef.h>
+#include <stdlib.h>
+#include <new>
+
+extern "C" void video_fatal(const char *why) __attribute__((noreturn));
+
+namespace std {
+
+template <class T> class vector {
+public:
+    typedef T value_type;
+    typedef size_t size_type;
+    typedef T *iterator;
+    typedef const T *const_iterator;
+
+    vector() : first(0), count(0), room(0) {}
+    explicit vector(size_type n) : first(0), count(0), room(0) { resize(n); }
+    vector(const vector &other) : first(0), count(0), room(0) { assign_from(other); }
+    ~vector() { release(); }
+    vector &operator=(const vector &other) {
+        if (this != &other) {
+            clear();
+            assign_from(other);
+        }
+        return *this;
+    }
+
+    size_type size() const { return count; }
+    bool empty() const { return count == 0; }
+    T &operator[](size_type i) { return first[i]; }
+    const T &operator[](size_type i) const { return first[i]; }
+    T *data() { return first; }
+    const T *data() const { return first; }
+    T &back() { return first[count - 1]; }
+    T &front() { return first[0]; }
+    iterator begin() { return first; }
+    iterator end() { return first + count; }
+    const_iterator begin() const { return first; }
+    const_iterator end() const { return first + count; }
+
+    void push_back(const T &value) {
+        if (count == room) grow(room ? room * 2 : 64);
+        new (&first[count]) T(value);
+        count++;
+    }
+    void resize(size_type n) {
+        if (n > room) grow(n);
+        while (count < n) new (&first[count++]) T();
+        while (count > n) first[--count].~T();
+    }
+    void reserve(size_type n) {
+        if (n > room) grow(n);
+    }
+    void clear() {
+        while (count) first[--count].~T();
+    }
+
+private:
+    T *first;
+    size_type count, room;
+
+    void grow(size_type n) {
+        T *more = (T *)malloc(n * sizeof(T));
+        if (!more) video_fatal("PLUS DE MEMOIRE (VECTOR)");
+        for (size_type i = 0; i < count; i++) {
+            new (&more[i]) T(first[i]);
+            first[i].~T();
+        }
+        free(first);
+        first = more;
+        room = n;
+    }
+    void release() {
+        clear();
+        free(first);
+        first = 0;
+        room = 0;
+    }
+    void assign_from(const vector &other) {
+        reserve(other.count);
+        for (size_type i = 0; i < other.count; i++) push_back(other.first[i]);
+    }
+};
+
+}  // namespace std
+#endif

@@ -17,8 +17,15 @@
 #define AHEAD (3u * XO_SOUND_GRANULE)   /* About 32 ms queued in the controller. */
 #define FADE 64u                        /* Frames of fade in and out: no clicks. */
 
-u8 xo_sound_buffer[XO_SOUND_BUFFER_BYTES] __attribute__((aligned(256)));
-u8 xo_sound_table[256] __attribute__((aligned(256)));
+/* V1.80.0: their own sections, placed by arch/powerpc/kernel.ld at 0x600 into a page, as on every kernel whose
+ * sound was heard (the table's address is part of the value that starts the sound, as libxenon makes it). */
+#if defined(__powerpc__)
+#define SOUND_PLACE(name) __attribute__((aligned(256), section(name)))
+#else
+#define SOUND_PLACE(name) __attribute__((aligned(256)))
+#endif
+u8 xo_sound_buffer[XO_SOUND_BUFFER_BYTES] SOUND_PLACE(".bss.sound_buffer");
+u8 xo_sound_table[256] SOUND_PLACE(".bss.sound_table");
 
 struct note { u32 step, frames, amplitude; };
 

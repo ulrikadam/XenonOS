@@ -1,0 +1,10 @@
+/* GB.XOA: C++'s <ctime>: the C library's <time.h>, std::time (the clock of Gambatte's cartridges, MBC3 and HuC3).
+ * Written for XenonOS, GPL-2.0. */
+#ifndef GB_CTIME
+#define GB_CTIME
+#include <time.h>
+namespace std {
+using ::time;
+using ::time_t;
+}  // namespace std
+#endif

@@ -268,6 +268,11 @@ static u32 entries, folder_cluster = 77;
 u32 xo_disk_source(void) { return source; }
 u32 xo_usb_storage_generation(void) { return generation; }
 u32 xo_disk_mounts(void) { return mount_count; }
+#define DOCUMENT_TRACK 9u                       /* V1.79.0: a track of an audio disc (never one here). */
+#define DOCUMENT_DISC 10u                       /* V1.82.0: a PlayStation disc in the drive (never one here). */
+static u32 disc_piece(u32 o, u8 *out, u32 b) { (void)o; (void)out; (void)b; return 1; }
+static u32 track_piece(u32 o, u8 *out, u32 b) { (void)o; (void)out; (void)b; return 1; }       /* V1.80.0. */
+static u32 track_next(int step, char *name, u32 capacity, u32 *where) { (void)step; (void)name; (void)capacity; (void)where; return 0; }
 struct xo_fat *xo_disk_current(u32 *problem) { *problem = 0; return mounted ? &volume : 0; }
 /* V1.17.1: a document on the key is read through the key itself. */
 struct xo_fat *xo_disk_volume(u32 *problem) { if (problem) *problem = 0; return mounted ? &volume : 0; }

@@ -51,7 +51,7 @@ class KindTests(unittest.TestCase):
         self.assertEqual(self.kind(b"N64").emulator, b"N64.XOA")
         self.assertEqual(self.kind(b"Mastersystem").emulator, b"SMS.XOA")
         self.assertEqual(self.kind(b"Megadrive").emulator, b"MD.XOA")
-        for folder in (b"Gamecube", b"Wii", b"Saturn", b"Dreamcast", b"PS1", b"XBOX360"):
+        for folder in (b"Gamecube", b"Wii", b"Saturn", b"Dreamcast", b"PS2", b"XBOX360"):   # PlayStation: PS1.XOA since V1.73.0 (test_v1730.py).
             self.assertIsNone(self.kind(folder).emulator, folder)
         for folder in (b"gba", b"game and watch", b"Lynx"):             # Still unknown.
             self.assertFalse(self.lib.xo_games_kind(folder), folder)

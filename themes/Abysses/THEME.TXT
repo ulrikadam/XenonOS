@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Abysses
+; L'eau profonde : la lumière tombe de la surface, des poussières dérivent.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#0A3A52
+fond_bas=#020812
+voile1=#BFF2FF
+voile2=#6FE3FF
+voile3=#2FB6E0
+; Les textes, les cartes, les panneaux.
+texte=#E6F6FF
+texte_vif=#FFFFFF
+texte_doux=#A8C8DA
+sombre=#020A12
+carte=#08203A
+bord=#1A4A6A
+pastille=#123A56
+panneau=#061828
+accent=#3FD0F0
+accent_clair=#A8ECFF
+carte_choisie=#0E4A6E
+ligne_choisie=#1670A0
+; Le relief et le mouvement.
+verre=150
+verre_depoli=oui
+ombre=130
+halo=95
+fond_anime=lumieres
+fond_mouvement=lent
+animation=douce

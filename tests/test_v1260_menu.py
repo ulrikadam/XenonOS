@@ -195,6 +195,11 @@ static u32 xo_vob_read(struct xo_fat *fs, const struct xo_vob *v, u32 a, u32 b, 
 }
 @RECORD@
 static u32 serving, volume_asked;
+#define DOCUMENT_TRACK 9u                       /* V1.79.0: a track of an audio disc (never one here). */
+#define DOCUMENT_DISC 10u                       /* V1.82.0: a PlayStation disc in the drive (never one here). */
+static u32 disc_piece(u32 o, u8 *out, u32 b) { (void)o; (void)out; (void)b; return 1; }
+static u32 xo_disk_mounts(void) { return 0; }
+static u32 track_piece(u32 o, u8 *out, u32 b) { (void)o; (void)out; (void)b; return 1; }       /* V1.80.0. */
 static struct xo_fat *document_volume(void) { volume_asked++; return 0; }
 static u32 xo_fat_read(struct xo_fat *fs, u32 a, u32 b, u32 c, void *d, u32 e, u32 *f) { (void)fs; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return 1; }
 @FUNCTION@

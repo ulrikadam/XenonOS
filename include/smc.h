@@ -61,5 +61,12 @@ u32 xo_smc_bridge(const u8 query[16], u8 answer[16]);
 /* M116: 8D 01 01, the sound switch, while the gate is open. 0: sent; 1: not
  * ready; 4: refused (gate closed). */
 u32 xo_smc_sound_on(void);           /* Messages dropped because sixteen were already waiting. */
+/* V1.62.0: how many waits of a millisecond the questions took since power-on (an answer that comes at once
+ * takes none). V1.62.1: the port is read again every eighth of a millisecond; how many answers came after 0, 1,
+ * ... 8 eighths, and (the tenth number) later. The kernel's only. */
+u32 xo_smc_ask_waited(void);
+void xo_smc_ask_spread(u32 out[10]);
+/* V1.63.1: the eighths of a millisecond waited before the controller would take a message, since power-on. */
+u32 xo_smc_send_waited(void);
 
 #endif

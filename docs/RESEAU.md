@@ -492,3 +492,53 @@ dans la page Réseau. Une box allumée après la console, ou plus lente qu'elle
 fixe 169.254.36.60 sert en attendant, comme avant.
 
 Sur la console : rien encore.
+
+## La météo (V1.78.0)
+
+Quand un lieu est choisi dans Réglages › Langue et région, le noyau demande
+le temps qu'il y fait au service **Open-Meteo** (`open-meteo.com` : sans
+compte, sans clé, en HTTP simple ; données sous CC BY 4.0, dit à l'écran).
+Il le fait par une des connexions des programmes, sous un propriétaire à
+lui, une demande à la fois, sans jamais attendre.
+
+Ce qui part de la console, et rien d'autre :
+
+- le **nom tapé**, une fois, à `geocoding-api.open-meteo.com`, pour trouver
+  le lieu (le nom trouvé et ses coordonnées sont gardés dans
+  `REGLAGES.SAV`) ;
+- sa **latitude et sa longitude**, à quatre décimales, à
+  `api.open-meteo.com`, toutes les demi-heures.
+
+Rien n'est demandé sans lieu, quand Internet est fermé, ni pendant qu'un
+programme tourne. Un service qui ne répond pas est réessayé deux minutes
+plus tard (un lieu cherché : trois essais, puis une note à l'écran). Après
+trois heures sans réponse, la barre ne montre plus la météo. Le journal dit
+« METEO : LUE » ou pourquoi non, jamais le lieu. Vider le lieu arrête tout.
+
+Sur la console : rien encore.
+
+## Les titres des CD audio : MusicBrainz (V1.80.0)
+
+Quand un CD audio est dans le lecteur, le noyau demande ses titres à
+**MusicBrainz** (`musicbrainz.org`) : sans compte, sans clé, en HTTP simple
+(son service répond sans chiffrement aussi ; vérifié depuis le PC le
+16 décembre 2026). Une seule demande par disque ; un disque déjà demandé
+n'est pas redemandé tant que la console reste allumée.
+
+Ce qui part de la console, et rien d'autre :
+
+- l'**identifiant du disque** (la somme que MusicBrainz calcule de sa table
+  des pistes) et cette **table** (où commence chaque piste, la même pour
+  tous ceux qui ont ce CD), pour retrouver un disque proche quand
+  l'identifiant n'est pas connu ;
+- « XenonOS/1.80.0 » comme nom du programme qui demande. MusicBrainz
+  préfère qu'un programme donne aussi un moyen de le joindre (une adresse,
+  une page) : rien de tel n'est envoyé.
+
+Rien n'est demandé sans CD audio, quand Internet est fermé, ou quand
+Réglages › Son › « Titres des CD (Internet) » dit non. Un service occupé
+est redemandé 3 secondes plus tard, pendant une minute (V1.80.1) ; une
+connexion qui échoue, 30 secondes plus tard, trois fois au plus. Le journal dit
+« TITRES TROUVES », « DISQUE INCONNU » ou pourquoi non, jamais les titres.
+
+Sur la console : rien encore.

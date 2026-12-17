@@ -20,6 +20,7 @@ static struct {
     u32 root, root_bytes;
     u32 wide;                               /* 1: names are Joliet, two bytes a character. */
     u32 cached;                             /* Sector in `data`; 0 = none (sector 0 is never read). */
+    u32 playstation;                        /* V1.82.0: its system's name is "PLAYSTATION". */
     u8 data[SECTOR];
 } iso;
 
@@ -143,6 +144,7 @@ static u32 is(const u8 *data, u32 type) {
 
 u32 xo_iso_mount(struct xo_fat *volume, xo_iso_read read) {
     iso.run = 0;                            /* Given again after a mount (M98). */
+    iso.playstation = 0;
     if (!volume) return XO_FAT_READ_ERROR;
     for (u32 i = 0; i < sizeof(*volume); ++i) ((u8 *)volume)[i] = 0;
     if (!read) return XO_FAT_READ_ERROR;
@@ -160,6 +162,12 @@ u32 xo_iso_mount(struct xo_fat *volume, xo_iso_read read) {
                   && (data[90] == 0x40u || data[90] == 0x43u || data[90] == 0x45u);
         if (!is(data, 1) && !joliet) continue;
         if (found && !joliet) continue;     /* The first primary one, then Joliet if any. */
+        if (!joliet) {                      /* V1.82.0: a PlayStation's disc says so in its system's name. */
+            static const char sony[] = "PLAYSTATION";
+            u32 same = 1;
+            for (u32 k = 0; k + 1u < sizeof(sony); ++k) same &= data[8u + k] == (u8)sony[k];
+            iso.playstation = same;
+        }
         if ((data[128] | ((u32)data[129] << 8)) != SECTOR) return XO_FAT_BAD_GEOMETRY;
         const u8 *p = data + 156;           /* The record of the root folder. */
         if (!record(p, 34) || !(p[25] & 2u)) return XO_FAT_BAD_GEOMETRY;
@@ -186,3 +194,5 @@ void xo_iso_fast(xo_iso_run run) { iso.run = run; }
 
 u32 xo_iso_sectors(void) { return iso.sectors; }
 u32 xo_iso_wide(void) { return iso.wide; }
+
+u32 xo_iso_playstation(void) { return iso.playstation; }

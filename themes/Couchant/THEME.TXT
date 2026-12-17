@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Coucher de soleil
+; Le soleil qui se couche sur une mer calme.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#0E0A24
+fond_bas=#3A1530
+voile1=#FFB05E
+voile2=#FF7A59
+voile3=#FFD9A0
+; Les textes, les cartes, les panneaux.
+texte=#FBEFE6
+texte_vif=#FFFFFF
+texte_doux=#D6BEC4
+sombre=#0D0710
+carte=#24102E
+bord=#5A3050
+pastille=#4A2A4C
+panneau=#1C0E26
+accent=#FF8A5C
+accent_clair=#FFC29A
+carte_choisie=#6A2E48
+ligne_choisie=#9A4658
+; Le relief et le mouvement.
+verre=195
+verre_depoli=oui
+ombre=120
+halo=85
+fond_anime=fixe
+fond_mouvement=lent
+animation=douce

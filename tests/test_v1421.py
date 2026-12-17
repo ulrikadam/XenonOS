@@ -284,7 +284,9 @@ class FormTests(unittest.TestCase):
     def test_the_small_loader_is_untouched(self):
         loader = ROOT / "build/xenon-loader.elf"
         if not loader.is_file(): self.skipTest("the loader is not built")
-        self.assertEqual(hashlib.sha256(loader.read_bytes()).hexdigest()[:8], "8dbc7e5a")
+        # V1.81.0 (the user's "il faut aussi changer l'écran de démarrage du chargeur"): its screen is the filament
+        # (kernel/logo.c, tests/test_logo.py, tests/test_v1810.py); nothing else of it changed.
+        self.assertEqual(hashlib.sha256(loader.read_bytes()).hexdigest()[:8], "dce3d08f")
 
     def test_the_built_kernel_writes_them_whole(self):
         """In the kernel as built: the head's link and the read's token leave by one byte-reversed store."""

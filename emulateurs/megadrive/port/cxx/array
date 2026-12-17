@@ -1,0 +1,23 @@
+/* MD.XOA: C++'s std::array as ymfm uses it. Written for XenonOS, GPL-2.0. */
+#ifndef MD_ARRAY
+#define MD_ARRAY
+#include <stddef.h>
+
+namespace std {
+
+template <class T, size_t N> struct array {
+    T elements[N];
+    typedef T value_type;
+    constexpr size_t size() const { return N; }
+    T &operator[](size_t i) { return elements[i]; }
+    const T &operator[](size_t i) const { return elements[i]; }
+    T *data() { return elements; }
+    const T *data() const { return elements; }
+    T *begin() { return elements; }
+    T *end() { return elements + N; }
+    const T *begin() const { return elements; }
+    const T *end() const { return elements + N; }
+};
+
+}  // namespace std
+#endif

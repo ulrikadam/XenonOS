@@ -55,6 +55,27 @@ Jusqu'à M125, la carte avait onze zones :
 
 ### La réserve du noyau (M60)
 
+**Ce qu'elle veut dire (11 décembre 2026)** : la réserve est la place encore
+libre dans la fenêtre de 3 Mo du noyau. Ce n'est pas la taille limite du
+noyau.
+
+- En V1.51.1, le noyau occupe 1,9 Mo et la réserve fait 1 133 Ko.
+- Le vrai mur est dans `arch/powerpc/kernel.ld` : la construction s'arrête
+  s'il reste moins de 64 Ko.
+- Les tests (`test_v1235`, `test_v1236`) sonnent l'alarme sous **512 Ko**
+  libres, sur la décision de l'utilisateur (« Oui, à 512 Ko ») ; l'alarme
+  était à 1 130 Ko jusque-là.
+
+Pour grandir sans s'en approcher :
+- les grosses choses vont dans des programmes `.XOA` ou dans des fichiers
+  de la clé (langues, thèmes) ;
+- les gros tampons fixes du noyau (environ 0,7 Mo : réseau, son, USB,
+  fichiers…) peuvent être pris au distributeur au démarrage ; certains
+  servent au matériel et demandent de la prudence ;
+- à long terme, la fenêtre pourrait être agrandie (8 ou 16 Mo). Ce serait
+  un chantier à part : la zone des programmes se déplacerait et il
+  faudrait un nouveau petit chargeur.
+
 Jusqu'à M59, le noyau devait s'arrêter avant `00200000` : une limite fixée
 au premier jalon, et il ne restait que 49 Ko. Sa fenêtre va maintenant
 jusqu'à la zone des programmes, à `00400000`. La même adresse est inscrite

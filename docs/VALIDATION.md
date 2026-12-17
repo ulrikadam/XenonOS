@@ -150,6 +150,2018 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.82.1 (correction de M211 : le BIOS de PS1.XOA introuvable) : tests PC
+
+**Sur la console, le 17 décembre 2026** (journal, 14:55) : un CD audio ouvert
+(sa copie lancée puis arrêtée), puis un jeu de Jeux donné à PS1.XOA, qui
+répond « LE BIOS DE VOTRE PLAYSTATION N'EST PAS A COTE DU PROGRAMME ». Les
+quatre BIOS sont pourtant dans `APP`, à côté de lui : le noyau ne laissait un
+programme lire ses fichiers que sur le disque montré par le navigateur, ici
+le lecteur. Le même défaut aurait arrêté tout vrai CD PlayStation (le disque
+est alors celui que montre le navigateur). La copie au nom de l'album n'a pas
+été menée à son terme : rien à en dire encore.
+
+**Ce qui change** : un programme lancé depuis la clé lit les fichiers à côté de
+lui sur cette clé, quoi que montre le navigateur (`program_files`, pour
+`file_read` et `image_load`), comme ses sauvegardes le faisaient déjà ; pas
+sur une clé rebranchée entre-temps, ni ailleurs. Un programme lancé depuis un
+disque garde la règle d'avant.
+
+**Vérifié sur le PC** : 2 735 tests, tous bons ; 3 nouveaux
+(`tests/test_v1821.py`) : les deux fonctions du noyau construites avec un
+modèle des disques, dans tous les cas (navigateur sur la clé, le lecteur, le
+disque dur ; clé rebranchée ; programme d'un disque). Noyau `203fda04`,
+réserve 743 Kio. Copiée sur la clé le 17 décembre 2026 à 18 h 35, pas encore
+essayée.
+
+## V1.82.0 (M211 : un CD copié au nom de son album, un vrai CD PlayStation) : tests PC
+
+**Les demandes** (17 décembre 2026) : « si on rip un CD audio il faut créer un
+dossier avec le nom de l'album et le titre des tracks », puis « il faut aussi
+pouvoir jouer avec un vrai CD de PlayStation dans le lecteur ».
+
+**Ce qui est fait.**
+
+- **Tout un CD copié** (X sur la page du disque) : quand MusicBrainz a donné
+  l'album et les titres (V1.80.0), le nouveau dossier porte **le nom de
+  l'album** (« Album (2) » s'il existe déjà, jusqu'à 99), et chaque piste
+  devient **« 01 Son titre.wav »**, l'en-tête de chaque fichier portant ses
+  titres (ce que Pulsar et les autres lecteurs lisent). Les lettres
+  accentuées perdent leur accent, les signes qu'aucun des deux disques ne
+  prend sont laissés de côté, 42 caractères au plus. Sans titres, rien ne
+  change : « CD 01 », « Piste 01.wav ». L'écran de confirmation dit le nom du
+  dossier ; le journal dit seulement que la copie est « AU NOM DE L'ALBUM ET
+  DES TITRES », jamais lesquels.
+- **Un vrai CD PlayStation** : le noyau reconnaît le disque à son nom de
+  système (« PLAYSTATION », dans son descripteur ISO 9660). A dans la fenêtre
+  du disque inséré **lance PS1.XOA** (trouvé comme pour les jeux de Jeux),
+  qui lit le disque comme une image : des **secteurs entiers de 2 352
+  octets** lus par READ CD (les films et les sons en flux en ont besoin),
+  ou, si le lecteur les refuse, ses données seules (2 048 octets). Rien n'est
+  gardé du disque dans « Reprendre », pas de partie gardée. Le journal dit la
+  taille des secteurs et leur nombre, jamais le jeu.
+
+**Vérifié sur le PC** : 2 732 tests, tous bons ; 11 nouveaux
+(`tests/test_v1820.py`) : les noms (accents, signes, 42 caractères), tout le
+CD dans le dossier de l'album puis « (2) », un album trop long numéroté dans
+les 42 caractères, sans titres comme avant, une piste sans titre gardant son
+numéro, l'en-tête avec ses titres, un disque PlayStation lu par secteurs
+entiers (le lecteur simulé, `tests/dvd_sim.py`, répond au READ CD des
+disques de données), ses données seules quand le lecteur refuse, un autre
+disque qui n'est pas un jeu. Noyau `243347ca`, réserve 743 Kio.
+
+**Pas encore vérifié sur la console** : rien. En particulier, on ne sait pas si
+le lecteur de la console donne les secteurs entiers d'un disque de données,
+ni à quelle vitesse il lit un CD PlayStation (le jeu lit 32 secteurs d'un
+coup, le fil du noyau attend le lecteur pendant ce temps).
+
+## V1.81.0 (M210 : l'écran du petit chargeur et l'extinction animée) : tests PC
+
+**La demande** (16 décembre 2026) : « il faut aussi changer l'écran de
+démarrage du chargeur (xenon.elf) je pense, et l'écran d'extinction avec
+une petite animation ». (La V1.80.1, jamais copiée, part avec celle-ci.)
+
+**Ce qui est fait.**
+
+- **L'écran du petit chargeur** (`kernel/logo.c`, le fichier `xenon.elf` de
+  la clé) n'est plus la tuile du xénon, « CHARGEMENT » et la barre : c'est
+  le **début de l'animation du noyau**. Le noir, et le filament de lumière
+  du xénon qui s'allonge du milieu à chaque étape du chargement (quatre
+  étapes : la clé, `NOYAU.ELF` trouvé, lu, la clé laissée). Entier, il est,
+  point pour point, l'image du noyau à sa 620e milliseconde (4 niveaux de
+  couleur d'écart au plus, mesuré sur le PC). Le chargeur laisse alors une
+  marque en mémoire (`XO_BOOT_MARK_BASE`) ; le noyau la prend avant toute
+  autre chose et **reprend son animation de là** (les raies qui montent du
+  filament, puis le nom), si l'image a la même taille. Sans la marque (un
+  ancien chargeur), l'animation part du noir comme avant.
+- **L'extinction** : après le fondu du menu (maintenant vers le noir), **la
+  même animation à l'envers**, plus vite : le nom et ses raies, « À bientôt »
+  dessous qui s'efface, les raies qui redescendent dans le filament, le
+  filament qui se resserre au milieu et s'éteint ; 1,5 s, puis la console
+  s'éteint. Le journal dit « EXTINCTION : AU REVOIR ANIME, IMAGES n ».
+- **Le petit chargeur change** : `dce3d08f` (au lieu de `8dbc7e5a` pour la
+  construction, `322c6aa4` sur la clé), 43 622 octets compressés, loin sous
+  la place que XeLL lui laisse. Rien d'autre que son écran et sa marque.
+
+**Tests** : `tests/test_logo.py` refait (l'écran du chargeur contre un
+modèle écrit à part, pas à pas, la bande seule redessinée, les images trop
+petites refusées, six règles retirées exprès remarquées) ;
+`tests/test_v1810.py` (6 essais : le filament entier du chargeur comparé à
+l'image du noyau à 620 ms, l'extinction image par image, la marque, la
+reprise seulement sur une image de même taille, la place du chargeur).
+**2 721 essais, tous bons** ; noyau `c030520d`, petit chargeur `dce3d08f` ;
+réserve 751 Kio.
+
+**Ce qui ne tourne pas sur le PC** : le chargeur sur la console (c'est
+XeLL qui le lance), le passage du chargeur au noyau, l'extinction sur la
+console.
+
+**Sur la console** : copiée sur la clé le 16 décembre 2026 à 21 h 53 : le
+noyau `c030520d`, puis en dernier le chargeur `dce3d08f` comme `xenon.elf`
+(l'ancien, `322c6aa4`, gardé dans `work/sauvegardes-cle/avant-chargeur-dce3d08f`),
+relus deux fois puis comparés au projet ; le reste de la clé inchangé.
+**Premier essai (21 h 55)** : « ok pour l'arrêt, mais le démarrage non,
+c'est encore l'ancien » : cette clé démarre en **façon 3**, le chargeur
+rangé dans `BadUpdatePayload/xell-2f.bin` (l'image du 6 décembre,
+`e76867d8`) ; `xenon.elf` n'y est pas lu. Sur son « Oui, remplace-le »,
+à 21 h 58 : `xell-2f.bin` remplacé par `build/xell-xenonos-v1810.bin`
+(`61be490f` : le même premier étage de XeLL, le chargeur `dce3d08f`),
+l'ancien gardé dans `work/sauvegardes-cle/avant-xell-61be490f`, relu deux
+fois, les 31 autres fichiers vérifiés inchangés. **Essayé le 16 décembre
+2026 : « ok tout fonctionne »** (le filament du chargeur, l'animation
+reprise par le noyau, l'extinction animée).
+**Le chargeur se copie à part et
+en dernier** (`work/copie_cle_chargeur.py`) ; l'ancien `xenon.elf` est
+gardé sur le PC : si la console ne démarre plus XenonOS, le remettre à la
+racine de la clé depuis le PC suffit. À voir au premier essai : le
+filament qui s'allonge, puis les raies qui en montent sans coupure ; à
+l'extinction, l'animation, puis la console éteinte ; dans le journal,
+`EXTINCTION : AU REVOIR ANIME, IMAGES n`.
+
+## V1.80.1 (M209 : MusicBrainz redemandé quand il est occupé) : tests PC
+
+**Le premier essai de la V1.80.0** (16 décembre 2026, 21 h 19) : « un CD
+audio est dans le lecteur mais pas de titre ». Le journal : la fenêtre du
+disque, la piste donnée à Pulsar, tout a marché, mais pour le premier CD
+(10 pistes) MusicBrainz a répondu qu'il ne le connaissait pas, et pour le
+second (14 pistes) il a répondu « occupé » trois fois de suite, à 30
+secondes d'écart ; le noyau a alors abandonné. Vu depuis le PC le même
+soir : MusicBrainz répond « occupé » à peu près une fois sur deux, à
+n'importe quel moment. Sa recherche approchée (par la table des pistes
+quand l'identifiant n'est pas connu) a été vérifiée depuis le PC avec
+l'exemple de sa documentation : elle marche ; un « inconnu » veut donc dire
+qu'aucun disque de même forme n'y est.
+
+**Ce qui change** : un « occupé » est redemandé **3 secondes plus tard**
+(MusicBrainz demande au plus une demande par seconde), pendant une minute
+(vingt fois), puis abandonné pour ce disque. Le journal ne le dit qu'à la
+première fois et à l'abandon, et dit le nombre de pistes d'un disque
+inconnu. Les autres échecs (pas de connexion, réponse trop lente)
+attendent toujours 30 secondes, trois fois au plus.
+
+**Tests** : `tests/test_v1800.py` adapté (occupé redemandé 3 s plus tard,
+vingt fois puis abandonné ; occupé deux fois puis trouvé ; deux règles de
+plus retirées exprès et remarquées). **2 715 essais, tous bons** ; noyau
+`ce6d4cff`, petit chargeur `8dbc7e5a` inchangé ; réserve 755 Kio.
+
+**Sur la console** : pas encore copiée. À lire : `CD AUDIO : TITRES
+TROUVES (MUSICBRAINZ), PISTES n`, ou `MUSICBRAINZ TOUJOURS OCCUPE,
+ABANDON`, ou `DISQUE INCONNU DE MUSICBRAINZ, PISTES n`.
+
+## V1.80.0 (M209 : les titres des CD audio, les images des jeux sur leurs tuiles) : tests PC
+
+**La demande** (16 décembre 2026) : « comme on a le https on peut ajouter
+la détection du CD audio ? ; dans les rom toutes les petites cards sont des
+images génériques, on peut remplacer par les images de rom ».
+
+**Ce qui est fait.**
+
+- **Les titres d'un CD audio.** Le chiffrement n'a pas été nécessaire :
+  MusicBrainz (`musicbrainz.org`, sans compte ni clé) répond aussi en HTTP
+  simple, vérifié depuis le PC le 16 décembre 2026 avec l'exemple de sa
+  propre documentation. Le noyau calcule l'identifiant du disque comme
+  MusicBrainz le fait (somme SHA-1 de la table des pistes) et le lui
+  demande, une fois par disque, par une des connexions des programmes, sans
+  jamais attendre. L'album et l'artiste s'affichent dans la fenêtre du
+  disque (ou une note), les pistes de la page du disque prennent leur titre
+  (« 01 Titre.cda »), et **Pulsar montre titre, artiste et album** : le
+  noyau les range dans l'en-tête du fichier WAV que la piste devient (le
+  morceau « LIST INFO » que Pulsar lisait déjà). Pulsar n'a pas changé.
+  **Ce qui part de la console** : l'identifiant du disque et sa table des
+  pistes (où commence chaque piste : la même pour tous ceux qui ont ce CD),
+  et « XenonOS/1.80.0 » comme nom du demandeur ; seulement quand un CD audio
+  est dans le lecteur, qu'Internet est ouvert et que Réglages › Son ›
+  « Titres des CD (Internet) » dit oui (oui au départ). Le journal dit que
+  des titres ont été trouvés, jamais lesquels.
+- **Les images des jeux sur leurs tuiles.** Dans la disposition « arc »,
+  chaque tuile d'une console montre l'image du jeu (celle de sa fiche, que
+  la page lisait déjà pour le jeu choisi), coupée à la forme de la tuile, ses
+  coins arrondis. Elles sont faites par le même travail que l'image du jeu
+  choisi, sur un fil d'aide : d'abord le jeu choisi et ses voisins, puis les
+  autres tuiles de la page, une à la fois pendant que le curseur se repose ;
+  une tuile garde son image dessinée tant que la vraie n'est pas prête.
+  48 tuiles sont gardées (3,7 Mo, dans la mémoire déjà prêtée aux images des
+  jeux, rendue en quittant Jeux).
+- **La table du son à sa place.** Les nouvelles données du noyau la
+  déplaçaient : une garde des essais l'a vu. Le script de liaison place
+  maintenant le tampon du son et sa table à 0x600 dans une page, comme sur
+  tous les noyaux entendus sur la console (table en 0x272600).
+- **Les réglages gardés** : `REGLAGES.SAV` version 14 (un octet de plus).
+
+**Tests** : `tests/test_v1800.py` (39 essais) : l'identifiant de l'exemple
+de MusicBrainz retrouvé, un Enhanced CD ; la demande à l'octet près ; la
+réponse lue (le support qui a ce disque, sinon autant de pistes, sinon le
+premier ; UTF-8 et \u ; coupée tous les trois octets) ; l'en-tête WAV relu
+comme un RIFF ; **le tour du noyau compilé tel quel** (demandé une fois, les
+titres donnés partout, un disque inconnu, un service occupé redemandé puis
+abandonné, Internet fermé, Réglages qui dit non ; six règles retirées exprès
+sont remarquées) ; une piste lue avec son en-tête sur le lecteur simulé ; les
+lignes de la page du disque nommées puis oubliées ; une image coupée à la
+forme d'une tuile ; une tuile donnée par sa ligne, dessinée à sa place,
+seulement dans « arc » ; le réglage ; la place de la table du son. Vérifié à
+part sur le PC : la vraie réponse de MusicBrainz pour son exemple (80 Ko) est
+lue entière (album, artiste, 12 titres). Quinze essais anciens mis à jour.
+**2 715 essais, tous bons** ; noyau `9285c2da`, petit chargeur `8dbc7e5a`
+inchangé ; réserve 755 Kio.
+
+**Ce qui ne tourne pas sur le PC** : MusicBrainz par le réseau de la console,
+la lecture des images des jeux sur la clé et le temps qu'il faut pour remplir
+une page de tuiles (chaque image : lue, puis décodée en 130 à 180 ms sur un
+fil d'aide d'après les journaux), le son après le déplacement de sa table.
+
+**Sur la console** : copiée sur la clé le 16 décembre 2026 à 21 h 15 (le
+noyau `9285c2da` et les vingt et un fichiers de langues, relus deux fois
+puis comparés au projet ; le reste de la clé inchangé), **pas encore
+essayée**. À lire au premier essai : en mettant
+un CD audio, `CD AUDIO : TITRES TROUVES (MUSICBRAINZ), PISTES n` (ou
+`DISQUE INCONNU DE MUSICBRAINZ`) ; en ouvrant une console dans Jeux,
+`JEUX : IMAGE LUE EN ... MS, PREPAREE EN ... MS` plusieurs fois et pas de
+`FIL PRINCIPAL : ARRETE` ; **le son du menu et de Pulsar toujours
+entendu** (la table a changé de place).
+
+## V1.79.0 (M208 : le CD audio par Pulsar, un disque annoncé) : tests PC
+
+**La demande** (16 décembre 2026) : « quand un CD audio est dans le lecteur
+ce n'est pas Pulsar qui lit la musique ; dans le menu quand un CD/DVD est
+détecté il faudrait une notif ou un pop-up ».
+
+**Ce qui est fait.**
+
+- **Une piste de CD audio est donnée à Pulsar**, comme un fichier de
+  musique : le noyau lui présente la piste comme le fichier WAV que sa copie
+  donnerait (« Piste 03.wav »), lue sur le disque à mesure ; la piste
+  suivante et la précédente par le même service que les fichiers d'un
+  dossier (les pistes de données sont sautées). Sans `PULSAR.XOA` sur la
+  clé : le lecteur du noyau, comme avant. Rien d'un disque n'est gardé dans
+  « Reprendre ». Pulsar n'a pas changé.
+- **Un disque mis dans le lecteur est annoncé.** Trois secondes après que le
+  tiroir a bougé, le noyau demande au lecteur ce qu'il contient (la liste des
+  pistes, une demande à la fois, sans jamais attendre ; pendant que le disque
+  se lance : redemandé toutes les 1,5 s, quatorze fois au plus). Sur le menu
+  principal, une fenêtre : « CD audio » (A : Jouer, B : Fermer) ou « CD et
+  DVD » (A : Ouvrir, B : Fermer). A ouvre la page du disque ; pour un CD
+  audio, la première piste part chez Pulsar. Ailleurs dans le menu, et pour
+  un disque déjà là à l'allumage : une note en haut de l'écran. Rien n'est
+  demandé au lecteur pendant qu'un programme est ouvert ou que la page des
+  fichiers est à l'écran. Un tiroir vide : rien n'est dit.
+
+**Tests** : `tests/test_v1790.py` (8 essais) : une piste lue comme son WAV
+contre le lecteur simulé (entière, par morceaux qui coupent les secteurs,
+d'une piste à l'autre, un lecteur qui ne donne qu'un secteur à la fois, une
+piste de données et ce qui dépasse la fin refusés, un disque retiré) ; la
+piste donnée au programme, **compilée telle qu'elle est dans le noyau**
+(son nom, la suivante, la précédente, rien pour un autre programme ni un
+autre disque) ; le lecteur interrogé une fois (CD audio, disque de données,
+pas de disque) ; la fenêtre du menu (sur le menu principal seulement, A, B) ;
+ce que fait `kernel/main.c`, lu dans sa source. Trois bancs d'essai anciens
+complétés (ils compilent le service de lecture du document). **2 676 essais,
+tous bons** ; noyau `7ab5cf7f`, petit chargeur `8dbc7e5a` inchangé ; réserve
+804 Kio.
+
+**Ce qui ne tourne pas sur le PC** : le vrai lecteur (ses réponses pendant
+qu'un disque se lance, le temps de chaque demande), Pulsar jouant une piste,
+le son entendu. À savoir : la musique s'arrête si la page des fichiers
+quitte le disque (comme pour un fichier d'un disque de données), et un film
+en DVD n'est pas reconnu comme tel par la fenêtre (« CD et DVD », A ouvre le
+disque).
+
+**Sur la console** : copiée sur la clé le 16 décembre 2026 à 20 h 36 (le
+noyau `7ab5cf7f` et les vingt et un fichiers de langues, relus deux fois
+puis comparés au projet ; le reste de la clé inchangé), **pas encore
+essayée**. À lire au premier essai :
+`DISQUE : UN CD AUDIO EST DANS LE LECTEUR` (ou `UN DISQUE EST...`) après
+avoir fermé le tiroir ; `CD AUDIO : UNE PISTE EST DONNEE A PULSAR.XOA,
+PISTE n` ; aucun `FIL PRINCIPAL : ARRETE` autour de ces lignes.
+
+**V1.78.0 sur la console** (16 décembre 2026, 19 h 45) : « ok tout
+fonctionne ». Le journal : démarrage animé (292 images), réglages gardés,
+aucune faute du noyau ; aucune ligne `METEO` (pas de ville tapée pendant cet
+essai : la météo reste à essayer).
+
+## V1.78.0 (M207 : l'interface « Arc », cinquième étape) : tests PC
+
+**La demande** (16 décembre 2026, après l'essai de la V1.77.0 : « ok ») :
+« continue le reste : les sous-menus, le bouton guide, sons de démarrage et
+de menu, les petites options que tu vas réfléchir, la météo (avec une
+option de localisation dans Réglages) ».
+
+**Ce qui est fait.**
+
+- **Les sous-menus.** Dans la disposition « arc », un sous-menu de Réglages
+  est une page de l'ébauche : le disque et le nom en grandes lettres fines,
+  ses lignes sur une feuille, et à gauche les **onglets** des six sous-menus
+  (Réseau, Affichage, Personnalisation, Langue et région, Manette, Son).
+  **LB et RB passent d'un sous-menu au suivant** (dans toutes les
+  dispositions) ; B revient à Réglages sur la carte du sous-menu quitté. La
+  page du lecteur réseau reste celle de Réseau : LB et RB n'y font rien.
+- **Le bouton guide.** Dans la disposition « arc », le panneau est une
+  feuille de 408 points à droite, sur toute la hauteur : XenonOS, le jour et
+  l'heure ; « En cours » avec l'image de ce qui est ouvert ; les choix ; « La
+  console » (température, mémoire, processeur en jauges) ; les touches. Les
+  autres dispositions gardent leur panneau.
+- **Les sons.** `kernel/chime.c` fabrique cinq sons à partir de rien (une
+  sinusoïde et son octave, montée brève, longue descente) : la croix, LB/RB,
+  A, B, et l'**accord du démarrage** (trois secondes, quand le menu prend
+  l'écran). Aucun enregistrement, aucun son repris d'une console. Réglages ›
+  **Son** : « Sons du menu » (Non, Doux, Forts) et « Son du démarrage ».
+  Jamais pendant qu'un programme est ouvert.
+- **Les petites options.** Personnalisation : « Mesures dans la barre du
+  haut » (sans elles la barre ne garde que le Wi-Fi, la météo, le jour et
+  l'heure ; une console trop chaude est quand même dite) et « Oublier
+  « Reprendre » » (la liste vidée, sur la clé aussi). Langue et région :
+  « Température en » (°C ou °F).
+- **La météo.** Réglages › Langue et région › « Lieu de la météo » : une
+  ville tapée au clavier de l'écran. La barre du haut montre alors le ciel
+  (huit pictogrammes) et la température. Service : **Open-Meteo**
+  (`open-meteo.com`), sans compte ni clé, en HTTP simple ; données sous
+  CC BY 4.0, dit à l'écran dans les 21 langues. **Ce qui part de la
+  console** : le nom tapé, une fois, pour trouver le lieu ; puis sa latitude
+  et sa longitude à quatre décimales, environ deux fois par heure. Rien tant
+  qu'aucun lieu n'est choisi, rien quand Internet est fermé, rien pendant
+  qu'un programme tourne. Un lieu vide : plus de météo, plus rien demandé.
+  Le journal ne dit jamais le lieu ; la frappe n'est jamais lue depuis le PC.
+- **Les réglages gardés** : `REGLAGES.SAV` version 13 (45 octets de plus :
+  les sons, la barre, les degrés, le lieu trouvé et ses coordonnées). Un
+  fichier plus ancien est lu comme avant : sons doux, pas de lieu.
+
+**Tests** : `tests/test_v1780.py` (39 essais) : les sons bloc par bloc (leurs
+durées, les deux oreilles pareilles, jamais hors de l'étendue, plus forts
+quand on le demande) ; les deux demandes à Open-Meteo à l'octet près et la
+lecture des deux réponses, coupées à chaque octet ; **le tour de la météo du
+noyau, compilé tel quel** contre des doublures des connexions (le lieu
+cherché une fois, la météo toutes les demi-heures, Internet fermé, un
+programme ouvert, un service muet, une réponse trop lente ou trop longue,
+un appui venu du PC refusé ; dix règles retirées exprès sont remarquées) ;
+le sous-menu Son, les petites options, le lieu tapé, LB et RB, les onglets ;
+la météo et la barre nue dessinées ; le panneau du guide dessiné ; la
+version 13 des réglages ; les vingt phrases nouvelles dans les 21 langues.
+Trente essais anciens mis à jour (Réglages a huit cartes, la version 13,
+la ligne des touches des sous-menus). **2 668 essais, tous bons** ; noyau
+`18c7b7a8`, petit chargeur `8dbc7e5a` inchangé ; réserve 809 Kio.
+
+**Ce qui ne tourne pas sur le PC** : le son entendu (le pilote du son), la
+météo sur le vrai réseau (les deux adresses ont répondu depuis le PC le 16
+décembre 2026, en HTTP simple, avec une capitale pour lieu), le clavier de
+l'écran pour taper la ville, l'écriture de la liste vidée sur la clé.
+
+**Sur la console** : copiée sur la clé le 16 décembre 2026 à 19 h 40 (le
+noyau `18c7b7a8` et les vingt et un fichiers de langues, relus deux fois
+puis comparés au projet ; le reste de la clé inchangé), **pas encore
+essayée**. À lire au premier essai :
+`METEO : LIEU TROUVE` puis `METEO : LUE` après avoir tapé une ville (ou
+`METEO : PAS DE CONNEXION AU SERVICE`, `METEO : REPONSE NON COMPRISE`) ;
+`REGLAGES : GARDES SUR LA CLE` ; `REPRENDRE : LISTE EFFACEE` après « Oublier ».
+Les sons ne laissent pas de ligne : ils s'entendent ou non.
+
+**Ce qui manque encore par rapport à l'ébauche** : les pages de Multimédia
+et de Fichiers en grille, la section Internet ; les onglets ne se cliquent
+pas à la souris ; la météo ne donne que le temps qu'il fait (pas de
+prévision).
+
+## V1.77.0 (M206 : l'interface « Arc », quatrième étape) : tests PC
+
+**La demande** (16 décembre 2026) : « les films et la musique dans
+« Reprendre », et les barres d'avancement ; les pages en grille avec leurs
+onglets ; le lancement où la carte prend tout l'écran ; le démarrage animé.
+Tu continues ». La V1.76.0 n'a pas été copiée entre-temps : elle part avec
+celle-ci.
+
+**Ce qui est fait** :
+
+- **le démarrage animé** (`kernel/bootanim.c`, refait) : sur le noir, un
+  filament de lumière, les raies du xénon qui se lèvent de lui puis
+  redescendent en marque, le nom en grandes lettres fines, puis les mots de
+  l'étape et une fine ligne qui se remplit
+  ([DEMARRAGE-ANIME.md](DEMARRAGE-ANIME.md)). Chaque image est faite à part
+  puis copiée tuile par tuile ; le fil principal dessine la même image
+  quand le fil d'aide est retenu. L'écran du petit chargeur ne change pas ;
+- **« Reprendre » de tout genre** : les cinq dernières choses lancées, jeux,
+  films et musique, dans `APP\DERNIERS.TXT` de la clé (`kernel/games.c`,
+  `xo_recents_*` ; sans ce fichier, le dernier jeu de `Games\DERNIER.TXT`
+  comme avant). Un film ou un son est gardé par ses dossiers
+  (`xo_files_path`) quand il vient de la clé, du disque dur ou du lecteur
+  réseau, jamais d'un disque du lecteur ; A le retrouve
+  (`xo_files_open_file`) et le donne à son lecteur, ou montre son dossier
+  s'il n'y est plus. **La barre d'avancement** d'un film vient de la
+  sauvegarde de Cinéma (`xo_film_part`, lue seulement) : c'est lui qui sait
+  où le film a été laissé, et qui propose d'y reprendre ;
+- **les pages en grille avec leurs onglets** : dans la disposition « arc »,
+  les jeux d'une console sont des tuiles, quatre de large et trois rangées
+  par page (douze au lieu de quatorze lignes), chacune l'image que son nom
+  lui donne. La croix va dans les deux sens ; à gauche de la première
+  colonne, les onglets (Favoris, puis chaque console, avec leur nombre de
+  jeux) : haut et bas choisissent, A ouvre la liste, B ou droite revient aux
+  tuiles. Un clic de souris choisit une tuile ; les onglets sont à la
+  manette. Les autres dispositions gardent leurs lignes ;
+- **le lancement** : avant qu'un programme démarre, l'image de ce qui est
+  lancé grandit depuis sa carte ou sa tuile (du milieu de l'écran quand la
+  face n'en montre pas) jusqu'à tout l'écran, en 0,42 s, puis la face du
+  lancement se pose dessus : le nom en grandes lettres fines, ce qu'on en
+  dit, les raies du xénon. C'est la puce qui pose l'image
+  (`chip_launch_draw`, code F8) ; sans elle, dans une autre disposition ou
+  sans mouvement, rien de plus qu'avant ;
+- le mot « Film » dans les vingt et une langues.
+
+**Tests** : `tests/test_v1770.py` (53 essais : la liste lue, écrite et
+tenue, ce qui dit autre chose passé, l'avancement d'un film lu dans une
+sauvegarde fabriquée, un fichier retrouvé par ses dossiers sur une clé
+simulée, la grille et la croix, les onglets, les tuiles et le clic, l'image
+et la face du lancement, la barre sous une carte) ; `tests/test_v1550.py`
+refait pour la nouvelle animation (13 essais) ; vingt-cinq essais anciens
+mis à jour (ils lisaient des lignes de `kernel/main.c` qui ont changé, ou
+compilaient un morceau du noyau qui appelle maintenant le lancement).
+**2 629 essais, tous bons** ; noyau `d619867b`, petit chargeur `8dbc7e5a`
+inchangé ; réserve 841 Kio.
+
+**Ce qui ne tourne pas sur le PC** : le lancement (la puce), l'écriture de
+`APP\DERNIERS.TXT`, la lecture de la sauvegarde de Cinéma sur la vraie clé,
+la reprise d'un film du lecteur réseau, le fil d'aide du démarrage. Les
+sommes et les dessins sont essayés ; l'enchaînement sur la console ne l'est
+pas.
+
+**Sur la console** : copiée sur la clé le 16 décembre 2026 à 18 h 45 (le
+noyau `d619867b` et les vingt et un fichiers de langues, relus deux fois ;
+le reste de la clé inchangé) et **essayée le même soir, de 18 h 41 à
+18 h 49 : « ok »**. Le journal : le démarrage animé (313 images), le menu à
+7,3 s ; la mémoire des images des cartes prêtée, 93 images faites en tout
+(la première face : six en 24,6 ms, ensuite 4 à 7 ms l'une) ; une face
+redessinée en 11 à 12 ms, les fondus à 16 ms ; **neuf lancements, l'image a
+pris l'écran les neuf fois** (deux jeux PlayStation, un jeu Mega Drive, des
+programmes), aucune ligne `ARRETEE, CODE F8` ; `REPRENDRE : LISTE ECRITE`
+une fois. Un arrêt de 1,4 s du fil principal au lancement du jeu Mega Drive
+(la lecture du jeu sur la clé) ; l'arrêt connu à l'ouverture de Jeux
+(2,7 s). **Pas vus dans ce journal** : un film ou une musique repris depuis
+« Reprendre », la barre d'avancement d'un film.
+
+**Ce qui manque encore par rapport à l'ébauche** : les pages de Multimédia
+et de Fichiers en grille, la section Internet et la météo, les petites
+options ; l'avancement d'un jeu ou d'une musique (rien ne le mesure).
+
+## V1.76.0 (M205 : l'interface « Arc », troisième étape : l'accueil de l'ébauche) : tests PC
+
+**La demande** (16 décembre 2026) : après l'essai de la V1.75.0 sur la
+console, « ok ça tourne bien » ; la consigne d'avant tient toujours
+(« continue et essaie de faire tout en une fois »). Comparée à l'ébauche,
+l'image du noyau manquait surtout de trois choses : le grand titre fin, des
+cartes qui soient des images, et la rangée « Reprendre ».
+
+**Ce qui est fait** :
+
+- **le grand titre fin** : une quatrième taille de lettres
+  (`xo_font_display`, 87 points de haut), pour le nom de la section. La
+  police n'a qu'une graisse : `scripts/make_ui_assets.py` la dessine quatre
+  fois plus grande, retire un point et demi à chaque bord du trait et
+  ramène le tout à la taille (`glyphs_thin`). Les trois autres tailles sont
+  restées identiques à l'octet. Au-dessus, la place dans la ronde en petites
+  capitales espacées (« ACCUEIL · 3 / 7 ») ;
+- **les cartes sont des images** (`kernel/art.c`, nouveau) : douze motifs
+  dessinés en formes par le noyau lui-même (un soleil coupé de lignes, une
+  route, une tête de robot, des montagnes, des vagues, une ville la nuit,
+  des orbites, un cristal, un disque, les barres d'un son, un globe, une
+  feuille écrite), entre deux couleurs, le bas assombri pour les mots, les
+  coins arrondis ; jamais deux fois la même (le nom de la carte sert de
+  graine). Aucun fichier, aucune image de quelqu'un : des formes. Entiers
+  de 32 bits seulement. Une carte qui dit ce qu'elle est par son
+  pictogramme a le motif de ce pictogramme et la couleur de sa section (ou
+  l'une des deux teintes voisines) ; un jeu ou un programme a le motif et
+  les couleurs que son nom lui donne ;
+- **une seule rangée, cinq cartes de 200 sur 128**, comme l'ébauche (marges
+  de 96 points). Une section qui en a plus fait glisser la rangée pour
+  garder la carte choisie parmi les cinq (220 ms) ; la carte suivante se
+  voit, pâle, en train de sortir de l'image. Avant, vingt programmes
+  donnaient deux rangées de dix cartes étroites ;
+- **« Reprendre »** : le noyau garde les **cinq derniers jeux** lancés (le
+  plus récent d'abord) dans le fichier du dernier jeu,
+  `Games\DERNIER.TXT` (un fichier d'avant se lit comme une liste d'un
+  jeu). L'Accueil de l'arc commence par une carte pour chacun (son nom sans
+  ses marques « (Europe) », sa console dessous) ; A ouvre sa fiche, comme
+  la carte « Reprendre » le faisait. Les autres dispositions gardent leur
+  seule carte ;
+- **les images sont faites une fois et gardées** : le noyau prête 5 Mio à
+  l'interface (48 images). Une face en fabrique une au plus (une carte pas
+  encore faite montre ses deux couleurs unies, et la face bouge jusqu'à ce
+  que toutes soient faites) ; la toute première face les fabrique toutes
+  (au démarrage le menu n'est redessiné que s'il change, pendant que le
+  Wi-Fi se connecte) ; aux images où rien ne bouge, une image est faite
+  d'avance pour une carte d'une autre section, jamais pendant la connexion
+  du Wi-Fi ;
+- le journal : `ARC : MEMOIRE DES IMAGES DES CARTES PRETEE`, puis
+  `ARC : IMAGES DES CARTES FAITES n` ; le temps d'une image se lit dans
+  `FACE REDESSINEE ... ECRITE EN ..., AU PLUS n` (la première valeur après
+  « AU PLUS », en dixièmes de milliseconde).
+
+**Mesuré sur le PC** (le code du noyau, `work/planche_arc.py` et une mesure
+à part) : une face de l'arc en 1,8 ms avec les cartes unies comme avec les
+cartes en images (les images ne coûtent pas plus que les dégradés) ; une
+image fabriquée en 0,07 à 0,35 ms selon le motif. La console est dix à
+vingt fois plus lente : **1 à 7 ms par image attendus, pas mesurés**.
+
+**Tests** : `tests/test_v1760.py` (16 essais : les douze motifs, la graine,
+les coins, le bas sombre, toute taille, rien d'écrit au-delà de 512 de
+large, pas de nombre de 64 bits ni à virgule ; une image par face jusqu'à
+la dernière, la première face d'un coup, les images faites d'avance et
+gardées, pas de boucle sans fin quand la place manque ; la rangée qui
+glisse ; les cinq jeux, la carte choisie, les autres dispositions comme
+avant). Six essais anciens mis à jour (la place des cartes, la lecture de
+la grande police, les deux lignes du dernier jeu, la ligne de la réserve).
+**2 574 essais, tous bons** ; noyau `5d269787`, petit chargeur `8dbc7e5a`
+inchangé. **La réserve** : 859 Kio (la grande police en prend 116) ; la
+ligne de `tests/test_elf.py` est maintenant l'alarme choisie par
+l'utilisateur le 11 décembre, 512 Kio.
+
+**Sur la console** : rien n'est copié ni essayé. À lire au premier essai :
+les deux lignes `ARC :` ci-dessus, `FACE REDESSINEE` (le coût d'une face
+ne doit pas avoir monté : 12 à 14 ms avec la V1.75.0, et « AU PLUS » dit ce
+que coûte une image), `JEUX : DERNIER JEU ECRIT` après un jeu lancé.
+
+**Ce qui manque encore par rapport à l'ébauche** : les films et la musique
+dans « Reprendre » (le noyau ne garde que les jeux), les barres
+d'avancement sous les cartes, les pages en grille avec leurs onglets, le
+lancement qui prend l'écran, le démarrage animé, la section Internet et la
+météo, les petites options.
+
+## V1.75.0 (M204 : l'interface « Arc », deuxième étape) : tests PC
+
+**La demande** (16 décembre 2026, après l'essai de la V1.74.0) : « c'est un
+bon commencement mais tu as encore énormément de travail pour que ça
+ressemble à ce que tu m'as montré ; continue et essaie de faire tout en une
+fois », puis « si tu dois supprimer les autres thèmes et réécrire une partie
+du noyau tu peux, mais sauvegarde avant ». Sauvegarde faite avant d'écrire :
+`outputs/sauvegardes/XenonOS-V1.74.0-avant-suite-Arc-2026-12-16.zip`
+(1 904 fichiers, relue). Les autres thèmes sont gardés.
+
+**Le journal de la V1.74.0** : l'arc tournait à 23 ms par image
+(`FACE REDESSINEE : BANDES 216 à 239`, `AUTRES 318 à 381` : les disques,
+dessinés au seizième de point).
+
+**Ce qui est fait** :
+
+- **par la puce** (`kernel/main.c`, `arc_turn`, `chip_arc_light_draw`,
+  `chip_arc_discs_draw`) : la lumière du monde dans la couleur de la section
+  (une petite image blanche, teintée par les quatre nombres d'une image
+  affaiblie), les disques des sections (quatorze petites images, posées,
+  agrandies et pesées), le tour de l'arc sans redessiner la face, les faces
+  en fondu (`glissement=fondu`, à la coupe d'une page) ; la face dessine ses
+  disques elle-même quand la puce ne peut pas ;
+- **la face** (`kernel/shell.c`) : cartes en petites affiches (plus de verre
+  dépoli sur l'accueil : c'était le plus cher), une phrase sous le nom de
+  chaque section (sept phrases, 21 langues), les raies du xénon dans la
+  barre du haut, les disques par des ronds entiers quand le processeur les
+  dessine ; le panneau du bouton guide en volet sur le côté droit de
+  l'image (les autres thèmes gardent la carte au milieu) ;
+- l'image du thème ne garde qu'un fin bord clair : la couleur vient de la puce.
+
+**Tests PC** : `tests/test_v1750.py` (la place de chaque disque contre le
+calcul, la face sans disques mais avec leurs zones de clic, l'image d'un
+disque, la lumière contre le calcul, les cartes plus claires en haut, les
+phrases dans chaque langue, les accroches dans `main.c`). L'essai de la
+lumière a trouvé un vrai défaut avant la console (une somme qui débordait
+de 32 bits). **La part de la puce ne tourne pas sur le PC** : sur les
+aperçus, la lumière est ajoutée par le même calcul en Python.
+
+**Sur la console** : copiée sur la clé le 16 décembre 2026 à 16 h 13 (le
+noyau `8bac8109`, les deux fichiers du thème Arc et les vingt et un
+fichiers de langues, relus deux fois ; le reste de la clé inchangé).
+
+**Essayée le 16 décembre 2026 à 16 h 17** (« ok ça tourne bien », journal
+`build/journal-md.txt`) :
+
+- `ARC PAR LA PUCE : DISQUES ET LUMIERE FAITS` dès le menu, aucune ligne
+  `ARRETEE, CODE F6` ni `F7` : la lumière et les disques sont bien ceux de
+  la puce ;
+- les fondus d'un écran à l'autre : `GLISSEMENTS : 8 SUR 8`, 16 ms au plus
+  par image après le premier (50 ms, une face redessinée au départ) ;
+- la face est encore redessinée pendant les 400 ms qui suivent un
+  changement de section (l'entrée des cartes) : 151 et 161 fois en dix
+  secondes de tours d'arc, 12 à 14 ms chacune ; au repos, 6 ou 7 fois en dix
+  secondes ;
+- un arrêt de 2,7 s du fil principal en ouvrant Jeux, le même qu'avant
+  (`xo_games_consoles` → `add_console` → `xo_fat_list`, la clé lue sur
+  place) ; le menu à 7,3 s.
+
+Ce qu'il fallait lire au premier essai :
+`ARC PAR LA PUCE : DISQUES ET LUMIERE FAITS`, pas de
+`INTERFACE PAR LA PUCE : ARRETEE, CODE F6` ni `F7`, `FACE REDESSINEE`
+(beaucoup moins de fois : un tour d'arc ne redessine plus la face),
+`GLISSEMENTS : n SUR n`.
+
+**Ce qui manque encore par rapport à l'ébauche** : la rangée « Reprendre »
+avec de vraies choses récentes, les pages en grille, le lancement qui prend
+l'écran, le démarrage animé (son dessin est partagé avec le petit chargeur,
+qui ne doit pas changer), la section Internet et la météo, le grand titre
+fin (la police n'a que trois tailles).
+
+## V1.74.0 (M203 : l'interface « Arc », première étape) : tests PC
+
+**La demande** (16 décembre 2026) : une ébauche d'interface (« fais-moi
+rêver »), puis « c'est exactement cette interface que je veux, elle est
+magnifique ; réfléchis bien à toutes les petites options ». L'ébauche est
+`outputs/interface-arc/XenonOS-Arc.html` (hors du dépôt).
+
+**Ce qui est fait**, première étape :
+
+- `disposition=arc` (`kernel/theme.c`, `kernel/shell.c` : `arc_face`,
+  `arc_card`) : les sept sections sur un arc qui tourne, la choisie au
+  sommet dans sa couleur ; sa place dans la ronde, son nom, les raies du
+  xénon ; ses entrées en cartes basses, sur une ou deux rangées. Le menu
+  lui-même (`kernel/menu.c`) n'est pas changé : mêmes sections, mêmes
+  entrées, mêmes boutons.
+- le thème **Arc** (`themes/Arc`) : son image dessinée (le bord d'un monde à
+  l'aube, à la place exacte de l'arc), ses couleurs, une couleur par
+  section, le verre dépoli ;
+- les pictogrammes des sections à 64 points (`xo_icons_arc`,
+  `scripts/make_ui_assets.py`).
+
+**Ce qui n'est pas fait** (les étapes suivantes) : la rangée « Reprendre »,
+la lumière du monde à la couleur de la section, l'arc animé par la puce, le
+lancement qui prend l'écran, le panneau du guide, le démarrage, la météo.
+
+**Tests PC** : `tests/test_v1740.py` (le mot lu, les disques à leur place
+sur chaque section, les cartes sur la grille de la croix, l'arc à mi-chemin
+d'un tour, aucune carte à part, l'image qui montre bien cet arc, les
+pictogrammes). Les essais qui comptaient treize thèmes en comptent
+quatorze ; ceux du glissement par la puce laissent Arc de côté.
+
+**Le noyau grandit de 16,6 Kio** (pictogrammes et dessin) : la réserve passe
+à 1 009 Kio. Le garde-fou de `tests/test_v1420.py` (1 Mio) est mis à
+l'alarme convenue le 11 décembre 2026 (512 Kio), comme `test_v1235.py`.
+
+**Sur la console** : rien n'est copié ni essayé. À regarder au premier
+essai : `FACE REDESSINEE` pendant qu'on change de section (l'arc tourne
+dessiné par le processeur, toute la face à chaque image).
+
+## V1.73.0 (M202 : PlayStation dans l'onglet Jeux) : tests PC
+
+**La demande** (16 décembre 2026) : « dans l'onglet Jeux il n'y a pas
+PlayStation, on l'a bien noté dans le noyau ? ». Le noyau connaissait le
+dossier `PS1`, mais sans émulateur, et n'y voyait que les `.cue`, `.chd`,
+`.pbp` et `.iso` ; et une console ne s'affiche que si son dossier contient au
+moins un jeu.
+
+**Ce qui est fait** : une ligne de `kernel/games.c`. Le dossier `PS1` nomme
+`PS1.XOA` et ses jeux sont les `.bin`, `.img` et `.iso`. Un `.cue` n'est plus
+un jeu (il ne fait que nommer d'autres fichiers, qu'un programme ne peut pas
+ouvrir, et chaque jeu serait montré deux fois) ; `.chd` et `.pbp` sont des
+formats compressés que `PS1.XOA` ne lit pas. Rien d'autre ne change.
+
+**Tests PC** : `tests/test_v1730.py` (la ligne, ses extensions, les autres
+consoles comme avant). Les essais de V1.48.0 à V1.49.3 ne comptent plus la
+PlayStation parmi les consoles sans émulateur.
+
+**L'émulateur** (hors du dépôt, `work/ps1`) : sur le PC, les quatre BIOS de
+l'utilisateur démarrent, et un disque d'essai fabriqué sur place (un
+programme écrit ici, `SYSTEM.CNF`) est lu, chargé et lancé par trois d'entre
+eux ; `PS1.XOA` le fait aussi dans le simulateur, le disque donné comme jeu.
+
+**Sur la console** : `PS1.XOA` sans disque a tourné le 16 décembre 2026 à
+45–75 % de la vitesse réelle (BIOS européen, image montrée par la puce). La
+V1.73.0 elle-même n'est pas copiée, et aucun jeu du commerce n'a été essayé.
+
+**Limites** : pas de son, pas de films, pas de cartes mémoire ; un jeu dont
+chaque piste est un fichier `.bin` à part montre chaque fichier dans la liste.
+
+## V1.72.0 (M201 : Réglages › Émulateurs : les touches et l'image de chaque console) : tests PC
+
+**La demande** (16 décembre 2026) : « pour tous les émulateurs, dans le menu
+Réglages, ajouter une section pour les émulateurs avec divers réglages et
+surtout le mappage des touches ».
+
+**Ce qui est fait.** Une septième carte dans Réglages, « Émulateurs » : la
+liste des consoles qui ont un émulateur (NES, Super Nintendo, Nintendo 64,
+Game Boy, Game Boy Color, Master System, Mega Drive) ; pour chacune :
+
+- **Touches** : pour chaque bouton de la console, la touche de la manette
+  (A, B, X, Y, LB, RB, LT, RT, Back, Start, les clics des sticks) ; gauche,
+  droite ou A la changent. La croix et les sticks ne changent pas ;
+- **Taille de l'image** : comme l'émulateur, en points entiers (le plus grand
+  nombre entier de fois qui tient), en écran 4:3, ou plein écran ;
+- **Lissage de l'image** : comme l'émulateur, non, oui ;
+- **Remettre les réglages d'origine**.
+
+**C'est le noyau qui fait tout**, entre la manette et l'émulateur, et entre
+l'émulateur et l'écran : **aucun émulateur n'est reconstruit**. La façon dont
+chaque émulateur lit la manette est écrite dans `kernel/games.c`, relevée dans
+ses sources. Quand les touches demandées sont celles de l'émulateur, la
+manette lui est donnée telle quelle. Les touches demandées ne valent que
+pendant que l'image du jeu est à l'écran : dans les questions de l'émulateur
+(« A : oui, B : non »), qui sont du texte, la manette reste la sienne.
+
+**Un changement de départ** : les quatre boutons de la Super Nintendo sont
+posés comme sur sa propre manette (B en bas, A à droite, Y à gauche, X en
+haut). XSNES lisait X pour B, A pour A, Y pour Y et B pour X. Les autres
+consoles gardent d'origine la façon de leur émulateur.
+
+**Gardé sur la clé** : `REGLAGES.SAV` passe en version 12 (79 octets au lieu
+de 39 ; un fichier plus ancien est lu comme avant, avec les réglages d'origine
+pour les émulateurs). Les 21 fichiers de langues ont les 21 nouveaux textes.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `461749fa`.
+
+**Tests sur PC** (la suite entière, deux fois de suite : **2 536 tests,
+aucun échec, 7 sautés**) : `tests/test_v1720.py` : la table des touches de
+chaque émulateur ; la manette intacte quand les touches sont les siennes ; la
+Super Nintendo posée comme sa manette ; une touche demandée, deux boutons sur
+une touche, les gâchettes ; la taille et le lissage ; ce qui est gardé et
+rendu, un fichier ancien, des nombres hors limites ; les trois pages du menu
+à la manette ; dans le noyau, seulement pour un jeu et seulement pendant que
+son image est montrée. Aperçu : `work/apercu_emulateurs.py`.
+
+**Pas vérifié** : rien sur la console. À regarder : chaque émulateur avec des
+touches changées ; les questions d'un émulateur avec A et B ; la taille de
+l'image (un émulateur qui dessine par la puce, le N64, ne suit pas la taille :
+il ne passe pas par le service du film).
+
+**Sur la console** : pas encore copiée.
+
+### Les émulateurs SNES et N64, regardés le même jour
+
+- **N64** : le dernier N64.XOA construit (`8e76645d`, qui borne le cache des
+  textures) n'a jamais été copié ; ce que l'utilisateur a vu en 720p (« formes
+  entières ? ») n'a jamais été dit. Le noyau garde une image de 1280 × 720
+  même sur un écran 1080p (agrandie par la puce) : la cause supposée des
+  « formes en morceaux » (deux images de 1080p qui débordent de la mémoire de
+  la puce) est donc à revoir à l'essai. Prêt à copier.
+- **SNES** (XSNES 0.10, 14,8 ms par image sur la console) : mesuré sur PC
+  (`work/emus/snes_speed.py`, deux démonstrations) : le dessin des lignes
+  58 % du temps, le processeur 32 %, le son 11 %. **XSNES 0.11 écrit**
+  (`outputs/XSNES-v0.11`, `XSNES.XOA` `3709e1ae`, 61 824 octets) : la machine
+  garde pour chaque ligne ce que son dessin lit, puis les lignes sont dessinées
+  par bandes, une par le fil du programme et une par tâche (trois demandées) ;
+  si le jeu écrit la mémoire vidéo ou les objets avant la fin de l'image, les
+  lignes en attente sont dessinées d'abord. **Les mêmes points que la 0.10** :
+  `work/emus/xsnes11_same.py`, 12 000 états au hasard et des images entières,
+  aucun écart ; dans le simulateur du kit, avec de vraies tâches, la même
+  image ; les huit essais de l'émulateur passent ; une partie gardée par la
+  0.10 se reprend (même taille de machine). Pas copié, pas essayé sur la
+  console : la vitesse y reste à mesurer (ligne `XSNES 5S`, `LIGNES n FILS n`).
+
+## V1.71.0 (M200 : treize thèmes dessinés, un système fini) : tests PC
+
+**La demande** (16 décembre 2026) : « Je souhaite que tu dessines tout le
+thème. Ils doivent tous ressembler à un système vraiment 100 % fini […] Si tu
+as des idées pour d'autres thèmes ou des améliorations de thèmes existants, tu
+as libre choix. »
+
+**Le constat.** Des six thèmes, seul Horizon avait une image de fond et le
+verre dépoli ; les cinq autres n'avaient qu'un dégradé animé.
+
+**Ce qui est fait.** Treize thèmes, chacun avec son image dessinée de zéro
+(aucune image prise ailleurs), sa palette accordée à l'image et le verre
+dépoli. Les images sont originales : aucune ne reprend le tableau de bord ni
+les images d'une console du commerce.
+
+| Dossier | Nom | Ce qu'il montre |
+|---|---|---|
+| Horizon | Horizon | inchangé : le choix de l'utilisateur (« Oui, garde-le ») |
+| Couchant | Coucher de soleil | le soleil qui se couche sur une mer calme |
+| Neon | Néon | un soleil rayé sur l'horizon, un sol de lignes |
+| Douce | Évolution douce | de larges lumières violettes et bleues, comme de la soie |
+| Vitrine | Vitrine | les lumières d'une ville, floues derrière une vitre |
+| Tuiles | Tuiles vivantes | des facettes de bleu profond sous des tuiles de couleur |
+| Aurore | Aurore | une aurore boréale sur des montagnes enneigées (nouveau) |
+| Abysses | Abysses | l'eau profonde et ses rais de lumière (nouveau) |
+| Foret | Forêt | des sapins dans la brume du matin (nouveau) |
+| Minuit | Minuit | la courbe d'un monde dans le noir (nouveau) |
+| Braise | Braise | les étincelles d'un feu qui finit (nouveau) |
+| Cosmos | Nébuleuse | des nuages de gaz roses et bleus, des étoiles (nouveau) |
+| Clair | Clair | **un thème clair** : textes sombres sur fond pâle (nouveau) |
+
+Les images viennent de `work/fonds_themes.py` (numpy et Pillow), les
+`THEME.TXT` de `work/themes_ecrits.py` : les relancer refait les mêmes
+fichiers. Chaque image garde la même forme pour l'interface : calme et sombre
+sous la barre du haut, le titre et la ligne des touches, sa lumière au milieu.
+
+**Deux changements de fond** :
+
+- Néon passe de `animation=vive` à `douce` : « vive » fait respirer le halo,
+  donc redessiner toute la face à chaque image (25 à 38 ms sur la console,
+  journal de la V1.70.1) ;
+- le noyau ne coupe plus les mots des tuiles de l'accueil (« Progra. »,
+  « 54 °C · 12. ») : le nom d'une tuile a toute sa largeur, et sa grande ligne
+  prend les plus grandes lettres où elle tient (`kernel/shell.c`, `home_tile`).
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `10ff3d0e`.
+
+**Tests sur PC** (la suite entière, deux fois de suite : **2 521 tests,
+aucun échec, 7 sautés**) : `tests/test_v1710.py` : les treize dossiers et
+leurs noms ; chaque `THEME.TXT` lu en entier par le noyau ; chaque image lue
+par le décodeur du noyau, à la taille de l'écran, à quelques niveaux du
+décodeur de Pillow ; **la lisibilité de chaque thème** (rapport de contraste
+des textes avec ce qu'il y a dessous : l'image sous la barre, les onglets, le
+titre, les touches ; une plaque de verre dépoli n'importe où sur l'image) :
+au moins 4,5 partout, 3 pour les onglets, 4 pour les textes discrets (Horizon,
+choix de l'utilisateur, gardé tel quel avec 3) ; les tuiles disent leurs mots
+entiers. Outils : `work/planche_themes.py` (chaque thème dessiné par le noyau
+lui-même), `work/lisibilite_themes.py`.
+
+**Pas vérifié** : rien sur la console. À regarder : le thème Clair (aucun
+thème clair n'a jamais tourné sur la console), le temps de lecture d'une image
+au changement de thème, les lumières qui dérivent sur les images.
+
+**Sur la console** : pas encore copiée (le noyau et treize dossiers de
+thèmes, 1,3 Mo d'images).
+
+## V1.70.2 (M199 : le verre dépoli sans produit par point, les bandes de la face aux fils d'aide) : tests PC
+
+**Le journal de la V1.70.1** (15 décembre 2026, 23 h 59) a donné le vrai
+chiffre : `FACE REDESSINEE : 63 FOIS, ECRITE EN 32 DIXIEMES DE MS, BANDES 252,
+AU PLUS 131 ET 349`, puis 269, 254, 323, 344, 385 et 372 dixièmes en moyenne,
+jusqu'à 658 au pire ; `FOND SEUL : ... BANDES 3 DIXIEMES DE MS`. Un redessin
+de face prend donc **25 à 38 ms** sur la console, deux images, et jusqu'à
+66 ms : c'est l'à-coup qui reste.
+
+**Ce qui est fait** :
+
+- le verre dépoli, suspect principal : chaque point d'une plaque lisait
+  quatre couleurs de l'image floue et faisait une vingtaine de produits.
+  Maintenant la couleur avance en ligne droite d'une colonne de l'image floue
+  à la suivante : trois sommes par point, aucun produit, rien de lu dans
+  l'image là où la plaque est entière. À un ou deux niveaux de couleur près ;
+- les bandes de la face sont données aux fils d'aide en premier : jusqu'ici
+  ils prenaient les bandes du fond, très courtes, et le fil principal
+  dessinait seul une bande entière de la face ;
+- le journal détaille où va le temps d'une face : `FACE : EFFACER n, PLEINS n,
+  RONDS n, VERRE n, CADRES n, TEXTES n, PICTOS n, AUTRES n` et `FACE : BANDES
+  ENSEMBLE n, LA PLUS LONGUE n, AU MUR n, VIDAGE n, FIL PRINCIPAL n SUR n`
+  (dixièmes de ms, par face).
+
+`tests/test_v1702.py` ; la suite entière : 2 515 tests, aucun échec.
+**Jamais copiée seule** : elle part avec la V1.71.0.
+
+## V1.70.1 (M199 : ce que coûte une face redessinée, au journal) : tests PC
+
+**Pourquoi.** L'essai de la V1.70.0 n'a pas pu dire si le dessin était plus
+rapide sur la console : la seule mesure du journal mélange toutes les images.
+
+**Ce qui est fait.** Deux lignes de plus au journal, toutes les dix secondes,
+pour l'interface par la puce :
+
+    FACE REDESSINEE : n FOIS, ECRITE EN a DIXIEMES DE MS, BANDES b, AU PLUS c ET d
+    FOND SEUL : n FOIS, BANDES b DIXIEMES DE MS, AU PLUS d
+
+« Écrite » : le temps d'écrire les ordres de la face (et la carte choisie) ;
+« bandes » : le temps de les dessiner, fond compris. Des chronomètres
+seulement : rien de ce qui est dessiné ne change.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `4d2cabfa`. La suite entière,
+deux fois de suite : **2 491 tests, aucun échec, 7 sautés**
+(`tests/test_v1701.py`).
+
+**Une seconde panne des essais, trouvée et corrigée** (les essais seulement) :
+une fois, neuf modules ont été « perdus » (un processus d'essai arrêté par une
+lecture de mémoire interdite). Cause : le menu garde l'adresse des logos des
+consoles sans les copier ; `tests/test_v1330.py` les laissait en place, Python
+rendait leur mémoire, et `tests/test_v1630.py`, s'il tournait ensuite dans le
+même processus, les relisait en ouvrant chaque page. Reproduit à tous les
+coups avec des logos dont la mémoire est rendue à Windows, corrigé des deux
+côtés (`bare_menu`, et les logos retirés à la fin de chaque essai), vérifié.
+Sur la console ces adresses restent valables : ce n'est pas une faute du noyau.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 à 23 h 56 (`NOYAU.ELF`
+`4d2cabfa`, relu deux fois). **Essayée à 23 h 59 : la mesure marche**, et elle est
+mauvaise : 25 à 38 ms par face redessinée (voir la V1.70.2).
+
+## V1.70.0 (M199 : le dessin plus rapide, à la place des lettres par la puce) : tests PC
+
+**La demande** (15 décembre 2026) : « Oui, les textes » (les lettres et les
+pictogrammes posés par la puce), sur ma promesse que les redessins de page
+deviendraient presque gratuits.
+
+**Ce que la mesure a montré, avant d'écrire.** `work/mesure_textes.py` et
+`work/mesure_ordres.py` rejouent sur le PC les ordres de dessin d'une face,
+entiers puis sans telle sorte d'ordre :
+
+| Poste | Part du dessin d'une face (V1.69.0) |
+|---|---|
+| Effacer le calque | environ la moitié |
+| Les grandes plaques et les cadres | presque tout le reste |
+| Les lettres et les pictogrammes | **3 à 7 %** |
+
+**Ma promesse était fausse** : poser les lettres par la puce n'aurait presque
+rien fait gagner. Les lettres par la puce ne sont donc pas écrites.
+
+**Ce qui est fait à la place**, dans `kernel/paint.c`, sans rien changer à ce
+qui est dessiné :
+
+- une rangée entière de tuiles est effacée d'un trait, au lieu de chercher la
+  place de chaque point ;
+- la couleur d'une plaque est préparée une fois, les tuiles d'une rangée
+  trouvées une fois par rangée ;
+- un cadre est quatre barres posées d'un trait ; seuls les points de ses coins
+  demandent combien l'arrondi les couvre ;
+- le verre dépoli ne fait plus de division pour chaque point.
+
+**Mesuré sur le PC** (le meilleur de 40 passages, une face rejouée d'un seul
+fil ; un rapport seulement, pas des durées de console) :
+
+| Face | V1.69.0 | V1.70.0 |
+|---|---|---|
+| Une section | 2,21 ms | 0,67 ms |
+| Une page avec une liste | 2,87 ms | 1,03 ms |
+| Effacer le calque seul | 1,27 ms | 0,08 ms |
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `c59f34dc`.
+
+**Tests sur PC** (la suite entière, deux fois de suite : **2 489 tests,
+aucun échec, 7 sautés**) : `tests/test_v1700.py` compare, point par point et
+mot par mot, avec le calcul d'avant gardé en Python : les rangées effacées et
+aucune autre ; une plaque ; un cadre (neuf formes, des plus larges aux plus
+étroites) ; sur une image et sur un calque, avec et sans découpe. Tous les
+essais d'images de la suite passent sans changement. L'aperçu du verre dépoli
+diffère d'un niveau de couleur au plus.
+
+**L'essai instable de la V1.69.0 est expliqué et corrigé** (un essai
+seulement, pas le noyau) : `tests/test_atainit.py` laissait ses crochets du
+contrôleur de disque en place ; quand le hasard le mettait dans le même
+processus que `tests/test_v1280.py`, celui-ci trouvait un disque qui ne
+répondait pas comme attendu. Reproduit à tous les coups en les lançant
+ensemble, corrigé, vérifié.
+
+**Pas vérifié** : le gain sur la console. Le processeur de la console n'est
+pas celui du PC ; le journal le dira (`INTERFACE : ... DESSIN n MS`, et
+`GLISSEMENTS : LE PIRE : ... DESSIN n MS`).
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 à 23 h 30 (`NOYAU.ELF`
+`c59f34dc`, relu deux fois). **Essayée à 23 h 31 : rien de cassé** (les quatre
+vérifications de la puce justes, dix glissements sur dix, aucune faute de dessin
+signalée). **Le gain n'est pas mesuré** : `DESSIN n MS` est la moyenne de toutes les
+images de dix secondes, la plupart du fond seul, et cet essai a fait autre chose que
+les précédents (des images affichées, le disque dur listé). Ce qui se compare : au
+repos 1 à 2 ms (3 ms avant) ; en naviguant 4 et 2 ms (5 à 8 ms avant) : un indice,
+pas une preuve. Le pire d'un glissement, face redessinée : 32 ms de dessin (24 ms au
+pire avant, autre page). La V1.70.1 ajoute la mesure qui manque.
+
+**Autre constat de cet essai** : `FIL PRINCIPAL : ARRETE 2782 MS`, dans la liste des
+consoles de la section Jeux (`xo_games_consoles`, lecture des dossiers de la clé).
+Rien à voir avec le dessin ; à traiter à part.
+
+## V1.69.0 (M198 : le verre dépoli) : tests PC
+
+**La demande** (15 décembre 2026) : « Le verre dépoli ».
+
+**Ce qui est fait.** Un thème qui a une image de fond et dit
+`verre_depoli=oui` (Horizon le dit) montre cette image, floue, à travers ses
+cartes, ses tuiles et les panneaux de ses pages, teintée de leur couleur :
+
+- l'image est gardée une fois en petit et floutée (128 × 72 couleurs, 28 Ko),
+  refaite quand l'image du thème change ;
+- une plaque est cette image floue à sa place sur l'écran, sa couleur
+  par-dessus aux trois cinquièmes de la force de `verre` ;
+- sans image, ou avec `verre_depoli=non`, tout est comme avant.
+
+C'est le processeur qui pose le flou dans la plaque, pas la puce : la puce
+n'a rien de nouveau à faire, et le dessin d'une face coûte un peu plus.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `c6b2be82`.
+
+**Tests sur PC** (la suite entière : **2 477 tests, aucun échec, 7
+sautés**) : `tests/test_v1690.py` : le mot du thème ; rien sans image ; une
+plaque est l'image teintée, rien en dehors ni au-delà du coin arrondi ; le
+flou passe d'une couleur à l'autre sans revenir en arrière ; la face ne
+change que dans ses plaques. Un aperçu fait avec le dessin du noyau :
+`work/apercu_verre.py` (avant et après, une section et une page).
+
+**Pas vérifié, à regarder sur la console** :
+
+- ce que coûte le dessin (la ligne `INTERFACE : ... DESSIN n MS`) ;
+- pendant un glissement, une carte emporte le flou de sa place de repos ;
+- l'image du fond bouge lentement sous des plaques dont le flou ne bouge pas.
+
+Un essai de la suite (`test_v1280`, le disque dur absent) a échoué une fois
+sur quatre passages, puis plus : instable, sans lien trouvé avec ce
+changement, à surveiller.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 à 23 h 03 (`NOYAU.ELF`
+`c6b2be82` et le `THEME.TXT` du thème Horizon, relus deux fois). **Essayée à 23 h 06 :
+rien de cassé, et le dessin ne coûte pas plus.** L'utilisateur est revenu au thème Horizon
+(`THEME : 6 SUR 6, COULEURS : 24, IMAGE : 1280 X 720`) ; ensuite `DESSIN 6 MS` puis `8 MS`
+puis `3 MS` par tranche de dix secondes (6 à 8 ms avec ce thème avant le verre dépoli), huit
+glissements sur huit à 16 ms, cinq cartes amenées par la puce à 16 ms, aucune faute.
+Interrogé sur le rendu, l'utilisateur a répondu : « Oui, garde-le ».
+
+## V1.68.0 (M197 : la tuile choisie de l'accueil en tuiles) : tests PC
+
+**La demande** (15 décembre 2026) : « Continue d'abord ».
+
+**Ce qui est fait.** L'accueil en tuiles (`disposition=tuiles`, le thème
+Tuiles vivantes) a sa tuile choisie posée par la puce, comme la carte d'une
+section et la ligne d'une page. Une tuile n'est pas carrée et grossit deux
+fois moins qu'une carte : la puce reçoit aussi sa hauteur. L'accueil en
+vitrine garde la façon d'avant (son bouton Reprendre et ses reflets changent
+avec la carte choisie).
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `c719dda6`. La suite
+entière : **2 463 tests, aucun échec, 7 sautés** ; `tests/test_v1680.py` :
+l'accueil « à part » ne diffère que dans la tuile choisie ; la tuile seule
+suit le menu, à la place où la face la dessinerait.
+
+**Pas vérifié** : l'enchaînement sur la console, comme pour la carte. Les
+tuiles montrent l'heure et des jauges : quand elles changent, la face est
+redessinée comme avant, et la tuile choisie avec elle.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `c719dda6`,
+relu deux fois). **Essayée le même soir à 22 h 17, une demi-minute : rien de cassé**
+(menu à 6,6 s, quatre vérifications de la puce justes, `CARTE CHOISIE PAR LA PUCE : 4,
+IMAGES 32, AU PLUS 16 MS`, huit glissements sur neuf). **Le journal ne dit pas quelle
+disposition de l'accueil était choisie** : on ne sait donc pas si ces quatre choix
+étaient des tuiles. À confirmer par l'utilisateur.
+
+L'utilisateur a répondu qu'il était resté sur Horizon, puis a changé de thème à
+22 h 19 (`THEME : 4 SUR 6, COULEURS : 24, SANS IMAGE` : le compte des réglages est
+celui du thème Tuiles vivantes). **Réussi** : `CARTE CHOISIE PAR LA PUCE : 9, IMAGES 73,
+AU PLUS 16 MS` puis 7 et 52, soit seize tuiles ou cartes en vingt secondes, neuf
+glissements sur neuf à 16 ms, puis une minute et demie de repos sans arrêt ni faute.
+
+## V1.67.0 (M197 : le menu par la puce, étape 5 : la ligne choisie des pages) : tests PC
+
+**La demande** (15 décembre 2026) : « Oui, les pages ». Le journal de la
+V1.66.2 montrait que l'utilisateur parcourt surtout les listes des pages, et
+que chaque ligne choisie faisait redessiner toute la face (11 ms).
+
+**Ce qui est fait.** La ligne choisie d'une liste est posée par la puce,
+comme la carte choisie depuis la V1.66.0 :
+
+- la liste est dessinée avec sa ligne choisie comme une autre, et la ligne
+  choisie seule, sur le calque de la puce ;
+- une autre ligne choisie : le processeur dessine cette seule ligne, et la
+  puce efface l'ancienne pendant que la nouvelle apparaît (160 ms). Une ligne
+  ne grossit pas. **La face n'est pas redessinée** ;
+- le noyau reconnaît « seule la ligne choisie a changé » par une somme de
+  ce que la liste montre, la ligne choisie mise à part (`xo_shell_page_rest`),
+  refaite seulement quand le menu change.
+
+Pas pour une question, un texte, le clavier ni les tuiles d'une console.
+Quand la liste défile, elle est redessinée comme avant.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `f817af82`.
+
+**Tests sur PC** (la suite entière : **2 452 tests, aucun échec, 7
+sautés**) : `tests/test_v1670.py` : la somme est la même d'une ligne à
+l'autre et change avec la page ; la page « à part » ne diffère de la page
+d'avant que dans la ligne choisie ; la ligne seule suit la liste, une
+hauteur de ligne plus bas à chaque fois, sans que la face soit redessinée ;
+un clic de souris connaît la ligne choisie maintenant.
+
+**Pas vérifié** : comme pour la carte, l'enchaînement « redessiner ou non »
+ne tourne pas sur le PC. À regarder : une ligne toujours choisie, une seule,
+la bonne.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `f817af82`,
+relu deux fois). **Essayée le même soir à 21 h 39 : réussie.** `CARTE CHOISIE PAR LA PUCE :
+13, IMAGES 97, AU PLUS 16 MS`, puis 13 et 94, puis 4 et 34 : trente lignes ou cartes amenées
+par la puce en trente secondes, jamais plus de 16 ms entre deux images. Neuf glissements,
+tous à 16 ms. Les changements restants (défilement d'une liste, changement de page) sont
+redessinés comme avant : 6 à 8 ms de dessin en moyenne sur ces dix secondes-là.
+
+## V1.66.2 (M196 : la carte choisie tenue à part dès la fin d'un glissement) : tests PC
+
+**Ce que disait le journal de la V1.66.1** (voir plus bas) : la carte est
+amenée par la puce, mais pas dans les 0,4 s qui suivent un glissement
+(environ trois changements de carte sur cinq dans l'essai). Puis « Continue
+d'abord ».
+
+**Ce qui est fait.** Après un glissement fait par la puce, la face est déjà
+au repos : plus rien n'en est tenu pour « encore en mouvement », et la carte
+choisie est tenue à part dès que le glissement finit. Une ligne de
+`kernel/main.c`.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `09a14dcf`. La suite
+entière : **2 440 tests, aucun échec, 7 sautés**.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `09a14dcf`,
+relu deux fois). Essayée le même soir à 21 h 30 : rien de cassé, 21 glissements dont 20
+à 16 ms, une carte amenée par la puce en 9 images. L'essai ne permet pas de dire la
+part des changements de carte faits par la puce : presque tous les changements étaient
+des changements de section ou de ligne dans une page (11 en 10 s, 11 ms de dessin
+chacun), et les lignes d'une page sont encore redessinées par le processeur.
+
+## V1.66.1 (M196 : la carte choisie, reconnue) : tests PC
+
+**Ce que disait le journal de la V1.66.0** (voir plus bas) : tout marche comme
+avant, mais la puce n'a amené aucune carte : le changement de carte n'était
+jamais reconnu comme « rien d'autre n'a changé ».
+
+**Ce qui est fait.** Choisir une autre carte réécrit l'écran de texte de
+dessous (celui que le PC lit), et son compteur faisait partie de la somme
+comparée. Sur le menu principal ce texte n'est pas montré : la comparaison
+se fait maintenant sans lui ni la carte choisie. Le journal écrit aussi la
+ligne `CARTE CHOISIE PAR LA PUCE : n, IMAGES n, AU PLUS n MS` dès que la
+carte est tenue à part, même à zéro, pour le voir d'ici.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `69b63be2`. La suite
+entière : **2 440 tests, aucun échec, 7 sautés**.
+
+**Pas vérifié** : comme pour la V1.66.0, cet enchaînement ne tourne pas sur
+le PC. C'est la première fois que la carte amenée par la puce se verra.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `69b63be2`,
+relu deux fois). **Essayée le même soir à 21 h 22 : la carte est amenée par la puce.**
+`CARTE CHOISIE PAR LA PUCE : 2, IMAGES 18, AU PLUS 16 MS`, deux fois : neuf images par
+changement de carte en 160 ms, soit 60 par seconde, sans redessiner la face. 22
+glissements à 16 ms, un seul à 66 ms (redessin nécessaire). Une limite vue : dans les
+quatre dixièmes de seconde qui suivent un glissement, un changement de carte passe
+encore par l'ancien chemin (la carte n'est tenue à part qu'une fois la face au repos) :
+environ trois changements sur cinq dans cet essai.
+
+## V1.66.0 (M196 : le menu par la puce, étape 4 : la carte choisie) : tests PC
+
+**La demande** (15 décembre 2026) : « Oui, étape 4 ».
+
+**Ce qui est fait.** Chaque fois qu'une autre carte était choisie, le
+processeur redessinait toute la face, puis encore à chaque image du
+grossissement de la carte : 16 à 21 ms chaque fois. Maintenant :
+
+- la face d'une section au repos est dessinée avec sa carte choisie comme
+  une autre, et **la carte choisie seule, sur un calque à elle**, que la
+  puce pose par-dessus ;
+- une autre carte choisie : le processeur dessine cette seule carte sur un
+  second calque, et pendant 160 ms la puce rétrécit et efface l'ancienne
+  pendant qu'elle grossit et fait apparaître la nouvelle, une image à
+  chaque rafraîchissement de l'écran. **La face n'est pas redessinée** ;
+- quand la section change, la carte choisie part avec sa face.
+
+Seulement pour les sections rangées en cartes (pas l'accueil en vitrine ou
+en tuiles, pas les pages), quand rien d'autre ne bouge sur la face, et si la
+puce sait rendre une image plus pâle et plus grande (les deux vérifiés au
+démarrage). Un thème dont le halo respire (`animation=vive`) garde la façon
+d'avant. Au moindre doute, le processeur redessine comme avant.
+
+Une différence visible : la carte choisie étant posée sur la carte
+ordinaire, celle-ci se devine à travers son verre.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `06c64de5`, la réserve est
+de 1 068 Ko ; 7,4 Mo de plus sont pris au distributeur pour les deux calques.
+
+**Tests sur PC** (la suite entière : **2 440 tests, aucun échec, 7 sautés**,
+deux passages de suite) : `tests/test_v1660.py` (8 tests) : le calcul (la
+carte grossit autour de son propre milieu, de sa taille sans grossissement à
+sa taille dessinée), compilé tel qu'il est ; la face « à part » ne diffère de
+la face d'avant que dans la carte choisie ; la carte seule suit le menu sans
+que la face soit redessinée, à la place exacte où la face la dessinerait ;
+pas de carte à part pour l'accueil en tuiles ni pendant un mouvement ; un
+clic de souris connaît la carte choisie maintenant.
+
+**Pas vérifié.** Tout ce qui décide quand la face est redessinée ou non est
+dans `kernel/main.c` et ne tourne pas sur le PC : seul son texte est
+contrôlé. C'est la partie la plus délicate de cette version. Ce qu'il faut
+regarder sur la console : la carte choisie toujours visible, jamais en
+double, jamais restée sur l'ancienne carte.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `06c64de5`,
+relu deux fois). **Essayée le même soir à 21 h 12** : rien de cassé (les vérifications
+du démarrage passent, `CARTE CHOISIE PAR LA PUCE`, 25 glissements à 16 ms sauf les
+redessins nécessaires), mais **aucune carte n'a été amenée par la puce** : chaque
+changement de carte est compté comme un changement du menu, et la face est redessinée
+comme avant. La cause : choisir une autre carte réécrit l'écran de texte de dessous, dont
+le compteur fait partie de la somme que je comparais. Corrigé en V1.66.1 (ci-dessus).
+
+## V1.65.0 (M195 : le menu par la puce, étape 3 : le fondu) : tests PC
+
+**La demande** (15 décembre 2026) : « Oui, étape 3 ».
+
+**Ce qui est fait.** La puce ne savait qu'assombrir une image : son
+programme de dessin (celui de l'exemple de libxenon) multiplie les couleurs
+par une lumière et laisse la transparence telle quelle. Elle a maintenant un
+second programme, « le point de l'image fois quatre poids », qui rend une
+image plus pâle.
+
+- **Le programme** est le fichier de l'exemple dont la dernière instruction
+  est changée, trois mots : au lieu de « couleurs = lumière × couleurs de
+  l'image, transparence = celle de l'image », il dit « couleurs et
+  transparence = point de l'image × la première constante ». Cette
+  constante est celle que chaque objet reçoit déjà (sa « lumière »).
+- **Chargé seulement quand il est demandé** (`xo_xe_scene_tint`) : ce que la
+  puce reçoit à sa mise en route ne change pas.
+- **Vérifié à chaque démarrage** : deux points connus montrés entiers, puis
+  à moitié, relus dans l'image cachée (`FONDU VERIFIE`). Mauvais, et tout
+  reste comme avec la V1.64.0.
+- **Premier usage** : pendant un glissement, l'ancien contenu pâlit jusqu'au
+  quart en sortant et le nouveau arrive du quart. Un thème qui dit
+  `glissement=fondu` les fait se fondre sur place, sans glisser.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `6529f689`, la réserve est
+de 1 072 Ko.
+
+**Tests sur PC** (la suite entière : **2 432 tests, aucun échec, 7
+sautés**) : `tests/test_v1650.py` (8 tests) : les trois mots changés, lus
+champ par champ ; le programme passé au vérificateur du noyau
+(`kernel/chip_check.c`), comme celui d'un programme de la clé ; combien
+chaque bande montre d'elle-même, compilé tel qu'il est ; la forme du code.
+Un ancien essai instable (`test_v1541`, les cartes qui arrivent) dépendait de
+l'état du menu laissé par un autre module : il se remet d'abord à l'accueil.
+
+**Pas vérifié, et c'est le point de cette version.** Ce que la puce fait de
+ces trois mots ne se voit que sur la console. Je les ai écrits d'après la
+description publique des instructions de la puce (celle de Xenia), la même
+qui a servi pour la Nintendo 64. Si je me trompe, la vérification du
+démarrage le voit et le fondu n'est pas utilisé. Le pire cas serait une puce
+qui ne répond plus à la mise en route : le noyau coupe alors ses attentes et
+revient au dessin par le processeur.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `6529f689`,
+relu deux fois). **Essayée le même soir à 20 h 51 : réussie.** `FONDU VERIFIE, ECART AU
+PLUS 1` : la puce exécute le nouveau programme comme prévu (un niveau de couleur
+d'écart sur 255, l'arrondi). Huit glissements avec fondu, 16 ms au plus entre deux
+images ; un à 66 ms, la face redessinée parce que le menu avait changé. Menu à 6,6 s.
+
+## V1.64.0 (M194 : le menu par la puce, étape 2 : le fond) : tests PC
+
+**La demande** (15 décembre 2026) : « Oui, étape 2 ».
+
+**Ce qui est fait** ([THEMES.md](THEMES.md)).
+
+1. **L'image de fond d'un thème est posée par la puce**, à la taille de
+   l'écran. Le processeur l'étirait depuis une image de moitié. Elle est
+   posée un peu plus grande que l'écran (6 %) et bouge lentement : un
+   aller-retour en 47 s d'un côté à l'autre, en 31 s de haut en bas, sans
+   jamais montrer un bord. Les lumières du fond passent toujours dessus.
+   Un thème dit `fond_mouvement=non` pour la laisser immobile ; avec le
+   fond fixe de Réglages, elle ne bouge pas non plus.
+2. **Vérifié à chaque démarrage** : un carré connu, posé deux fois plus
+   grand et déplacé, relu dans l'image cachée (`IMAGE DE FOND VERIFIEE`).
+   Mauvaise, et l'image de fond est dessinée comme avant.
+3. **Un thème avec une image : Horizon** (`themes/Horizon`). L'image est
+   fabriquée de toutes pièces par `work/fond_horizon.py` : un ciel au
+   crépuscule, un soleil bas, des étoiles, quatre rangées de collines.
+4. **La mesure des à-coups.** Les essais des V1.63.0 et V1.63.1 montraient
+   66 ms entre deux images d'un glissement, sans dire où. Le journal dit
+   maintenant, pour le pire de chaque dizaine de secondes : `GLISSEMENTS :
+   LE PIRE : AILLEURS n MS, DESSIN n MS, ECRAN n MS, FACE REDESSINEE n`.
+   Rien n'est corrigé : on saura d'abord.
+
+Les cinq autres thèmes n'ont pas d'image : pour eux rien ne change à
+l'écran. Rien de nouveau ne va à la puce (les mêmes fonctions de
+`kernel/xe_draw.c`). Le petit chargeur reste `8dbc7e5a`, le noyau est
+`ad963571`, la réserve est de 1 076 Ko ; 3,7 Mo de plus sont pris au
+distributeur pour l'image.
+
+**Tests sur PC** (la suite entière : **2 424 tests, aucun échec, 7
+sautés**) : `tests/test_v1640.py` (9 tests) : le mouvement du fond, compilé
+tel qu'il est (jamais un bord, jamais un saut, un quart de point au plus
+entre deux images) ; le mot du thème ; Horizon lu en entier et son image
+décodée par le noyau, 1 280 × 720 ; la forme du code.
+
+**Pas vérifié.** Que la puce pose une image agrandie là où la pose le dit :
+l'agrandissement par la pose n'a jamais servi sur la console pour le menu,
+c'est la vérification du démarrage qui le dira. L'allure du mouvement à
+l'écran.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `ad963571`
+et le dossier `APP\Themes\Horizon`, relus deux fois). **Essayée le même soir à
+20 h 31** (un démarrage) : `IMAGE DE FOND VERIFIEE, ECART AU PLUS 0` ; le
+thème Horizon choisi, son image lue (1 280 × 720). Huit glissements, sept
+sans à-coup (16 ms au plus entre deux images). Le huitième a un à-coup de
+66 ms, et le journal dit enfin où : la face redessinée en plein glissement
+(24 ms de dessin), 26 ms ailleurs dans le noyau, 14 ms d'attente de l'écran.
+Le menu avait donc changé pendant le glissement (un second appui) : c'est
+un dessin nécessaire, pas une perte. Identité de l'écran 1,6 s, menu à
+6,4 s, Wi-Fi 17 s après.
+
+## V1.63.1 (M193 : les glissements avec une souris, sans à-coup) : tests PC
+
+**Ce que disait le journal de la V1.63.0** (voir plus bas) : la vérification
+passe, les glissements tiennent presque 60 images par seconde, mais aucun
+n'a lieu avec une souris branchée, et un sur deux a un à-coup.
+
+**Ce qui est fait.**
+
+1. **Le pointeur de la souris est posé par la puce.** C'est une petite image
+   à lui (32 points de côté, le pointeur dessiné une fois par
+   `kernel/shell.c`), posée à sa place par une pose. La face est alors
+   dessinée sans lui et glisse sous lui. Vérifié au démarrage comme le
+   reste : un point connu, posé 400 points à droite et 300 plus bas, relu.
+   Vérification mauvaise : le pointeur reste dessiné sur la face, comme
+   avant, et le journal le dit.
+2. **Plus d'à-coup** : pendant un glissement, la face n'est redessinée que
+   si le menu lui-même change. Les chiffres de la barre du haut et une image
+   demandée sans rien de nouveau attendent sa fin (280 ms au plus).
+3. **Le journal dit pourquoi un glissement n'a pas lieu** : `GLISSEMENTS : n
+   SUR n, IMAGES n, AU PLUS n MS, SANS : SOURIS n, COUPE n, AUTRE n`.
+4. **Le contrôleur** : l'attente avant d'envoyer un message se fait aussi
+   par huitièmes de milliseconde (elle se faisait par millisecondes
+   entières), et elle est comptée : `CONTROLEUR : ATTENDU AVANT D'ENVOYER n
+   HUITIEMES DE MS`.
+
+Le petit chargeur reste `8dbc7e5a`, le noyau est `2508132d`, la réserve est
+de 1 080 Ko.
+
+**Tests sur PC** (la suite entière : **2 413 tests, aucun échec, 7
+sautés**) : `tests/test_v1631.py` (10 tests) : le carré du pointeur et sa
+pose ; le pointeur seul est bien celui de la face, au point près, et tient
+dans son image ; l'attente avant l'envoi ; les lignes du journal tiennent en
+100 signes.
+
+**Un ancien essai tombait par moments** (vu trois fois en une dizaine de
+passages, la première le 13 décembre) : `tests/test_fatx_write.py`, dans la
+lecture d'un dossier du disque dur à moitié supprimé après une coupure de
+courant simulée. Le processus plantait et emportait les modules rangés
+derrière lui.
+
+**Examiné le 15 décembre 2026 (« L'essai du disque ») : la faute était dans
+l'essai, pas dans le noyau.** Le lecteur de disque dur du noyau
+(`kernel/fatx.c`) tient une seule partition à la fois, avec la fonction qui
+la lit. L'essai créait un lecteur simulé, puis un second, provisoire, que
+Python détruisait aussitôt avec sa fonction de lecture ; le premier lecteur
+resservait ensuite, et le noyau appelait une fonction déjà libérée. La
+plupart du temps la mémoire libérée tenait encore, de temps en temps non.
+Reproduit à volonté : en mettant autre chose à la place de la fonction
+libérée, 200 lectures sur 200 partaient vers une autre fonction.
+
+Corrigé dans l'essai seulement (le noyau ne change pas, `2508132d`) : une
+seule fonction de lecture pour tout le processus, jamais libérée, et chaque
+lecteur simulé se rebranche avant chacune de ses lectures. La reproduction
+ne trouve plus rien (0 sur 200), un essai garde la correction
+(`ReaderTests`), et la suite entière passe quatre fois de suite : **2 415
+tests, aucun échec, aucun plantage**. Les essais voisins (`test_hdd.py`,
+`test_v1235.py`) gardent aussi leurs fonctions de lecture ; les deux modules
+qui parcourent le menu (`test_v1630.py`, `test_v1631.py`) se donnent un
+matériel muet à eux.
+
+Sur la console, ce défaut n'existe pas : la fonction de lecture du disque
+dur fait partie du noyau et n'est jamais libérée.
+
+**Pas vérifié.** Que la puce pose le pointeur au bon endroit vers le bas :
+le sens vertical de la pose n'a jamais servi sur la console, c'est la
+vérification du démarrage qui le dira. Le gain sur le contrôleur n'est pas
+connu.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `2508132d`,
+relu deux fois). **Essayée le même soir à 19 h 24** (un démarrage, la souris
+rebranchée en cours d'essai).
+
+- **Le pointeur de la souris est vérifié sans écart** (`POINTEUR DE LA SOURIS
+  VERIFIE, ECART AU PLUS 0`) : la puce pose aussi un objet vers le bas là où
+  la pose le dit.
+- **Les glissements ont lieu avec la souris branchée** : 6 sur 6, aucun
+  refusé pour la souris. Pendant la reconnexion Wi-Fi du démarrage, 4
+  demandés et aucun fait, comme prévu (`AUTRE 4`).
+- **Les à-coups sont toujours là** : jusqu'à 66 ms entre deux images dans
+  presque chaque série de glissements ; une série d'un seul glissement a
+  tenu 16 images à 16 ms d'écart. La cause que j'avais corrigée n'était donc
+  pas la bonne, ou pas la seule. 66 ms, c'est quatre rafraîchissements de
+  l'écran à chaque fois : le journal ne dit pas encore où ils passent.
+- **L'identité de l'écran : 1,6 s** (2,1 s avec la V1.63.0, 3,7 s à
+  l'origine), pour 2 071 messages. L'attente avant l'envoi ne compte plus
+  que 595 huitièmes de milliseconde (74 ms) : elle coûtait donc environ une
+  demi-seconde quand elle se faisait par millisecondes entières. Ce qui
+  reste est le temps de réponse du contrôleur lui-même.
+- **Le menu prend l'écran à 5,8 s** (6,4 s avant).
+
+## V1.63.0 (M193 : le menu par la puce, étape 1 : les glissements) : tests PC
+
+**La demande** (15 décembre 2026) : « quand XenonOS est démarré, a-t-on accès
+à 100 % du processeur, de la puce, de la mémoire ? Il le faut absolument pour
+la suite des thèmes, des émulateurs », puis « Thèmes par la puce » et « Oui,
+étape 1 ».
+
+**Ce que disaient ses journaux** (452 relevés de 10 s) : une image du menu
+qui bouge demande 16 à 21 ms de dessin au processeur et 7 à 10 ms pour être
+montrée, soit environ 30 images par seconde. Le fond animé seul : 3 ms.
+
+**Ce qui est fait** ([THEMES.md](THEMES.md)). Au changement de section, à
+l'ouverture ou au retour d'une page, la puce fait glisser l'ancienne face
+dehors et la nouvelle dedans, une image à chaque rafraîchissement de
+l'écran, en 280 ms. La nouvelle face est dessinée une fois, au repos, sur
+un second calque (3,6 Mo de plus, pris au distributeur) ; le processeur ne
+redessine rien pendant le glissement. La barre du haut ne bouge pas, ni les
+onglets entre deux sections.
+
+- Une vérification de plus au démarrage : des points connus dessinés
+  déplacés, relus dans l'image cachée. Mauvaise, et tout reste comme avant.
+- Une face où quelque chose traverse la ligne de coupe, la souris à
+  l'écran, le repos, le Wi-Fi qui se reconnecte, « Animations des pages »
+  sur Non, un thème qui dit `glissement=non` : comme avant.
+- Rien de nouveau ne va à la puce : les mêmes fonctions de
+  `kernel/xe_draw.c`, dont le texte ne change pas.
+
+Cette version contient aussi la V1.62.1 (ci-dessous), jamais copiée seule.
+Le petit chargeur reste `8dbc7e5a`, le noyau est `3817a735`, la réserve est
+de 1 080 Ko.
+
+**Tests sur PC** (la suite entière : **2 403 tests, aucun échec, 7
+sautés**) : `tests/test_v1630.py` (19 tests).
+
+- Le calcul du glissement, compilé tel qu'il est : les deux bandes restent
+  côte à côte, un écran d'écart, du début à la fin ; le sens ; ce qui le
+  déclenche.
+- Les coins des bandes et la pose donnée à la puce, comparés aux coins de
+  l'image entière (ceux que la console a déjà vérifiés).
+- « Rien sur la ligne de coupe », sur les vraies faces de tous les thèmes
+  et de toutes les sections ; une question sur toute l'image est refusée ;
+  jamais « libre » là où quelque chose est dessiné.
+- La face dessinée au repos d'un coup est bien la face au repos (à un
+  niveau de couleur sur 255 près, pour une carte « arrivée ») ; une fois
+  posée, plus rien ne bouge.
+- Un aperçu composé sur PC avec le vrai dessin
+  (`work/apercu-glissement/`).
+
+**Pas vérifié, et il faut le dire.** La puce n'est pas sur le PC. Qu'elle
+pose un objet déplacé là où la pose le dit, je le déduis de l'exemple du
+cube, déjà vu sur la console ; c'est exactement ce que la vérification du
+démarrage relit. Si j'ai tort, le journal dira « GLISSEMENTS NON » et le
+menu se comportera comme avant. Le nombre d'images par seconde réellement
+tenu ne se lira que dans le journal.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `3817a735`,
+relu deux fois). **Essayée le même soir, vers 19 h** (un démarrage).
+
+- **La vérification du démarrage passe sans aucun écart** : `GLISSEMENTS
+  VERIFIES, ECART AU PLUS 0`. La puce pose donc bien un objet déplacé là où
+  la pose le dit, et les deux bandes se raccordent au point près.
+- **Souris branchée, aucun glissement** : son pointeur est dessiné sur la
+  face, et une face avec un pointeur n'était pas glissée. Rien au journal ne
+  le disait.
+- **Souris débranchée, les glissements ont lieu** : 21 en 20 s, environ 15
+  images chacun en 280 ms, soit presque 60 par seconde. Mais jusqu'à 66 ms
+  entre deux images dans un glissement sur deux : une image demandée sans
+  rien de nouveau, ou les chiffres de la barre du haut, faisaient redessiner
+  la face en plein glissement.
+- **L'identité de l'écran (V1.62.1)** : 1 916 messages en 2,1 s (2,8 s avec
+  la V1.62.0, 3,7 s avant). Les réponses arrivent après 1 ou 2 huitièmes de
+  milliseconde pour un quart des messages, 5 à 7 pour les autres : 1,2 s en
+  tout. Le reste n'est pas dans les réponses.
+
+## V1.62.1 (M192 : la réponse du contrôleur redemandée par huitièmes de milliseconde) : tests PC
+
+**Ce que disait le journal de la V1.62.0** (voir plus bas) : l'identité de
+l'écran en une passe, 1 816 messages, mais 2,8 s : 1,56 ms par message, sans
+une seule attente d'une milliseconde. Avant, avec le port lu une fois par
+milliseconde, 3 089 messages prenaient 3,5 s : le contrôleur répondait en
+moins d'une milliseconde. Lu sans pause, comme le lit libxenon, il répond
+donc plus lentement. Puis « Oui, corrige ».
+
+**Ce qui est fait.** Le port est relu **tous les huitièmes de milliseconde**
+(`xo_delay_eighth`, sur la base de temps : rien du contrôleur n'est touché
+entre deux lectures), huit comptant pour une des cent millisecondes qu'une
+question peut prendre, comme avant. Aucun message nouveau, aucune écriture
+de plus. Le journal dit après combien de huitièmes les réponses sont
+venues : `CONTROLEUR : REPONSES APRES 0 A 8 HUITIEMES DE MS : ...`, pour
+régler ensuite d'après ce que dit la console.
+
+Le petit chargeur reste `8dbc7e5a` (il demande comme il l'a toujours fait),
+le noyau est `72b09b5f`, la réserve est de 1 088 Ko.
+
+**Tests sur PC** (la suite entière : **2 384 tests, aucun échec, 7
+sautés**) : `tests/test_v1621.py` (8 tests) sur un contrôleur simulé qui
+répond après un nombre de lectures choisi : un huitième entre deux lectures,
+jamais de lecture sans pause, cent millisecondes au plus comme avant, chaque
+réponse comptée à sa place.
+
+**Pas vérifié.** Je ne sais pas en combien de temps le vrai contrôleur
+répond quand on le relit huit fois par milliseconde : c'est ce que le
+journal dira. Au pire, il répond comme avant (environ 1 ms par message,
+soit vers 1,9 s) ; au mieux vers 1 s.
+
+**Sur la console** : jamais copiée seule ; elle est dans la V1.63.0 (ci-dessus).
+
+## V1.62.0 (M192 : consolidation, lot 6 : l'écran et le son) : tests PC
+
+**La demande** (15 décembre 2026) : « il reste ça à faire », le lot 6 du tour
+du noyau du 10 décembre, le dernier de la liste. Ce lot ne se prouve presque
+pas sur PC : les essais ci-dessous tournent sur une carte simulée, la console
+seule dira le reste.
+
+**Ce que disait le journal** : à chaque allumage, l'identité de l'écran (son
+EDID) est lue pour le son HDMI avant même que les USB démarrent : 3 103
+messages au contrôleur système, 3,7 s.
+
+**Ce qui est fait**, cinq points.
+
+1. **L'identité de l'écran lue plus vite.**
+   - Le noyau cherchait la réponse du contrôleur une fois, puis une fois
+     après chaque attente d'une milliseconde : aucun message ne prenait moins
+     d'une milliseconde. Il la redemande maintenant tout de suite, comme le
+     fait libxenon (20 000 lectures de l'état du port avant la première
+     attente, puis comme avant). Ce sont des lectures seulement : aucun
+     message nouveau, aucune écriture de plus (`kernel/smc.c`).
+   - libxenon lit l'identité deux fois : le premier bloc, puis tout depuis le
+     début. Le noyau la lit en une passe : le premier bloc, vérifié comme
+     libxenon le vérifie, puis seulement les octets des blocs suivants. Ce
+     sont exactement les messages de la deuxième passe de libxenon, un tiers
+     de moins (`edid_one_pass`, `kernel/xenos_init.c`, sous le texte de
+     libxenon, qui ne change pas).
+   - **Un budget par octet.** libxenon attend chaque octet sans fin ; un
+     téléviseur qui garde la ligne occupée retenait la console jusqu'au
+     20 000e message, 40 s ou plus. Un octet prend 8 messages ; au-delà de
+     100, la lecture s'arrête, le verrou de la ligne est rendu, et le
+     démarrage continue sans identité.
+   - Le journal dit ce que cela a coûté : `SON HDMI : EN n MS, ATTENTES n,
+     IDENTITE DE L'ECRAN : PASSES n`.
+2. **Un 1080p douteux n'est plus gardé au démarrage.** Depuis le menu, le
+   1080p demande dans les 15 s si l'image est là. Au démarrage, personne
+   n'est interrogé : un 1080p passé « avec des incidents » ramène maintenant
+   tout de suite le 720p de libxenon (le chemin du retour de l'essai). Le
+   réglage reste : le démarrage suivant réessaie.
+3. **Le son HDMI réessayé quand l'écran s'allume après la console.** Un câble
+   HDMI et aucune identité à l'allumage : le son HDMI n'était pas réglé, et la
+   session restait muette. Tant que cela dure, le noyau demande de temps en
+   temps les deux premiers octets de l'identité (27 messages de libxenon,
+   toutes les 5 s pendant deux minutes, puis toutes les 30 s, jamais avec un
+   programme ouvert). Dès qu'un écran répond, le son est préparé comme à
+   l'allumage (trois fois au plus). Le 1080p, lui, n'est pas repris en
+   cours de session : il attend le démarrage suivant.
+4. **Le lancement du son : laissé tel quel, avec une garde.** La valeur
+   écrite pour lancer le son dépend de l'endroit où la table du son est
+   rangée ; c'est la ligne même de libxenon. Les onze noyaux essayés sur la
+   console (V1.49.0 à V1.61.0) rangeaient la table à onze endroits
+   différents (0x270600 à 0x282600) et le son a toujours marché : ces bits-là
+   ne comptent pas. Changer la valeur serait s'écarter de libxenon sans
+   preuve. Un essai échoue maintenant si un noyau range la table à un
+   endroit dont les autres bits n'ont jamais été entendus.
+5. **L'interface par la puce revérifiée après un changement d'écran en
+   marche** (l'essai du 1080p, son retour) : la vérification du démarrage
+   est refaite, dans l'image cachée ; mauvaise, le processeur dessine.
+
+Le petit chargeur reste `8dbc7e5a` (tout est sous `#ifndef XO_IN_LOADER`),
+le noyau est `aa20084f`, la réserve est de 1 088 Ko.
+
+**Tests sur PC** (la suite entière : **2 381 tests, aucun échec, 7
+sautés**) : `tests/test_v1620.py` (26 tests).
+
+- La lecture en une passe : chaque octet demandé une fois, dans l'ordre ;
+  les messages sont ceux de libxenon, un par un ; quatre blocs suivants au
+  plus ; un premier bloc faux relu quatre fois puis abandonné ; un en-tête
+  abîmé réparé comme le fait libxenon.
+- Le budget : une ligne toujours occupée arrête la lecture en moins de 130
+  messages au lieu de 20 000, le verrou rendu ; un écran lent (jusqu'à 90
+  attentes par octet) est attendu.
+- La réponse tout de suite : toute la lecture sans une seule attente sur la
+  carte simulée ; une réponse tardive et un contrôleur muet comme avant.
+- L'écran allumé après : rien demandé tant qu'une identité est tenue, ni
+  sans câble HDMI ; la demande fait 25 messages, tous à la ligne de l'écran ;
+  le rythme et les trois préparations au plus, sur le code compilé.
+- La forme du code pour le 1080p du démarrage et la puce.
+
+**Pas vérifié, et il faut le dire.** La carte simulée répond tout de suite :
+le temps gagné sur la console n'est pas connu, le journal le dira. Je ne sais
+pas comment un vrai téléviseur éteint répond (rien, des octets faux, une
+ligne occupée) : les trois cas sont prévus, aucun n'a été vu. Le 1080p
+« avec des incidents » et la puce revérifiée ne sont contrôlés que par leur
+texte.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `aa20084f`,
+relu deux fois). **Essayée le 15 décembre 2026 à 18 h 12** (un démarrage, téléviseur
+allumé) : le son HDMI est préparé (code 0), le 1080p passe sans incident, l'interface par
+la puce est vérifiée bonne, le menu prend l'écran à 6,4 s, le Wi-Fi est reconnecté 1,6 s
+après (le canal du point retenu écouté seul, le point retenu joint du premier coup).
+
+L'identité de l'écran : **1 816 messages au lieu de 3 103, en une passe ; 2,8 s au lieu de
+3,7 s.** La lecture en une passe marche. La réponse demandée tout de suite, elle, n'a rien
+gagné : aucune attente d'une milliseconde (`ATTENTES 0`), mais chaque message prend
+maintenant 1,56 ms, contre 1 ms juste avant (le son préparé après le 1080p le confirme :
+13 messages en 21 ms). Demander sans pause, comme libxenon, ralentit donc le contrôleur
+lui-même ; il répondait en moins d'une milliseconde quand on le laissait tranquille. À
+corriger : redemander à petits intervalles au lieu de sans arrêt, et mesurer.
+
+Pas essayé : la console allumée avant le téléviseur, un 1080p avec incidents, le
+changement d'écran depuis les Réglages.
+
+## V1.61.0 (M191 : un point d'accès sans adresse abandonné plus tôt) : tests PC
+
+Le journal de l'essai de la V1.60.0 : le point d'accès retenu a accepté la
+connexion sans donner d'adresse ; la console a demandé une adresse quatre
+fois, deux secondes chaque fois (environ 8 s), avant d'essayer le suivant,
+connecté en 1,3 s. Puis « Oui, abrège ».
+
+**Ce qui est fait** : pendant la reconnexion automatique du démarrage
+seulement, deux demandes d'adresse sans réponse (4 s) suffisent pour passer
+au point d'accès suivant. Dès qu'une adresse est proposée, la suite est la
+même ; une connexion faite à la main depuis le menu Wi-Fi garde ses quatre
+demandes.
+
+**Tests sur PC** (la suite entière : **2 355 tests, aucun échec, 7
+sautés**) : `tests/test_v1590.py` sur le module simulé (deux demandes par
+point pendant la reconnexion, quatre à la main). Le noyau est `6e72c04c`, le
+petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 15 décembre 2026 (`NOYAU.ELF` `6e72c04c`,
+relu deux fois). Essayée le 15 décembre 2026 : « ok ». Le journal (un démarrage) : le menu
+à 6,4 s ; le canal du point retenu écouté seul en 0,6 s, mais le point n'y était pas (deux
+réseaux entendus) ; tous les canaux ensuite (3,5 s) ; un premier essai refusé vite (fini à
+4,1 s) ; le suivant connecté à 13,8 s, soit environ 9,7 s pour une connexion réussie, alors
+qu'une autre fois elle avait pris 1,3 s. Où passent ces secondes (association, clés,
+adresse) n'est pas encore dit par le journal.
+
+## V1.60.0 (M191 : le canal du point d'accès retenu écouté seul d'abord) : tests PC
+
+Le journal de l'essai de la V1.59.0 : la liste de tous les réseaux prend
+3,3 s (tous les canaux) avant la connexion. « ok continue ».
+
+**Ce qui est fait** :
+
+- le canal du point d'accès retenu est gardé avec lui (`REGLAGES.SAV`
+  version 11, 39 octets : octet 38) ;
+- au démarrage, ce canal seul est écouté d'abord ; si le point y est et s'y
+  connecte, c'est fini ; sinon, tous les canaux comme avant ; le journal dit
+  « WIFI : CANAL DU POINT RETENU ECOUTE A … MS ».
+
+**Attendu** : environ 3 s de moins pour le Wi-Fi, à partir du deuxième
+démarrage (le premier retient le canal).
+
+**Tests sur PC** (la suite entière : **2 342 tests, aucun échec, 7
+sautés**) : `tests/test_v1590.py` sur le module simulé : le point retenu
+trouvé sur son canal sans écouter les autres ; sur un mauvais canal, tous les
+canaux ensuite. Le noyau est `18345274`, le petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 13 décembre 2026 (`NOYAU.ELF` `18345274`,
+relu deux fois). Essayée le 13 décembre 2026 : « ok ». Le journal (un démarrage, le canal
+pas encore retenu : la V1.59.0 l'avait gardé sans lui) : le menu à 6,4 s ; tous les canaux
+écoutés (3,7 s) ; le point retenu essayé d'abord n'a pas donné d'adresse cette fois (fini à
+13,9 s : environ 8 s d'attente de l'adresse) ; le suivant connecté en 1,3 s (15,2 s), retenu
+à sa place avec son canal.
+
+## V1.59.0 (M191 : le point d'accès Wi-Fi retenu) : tests PC
+
+Le journal de l'essai de la V1.58.0 : le menu à 6,3 s ; derrière lui, la
+reconnexion Wi-Fi a essayé d'abord le point d'accès le plus fort, qui n'a pas
+donné d'adresse (fini à 14,0 s), puis le suivant, connecté à 21,0 s. Puis
+« Wi-Fi d'abord ».
+
+**Ce qui est fait** :
+
+- le point d'accès qui a donné une adresse est retenu dans `REGLAGES.SAV`
+  (version 10, 38 octets : un drapeau puis son adresse matérielle, octets 31
+  à 37), seulement quand il change, sans note à l'écran ; le journal dit
+  seulement « WIFI : POINT D'ACCES RETENU POUR LE PROCHAIN DEMARRAGE »,
+  jamais son adresse ;
+- au démarrage, il est essayé en premier s'il est entendu
+  (`xo_wifi_prefer`, `kernel/wifiscan.c`), les autres ensuite, du plus fort
+  au plus faible, trois essais au plus comme avant ; le journal dit « WIFI :
+  ESSAI DU POINT RETENU FINI A … MS ».
+
+**Attendu** : au deuxième démarrage (le premier retient le bon point), le
+Wi-Fi connecté une dizaine de secondes plus tôt.
+
+**Tests sur PC** (la suite entière : **2 340 tests, aucun échec, 7
+sautés**) : `tests/test_v1590.py` sur le module Wi-Fi simulé (deux points du
+même nom : le retenu essayé seul et en premier ; sans point retenu, le plus
+fort ; un point retenu absent ne change rien). Le noyau est `9e57a59d`, le
+petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 13 décembre 2026 (`NOYAU.ELF` `9e57a59d`,
+relu deux fois). Essayée le 13 décembre 2026 : « ok continue ». Le journal (un démarrage) :
+le menu à 6,4 s ; le Wi-Fi derrière : réseaux listés à 3,3 s, connecté à 12,5 s du premier
+coup, « POINT D'ACCES RETENU POUR LE PROCHAIN DEMARRAGE ».
+
+## V1.58.0 (M190 : la clé rapide sans attente fixe) : tests PC
+
+Le journal de l'essai de la V1.57.0 : le menu à 9,6 s ; le plus long tour
+sous le logo est celui de la clé, 4,8 s, fini à 6,8 s. Quand la clé passe au
+contrôleur rapide, ses voisins (le hub, le récepteur des manettes, la souris
+derrière le hub) sont lâchés puis retrouvés par le contrôleur ordinaire ; le
+noyau attendait 2,5 s quoi qu'il arrive. Puis « Oui, continue ».
+
+**Ce qui est fait** :
+
+- avant le passage, le noyau note ce que tiennent les contrôleurs ordinaires
+  (chaque appareil par sa prise et son identité, ni la clé ni le module
+  Wi-Fi, qui passent au contrôleur rapide ; la souris suivie ou non) ;
+- après, l'attente s'arrête dès que tout est revenu (regardé toutes les
+  50 ms, un dixième de seconde au moins), 2,5 s au plus comme avant ; le
+  journal dit « CLE RAPIDE AU DEMARRAGE : APPAREILS RETROUVES EN … MS » ;
+- le tour de la clé peut venir à 1 s au lieu de 2 s.
+
+**Attendu** : environ 1 à 2 s de moins (le menu vers 8 s).
+
+**Tests sur PC** (la suite entière : **2 324 tests, aucun échec, 7
+sautés**) : `tests/test_v1580.py` (le relevé compilé à part, sur la console
+de l'utilisateur telle que le journal la décrit). Le noyau est `2d8fa7db`, le
+petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `2d8fa7db`,
+relu deux fois ; langues et thèmes déjà à jour). Essayée le 12 décembre 2026 : « ok ».
+Le journal : **le menu à 6,3 s** (9,6 s avec la V1.57.0, 23,7 s le 11 décembre) ; la clé
+prête à 3,5 s, ses appareils retrouvés aussitôt (« APPAREILS RETROUVES EN 101 MS, 3
+APPAREILS ET LA SOURIS ») ; le Wi-Fi derrière le menu : réseaux listés à 3,3 s, un
+premier point d'accès sans adresse (fini à 14,0 s), le second connecté à 21,0 s ; le menu
+a vécu 617 fois pendant ce temps.
+
+## V1.57.0 (M189 : l'identité de l'écran lue une fois au démarrage) : tests PC
+
+Le journal de l'essai de la V1.56.1 (12 décembre 2026) : avec le 1080p gardé,
+le menu arrive à 13,2 s ; le plus long tour sous le logo dure 6,3 s, celui du
+1080p, arrêté 3,7 s dans `xenos_do_probe_ddc_edid`. L'identité de l'écran
+(son EDID, 256 octets lus un à un par le contrôleur système) est lue une
+fois à l'allumage pour le son HDMI, puis relue pour le son HDMI préparé de
+nouveau après le 1080p.
+
+**Ce qui est fait** :
+
+- la dernière identité lue pour le son HDMI est gardée ; autour du 1080p du
+  démarrage seulement, elle est redonnée au lieu d'être relue
+  (`xo_xenos_edid_again`, `sound_edid` dans `kernel/xenos_init.c`, hors du
+  texte de libxenon, qui ne change pas) ;
+- moins de messages, aucun nouveau ; le petit chargeur lit comme avant ;
+- le journal dit « 1080P : AU DEMARRAGE, IDENTITE DE L'ECRAN REPRISE 1 FOIS ».
+
+**Attendu** : le menu environ 3,7 s plus tôt avec le 1080p (vers 9,5 s).
+
+**Tests sur PC** (la suite entière : **2 321 tests, aucun échec, 7
+sautés**) : `tests/test_v1570.py` sur le banc de l'écran simulé : le même
+1080p, les mêmes écritures du son, moins de la moitié des messages, aucun
+nouveau. Le noyau est `45354074`, le petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `45354074`,
+relu deux fois ; langues et thèmes déjà à jour). Essayée le 12 décembre 2026 : « ok c'est
+bon ». Le journal : **le menu à 9,6 s** (13,2 s avec la V1.56.1, 23,7 s le 11 décembre) ;
+le son HDMI après le 1080p en 13 messages au lieu de 3 102 (l'identité reprise ; la ligne
+qui le dit s'est perdue en route) ; le plus long tour sous le logo est maintenant celui
+de la clé (4,8 s, fini à 6,8 s) ; le Wi-Fi derrière le menu : réseaux listés à 3,4 s,
+connecté à 12,6 s, le menu en a pris 2,8 s.
+
+## V1.56.1 (M188 : la connexion Wi-Fi derrière le menu, ralentie par le dessin) : tests PC
+
+Ce qu'a dit l'utilisateur en essayant la V1.56.0, le 12 décembre 2026 : « ça
+a mis 8 ans à se connecter !!! ». Le journal n'était pas écouté : la durée
+exacte n'est pas connue. L'écoute est relancée sur le PC pour l'essai
+suivant (`build/journal-md.txt`).
+
+**La cause la plus probable**, lue dans le code : pendant la connexion, le
+petit tour du menu redessinait toute l'interface trente fois par seconde (le
+fond qui bouge, un halo qui respire), et chaque image attendait le balayage
+de l'écran. Le fil principal passait l'essentiel des attentes du Wi-Fi à
+dessiner, et ces attentes, qui ne comptent que leurs propres millisecondes,
+duraient d'autant plus.
+
+**Ce qui est fait** :
+
+- pendant la connexion, le menu ne redessine que ce qui change : un bouton,
+  puis 0,4 s de mouvement ; le signe Wi-Fi, une image deux fois par seconde ;
+  ni le fond animé, ni un halo qui respire ;
+- le journal dit où passe le temps : « WIFI : RESEAUX LISTES A … MS »,
+  « WIFI : ESSAI DE CONNEXION FINI A … MS », et le temps pris par le menu.
+
+**Tests sur PC** (la suite entière : **2 317 tests, aucun échec, 7
+sautés**) : `tests/test_v1561.py`, dont les étapes annoncées par une vraie
+reconnexion sur le module Wi-Fi simulé. Le noyau est `267cfd83`, le petit
+chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `267cfd83`,
+relu deux fois ; langues et thèmes déjà à jour). Essayée le 12 décembre 2026 : « ok c'est
+bien ». Le journal (écouté cette fois) : le menu à 13,2 s, le 1080p désormais gardé
+dans Réglages (son tour : 6,3 s, dont 3,7 s à relire l'identité de l'écran) ; le Wi-Fi
+derrière le menu : réseaux listés à 3,3 s, connecté à 11,4 s, le menu en a pris 2,0 s,
+il a vécu 335 fois ; « DEMARRAGE : ECRAN ANIME, 440 IMAGES ».
+
+## V1.56.0 (M188 : le Wi-Fi derrière le menu, étape 3 du démarrage) : tests PC
+
+Décidé par l'utilisateur le 12 décembre 2026 : « Oui, derrière le menu »
+([DEMARRAGE-ANIME.md](DEMARRAGE-ANIME.md)). L'étape 2 (le 1080p plus tôt) est
+mise de côté : sa console démarre en 720p.
+
+**Ce qui est fait** :
+
+- le logo n'attend plus le Wi-Fi : la protection, le contrôleur système, le
+  1080p et la puce suivent la clé et les réglages, et le menu vient avec eux
+  (attendu vers 7 à 8 s au lieu de 13,6 s et 23,7 s) ;
+- le Wi-Fi est rejoint une fois le menu là ; pendant les attentes du module à
+  haute vitesse, un petit tour du noyau lit la manette du joueur 1, fait
+  bouger le menu et le dessine, sans toucher au Wi-Fi, à la clé ni au réseau ;
+  ce qu'un bouton demande attend la fin de la connexion ;
+- le signe Wi-Fi clignote pendant la connexion ;
+- le journal dit combien de temps a pris la connexion et combien de fois le
+  menu a vécu pendant ce temps.
+
+**Ce qui ne se prouve que sur la console** : l'heure d'arrivée du menu, la
+manette et le dessin pendant la connexion, l'absence de gêne pour le Wi-Fi.
+
+**La place du noyau** : la réserve reste à 1 097,0 Ko.
+
+**Tests sur PC** (la suite entière : **2 303 tests, aucun échec, 7
+sautés**) : `tests/test_v1560.py` (5 tests) ; le banc du logo et trois essais
+de l'ordre du démarrage suivent le nouvel ordre. Le noyau est `1693c2cb`, le
+petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `1693c2cb`,
+relu deux fois ; langues et thèmes déjà à jour). Essayée le 12 décembre 2026 : « ça a
+mis 8 ans à se connecter !!! » (journal pas écouté) → V1.56.1.
+
+## V1.55.0 (M187 : l'écran de démarrage animé, étape 1 du démarrage) : tests PC
+
+Demandé par l'utilisateur le 12 décembre 2026 : « au démarrage de XenonOS
+on n'exploite pas le plein potentiel de la Xbox 360 comme le fait l'OS
+d'origine », puis « Oui, étape 1 » du plan proposé
+([DEMARRAGE-ANIME.md](DEMARRAGE-ANIME.md)).
+
+**Ce qui est fait** :
+
+- un fil d'aide (le 5, sinon le 4, le 3 ou le 2 ; jamais le 1) dessine
+  l'écran de démarrage environ trente fois par seconde : la barre rejoint
+  les étapes sans sauter avec une lumière qui la parcourt, un halo respire
+  autour du cadre arrondi du logo, des lumières montent derrière, trois
+  points s'allument après les mots ;
+- le fil principal ne fait plus que lui donner les étapes et les mots :
+  l'écran ne se fige plus pendant les attentes (clé, Wi-Fi, écran) ;
+- le fil d'aide est arrêté avant le passage en 1080p, le départ de la puce,
+  l'arrivée du menu, et avant l'écran d'erreur d'une faute du fil
+  principal ; sans fil libre, l'écran reste celui d'avant ;
+- le journal dit « DEMARRAGE : ECRAN ANIME, N IMAGES » ;
+- le petit chargeur ne change pas.
+
+**Ce que cela ne change pas** : la durée du démarrage (étape 3 du plan).
+
+**La place du noyau** : la réserve passe de 1 101,0 Ko à 1 097,0 Ko.
+
+**Tests sur PC** (la suite entière : **2 298 tests, aucun échec, 7
+sautés**) : `tests/test_v1550.py` (11 tests) ; le banc du logo
+(`tests/test_v1239.py`) vérifie aussi que l'animation est arrêtée avant le
+menu ; `work/apercu_demarrage.py` dessine l'animation. Le noyau est
+`6e27675c`, le petit chargeur reste `8dbc7e5a`. Ce qui ne se prouve que sur la console : que le fil
+d'aide dessine bien pendant les attentes, sans gêner le reste, et que rien
+ne clignote aux arrêts.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `6e27675c`,
+relu deux fois ; langues et thèmes déjà à jour). Essayée : « tout fonctionne »
+(l'utilisateur, 12 décembre 2026). Le journal de l'essai n'est pas arrivé sur le
+PC : le nombre d'images dessinées n'est pas connu.
+
+## V1.54.1 (M186 : les thèmes revus après l'essai) : tests PC
+
+Ce qu'a dit l'utilisateur en essayant la V1.54.0, le 12 décembre 2026 :
+« c'est pas mal mais il faut nettement les améliorer : design, animation,
+texte et icône qui dépasse ». Le journal reçu sur le PC s'arrête au 11
+décembre : l'essai n'y est pas. Les écrans ont été redessinés sur le PC en
+1 280 × 720 et en 1 920 × 1 080 pour voir ce qui dépassait. Corrigé le 12
+décembre : l'image de la console reste en 1 280 × 720, agrandie par la puce
+en 1080p ; ce sont les dessins en 1 280 × 720 qui montrent ce qu'elle voit.
+
+**Ce qui est fait** ([THEMES.md](THEMES.md)) :
+
+- **ce qui dépassait** : la carte choisie de Néon (16 points de plus, et un
+  halo de 20) touchait ses voisines ; la pastille d'Évolution douce
+  touchait le texte de la carte ; le filet du verre était sur le cadre ;
+  le pictogramme du bouton Reprendre était plus haut que le bouton ; les
+  pictogrammes des tuiles étaient grands, sur leur titre. Tous ramenés à
+  leur place (grossir 12 au plus, halo de 9, pastille en carré arrondi avec
+  de la place, petits pictogrammes) ;
+- **l'animation** : la clé `animation` (`douce` : les cartes arrivent
+  l'une après l'autre ; `vive` : le halo respire), donnée aux cinq
+  thèmes ; les lumières du fond aux couleurs du thème ;
+- **le dessin** : la Vitrine montre la console du dernier jeu à droite ;
+  les tuiles ont deux jauges (chaleur, charge) et un bouton Reprendre ;
+  Coucher de soleil reçoit verre, ombre et halo ;
+- Classique reste dessiné comme avant.
+
+**La place du noyau** : la réserve passe de 1 105,0 Ko à 1 101,0 Ko.
+
+**Tests sur PC** (la suite entière : **2 287 tests, aucun échec, 7
+sautés**) : `tests/test_v1541.py` (6 tests). Le noyau est `a8510595`, le
+petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `a8510595`
+et les cinq `THEME.TXT` revus ; les langues n'avaient pas changé ; tout relu deux
+fois), pas encore essayée.
+
+## V1.54.0 (M186 : Vitrine et Tuiles vivantes, les brouillons B et C) : tests PC
+
+Demandé par l'utilisateur le 12 décembre 2026 : « Oui, continue », après
+les brouillons A et D.
+
+**Ce qui est fait** ([THEMES.md](THEMES.md)) :
+
+- la clé `disposition` des thèmes : `vitrine`, `tuiles` ou `classique` ;
+- **Vitrine** (brouillon B) : le dernier jeu en grand et un bouton
+  Reprendre, les autres cartes en rangée avec leur reflet ;
+- **Tuiles vivantes** (brouillon C) : salutation, date, horloge, et des
+  tuiles qui disent l'état du dernier jeu, de la clé, des programmes, du
+  Wi-Fi et du système ;
+- le dernier jeu lancé est gardé dans `Games\DERNIER.TXT` (une écriture
+  sur la clé de plus, par le même chemin que les favoris) ; la carte
+  Reprendre ouvre sa fiche ;
+- `themes/Vitrine` et `themes/Tuiles` écrits ; 13 textes nouveaux dans les
+  21 langues ;
+- Classique et les thèmes sans `disposition` gardent l'Accueil d'avant ;
+- **pas fait** : l'image du jeu en grand dans la Vitrine, la musique en
+  cours dans les tuiles.
+
+**La place du noyau** : la réserve passe de 1 117,0 Ko à 1 105,0 Ko.
+
+**Tests sur PC** (la suite entière : **2 281 tests, aucun échec, 7
+sautés**) : `tests/test_v1540.py` (8 tests) ; trois anciens essais suivent
+le code (une écriture de plus sur la clé, l'ouverture des favoris partagée,
+les clés des thèmes). Le noyau est `5e012c3e`, le petit chargeur reste
+`8dbc7e5a`. `work/coupures_langues.py` : aucun texte coupé.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `5e012c3e`,
+les cinq thèmes de `APP\Themes`, les 21 langues, tout relu deux fois), pas encore
+essayée. Les V1.52.0 et V1.53.0 vont avec : la V1.53.0 n'a pas été copiée seule.
+
+## V1.53.0 (M185 : le relief des thèmes, les brouillons A et D) : tests PC
+
+Demandé par l'utilisateur le 12 décembre 2026 : « écris-les », à propos des
+quatre brouillons de l'interface.
+
+**Ce qui est fait** ([THEMES.md](THEMES.md)) :
+
+- sept clés de relief pour les thèmes : `halo`, `grossir`, `ombre`, `verre`,
+  `pastilles`, `titres=capitales`, `fond_anime` ;
+- une seule fonction dessine la plaque des cartes des sections et des
+  tuiles des plateformes : ombre, halo, verre, cadre ;
+- **brouillon A** : `themes/Neon` reçoit le halo, le grossissement, les
+  titres en capitales et les lumières qui dérivent ;
+- **brouillon D** : `themes/Douce` (Évolution douce), une couleur par
+  section, cartes de verre et ombre, pastilles, aurore ;
+- Classique ne demande rien de tout cela : il est dessiné comme avant ;
+- **pas fait** : le petit son du brouillon A (avec les sons des thèmes), et
+  les brouillons B (Vitrine) et C (Tuiles vivantes), qui sont d'autres
+  dispositions de l'accueil.
+
+**La place du noyau** : la réserve reste à 1 117,0 Ko (même page).
+
+**Tests sur PC** (la suite entière : **2 273 tests, aucun échec, 7
+sautés**) : `tests/test_v1530.py` (7 tests). Le noyau est `1d2e010f`, le
+petit chargeur reste `8dbc7e5a`.
+
+**Sur la console** : pas encore copiée.
+
+## V1.52.0 (M184 : les thèmes en dossiers sur la clé) : tests PC
+
+Demandé par l'utilisateur le 12 décembre 2026 : « les thèmes, ce serait
+pas mieux de les dissocier du noyau pour en créer autant que l'on veut ? »,
+puis « Oui, commence ».
+
+**Ce qui est fait** ([THEMES.md](THEMES.md)) :
+
+- un thème est un dossier de `APP\Themes` sur la clé : un fichier de
+  couleurs `THEME.TXT`, et s'il le veut une image `FOND.JPG` ou `FOND.PNG` ;
+  jamais de code ;
+- Classique, l'interface d'avant, reste dans le noyau : le thème par
+  défaut, et le repli si le dossier manque ou ne se lit pas ;
+- 24 couleurs possibles : le fond, ses vagues, les textes, les cartes, les
+  cadres, les panneaux, l'accent, et **une couleur par section** ;
+- l'image remplace le dégradé et ses vagues, étirée à l'écran ;
+- Réglages › Personnalisation › Thème ; `REGLAGES.SAV` passe en version 9
+  (31 octets) et garde le nom du dossier ; la version 8 se lit toujours ;
+- deux thèmes écrits, `themes/Couchant` (Coucher de soleil, une couleur par
+  section) et `themes/Neon` (Néon) ;
+- les textes nouveaux (« Thème », « Classique », la phrase des dossiers)
+  dans les 21 langues ;
+- le kit passe en 1.52.0 ; le paquet USB embarque `APP\Themes`.
+
+**Classique à l'identique** : chaque couleur de Classique est celle d'avant
+(vérifié couleur par couleur), et sans thème le menu prend la couleur de
+Réglages par le même chemin qu'avant.
+
+**La place du noyau** : la réserve passe de 1 129,2 Ko à 1 117,0 Ko. La
+mémoire prise sur la console : rien pour Classique ; 16 Ko le temps de lire
+un fichier de thème ; l'image décodée (8 Mo au plus) pour un thème qui en a
+une.
+
+**Tests sur PC** (la suite entière : **2 266 tests, aucun échec, 7
+sautés**) : `tests/test_v1520.py` (10 tests). Le noyau est `1e463692`, le
+petit chargeur reste `8dbc7e5a`. `work/apercu_themes.py` dessine l'accueil,
+Jeux et Personnalisation dans chaque thème. `work/coupures_langues.py` :
+aucun texte coupé.
+
+**Sur la console** : copiée sur la clé le 12 décembre 2026 (`NOYAU.ELF` `1e463692`,
+`APP\Themes\Couchant` et `APP\Themes\Neon`, les 21 langues, tout relu deux fois), pas
+encore essayée.
+
+## V1.51.2 (M183 : l'anglais derrière les autres langues, les phrases à trous) : tests PC
+
+L'utilisateur a demandé, le 11 décembre 2026, ce qu'on gagnerait à écrire
+les textes du noyau en anglais, ou à leur donner des identifiants
+(`texte1`) dans des fichiers `FR.TXT` et `EN.TXT`. Réponse : peu de place
+gagnée, beaucoup de code réécrit ; mieux vaut garder le français comme clé
+et ajouter les deux avantages de ces façons de faire. Puis « Oui,
+ajoute-les ».
+
+**Ce qui est fait** ([LANGUES.md](LANGUES.md)) :
+
+- **L'anglais derrière les autres langues** : un texte que la langue
+  choisie n'a pas est montré en anglais, puis en français. `EN.TXT` est lu
+  dans sa propre mémoire. Rien derrière le français ni derrière l'anglais.
+  Le journal dit « ANGLAIS DERRIERE : » et le nombre de textes.
+- **Les phrases à trous** : `*` peut être n'importe où dans le texte
+  français, une fois par ligne. Chaque langue place le nom où sa grammaire
+  le veut. Le nom est repris tel quel ; un nombre avec son unité (`12 Ko`)
+  est dit dans la langue. La ligne la plus précise gagne.
+- **Dans les 21 langues** :
+  - « Le dossier XENONOS/… n'existe pas encore sur le disque dur. »,
+    qui restait en partie en français, est traduit ;
+  - « « … » : 3 sur 120 », la recherche dans le lecteur réseau, est
+    traduit ;
+  - « Lancer … ? » prend la ponctuation de chaque langue (`Launch …?`,
+    `… starten?`, `¿Iniciar …?`) ;
+  - « Un programme XenonOS de 12 Ko. » dit la taille dans la langue.
+- **Les essais** : `tests/test_v1512.py` (10 tests). Le kit passe en
+  1.51.2. L'aide des essais
+  `Language` garde son texte pendant la lecture : quand `xo_lang` rend le
+  texte reçu, Python pouvait l'avoir déjà libéré.
+
+**La place du noyau** : la réserve passe de 1 133,4 Ko à 1 129,2 Ko (une
+page de 4 Ko). La mémoire prise sur la console : le fichier `EN.TXT`
+(environ 14 Ko) et sa table (32 Ko), seulement derrière une autre langue.
+
+**Tests sur PC** (la suite entière : **2 256 tests, aucun échec, 7
+sautés**). Le noyau est `aebc99c3`, le petit chargeur reste `8dbc7e5a`. `work/coupures_langues.py` : aucun texte coupé dans les
+21 langues.
+
+**Sur la console** : copiée sur la clé le 11 décembre 2026 (`NOYAU.ELF` `aebc99c3`
+et les 21 langues, tout relu deux fois). Essayée : « tout fonctionne »
+(l'utilisateur, 12 décembre 2026). Le journal reçu sur le PC s'arrête au
+11 décembre à 23 h 15 (V1.51.1, 341 textes) : l'essai de la V1.51.2 n'y est pas.
+
 ## V1.51.1 (M183 : les langues en toutes lettres, l'onglet Jeux fluide, la croix dans les 4 directions) : tests PC
 
 Ce qu'a vu l'utilisateur en essayant la V1.51.0, le 11 décembre 2026 :

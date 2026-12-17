@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cstring>: the C library's <string.h>. Written for XenonOS, GPL-2.0. */
+#include <string.h>

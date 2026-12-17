@@ -167,7 +167,8 @@ class MenuTests(Base):
         self.open_group(3)                                           # V1.35.0: no Son before it.
         self.assertEqual(self.lines()[0], "LANGUE ET REGION")
         self.assertEqual(self.rows(), ["LANGUE DE L'INTERFACE : FRANCAIS", "FUSEAU HORAIRE : PARIS, BRUXELLES (UTC+1)",
-                                       "LANGUE DU CLAVIER : AZERTY FRANCE"])
+                                       "LANGUE DU CLAVIER : AZERTY FRANCE",
+                                       "LIEU DE LA METEO : AUCUN", "DEGRES : CELSIUS"])        # V1.78.0.
         self.assertIn("AUTRES LANGUES : LEURS FICHIERS DANS APP\\LANGUES, SUR LA CLE.", self.lines())   # V1.51.0.
         self.press(DOWN)
         self.assertEqual(self.press(RIGHT), ACTION("XO_ACTION_SETTINGS"))
@@ -217,12 +218,12 @@ class MenuTests(Base):
 
 class FormTests(unittest.TestCase):
     def test_kept_in_version_7(self):
-        save = function(MAIN, "static void settings_save(void) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 8u,", save)                    # V1.51.0: version 8, the language after.
+        save = function(MAIN, "static void settings_write(u32 quiet) {")
+        self.assertIn("{'X', 'O', 'U', 'I', 14u,", save)                    # V1.51.0: version 8, the language after (V1.72.0: 12).
         self.assertIn("(u8)xo_menu_timezone(), (u8)xo_keymap_selected(), (u8)xo_menu_mouse_speed(),\n", save)
-        self.assertIn("#define SETTINGS_BYTES 19u", MAIN)
+        self.assertIn("#define SETTINGS_OLD 39u", MAIN)                     # V1.72.0: version 12, the emulators after.
         load = function(MAIN, "static void settings_load(void) {")
-        self.assertIn("u8 data[24] = {0};", load)                           # Room for all of it.
+        self.assertIn("u8 data[SETTINGS_LAST + 1u] = {0};", load)          # Room for all of it (V1.52.0: the theme too).
         self.assertIn("if (data[4] >= 7u) xo_menu_set_region(data[13], data[14], data[15], data[16]);", load)
 
     def test_the_mouse(self):

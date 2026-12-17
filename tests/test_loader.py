@@ -267,7 +267,7 @@ class FormTests(unittest.TestCase):
         self.assertEqual(at, sorted(at))
         step = self.loader[self.loader.index("static void screen_step(u32 done) {"):]
         step = step[:step.index("\n}\n")]
-        self.assertIn('LOADER_STEPS, done == 0u, "CHARGEMENT")', step)
+        self.assertIn('LOADER_STEPS, done == 0u, "")', step)                    # V1.81.0: no word.
         self.assertIn("xo_flush_framebuffer(screen.base, screen.bytes);", step)
         self.assertIn("#define LOADER_STEPS 4u", self.loader)
 

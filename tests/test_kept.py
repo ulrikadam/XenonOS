@@ -729,6 +729,13 @@ NAS_STUB = """/* V1.36.0: the network drive, absent here. */
 __attribute__((unused)) static struct { u32 none; } nas;
 __attribute__((unused)) static u32 xo_nas_generation(const void *drive) { (void)drive; return 0; }
 __attribute__((unused)) static struct xo_fat *nas_volume_get(u32 *problem) { if (problem) *problem = 0; return 0; }
+/* V1.77.0: the launch's picture over the screen, the chip's: nothing to show here. */
+__attribute__((unused)) static void launch_show(const char *file) { (void)file; }
+__attribute__((unused)) static void launch_named(const char *name, const char *detail, u32 ending) { (void)name; (void)detail; (void)ending; }
+__attribute__((unused)) static void launch_end(void) {}
+/* What was played last, kept for "Reprendre": not here. */
+enum { XO_RECENT_GAME = 1, XO_RECENT_FILM, XO_RECENT_MUSIC };
+__attribute__((unused)) static void media_played(const void *file, u32 kind) { (void)file; (void)kind; }
 """
 
 

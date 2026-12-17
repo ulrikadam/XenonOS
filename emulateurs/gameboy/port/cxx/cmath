@@ -1,0 +1,12 @@
+/* GB.XOA (from MD.XOA's): C++'s <cmath>: the C library's <math.h>, its names also in std (Gambatte's colour
+ * correction calls std::pow). Written for XenonOS, GPL-2.0. */
+#ifndef MD_CMATH
+#define MD_CMATH
+#include <math.h>
+namespace std {
+using ::pow;
+using ::sqrt;
+using ::floor;
+using ::fabs;
+}  // namespace std
+#endif

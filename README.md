@@ -1,35 +1,36 @@
 # XenonOS
 
-A small operating system for the Xbox 360, started by XeLL, written in C
-and PowerPC assembly. It has its own interface in 720p or 1080p, in French
-or in 21 other languages. It reads
-USB keys, the internal hard disk, discs and the shared folders of a NAS. It
-plays music, video and video DVDs, joins Wi-Fi networks, sorts your games
-by console and hands them to emulators, and runs its own `.XOA` programs.
-No Linux, no Microsoft code or SDK, no libxenon linked in.
+An operating system for the Xbox 360, written from scratch in C and PowerPC
+assembly, started by XeLL. It has its own interface, **Arc**, in 720p or
+1080p, in French or in 21 other languages. It reads USB keys, the internal
+hard disk, CDs, DVDs and the shared folders of a NAS. It plays music, films,
+audio CDs and video DVDs, joins Wi-Fi networks, shows the weather, and sorts
+your games by console to start them in its **six emulators** (NES, Super
+Nintendo, Master System, Mega Drive, Game Boy and Game Boy Color, PlayStation
+in progress). No Linux, no Microsoft code or SDK, no libxenon linked in.
 
 *Version française : [README.fr.md](README.fr.md). The interface and the
 detailed documentation in [`docs/`](docs) are in French.*
 
-> **Status: hobby project, V1.51.1 (11 December 2026).** It runs on the
-> author's two Xbox 360 S consoles ("Trinity" and "Corona" boards); other
-> models are untested. It does not replace the console's own system, it
-> cannot run Xbox 360 games, and it contains no exploit: the console must
-> already be able to start XeLL. Ready-made files are on the
+> **Status: hobby project, V1.82.1 (17 December 2026).** It runs on the
+> author's Xbox 360 S consoles ("Trinity" and "Corona" boards); other models
+> are untested. It does not replace the console's own system, it cannot run
+> Xbox 360 games, and it contains no exploit: the console must already be
+> able to start XeLL. Ready-made files are on the
 > [Releases page](https://github.com/ulrikadam/XenonOS/releases); see
 > [INSTALL.md](INSTALL.md).
 
 ## Contents
 
-- [On a real console](#on-a-real-console)
+- [The interface](#the-interface)
 - [At a glance](#at-a-glance)
-- [What it does](#what-it-does)
+- [What works](#what-works)
 - [Games and emulators](#games-and-emulators)
-- [The programs it comes with](#the-programs-it-comes-with)
-- [Install](#install)
-- [Laying out your USB key](#laying-out-your-usb-key)
+- [The programs included](#the-programs-included)
+- [Installing](#installing)
+- [Laying out the USB key](#laying-out-the-usb-key)
 - [Using it](#using-it)
-- [Writing your own programs](#writing-your-own-programs)
+- [Writing programs](#writing-programs)
 - [Building](#building)
 - [Safety and privacy](#safety-and-privacy)
 - [How it is tested](#how-it-is-tested)
@@ -40,228 +41,230 @@ detailed documentation in [`docs/`](docs) are in French.*
 - [Thanks](#thanks)
 - [Licence](#licence)
 
-## On a real console
+## The interface
 
-Photos of the author's console running V1.36.0 (one address on the screen
-is hidden):
+**Arc**, the interface since V1.74.0: the sections turn on an arc of light,
+and the graphics chip draws the arc's light and discs. These pictures are
+drawn on a PC by the kernel's own code. They are not photos, and the names of
+games, films and music in them are made up.
 
-| Start-up | Home | Programs |
+![Six sections of the Arc interface](docs/images/arc/arc-sections.png)
+
+| Games, by console | The Guide button's panel | Settings in sub-menus |
 | --- | --- | --- |
-| ![Start-up screen, 1080p](docs/images/photos/photo-console-demarrage-1080p.jpg) | ![Home](docs/images/photos/photo-console-accueil.jpg) | ![Programs](docs/images/photos/photo-console-programmes.jpg) |
-| **Multimedia** | **Games** | **Start-up, joining Wi-Fi** |
-| ![Multimedia](docs/images/photos/photo-console-multimedia.jpg) | ![Games](docs/images/photos/photo-console-jeux.jpg) | ![Joining Wi-Fi](docs/images/photos/photo-console-demarrage-wifi.jpg) |
+| ![Games](docs/images/arc/arc-jeux.png) | ![The Guide button's panel](docs/images/arc/arc-guide.png) | ![Settings](docs/images/arc/arc-reglages.png) |
 
-More pages, drawn on a PC by the kernel's own code (not photos; names and
-values in them are made up):
+Photos of the author's console with an older version, V1.36.0, before Arc
+(an address on screen is hidden):
 
-| Sound player | Network drive settings | Hard disk |
+| Start-up | Games | Start-up, joining Wi-Fi |
 | --- | --- | --- |
-| ![Sound player](docs/images/lecteur-1080.png) | ![Network drive](docs/images/interface-lecteur-reseau.png) | ![Hard disk](docs/images/interface-fichiers-disque.png) |
-| **On-screen keyboard** | **Hardware** | **Settings** |
-| ![Keyboard](docs/images/interface-clavier.png) | ![Hardware](docs/images/interface-materiel.png) | ![Settings](docs/images/interface-reglages.png) |
+| ![Start-up screen, 1080p](docs/images/photos/photo-console-demarrage-1080p.jpg) | ![Games](docs/images/photos/photo-console-jeux.jpg) | ![Joining Wi-Fi](docs/images/photos/photo-console-demarrage-wifi.jpg) |
 
 ## At a glance
 
-- **Start-up**: a bare-metal kernel started by XeLL, or by its own small
-  loader in place of XeLL's blue screen. The menu is up in about twenty
-  seconds, Wi-Fi included.
-- **Interface**: seven sections in 720p or 1080p, in French or in 21 other
-  Latin-alphabet languages. Use a pad, a USB keyboard or a mouse; settings
-  are kept on the key.
-- **Files**: USB key, internal hard disk, data discs, audio CDs and the
-  shares of a NAS (SMB 2, read-only). Copy, move, rename and delete on the
-  key and in one folder of the hard disk.
-- **Music** (**Pulsar**), **video and video DVDs** (**Cinéma**, with
-  FFmpeg), **web** (**Boussole**, http and https).
-- **Games**: a section that sorts the games on the key by platform, console
-  and page. It keeps favourites and saved games, and starts the emulator
-  you put on the key: NES, Super Nintendo, Nintendo 64, Master System,
-  Mega Drive, Game Boy and Game Boy Color today. A game's card says which
-  console it comes from.
-- **Network**: cable and the internal Wi-Fi module (WPA2-Personal, at USB
-  high speed). TCP with selective acknowledgements, time taken from the
-  Internet, a log and remote commands for a PC on the same network.
-- **Programs**: six hardware threads, programs without rights isolated in
-  their own memory, and 18 versions of services. 3D goes through the
-  graphics chip, and a program can send the chip its own shaders, checked
-  before they reach it.
-- **Developer kit**: build an `.XOA` program without building XenonOS,
-  with a library, templates and a PC simulator.
-- **Safety**: NAND, eFuses and firmware are never written. The sensitive
-  files on the key are protected. Thousands of tests on a PC, and every
-  version is then tried on the console.
+- **Start-up**: without XeLL's blue screen (its small loader takes its
+  place), with an animation. **The menu is up in about 6 seconds**; Wi-Fi
+  connects behind it. Switching off is animated, and waits for writes to end.
+- **Arc interface**: seven sections (Home, Programs, Games, Multimedia,
+  Files, Settings, System), "Resume" for the last games, films and music, a
+  Guide button panel, sounds. Fourteen themes, 21 languages besides French,
+  the weather and the time. It is driven by the controller, a USB keyboard or
+  a mouse.
+- **Multimedia**: **Pulsar** for music, **Cinéma** for films (720p at full
+  speed) and unprotected video DVDs. Audio CDs get their titles
+  (MusicBrainz) and can be copied as WAV to the hard disk.
+- **Files**: USB key, internal hard disk, data CDs and DVDs, a NAS's shares
+  over Wi-Fi. Copy, move, rename and delete on the key and in one folder of
+  the hard disk.
+- **Games**: a section that sorts the key's games by console, with
+  favourites, saved games and the games' pictures. **Six emulators are
+  included**, and a real PlayStation CD put in the drive starts too.
+- **Network**: cable and internal Wi-Fi (WPA2), TCP with selective
+  acknowledgements, https, a light browser (**Boussole**).
+- **Programs**: six hardware threads, unprivileged programs isolated in
+  their memory, and the graphics chip for them. A **developer kit** builds
+  them without building XenonOS.
+- **Safety**: NAND, eFuses and firmware are never written. 2,735 tests on a
+  PC, then every version is tried on the console.
 
-## What it does
+## What works
 
-Unless marked *PC only* or *not yet tried*, every line has been seen
-working on the console. What was observed, version by version:
-[docs/VALIDATION.md](docs/VALIDATION.md) (French).
+Unless marked *PC only* or *not yet tried*, every line has been seen working
+on the console. What was observed, version by version:
+[docs/VALIDATION.md](docs/VALIDATION.md) (in French).
 
 | Area | What works |
 | --- | --- |
-| Start-up | Started by XeLL as `xenon.elf`, or by its own small loader (`NOYAU.ELF` read from the key), even in place of XeLL's blue screen on a FreeMyXe console ([DEMARRAGE-SANS-XELL.md](docs/DEMARRAGE-SANS-XELL.md)). A logo and a progress bar; nothing blocks under the menu. The screen, HDMI sound and disc controllers are set up as XeLL does it; 1080p at start-up, with a way back to 720p by holding LB + RB + B for 3 s |
-| Interface | Seven sections (Home, Programs, Games, Multimedia, Files, Settings, System), in 720p or 1080p, drawn by six threads and shown by the graphics chip; animated backgrounds, colour, screen saver. Pad, USB keyboard (seven layouts, accents, key repeat) and mouse. An on-screen keyboard, search with X and pages with LB/RB in long lists. Settings in sub-menus (Network and network drive, Display, Personalisation, Language and region, Pad, keyboard and mouse), kept on the key ([INTERFACE.md](docs/INTERFACE.md)). Since V1.51.0, French and 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese, Dutch, the Nordic languages...), each one a file in `APP\Langues` on the key, chosen in Settings; the fallback text screen and the log stay French (*not yet tried on the console*, [LANGUES.md](docs/LANGUES.md), French) |
-| Files | USB keys (FAT32, high speed, about 13 MB/s reading), the internal hard disk (FATX), data discs (ISO 9660, Joliet, HFS; UDF *PC only*), audio CDs; pictures (BMP, PNG, JPEG), text. On the key and in the hard disk's `XENONOS` folder: copy, move, rename, delete (whole folders too), new folder. The clusters of a large deleted file are freed in batches; switching off from the menu waits for the hard disk's writes to finish ([FICHIERS.md](docs/FICHIERS.md)) |
-| Network drive | The shared folders of a NAS or a PC, SMB 2.0.2 / 2.1, read-only (NTLMv2, signed messages), in the file browser and for the players. Up to four servers; a server's list of shares when none is given; pages (LB/RB) and search (X) in each folder; read-ahead. An MP4 film was played for 25 minutes from the author's NAS over Wi-Fi, smooth since V1.44.0 ([LECTEUR-RESEAU.md](docs/LECTEUR-RESEAU.md)) |
-| Sound | Analogue and HDMI at 48 kHz. **Pulsar** plays MP3, AAC, FLAC, Ogg Vorbis, AIFF and WAV, with the cover art and the rest of the folder, and keeps playing behind the menu ([LECTEUR.md](docs/LECTEUR.md)) |
-| Video | **Cinéma** plays MP4, MKV, WebM, AVI, MOV, MPG and TS through FFmpeg, decoding on several threads and showing the picture through the chip. It also plays unprotected video DVDs, on a disc or copied into a folder: the main film is chosen and its parts played in a row (*not yet tried on the console*). A protected (CSS) DVD is recognised and refused, seen on the console. 720p H.264 at 23 to 25 frames a second once the film is running; it offers to resume a film where you left it ([LECTEUR-VIDEO.md](docs/LECTEUR-VIDEO.md)) |
-| Web | **Boussole** shows the text, links, images and forms of web pages over http and https (BearSSL, certificates checked); no style sheets, no scripts; *PC only* so far ([NAVIGATEUR.md](docs/NAVIGATEUR.md)) |
-| Games | The Games section sorts what you put in the `Games` folder of your key: platforms, consoles, then games by page, with search, favourites, and the key's pictures and logos. It starts the console's emulator from the key, hands it the game (also inside a `.zip`) and keeps the game's state when you quit. The HomeBrew card shows XenonOS games. Since V1.50.0 a game's card shows its console (its logo and name), its details as a table and its summary, and each favourite says its console (*not yet tried on the console*). **XenonOS contains no game, no ROM and no emulator** ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
-| Network | The cable and the console's internal Wi-Fi module (WPA2-Personal, remembered networks joined at start-up). The module runs at USB high speed next to a fast key. TCP with selective acknowledgements (RFC 2018), to recover quickly from a lost packet. Time taken from the Internet; a log and remote commands for a PC on the same network ([RESEAU.md](docs/RESEAU.md), [WIFI.md](docs/WIFI.md)) |
-| Robustness | A watchdog on the main thread, which writes to the log where it stopped. Faults on helper threads and errors of fast USB are written down. The console recovers on its own from a badly recognised device, a key that stops answering, a stopped USB controller, a lost cable or Wi-Fi link, without sending any new command to the devices (on the console nothing broke in normal use, but these recoveries have not yet had to happen) |
-| Processor and memory | Six hardware threads with a task dispatcher, interrupts, address translation. Programs run without rights on another thread, see only their own memory, and every request is checked ([COEURS.md](docs/COEURS.md), [PROTECTION.md](docs/PROTECTION.md)) |
-| Graphics chip | Shows the interface and films; draws 3D with libxenon's own code, taken unchanged. Since V1.49.0 a program sends the chip its own shaders, checked instruction by instruction, and one list of orders per frame. The PUCE example draws its cube 60 times a second, and N64.XOA has Rice Video draw through it ([3D.md](docs/3D.md), [PUCE-PROGRAMMES.md](docs/PUCE-PROGRAMMES.md)) |
-| System | Temperatures, power button, remote control and tray read from the system controller. An optional backup **reads** the console's keys and NAND to the key ([SAUVEGARDE.md](docs/SAUVEGARDE.md)) |
+| Start-up | Started by XeLL as `xenon.elf`, or by its own small loader (`NOYAU.ELF` read from the key), even in place of XeLL's blue screen on a FreeMyXe console ([DEMARRAGE-SANS-XELL.md](docs/DEMARRAGE-SANS-XELL.md)). The loader and the kernel show an animation while starting; **menu at 5.7 s, Wi-Fi back at 7.9 s**, behind the menu (log of 17 December 2026). The screen, HDMI sound and disc controllers are set up as XeLL does. 1080p at start-up, with a way back to 720p by holding LB + RB + B for 3 s. Animated switch-off, which waits for the hard disk's writes to end ([DEMARRAGE-ANIME.md](docs/DEMARRAGE-ANIME.md)) |
+| Interface | **Arc**: seven sections on an arc of light drawn by the graphics chip, poster cards, a "Resume" row (games, films and music, with their progress bar), tabbed grids, tabbed sub-menus in Settings, the Guide button's panel (resume, volume, screen off, quit, switch off, temperature and load), the kernel's sounds. Fourteen themes (drawn pictures, frosted glass) in `APP\Themes`. Controller, USB keyboard (seven layouts), mouse, on-screen keyboard, search with X and pages with LB/RB in long lists ([INTERFACE.md](docs/INTERFACE.md), [THEMES.md](docs/THEMES.md)) |
+| Languages | French and 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese, Dutch, Nordic languages…), each one file in `APP\Langues`, chosen in Settings ([LANGUES.md](docs/LANGUES.md)) |
+| Weather and time | The time taken from the Internet at start-up; the time zone in Settings. The weather of the place set in Settings › Language and region, beside the clock (Open-Meteo) |
+| Files | USB keys (FAT32, high speed, about 13 MB/s reading), internal hard disk (FATX), data discs (ISO 9660, Joliet, HFS; UDF *PC only*). Pictures (BMP, PNG, JPEG) and texts. On the key and in the hard disk's `XENONOS` folder: copy, move, rename, delete (a whole folder too), new folder ([FICHIERS.md](docs/FICHIERS.md)) |
+| Audio CDs | A disc put in the drive is announced by a window. Pulsar plays its tracks, with **their titles and the album found on MusicBrainz** (seen on the console on 17 December 2026, 14 tracks). The whole CD can be copied as WAV to the hard disk, **into a folder named after the album, each track named after its title** (*not yet tried on the console*) ([DISQUE.md](docs/DISQUE.md)) |
+| Network drive | The shared folders of a NAS or PC, over SMB 2.0.2 / 2.1, read-only (NTLMv2, signed messages). Up to four servers, the list of shares, pages and search, read-ahead. A MP4 film read from the author's NAS over Wi-Fi has been smooth since V1.44.0 ([LECTEUR-RESEAU.md](docs/LECTEUR-RESEAU.md)) |
+| Sound | Analog and HDMI at 48 kHz. **Pulsar** plays MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV and audio CDs, with the cover and the folder's tracks in a row, and keeps playing behind the menu ([LECTEUR.md](docs/LECTEUR.md)) |
+| Video | **Cinéma** reads MP4, MKV, WebM, AVI, MOV, MPG and TS through FFmpeg, decoding on several threads and showing the picture through the chip. **720p H.264 plays at full speed.** It resumes a film where it was left. Unprotected video DVDs play, on a disc or copied to a folder (the main film, its parts in a row); a protected DVD (CSS) is recognised and refused, on purpose ([LECTEUR-VIDEO.md](docs/LECTEUR-VIDEO.md)) |
+| Web | **Boussole** shows the text, links, pictures and forms of web pages over http and https (BearSSL, certificates checked); no style sheets, no scripts; *PC only* for now ([NAVIGATEUR.md](docs/NAVIGATEUR.md)) |
+| Games | The Games section sorts what you put in the key's `Games` folder: consoles, then games in pages, with a search, favourites, the games' pictures on their tiles and a card per game (its console, its details, its summary). It starts the console's emulator, hands it the game (also inside a `.zip`) and keeps the game's state when quitting. Settings › Emulators sets the buttons, size and smoothing of each console's picture (*not yet tried on the console*). **A real PlayStation CD** put in the drive is handed to the PlayStation emulator (*not yet tried on the console*) ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
+| Network | Cable and the console's internal Wi-Fi module (WPA2-Personal, remembered networks joined at start-up, at USB high speed). TCP with selective acknowledgements (RFC 2018), to recover quickly from a lost packet. A log and remote commands for a PC on the same network ([RESEAU.md](docs/RESEAU.md), [WIFI.md](docs/WIFI.md)) |
+| Robustness | A watchdog on the main thread, which logs where it stopped. Faults of helper threads and errors of high-speed USB are logged. The console can recover by itself from a badly recognised device, a key that stops answering, a stopped USB controller, a lost cable or Wi-Fi link (on the console nothing broke in normal use, but these recoveries have not had to happen yet) |
+| Processor and memory | Six hardware threads with a task scheduler, interrupts, address translation. Programs run unprivileged on another thread, see only their own memory, and every request is checked ([COEURS.md](docs/COEURS.md), [PROTECTION.md](docs/PROTECTION.md)) |
+| Graphics chip | Shows the interface, films and the emulators' pictures; draws Arc's light and discs, fades, frosted glass; draws 3D with libxenon's own code, taken unchanged. A program can send it its own shaders, checked instruction by instruction ([3D.md](docs/3D.md), [PUCE-PROGRAMMES.md](docs/PUCE-PROGRAMMES.md)) |
+| System | Temperatures, power button, remote and tray read from the system controller. An optional backup **reads** the console's keys and NAND to the key ([SAUVEGARDE.md](docs/SAUVEGARDE.md)) |
 
-About the Wi-Fi driver: to the author's knowledge, there was no bare-metal
-driver for the Xbox 360 S internal module (USB `045E:0765`). This one was
-written from the published Linux patch
+About the Wi-Fi driver: as far as the author knows, there was no
+bare-metal driver for the Xbox 360 S internal module (USB `045E:0765`). This
+one was written from the published Linux patch
 ([Free60Project/linux-xbox360-wifi](https://github.com/Free60Project/linux-xbox360-wifi))
 and the message formats of the Linux `mwifiex` driver, with its own WPA2
 handshake.
 
 ## Games and emulators
 
-XenonOS sorts games and starts emulators, but contains none. The emulators
-are ordinary XenonOS programs (`.XOA`), written or ported separately and
-kept on the key in `APP\Emulator\<console>\`. They all:
-- show the picture through the chip, without smoothing;
-- play sound at 48 kHz and read up to four pads;
-- keep the console's speed (50 Hz for a European game);
-- save the game's state when you quit.
+**The emulators are in this repository**, folder
+[`emulateurs/`](emulateurs/LISEZMOI.md), with their sources, and **in the USB
+archive** of each release, in `APP\Emulator\<console>\`. They are ordinary
+XenonOS programs (`.XOA`). The sources rebuild, byte for byte, the programs
+tried on the console. All of them show the picture through the chip, play the
+console's sound, read up to four controllers, keep the console's speed
+(50 Hz for a European game) and keep the game's state when quitting, except
+the PlayStation, still in progress.
 
 | Console | Program | Core and licence | Games of the author's collection that play on a PC | On the console |
 | --- | --- | --- | --- | --- |
-| NES | XNES 1.3 | C, GPL-2.0, improved for XenonOS | 326 of 365 | full speed |
-| Super Nintendo | XSNES 0.10 | C, GPL-2.0, improved for XenonOS | 462 of 569 | works; could be a little better (15 to 17 ms of work out of 20) |
-| Nintendo 64 | N64.XOA | mupen64-360 (Mupen64Plus, PowerPC recompiler, Rice Video), GPL-2.0 or later | partial test | full speed and picture; broken shapes in 1080p; set aside |
+| NES | XNES 1.3 | written for XenonOS, GPL-2.0 | 326 of 365 | works very well, full speed |
+| Super Nintendo | XSNES 0.11 | written for XenonOS, GPL-2.0 | 462 of 569 | works (0.10), could be a little better; 0.11, drawn on three threads, *not yet tried* |
 | Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX, GPL-2.0 or later and BSD-3 | 256 of 273 | works very well, 300 frames of 300 at 60 Hz |
 | Mega Drive | MD.XOA | Mednafen 1.32.1's Mega Drive module, ymfm, CrabEmu; GPL-2.0 or later and BSD-3 | 455 of 561, no crash | works very well, every frame shown at 50 Hz |
-| Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 of 963 (392 of 477 and 454 of 486), no crash | works very well, every frame shown |
-| Game Boy Advance | coming | VBA Next, GPL-2.0 | — | — |
-| Game & Watch | coming | gw-libretro, zlib | — | — |
+| Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 of 963, no crash | works very well, every frame shown |
+| PlayStation | PS1.XOA | written for XenonOS, GPL-2.0 | 2 of 2 tried, with sound | **in progress**: a game plays up to its race, at 44 % of full speed; sound *not yet tried* |
+| Nintendo 64 | N64.XOA | mupen64-360 | partial trial | full speed, but broken shapes; **set aside and not published** (part of its drawing code has no written licence) |
+| Game Boy Advance | to come | VBA Next, GPL-2.0 | — | — |
 
-The details of each one: its origin, what was changed, controls, limits,
-the licences turned down, and traps for anyone writing an emulator. All in
-[docs/EMULATEURS.md](docs/EMULATEURS.md) (French).
+**No game, no ROM and no BIOS are provided.** The PlayStation emulator needs
+your own console's BIOS, put beside it. Each one in detail (origin, changes,
+controls, limits, licences turned down, pitfalls when writing an emulator):
+[docs/EMULATEURS.md](docs/EMULATEURS.md) and the `LISEZMOI.md` in each folder
+of [`emulateurs/`](emulateurs/LISEZMOI.md) (in French).
 
-**The finished emulators, their sources and an archive to copy onto the
-key** are published separately, in the
-[XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs) repository: NES, Super Nintendo, Master System, Mega
-Drive, Game Boy and Game Boy Color.
+## The programs included
 
-## The programs it comes with
-
-The `APP` folder of the release file holds ten programs, all written for
-XenonOS:
+The `APP` folder of the USB archive on the Releases page holds:
 
 | Program | What it does |
 | --- | --- |
-| **Pulsar** (`PULSAR.XOA`) | Sound player: MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV; cover art, the rest of the folder, keeps playing behind the menu |
+| **Pulsar** (`PULSAR.XOA`) | Sound player: MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV, audio CDs; cover, folder in a row, keeps playing behind the menu |
 | **Cinéma** (`CINEMA.XOA`) | Video and video DVD player (FFmpeg), resumes where you stopped |
-| **Boussole** (`BOUSSOLE.XOA`) | Web browser over http and https: text, links, images and forms (*PC only*) |
-| Comète (`COMETE.XOA`) | A small original game and a measure of drawing speed; keeps the best score |
+| **Boussole** (`BOUSSOLE.XOA`) | Web browser over http and https: text, links, pictures and forms (*PC only*) |
+| **The six emulators** (`APP\Emulator\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA and PS1.XOA, each with a small original demo |
+| Comète (`COMETE.XOA`) | A small original game and a drawing-speed measure; keeps the best score |
 | Cube 3D (`CUBE3D.XOA`) | A cube drawn by the graphics chip (3D services), turned with the stick |
-| Puce (`PUCE.XOA`) | The same cube, drawn with its own shaders (`chip_*` services) |
-| Bonjour (`BONJOUR.XOA`) | The first program: text, pad, time, one file read |
-| Tâches (`TACHES.XOA`) | A calculation spread over 1 to 4 threads, and what tasks may not do |
+| Puce (`PUCE.XOA`) | The same cube, but through its own shaders (`chip_*` services) |
+| Bonjour (`BONJOUR.XOA`) | The first program: text, controller, time, a file read |
+| Tâches (`TACHES.XOA`) | A computation spread over 1 to 4 threads, and what tasks may not do |
 | Chrono (`CHRONO.XOA`) | A program that keeps working behind the menu |
-| Garde (`GARDE.XOA`) | Tries what a program without rights must not be able to do, and shows the kernel refusing it |
+| Garde (`GARDE.XOA`) | Tries what an unprivileged program must not be able to do, and shows the kernel refusing it |
 
-Sample files come with them: a test pattern in BMP, PNG and JPEG, scales in
-WAV, MP3, AAC, FLAC and Ogg, a text and a short film.
+With them: the 21 languages (`APP\Langues`), the fourteen themes
+(`APP\Themes`), and sample files (a test card in BMP, PNG and JPEG, scales in
+WAV, MP3, AAC, FLAC and Ogg, a text and a short film).
 
-## Install
+## Installing
 
-1. You need an Xbox 360 that can already start XeLL (for example
+1. You need an Xbox 360 that can already start XeLL (for instance
    ABadAvatar / BadUpdate → FreeMyXe → XeLL on dashboard 17559, or a
-   hardware-modified console).
-2. From the release's `XenonOS-v1.51.1-USB.zip`, copy `xenon.elf` and the
-   `APP` folder to the root of a FAT32 USB key, with the empty `.SAV` files
-   your key does not have yet. Never overwrite a `.SAV` you already have.
-3. Unplug the network cable and switch Wi-Fi off before starting the
-   exploit chain, as its authors advise.
-4. Start XeLL: it starts XenonOS.
+   hardware-modded console).
+2. From `XenonOS-v1.82.1-USB.zip` on the Releases page, copy `xenon.elf` and
+   the `APP` folder to the root of a FAT32 USB key, with the blank `.SAV`
+   files your key does not have yet. Never overwrite a `.SAV` you already
+   have.
+3. For the PlayStation, put your own console's BIOS beside
+   `APP\Emulator\PS1\PS1.XOA` (for instance `SCPH5502.BIN`).
+4. Unplug the network cable and switch off Wi-Fi before starting the exploit
+   chain, as its authors advise.
+5. Start XeLL: it starts XenonOS.
 
-Three ways to start it are described in [INSTALL.md](INSTALL.md) and
-[docs/INSTALLATION.md](docs/INSTALLATION.md) (French): XeLL starts
-`xenon.elf`; the small loader (`xenon.elf`) starts the kernel `NOYAU.ELF`;
-or start-up without XeLL's blue screen.
+Three ways to start it are described in [INSTALL.md](INSTALL.md): XeLL
+starts `xenon.elf`; the small loader (`xenon.elf`) starts the kernel
+`NOYAU.ELF`; or starting without XeLL's blue screen.
 
-## Laying out your USB key
+## Laying out the USB key
 
 ```
-xenon.elf, NOYAU.ELF         the loader and the kernel (see Install)
-*.SAV                        settings, remembered networks, shares, backups: yours, never share them
-APP\                         programs (.XOA), shown in the Programs section
-APP\Langues\                the interface's languages, one file each (EN.TXT, ES.TXT, DE.TXT...)
-APP\Emulator\<console>\      emulators: NES\XNES.XOA, SNES\XSNES.XOA, N64\N64.XOA,
-                             Mastersystem\SMS.XOA, Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA
-Games\Emulator\<brand>\<console>\    your games (files or .zip), with logo.png and pictures if you have them
-Games\Emulator\…\Saves\      saved games, written by XenonOS
+xenon.elf, NOYAU.ELF         the loader and the kernel (see Installing)
+*.SAV                        settings, remembered networks, shares, saves: yours, never to be shared
+APP\                         the programs (.XOA), shown in the Programs section
+APP\Langues\                 the interface's languages, one file each (EN.TXT, ES.TXT, DE.TXT…)
+APP\Themes\                  the themes, one folder each (THEME.TXT and its picture)
+APP\Emulator\<console>\      the emulators: NES\XNES.XOA, SNES\XSNES.XOA, Mastersystem\SMS.XOA,
+                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA (and your BIOS)
+Games\Emulator\<maker>\<console>\    your games (files or .zip), with logo.png and pictures if you have them;
+                             the console's folder is named NES, SNES, MASTERSYSTEM, MEGADRIVE, GB, GBC or PS1
+Games\Emulator\…\Saves\      the saved games, written by XenonOS
 Games\HomeBrew\              games written for XenonOS (.XOA)
 Games\FAVORIS.TXT            your favourites, written by XenonOS
-Audio\, Video\, Pictures\    music, films and pictures, found by Multimedia (also on the hard disk)
+Audio\, Video\, Pictures\    music, films and pictures, found by Multimedia (on the hard disk too)
 ```
 
-The kernel also reads the internal hard disk (writing only in its
-`XENONOS` folder) and the shares of a NAS. Details:
-[docs/JEUX.md](docs/JEUX.md), [docs/FICHIERS.md](docs/FICHIERS.md).
+The kernel also reads the internal hard disk (its `XENONOS` folder for
+writing) and a NAS's shares. Details: [docs/JEUX.md](docs/JEUX.md),
+[docs/FICHIERS.md](docs/FICHIERS.md).
 
 ## Using it
 
-- **Everywhere**: LB / RB change section, the D-pad or stick moves, A opens,
-  B goes back; X, Y and START do what the bottom bar of each page says.
+- **Everywhere**: LB / RB change section, the d-pad or stick move, A opens,
+  B goes back; X, Y and START do what each page's bottom bar says.
 - **Long lists**: LB / RB change page, X searches.
-- **Games**: Y makes a game a favourite; a game's card offers to resume the
-  saved game (A) or start a new one (X).
-- **Guide button**, on a program: opens its panel (keep it behind the menu,
-  pause the music, stop it).
+- **Games**: Y makes a game a favourite; a game's card offers to resume
+  (A) or start afresh (X).
+- **A disc put in the drive**: a window says so. A plays an audio CD, starts
+  a PlayStation CD, or opens other discs in Files.
+- **Guide button**: its panel (resume, back home, volume, screen off, quit
+  the program, switch the console off).
 - **USB keyboard and mouse**: they work everywhere, and an on-screen
   keyboard opens when typing is needed.
 
-Step-by-step test notes for each version:
-[docs/ESSAI-ECRAN.md](docs/ESSAI-ECRAN.md).
+## Writing programs
 
-## Writing your own programs
-
-An `.XOA` program is plain C that gets a table of services from the kernel.
-The services come in 18 versions:
+A `.XOA` program is plain C that receives a table of services from the
+kernel. The services have 18 versions:
 
 | Versions | Services |
 | --- | --- |
-| 1 to 6 | text, drawing, sound, pictures, save, memory |
+| 1 to 6 | text, drawing, sound, pictures, save file, memory |
 | 7 | 3D |
 | 9 | tasks on other threads |
-| 10 | other pads, mouse |
-| 11 and 12 | the opened document, the program's own sound, the guide button's orders |
-| 13 | the vector unit |
-| 14 | the Internet (TCP) |
-| 15 | a film picture shown by the chip |
+| 10 | other controllers, mouse |
+| 11 and 12 | open document, the program's own sound, Guide button orders |
+| 13 | vector unit |
+| 14 | Internet (TCP) |
+| 15 | film frames shown by the chip |
 | 16 | saved game states |
 | 17 | documents over 4 GB |
 | 18 | the graphics chip for programs, `chip_*` |
 
-Details are in [docs/PROGRAMMES.md](docs/PROGRAMMES.md) (French) and
+Details in [docs/PROGRAMMES.md](docs/PROGRAMMES.md) and
 [`include/xo_app.h`](include/xo_app.h).
 
-The developer kit (`XenonOS-SDK-v1.51.1.zip` on the Releases page, or
+The developer kit (`XenonOS-SDK-v1.82.1.zip` on the Releases page, or
 [`sdk/`](sdk/)) builds a program without building XenonOS:
-- on Windows, Linux or macOS, with Python 3.8 or newer;
+- on Windows, Linux or macOS, with Python 3.8 or later;
 - it fetches its compiler (Zig 0.14.1) and checks its SHA-256;
-- it has a small library, libxo (drawing, text, pad, sound, pictures, save);
+- it holds a small library, libxo (drawing, text, controller, sound,
+  pictures, save file);
 - templates: a game, a tool, 3D, sound, network;
 - a simulator that runs a program on the PC in a window;
 - tools for pictures, icons and sounds;
 - and the line of code where a program crashed.
 
-The guide: [sdk/README.md](sdk/README.md) (English),
-[sdk/LISEZMOI.md](sdk/LISEZMOI.md) (French).
+The guide: [sdk/README.md](sdk/README.md). The emulators in
+[`emulateurs/`](emulateurs/LISEZMOI.md) are good examples of large programs.
 
 ## Building
 
-Windows x64 and Python 3.11 or newer. The build fetches Zig 0.14.1 and
-checks it; nothing is installed system-wide.
+Windows x64 and Python 3.11 or later. The build fetches Zig 0.14.1 and
+checks it; nothing is installed in the system.
 
 ```powershell
 python scripts/bootstrap.py           # once: Zig 0.14.1
@@ -269,127 +272,134 @@ python scripts/build.py               # kernel, loader, programs, sample files, 
 python scripts/tests_paralleles.py    # the PC tests
 ```
 
+Each emulator builds in its own folder; the commands are in
+[emulateurs/LISEZMOI.md](emulateurs/LISEZMOI.md).
+
 ## Safety and privacy
 
-- **Never written**: the NAND, the eFuses, any firmware. The disc drive is
+- **Never written**: NAND, eFuses, any firmware. The disc drive is
   read-only. The hard disk is written only in its `XENONOS` folder, after a
   confirmation on screen.
 - **On the USB key**, file commands never touch the kernel, the loader,
-  `FreeMyXe.ini`, `BadUpdatePayload`, `Content`,
-  `System Volume Information` or a `.SAV` file. Saves are rewritten in
-  place.
-- **The network drive** is only ever opened with the right to read, and
-  only at an address of the home network.
-- **The Internet** opens at start-up, unless Settings › Network › Internet
-  at start-up says no. The kernel itself only looks up two names (the time
-  server and gnudb). A program started from the key may then reach public
-  addresses: only run programs you trust. Nothing waits for connections
-  from outside.
-- **Secrets on the key**: `WIFI.SAV` and `NAS.SAV` keep, unencrypted, what
-  is needed to join your networks or open your share. After a backup,
-  `CLES.SAV` and `NAND.SAV` keep your console's keys. Never share them.
-- **Programs** have no rights: they see only their own memory, and every
+  `FreeMyXe.ini`, `BadUpdatePayload`, `Content`, `System Volume Information`
+  or any `.SAV` file. Save files are rewritten in place.
+- **The network drive** is only ever opened with the right to read, and only
+  at an address of the home network.
+- **The Internet** opens at start-up, unless Settings › Network › Internet at
+  start-up says no. The kernel itself speaks to three services only:
+  - the time server (`pool.ntp.org`);
+  - MusicBrainz, when an audio CD is put in: only the disc's identifier and
+    its track table (can be switched off in Settings › Sound);
+  - Open-Meteo, if a place is set: only that place.
+
+  A program started from the key can reach public addresses: start only
+  programs you trust. Nothing waits for connections from outside.
+- **Secrets on the key**: `WIFI.SAV` and `NAS.SAV` keep, unencrypted, what is
+  needed to join your networks or open your share. After a backup,
+  `CLES.SAV` and `NAND.SAV` hold your console's keys. Never share them.
+- **Programs** have no privileges: they see only their memory, and every
   request to the kernel is checked. The shaders they send to the chip are
-  read instruction by instruction before they reach it: nothing that writes
-  memory, nothing that reads beyond what the kernel gives them.
-- **Remote commands** are closed at every start-up and can only be opened
-  from the pad. The log never names your files or your games.
-- The cryptography is not hardened against timing attacks.
+  read instruction by instruction before they get there.
+- **Remote commands** are closed at every start-up and only open from the
+  controller. The log never names your files, games, albums or the weather's
+  place.
+- The cryptography is not protected against timing attacks.
 
 ## How it is tested
 
 The same C files are built for a PC and run against simulators written in
-Python: USB controllers, keys, pads, the Wi-Fi module and a WPA2 access
-point, sound and network controllers, disc and hard disk images, a NAS.
-They are also compared word for word with libxenon's own code: 2 246 tests.
-Rules are removed one at a time on purpose, and each removal must be
-caught.
+Python: USB controllers, keys, controllers, the Wi-Fi module and a WPA2
+access point, the sound and network controllers, disc and hard disk images,
+a CD and DVD drive, a NAS. They are also compared word for word with
+libxenon's own code: **2,735 tests**. Rules are removed one by one on
+purpose, and each must be noticed.
 
-This checks the logic, not the hardware: every version is then tried on the
-console, and [docs/VALIDATION.md](docs/VALIDATION.md) keeps the two reports
+That checks the logic, not the hardware: every version is then tried on the
+console, and [docs/VALIDATION.md](docs/VALIDATION.md) keeps both reports
 apart.
 
-The emulators are tested the same way, before any copy to the key:
+The emulators are tested the same way before any copy to the key:
 - in the kit's simulator, or with a fake kernel that checks every list sent
-  to the chip with the kernel's own code and draws the frames as the chip
-  would;
-- then on every game of the author's collection, without ever writing their
-  names down.
+  to the chip and draws the pictures as it would;
+- then on every game of the author's collection, never writing their names;
+- the PlayStation emulator also has its own tests of the processor, the
+  geometry engine and the picture chip.
 
 ## Known limits
 
-- No Xbox 360 games, no Xbox Live, no game discs.
-- **Languages**: the documentation is in French. The interface's 21 other
-  languages were written by an AI assistant and not yet reviewed by people
-  who speak them; the programs and emulators stay in French; a sentence
-  with a name in its middle stays partly French. Languages outside the
-  Western European Latin alphabet (Polish, Russian, Greek, Japanese...) need
-  other fonts.
-- **Video**: the first seconds of a film may drop frames; very busy
-  passages of a high-definition film drop frames. VP9, HEVC, AV1 and WMV are
-  refused; Opus and WMA sound is not played. Protected (CSS) DVDs are
-  refused, on purpose.
+- **Installing**: the files must be copied to the key by hand, and the
+  console must already be able to start XeLL. There is no update from the
+  console yet.
+- **Hardware**: only Xbox 360 S consoles have been tried, and only on HDMI.
+  The first Xbox 360 models (without internal Wi-Fi) and the 360 E have not.
+- No Xbox 360 games, no Xbox Live.
+- **Files**: the key must be FAT32, so no file over 4 GB on it (a
+  high-definition film can be larger; the NAS reads them). Writing to the key
+  is slow.
+- **Video**: no subtitles, no choice of audio track; 1080p H.264 is too heavy
+  to be smooth; VP9, HEVC, AV1 and WMV are refused; Opus and WMA sound is not
+  played. Protected DVDs (CSS) are refused, on purpose.
 - **Web**: the browser has no style sheets and no scripts, and has not been
   tried on the console yet.
-- **Network drive**: the address and share are typed by hand; it only speaks
-  SMB 2 and reads files up to 4 GB.
-- **Files**: writing to the USB key is slow.
-- **Wi-Fi**: WPA2-Personal (AES) networks with a visible name; joining at
-  start-up delays the menu by a few seconds.
-- **3D programs**: a program that draws 3D with depth keeps the depth right
-  only in 720p. In 1080p the chip's internal frame memory cannot hold both
-  the picture and the depth (the probable cause of N64.XOA's broken shapes).
-- **Emulators**: the Super Nintendo has little room to spare (15 to 17 ms
-  of work for 20 ms per frame) and could be a little better; the Nintendo 64
-  is set aside ([docs/EMULATEURS.md](docs/EMULATEURS.md)).
-- **Hardware**: the console's clock is never set; fans and voltages stay
-  with the console's own controller.
+- **Emulators**: the PlayStation runs at 44 % of full speed (it needs a
+  recompiler), without films or memory cards; the Super Nintendo leaves
+  little margin; the Nintendo 64 is set aside.
+- **Languages**: the interface's 21 other languages were written by an AI
+  assistant and not yet reviewed by people who speak them; the programs and
+  emulators stay in French.
+- **Wi-Fi**: WPA2-Personal (AES) networks with a visible name; no WPA3, no
+  hidden networks.
+- **3D programs**: depth is right only in 720p; in 1080p the chip's internal
+  picture memory cannot hold both the picture and depth.
+- **Secrets**: `WIFI.SAV` and `NAS.SAV` are not encrypted.
 
-What comes next: [docs/A-FAIRE.md](docs/A-FAIRE.md) and
-[docs/SUITE.md](docs/SUITE.md) (French).
+What comes next is in [docs/A-FAIRE.md](docs/A-FAIRE.md) and
+[docs/SUITE.md](docs/SUITE.md) (in French).
 
 ## Documentation
 
 Everything is in [`docs/`](docs), in French:
 
-| Topic | Documents |
+| Subject | Documents |
 | --- | --- |
-| Install and start-up | [INSTALLATION](docs/INSTALLATION.md), [DEMARRAGE](docs/DEMARRAGE.md), [DEMARRAGE-SANS-XELL](docs/DEMARRAGE-SANS-XELL.md), [BOOT](docs/BOOT.md), [LANCEUR](docs/LANCEUR.md), [LOGO](docs/LOGO.md) |
-| Interface | [INTERFACE](docs/INTERFACE.md), [MENU](docs/MENU.md), [LANGUES](docs/LANGUES.md), [IMAGES](docs/IMAGES.md), [ESSAI-ECRAN](docs/ESSAI-ECRAN.md) |
-| Files and disks | [FICHIERS](docs/FICHIERS.md), [DISQUE](docs/DISQUE.md), [DISQUE-DUR](docs/DISQUE-DUR.md), [USB](docs/USB.md) |
+| Installing and starting | [INSTALLATION](docs/INSTALLATION.md), [DEMARRAGE](docs/DEMARRAGE.md), [DEMARRAGE-ANIME](docs/DEMARRAGE-ANIME.md), [DEMARRAGE-SANS-XELL](docs/DEMARRAGE-SANS-XELL.md), [BOOT](docs/BOOT.md), [LANCEUR](docs/LANCEUR.md), [LOGO](docs/LOGO.md) |
+| Interface | [INTERFACE](docs/INTERFACE.md), [THEMES](docs/THEMES.md), [MENU](docs/MENU.md), [LANGUES](docs/LANGUES.md), [IMAGES](docs/IMAGES.md), [ESSAI-ECRAN](docs/ESSAI-ECRAN.md) |
+| Files and discs | [FICHIERS](docs/FICHIERS.md), [DISQUE](docs/DISQUE.md), [DISQUE-DUR](docs/DISQUE-DUR.md), [USB](docs/USB.md) |
 | Multimedia | [LECTEUR](docs/LECTEUR.md), [LECTEUR-VIDEO](docs/LECTEUR-VIDEO.md), [VIDEO](docs/VIDEO.md), [SON](docs/SON.md), [LECTEUR-RESEAU](docs/LECTEUR-RESEAU.md), [NAVIGATEUR](docs/NAVIGATEUR.md) |
-| Games | [JEUX](docs/JEUX.md), [EMULATEURS](docs/EMULATEURS.md) |
+| Games | [JEUX](docs/JEUX.md), [EMULATEURS](docs/EMULATEURS.md), [emulateurs/](emulateurs/LISEZMOI.md) |
 | Network | [RESEAU](docs/RESEAU.md), [WIFI](docs/WIFI.md), [ESSAIS-A-DISTANCE](docs/ESSAIS-A-DISTANCE.md) |
 | Processor, memory, programs | [COEURS](docs/COEURS.md), [MEMOIRE](docs/MEMOIRE.md), [PROTECTION](docs/PROTECTION.md), [EXCEPTIONS](docs/EXCEPTIONS.md), [PROGRAMMES](docs/PROGRAMMES.md) |
 | Graphics chip | [PUCE-GRAPHIQUE](docs/PUCE-GRAPHIQUE.md), [3D](docs/3D.md), [PUCE-PROGRAMMES](docs/PUCE-PROGRAMMES.md) |
 | Hardware and system | [MATERIEL](docs/MATERIEL.md), [FEUILLE-DE-ROUTE-MATERIEL](docs/FEUILLE-DE-ROUTE-MATERIEL.md), [ALIMENTATION](docs/ALIMENTATION.md), [SAUVEGARDE](docs/SAUVEGARDE.md) |
-| Tracking | [VALIDATION](docs/VALIDATION.md), [JALONS](docs/JALONS.md), [A-FAIRE](docs/A-FAIRE.md), [SUITE](docs/SUITE.md), [SOURCES](docs/SOURCES.md) |
-| Developer kit | [sdk/README](sdk/README.md) (English), [sdk/LISEZMOI](sdk/LISEZMOI.md) (French) |
+| Follow-up | [VALIDATION](docs/VALIDATION.md), [JALONS](docs/JALONS.md), [A-FAIRE](docs/A-FAIRE.md), [SUITE](docs/SUITE.md), [SOURCES](docs/SOURCES.md) |
+| Developer kit | [sdk/README](sdk/README.md) (in English), [sdk/LISEZMOI](sdk/LISEZMOI.md) (in French) |
 
 ## History
 
-Milestone by milestone: [docs/JALONS.md](docs/JALONS.md) (French).
+Milestone by milestone: [docs/JALONS.md](docs/JALONS.md) (in French).
 
-| Versions | What came |
+| Versions | What arrived |
 | --- | --- |
-| Before V1.0.0 (M1 to M124) | The bare-metal kernel, screen, USB, keys, pads, hard disk, discs, sound, cable networking then the internal Wi-Fi, the six threads, program protection, 3D through the chip, the NAND backup |
+| Before V1.0.0 (M1 to M124) | The bare kernel, the screen, USB, keys, controllers, the hard disk, discs, sound, cable then internal Wi-Fi networking, the six threads, program protection, 3D through the chip, the NAND backup |
 | V1.0.0 to V1.18.0 | The sectioned interface, the small loader, 1080p, the sound player, music behind the menu, the developer kit |
-| V1.19.0 to V1.36.0 | Video through FFmpeg and the chip, the web browser, the APP folder and the names Pulsar, Cinéma, Boussole, writing to the key, Internet and time at start-up, settings in sub-menus, the Games section (platforms, favourites, saved games, pages, search), the SMB network drive |
-| V1.37.0 | The bigger developer kit: libxo, templates, simulator, tools |
-| V1.38.0 to V1.40.1 | The better network drive (four servers, share lists, pages and search, read-ahead), video DVDs, the TCP report |
-| V1.41.0 to V1.41.3 | The Wi-Fi module at USB high speed |
-| V1.42.0 to V1.47.0 | Consolidation after a full review of the kernel: TCP (window, doubled ring, selective acknowledgements), Wi-Fi reception, hardened fast USB, watchdog, automatic recovery, key and hard disk |
-| V1.48.0 and V1.48.1 | N64 games handed to N64.XOA |
-| V1.49.0 | The graphics chip for programs (`chip_*` services, version 18) |
-| V1.49.1 to V1.49.3 | Master System games handed to SMS.XOA, then Mega Drive games to MD.XOA, then Game Boy and Game Boy Color games to GB.XOA |
-| V1.50.0 | Game cards and favourites say which console each game comes from (its logo, its name); the card as a table |
-| V1.51.0 | The interface in 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese...): one file per language on the key ([docs/LANGUES.md](docs/LANGUES.md), French) |
-| V1.51.1 | Languages named in full in Settings; a smooth Games tab (the key is no longer read again at each pass); the cross in 4 directions on the cards |
+| V1.19.0 to V1.36.0 | Video through FFmpeg and the chip, the web browser, the APP folder and the names Pulsar, Cinéma, Boussole, writing to the key, the Internet and time at start-up, settings in sub-menus, the Games section, the SMB network drive |
+| V1.37.0 to V1.41.3 | A larger kit, a better network drive, video DVDs, the Wi-Fi module at USB high speed |
+| V1.42.0 to V1.47.0 | Consolidation after a full review of the kernel: TCP (window, selective acknowledgements), Wi-Fi reception, hardened high-speed USB, watchdog, automatic recovery, key and hard disk |
+| V1.48.0 to V1.51.1 | The graphics chip for programs; N64, Master System, Mega Drive and Game Boy games handed to their emulators; game cards; 21 languages |
+| V1.52.0 to V1.54.1 | Themes (`APP\Themes`): background pictures, relief, Vitrine, Tuiles vivantes |
+| V1.55.0 to V1.62.1 | Start-up: animated screen, Wi-Fi behind the menu, screen and access point remembered (menu in 6 s instead of 20); screen and sound consolidated |
+| V1.63.0 to V1.71.0 | The interface drawn by the chip: slides, backgrounds, fades, chosen cards and rows, frosted glass; thirteen drawn themes |
+| V1.72.0 | Settings › Emulators: buttons, size and smoothing of each console's picture |
+| V1.73.0 | The PlayStation in the Games section, handed to PS1.XOA |
+| V1.74.0 to V1.78.0 | **The Arc interface**: the arc of light by the chip, poster cards, "Resume", tabbed grids and sub-menus, the Guide button's panel, sounds, the weather |
+| V1.79.0 and V1.80.x | Audio CDs through Pulsar, a disc announced by a window, CD titles (MusicBrainz), the games' pictures on their tiles |
+| V1.81.0 | The small loader's screen and the switch-off animated |
+| V1.82.0 and V1.82.1 | A whole CD copied under its album's and tracks' names; a real PlayStation CD started in PS1.XOA; a program always reads its files from its own key; **the emulators in this repository and in the USB archive** |
 
 ## How it is made
 
-XenonOS is developed with an AI coding assistant. The author decides what
-is done and in which order, tries every version on the console and reads
+XenonOS is developed with an AI programming assistant. The author decides
+what is done and in what order, tries every version on the console and reads
 its log; the assistant writes most of the code, tests and documentation.
 Nothing is presented as working on the console without having been seen
 there.
@@ -412,10 +422,9 @@ there.
   [faad2](https://github.com/knik0/faad2) (GPL-2.0 or later; "Code from FAAD2
   is copyright (c) Nero AG, www.nero.com"), Mozilla's certificate list
   (MPL 2.0), the Aileron font by Sora Sagano (CC0).
-- The emulators, published separately in
-  [XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs), build on:
-  - [mupen64-360](https://github.com/gligli/mupen64-360) (Mupen64Plus,
-    Wii64, Rice Video);
+- [MusicBrainz](https://musicbrainz.org) for CD titles, and
+  [Open-Meteo](https://open-meteo.com) (CC BY 4.0) for the weather.
+- The emulators in [`emulateurs/`](emulateurs/LISEZMOI.md) build on:
   - [SMS Plus GX](https://github.com/libretro/smsplus-gx);
   - [Mednafen](https://mednafen.github.io)'s Mega Drive module (after
     Charles MacDonald's Genesis Plus), its 68000 and Fuse's Z80;
@@ -424,18 +433,21 @@ there.
   - Sindre Aamås' [Gambatte](https://github.com/libretro/gambatte-libretro)
     (libretro's version).
 
-  Their licences: [docs/EMULATEURS.md](docs/EMULATEURS.md).
+  Their licences: [emulateurs/LISEZMOI.md](emulateurs/LISEZMOI.md).
 - Public specifications, including USB (OHCI, EHCI, mass storage, HID), FAT,
-  ISO 9660, UDF, HFS Plus, ATA, IEEE 802.11, TCP (RFC 2018 among them), and
-  `MS-SMB2` and `MS-NLMP` published by Microsoft for the network drive.
+  ISO 9660, UDF, HFS Plus, ATA, MMC (READ CD), IEEE 802.11, TCP (RFC 2018
+  among them), and `MS-SMB2` and `MS-NLMP` published by Microsoft for the
+  network drive.
 
 Licences and details: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Licence
 
-GPL-2.0, see [LICENSE](LICENSE).
+GPL-2.0, see [LICENSE](LICENSE). The emulators too; files taken from other
+projects keep their licence and authors.
 
 Xbox and Xbox 360 are trademarks of Microsoft. Nintendo, NES, Super
-Nintendo, Nintendo 64, Game Boy, Sega, Master System, Mega Drive and the
-other names and logos that appear belong to their owners. This project is
-neither affiliated with nor endorsed by Microsoft or any of them.
+Nintendo, Nintendo 64, Game Boy, Sega, Master System, Mega Drive, Sony,
+PlayStation and the other names and logos that appear belong to their
+owners. This project is neither affiliated with nor endorsed by Microsoft or
+any of them.

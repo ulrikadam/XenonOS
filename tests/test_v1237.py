@@ -351,7 +351,7 @@ typedef unsigned int u32;
 #define UI_BANDS 6u
 #define XO_SMP_THREADS 6u
 #define BANDS_LATE_MS 5000u
-struct ui_band { u32 unused; };
+struct ui_band { u32 unused, mine; };       /* V1.70.2: whether thread 0 drew it, for the journal. */
 typedef u32 (*xo_smp_job)(void *);
 static struct { u32 helpers_off, helped, late, late_since; } face;
 static struct { u32 uptime_ms; } loop;

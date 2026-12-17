@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cstdarg>: the C library's <stdarg.h>. Written for XenonOS, GPL-2.0. */
+#include <stdarg.h>

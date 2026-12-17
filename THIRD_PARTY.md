@@ -145,7 +145,9 @@ n'est demandé en retour ; la mention est gardée par politesse.
 
 La copie de Pillow n'a pas de lettres accentuées : XenonOS les compose
 lui-même (la lettre simple d'Aileron et un accent dessiné en formes par le
-script). Les pictogrammes, le fond animé et le logo sont propres à
+script). Elle n'a qu'une graisse : les grandes lettres fines de la V1.76.0
+sont les mêmes lettres, amincies par le script (dessinées quatre fois plus
+grandes, un point et demi retiré à chaque bord du trait). Les pictogrammes, le fond animé et le logo sont propres à
 XenonOS.
 
 Avant M124, la police Cascadia Mono de Windows avait été essayée : sa
@@ -261,3 +263,53 @@ autorités, 189 475 octets, SHA-256
 `e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12`, la même
 que `https://curl.se/ca/cacert.pem.sha256`. Elle est dans le zip de la clé,
 pas dans les sources ; une version plus récente se prend au même endroit.
+
+## Météo : Open-Meteo (V1.78.0)
+
+La météo de la barre du haut est demandée au service **Open-Meteo**
+(`https://open-meteo.com`), sans compte ni clé. Ses données sont sous
+**Creative Commons Attribution 4.0 (CC BY 4.0)** : XenonOS le dit à l'écran,
+dans chaque langue, là où le lieu se choisit (« Météo : données d'Open-Meteo
+(open-meteo.com, CC BY 4.0) »). L'accès gratuit du service est prévu pour un
+usage non commercial. Aucun code d'Open-Meteo n'est dans XenonOS :
+`kernel/weather.c` écrit les deux demandes et lit les deux réponses. Ce qui
+est envoyé est dit dans `docs/RESEAU.md`.
+
+## Titres des CD : MusicBrainz (V1.80.0)
+
+Les titres des CD audio sont demandés au service web de **MusicBrainz**
+(`https://musicbrainz.org`), sans compte ni clé. Les données utilisées
+(titres, artistes, albums) font partie de ses données principales, placées
+dans le **domaine public (CC0)** ; XenonOS le dit quand même à l'écran
+(« Titres : MusicBrainz »). Le service demande au plus une demande par
+seconde et un nom de programme clair : XenonOS en fait une par disque et se
+nomme « XenonOS/<version> ». Aucun code de MusicBrainz n'est dans XenonOS :
+`kernel/cdinfo.c` calcule l'identifiant du disque d'après la méthode publiée
+par MusicBrainz, écrit la demande et lit la réponse. Ce qui est envoyé est
+dit dans `docs/RESEAU.md`.
+
+## Les émulateurs : dossier `emulateurs/` (V1.82.1)
+
+Depuis la V1.82.1, les sources des émulateurs sont dans ce dépôt, dossier
+`emulateurs/`, et les programmes prêts dans l'archive USB (`APP/Emulator`).
+Ils étaient publiés avant dans un dépôt à part, XenonOS-Emulateurs. Le tout
+est sous GPL-2.0. Les fichiers repris d'autres projets gardent leur licence et
+leurs auteurs, dans leur en-tête et dans le `LISEZMOI.md` de chaque dossier ;
+le tableau est dans `emulateurs/LISEZMOI.md` :
+
+- `emulateurs/mastersystem` : SMS Plus GX (Charles MacDonald, Eke-Eke) et le
+  YM2413 de MAME, GPL-2.0 ou ultérieure ; le Z80 de MAME, BSD-3-Clause ; le
+  PSG SN76489 de CrabEmu (Lawrence Sebald), GPL-2.0.
+- `emulateurs/megadrive` : le module Mega Drive de Mednafen 1.32.1 (d'après
+  Genesis Plus de Charles MacDonald) et son 68000, GPL-2.0 ou ultérieure ; le
+  Z80 de Fuse (Philip Kendall), GPL-2.0 ou ultérieure ; ymfm (Aaron Giles),
+  BSD-3-Clause ; le PSG de CrabEmu, GPL-2.0.
+- `emulateurs/gameboy` : Gambatte (Sindre Aamås) et les ajouts de libretro,
+  GPL-2.0.
+- `emulateurs/nes` (XNES), `emulateurs/snes` (XSNES) et
+  `emulateurs/playstation` (PS1.XOA) : écrits pour XenonOS, GPL-2.0.
+
+Aucun jeu, aucune ROM ni aucun BIOS n'est fourni ; les fichiers `GAME.*` et
+`DEMO.*` sont de petites démos écrites pour ces émulateurs. N64.XOA n'est pas
+publié : une partie de son dessin, reprise de mupen64-360, n'a pas de licence
+écrite.

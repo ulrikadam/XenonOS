@@ -22,6 +22,10 @@ void xo_files_open(void);
 /* The same browser on the disc in the drive (docs/DISQUE.md). Reading a
  * disc that has just been closed in can take about ten seconds. */
 void xo_files_open_disc(void);
+/* V1.82.0: the disc shown is a PlayStation's, to play (kernel/disk.c, xo_disk_playstation). */
+u32 xo_files_disc_game(void);
+/* V1.80.0: the audio CD's tracks were named: its list shown again where it was (1), if it is on the screen. */
+u32 xo_files_names_changed(void);
 /* The same browser on the internal hard disk, read only (docs/DISQUE-DUR.md). */
 void xo_files_open_hard(void);
 void xo_files_open_nas(void);                   /* V1.36.0: the network drive (read only). */
@@ -34,6 +38,12 @@ void xo_files_search(const char *typed);
 u32 xo_files_open_program(const char *name);
 /* V1.26.0: the same for a game: the program `name` of the folder `folder` of the key's folder Games. */
 u32 xo_files_open_game(const char *folder, const char *name);
+/* V1.77.0 ("Reprendre": a film, a sound): the folders shown, from the volume's top, separated by '/' ("" at the
+ * top): 1 when they fit `room`. And the browser on `source` (XO_DISK_*) in those folders, the file `name` chosen:
+ * 1 when it is there (xo_files_selected is that file: the caller plays it), else 0 and the folder reached is shown.
+ * B goes back to the section either way. */
+u32 xo_files_path(char *out, u32 room);
+u32 xo_files_open_file(u32 source, const char *path, const char *name);
 /* V1.27.0: 1 when the browser was opened by a section's card (B goes back to the section). */
 u32 xo_files_direct(void);
 /* M125: the browser on the hard disk's XENONOS/`name` (Multimédia), B there

@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cstdlib>: the C library's <stdlib.h>. Written for XenonOS, GPL-2.0. */
+#include <stdlib.h>

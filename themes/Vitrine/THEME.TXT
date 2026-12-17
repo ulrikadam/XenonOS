@@ -1,0 +1,33 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Vitrine
+; Les lumières d'une ville, la nuit, floues derrière une vitre.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#0B0814
+fond_bas=#2A1634
+voile1=#FFB347
+voile2=#FF6F91
+voile3=#C792EA
+; Les textes, les cartes, les panneaux.
+texte=#F7F2FF
+texte_vif=#FFFFFF
+texte_doux=#B5A6C6
+sombre=#0A0712
+carte=#1C1530
+bord=#4A3560
+pastille=#3A2D55
+panneau=#150F24
+accent=#FFB347
+accent_clair=#FFD9A0
+carte_choisie=#5E3C22
+ligne_choisie=#9A5E1E
+; Le relief et le mouvement.
+verre=160
+verre_depoli=oui
+ombre=170
+halo=120
+grossir=10
+disposition=vitrine
+fond_anime=fixe
+fond_mouvement=lent
+animation=douce

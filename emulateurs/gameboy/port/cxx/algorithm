@@ -1,0 +1,42 @@
+/* GB.XOA (from MD.XOA's): the part of C++'s <algorithm> that Gambatte, Mednafen's Mega Drive module and ymfm use.
+ * Written for XenonOS, GPL-2.0. */
+#ifndef MD_ALGORITHM
+#define MD_ALGORITHM
+#include <utility>
+
+namespace std {
+
+template <class T> constexpr const T &min(const T &a, const T &b) { return b < a ? b : a; }
+template <class T> constexpr const T &max(const T &a, const T &b) { return a < b ? b : a; }
+template <class T> constexpr const T &clamp(const T &v, const T &low, const T &high) {
+    return v < low ? low : high < v ? high : v;
+}
+template <class It, class N, class T> It fill_n(It first, N count, const T &value) {
+    for (N i = 0; i < count; i++) *first++ = value;
+    return first;
+}
+template <class It, class T> void fill(It first, It last, const T &value) {
+    for (; first != last; ++first) *first = value;
+}
+template <class In, class Out> Out copy(In first, In last, Out out) {
+    for (; first != last; ++first) *out++ = *first;
+    return out;
+}
+/* GB.XOA: Gambatte's state saver sorts its list of about a hundred parts once (insertion), then looks in it. */
+template <class It> void sort(It first, It last) {
+    if (first == last) return;
+    for (It i = first + 1; i != last; ++i) {
+        for (It j = i; j != first && *j < *(j - 1); --j) swap(*j, *(j - 1));
+    }
+}
+template <class It, class T> It lower_bound(It first, It last, const T &value) {
+    while (first != last) {
+        It middle = first + (last - first) / 2;
+        if (*middle < value) first = middle + 1;
+        else last = middle;
+    }
+    return first;
+}
+
+}  // namespace std
+#endif

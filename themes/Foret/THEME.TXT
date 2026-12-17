@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Forêt
+; Des sapins dans la brume, rang derrière rang, et la lumière du matin.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#0D1F22
+fond_bas=#12302C
+voile1=#FFE9B0
+voile2=#D8F0B0
+voile3=#FFFFFF
+; Les textes, les cartes, les panneaux.
+texte=#F0F5EC
+texte_vif=#FFFFFF
+texte_doux=#A9C0AE
+sombre=#06120F
+carte=#12302C
+bord=#2F5A50
+pastille=#244A42
+panneau=#0C2422
+accent=#F5C04E
+accent_clair=#FFE0A0
+carte_choisie=#2E5A3E
+ligne_choisie=#3F7A4E
+; Le relief et le mouvement.
+verre=165
+verre_depoli=oui
+ombre=130
+halo=80
+fond_anime=lumieres
+fond_mouvement=lent
+animation=douce

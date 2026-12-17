@@ -137,10 +137,18 @@ static void xenon_smc_send_message(const unsigned char *msg) {
     xs.sent = 1;
 }
 
+#ifndef XO_IN_LOADER
+/* V1.62.0: a stop before MESSAGES_MOST, for the reading of the screen's EDID (edid_byte, below); 0: none. */
+static u32 messages_stop;
+#define MESSAGES_LEFT (xs.messages < MESSAGES_MOST && (!messages_stop || xs.messages < messages_stop))
+#else
+#define MESSAGES_LEFT (xs.messages < MESSAGES_MOST)
+#endif
+
 static int xenon_smc_receive_response(unsigned char *msg) {
     u8 answer[16];
     u32 code = 5;
-    if (xs.sent && xs.messages < MESSAGES_MOST) {
+    if (xs.sent && MESSAGES_LEFT) {
         xs.messages++;
         code = xo_smc_bridge(xs.query, answer);
     }
@@ -3147,9 +3155,120 @@ static const struct {
     {0x0221, 0x02}, {0x0222, 0x2b}, {0x022f, 0x01}, {0x023e, 0x3f}, {0x02df, 0x10},
 };
 
+/* V1.57.0 (the journal of 12 December 2026: the 1080p at power-on held the console 6.3 s, 3.7 s of them reading
+ * the screen's EDID again, a byte at a time through the system controller, for the HDMI sound prepared after it;
+ * already read once at power-on for the same sound): the last good one this sound read is kept, and handed again
+ * instead of a new reading while the kernel allows it (xo_xenos_edid_again, around the power-on's 1080p only).
+ * Fewer messages, none new; libxenon's text unchanged. The small loader reads as before (8dbc7e5a). */
+#ifndef XO_IN_LOADER
+static u8 edid_kept[128u * 5u];
+static u32 edid_kept_bytes, edid_again, edid_given_again;
+void xo_xenos_edid_again(u32 on) { edid_again = on; }
+u32 xo_xenos_edid_given_again(void) { return edid_given_again; }
+
+/* V1.62.0 (lot 6, the user's "il reste ça à faire" of 15 December 2026; the journal: 3 103 messages, 3.7 s at
+ * every power-on). libxenon's xenos_get_edid reads the screen's EDID twice over: its first block (128 bytes),
+ * then everything again from byte 0 once it knows how many blocks follow. Here, for the HDMI sound, one pass:
+ * the first block, checked as libxenon checks it (edid_is_valid), then its extensions' bytes only, in the same
+ * session. These are the very messages of libxenon's second pass (ddc_init, then ddc_read_byte for each byte in
+ * its order), none new, a third fewer. Four passes at most when the first block is wrong, and none after a byte
+ * that did not come, as libxenon (xenos_ddc_read_edid).
+ *
+ * And a budget: libxenon waits for each byte without an end ("wait for end"); a television that keeps the line
+ * busy held it until the layer's 20 000th message, 40 s and more. A byte takes 8 messages on the journal; one
+ * that takes more than EDID_BYTE_MOST ends the reading: no EDID this time (asked again later, below). The DDC's
+ * lock, whose release the stop refused with the rest, is released then with libxenon's own message. */
+#define EDID_BYTE_MOST 100u
+static u32 edid_passes, edid_cut;
+
+static u32 edid_byte(u32 at, u8 *to) {
+    messages_stop = xs.messages + EDID_BYTE_MOST;
+    u32 failed = ddc_read_byte((int)at, to) != 0;
+    u32 cut = failed && xs.messages >= messages_stop;
+    messages_stop = 0;
+    if (cut) {
+        edid_cut = 1;
+        xenon_smc_i2c_ddc_lock(0);
+    }
+    return failed;
+}
+
+static struct edid *edid_one_pass(void) {
+    u8 *room = malloc(EDID_LENGTH * (MAX_EDID_EXT_NUM + 1));
+    edid_passes = edid_cut = 0;
+    if (!room) return 0;
+    for (u32 pass = 0; pass < 4u; ++pass) {
+        u32 bytes = EDID_LENGTH, at = 0, wrong = 0;
+        edid_passes++;
+        if (ddc_init()) break;
+        for (; at < bytes && !wrong; ++at) {
+            if (edid_byte(at, room + at)) break;
+            if (at + 1u == EDID_LENGTH) {       /* The first block whole: checked, then how many follow. */
+                u32 extensions = room[126];
+                if (!edid_is_valid((struct edid *)room)) wrong = 1;
+                else bytes = (1u + (extensions > MAX_EDID_EXT_NUM ? MAX_EDID_EXT_NUM : extensions)) * EDID_LENGTH;
+            }
+        }
+        if (!wrong && at == bytes) return (struct edid *)room;
+        if (!wrong) break;                      /* A byte did not come. */
+    }
+    free(room);
+    return 0;
+}
+
+void xo_xenos_edid_cost(u32 *passes, u32 *cut) {
+    if (passes) *passes = edid_passes;
+    if (cut) *cut = edid_cut;
+}
+
+static struct edid *sound_edid(void) {
+    if (edid_again && edid_kept_bytes) {
+        struct edid *again = malloc(edid_kept_bytes);
+        if (again) {
+            memcpy(again, edid_kept, edid_kept_bytes);
+            edid_given_again++;
+            return again;
+        }
+    }
+    struct edid *edid = edid_one_pass();        /* V1.62.0: was xenos_get_edid(). */
+    if (edid) {                                 /* Kept, its blocks only. */
+        u32 extensions = ((const u8 *)edid)[126];
+        edid_kept_bytes = (1u + (extensions > MAX_EDID_EXT_NUM ? MAX_EDID_EXT_NUM : extensions)) * EDID_LENGTH;
+        memcpy(edid_kept, edid, edid_kept_bytes);
+    }
+    return edid;
+}
+#else
+#define sound_edid xenos_get_edid
+#endif
+
+#ifndef XO_IN_LOADER
+/* V1.62.0 (lot 6): an HDMI cable, and no EDID came (a television or an amplifier switched on after the console):
+ * the HDMI chip was not set, and stayed so for the whole session. While that lasts (xo_hdmi_sound_blind), the
+ * kernel asks now and then for the EDID's first two bytes (00 FF) with libxenon's own messages (ddc_init, then
+ * ddc_read_byte twice: 27 messages), and prepares the sound again once they come (kernel/main.c, hdmi_late). */
+static u32 sound_blind;
+u32 xo_hdmi_sound_blind(void) { return sound_blind; }
+
+u32 xo_hdmi_screen_probe(void) {
+    u8 head[2] = {0xaau, 0xaau};
+    u32 there = 0;
+    if (!sound_blind) return 0;                 /* An EDID is held: never asked over it. */
+    layer_start(0);
+    xo_smc_bridge_gate(1);
+    edid_cut = 0;
+    if (!ddc_init() && !edid_byte(0, &head[0]) && !edid_byte(1, &head[1])) there = head[0] == 0x00u && head[1] == 0xffu;
+    xo_smc_bridge_gate(0);
+    return there;
+}
+#endif
+
 u32 xo_hdmi_sound_trial(struct xo_hdmi_sound_report *out) {
     u32 code, monitor = 0, written = 0, failed = 0;
     layer_start(0);
+#ifndef XO_IN_LOADER
+    sound_blind = 0;
+#endif
     xo_smc_bridge_gate(1);
     int avpack = xenon_smc_read_avpack();
     unsigned int dve = xenon_get_DVE();
@@ -3159,7 +3278,10 @@ u32 xo_hdmi_sound_trial(struct xo_hdmi_sound_report *out) {
     } else if (!cable) {
         code = XO_HDMI_SOUND_NOT_HDMI;          /* Nothing written: not this trial's cable. */
     } else {
-        monitor = xenos_detect_hdmi_monitor(xenos_get_edid()) ? 1u : 0u;
+        monitor = xenos_detect_hdmi_monitor(sound_edid()) ? 1u : 0u;     /* V1.57.0: sound_edid. */
+#ifndef XO_IN_LOADER
+        sound_blind = !edid_taken;              /* V1.62.0: the room is empty: no EDID came. */
+#endif
         if (monitor) {
             for (u32 i = 0; i < 11u; ++i) {
                 written++;

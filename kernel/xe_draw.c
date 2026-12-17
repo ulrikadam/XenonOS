@@ -4422,6 +4422,8 @@ static void draw_empty_frame(struct XenosDevice *xe, u32 color) {
 }
 
 static struct XenosShader *draw_ps, *draw_vs;
+static struct XenosShader *tint_ps;             /* V1.65.0 (below, with its words). */
+static u32 scene_tinted;
 static struct XenosVertexBuffer *draw_vb;
 static struct XenosIndexBuffer *draw_ib;
 
@@ -4484,6 +4486,8 @@ static struct draw_mesh {
 
 /* The two shader programs, once: draw_prepare without the cube. */
 static void draw_shaders(struct XenosDevice *xe) {
+    tint_ps = 0;                                /* V1.65.0: the room is new: loaded again when asked for. */
+    scene_tinted = 0;
     draw_ps = Xe_LoadShaderFromMemory(xe, (void *)shader_3d_ps);
     Xe_InstantiateShader(xe, draw_ps, 0);
 
@@ -4517,6 +4521,33 @@ static void draw_open(struct XenosDevice *xe) {
     Xe_InvalidateState(xe);
 }
 
+/* V1.65.0 (step 3 of the menu by the chip, the user's "Oui, étape 3", 15 December 2026): a second pixel program,
+ * "the picture's point times four weights". The example's own writes the picture's colours times the light on
+ * the face and leaves its transparency as it is: a picture can be made darker, never fainter. This one is the
+ * example's file with its last instruction changed, three words of it: instead of
+ *     colours = light * picture's colours ; transparency = picture's transparency
+ * it says
+ *     colours and transparency = picture's point * the first constant
+ * and the first constant is what the example calls lightDirection, the four numbers every object is already
+ * given. Read with the fields of Xenia's ucode.h (work/n64/essais/decode_shaders.py), checked by
+ * kernel/chip_check.c like a program's shader (tests/test_v1650.py). What the chip makes of it is seen on the
+ * console only: the interface draws known points with it at power-on and reads them back (kernel/main.c,
+ * chip_tint_check), and uses it only if they are right. Loaded when first asked for, in the scene's room. */
+static const u32 shader_tint_ps[73] = {
+    0x102a1100, 0x000000dc, 0x00000048, 0x00000000, 0x00000024, 0x00000000, 0x000000b4, 0x00000000,
+    0x00000000, 0x0000008c, 0x0000001c, 0x0000007f, 0xffff0300, 0x00000002, 0x0000001c, 0x00001000,
+    0x00000078, 0x00000044, 0x00020000, 0x00010000, 0x00000054, 0x00000000, 0x00000064, 0x00030000,
+    0x00010000, 0x00000068, 0x00000000, 0x6c696768, 0x74446972, 0x65637469, 0x6f6e00ab, 0x00010003,
+    0x00010004, 0x00010000, 0x00000000, 0x7300abab, 0x0004000c, 0x00010001, 0x00010000, 0x00000000,
+    0x70735f33, 0x5f300032, 0x2e302e37, 0x3638302e, 0x3000abab, 0x00000000, 0x00000048, 0x10000100,
+    0x00000004, 0x00000000, 0x00001c42, 0x00030003, 0x00000001, 0x00007030, 0x0000f150, 0x00011002,
+    0x00001200, 0xc4000000, 0x00002003, 0x00002200, 0x00000000, 0x10081021, 0x1f1ff688, 0x00004000,
+    0xc8010000, 0x00bebe00, 0xb0000000, 0xc80f8000, 0x00000000, 0xa1010001, 0x00000000, 0x00000000,
+    0x00000000,
+};
+static struct XenosShader *tint_ps;
+static u32 scene_tinted;
+
 /* What the loop does for its cube, for one object: `pose` as in draw_frame,
  * `light` the four numbers of the example's lightDirection. */
 static void draw_object(struct XenosDevice *xe, const struct draw_mesh *mesh, const u32 *pose, const u32 *light,
@@ -4525,7 +4556,7 @@ static void draw_object(struct XenosDevice *xe, const struct draw_mesh *mesh, co
     Xe_SetVertexShaderConstantF(xe, 4, (const float *)(pose + 16), 4);
     Xe_SetPixelShaderConstantF(xe, 0, (const float *)light, 1);
 
-    Xe_SetShader(xe, SHADER_TYPE_PIXEL, draw_ps, 0);
+    Xe_SetShader(xe, SHADER_TYPE_PIXEL, scene_tinted && tint_ps ? tint_ps : draw_ps, 0);
     Xe_SetShader(xe, SHADER_TYPE_VERTEX, draw_vs, 0);
     Xe_SetStreamSource(xe, 0, mesh->vb, 0, 12);
     Xe_SetIndices(xe, mesh->ib);
@@ -4932,6 +4963,25 @@ u32 xo_xe_scene_picture(u32 address, u32 width, u32 height, u32 pitch, u32 smoot
     scene_custom.wpitch = (int)(pitch * 4u);
     scene_custom.use_filtering = smooth ? 1 : 0;
     scene_custom_on = 1;
+    return 1;
+}
+
+/* V1.65.0: the objects drawn next take their picture's points times the four numbers given as their light (red,
+ * green, blue, transparency: all the same to make a picture fainter), or, 0, are lit as before. 1 when taken. */
+u32 xo_xe_scene_tint(u32 on) {
+    struct XenosDevice *xe = &device;
+    if (!scene_ready()) return 0;
+    if (on && !tint_ps) {
+        if (gate.small_used + 0x400u > SMALL_BYTES - SPARE_BYTES) return 0;
+        xe->rb_secondary_wptr = (int)xo_xe_position();
+        tint_ps = Xe_LoadShaderFromMemory(xe, (void *)shader_tint_ps);
+        if (tint_ps) Xe_InstantiateShader(xe, tint_ps, 0);
+        if (gate.stopped || !tint_ps) {
+            tint_ps = 0;
+            return 0;
+        }
+    }
+    scene_tinted = on != 0u;
     return 1;
 }
 

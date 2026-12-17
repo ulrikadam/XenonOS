@@ -1,0 +1,33 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Néon
+; Un soleil rayé sur l'horizon, un sol de lignes qui y court.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#070314
+fond_bas=#1B0640
+voile1=#FF2BD6
+voile2=#00E5FF
+voile3=#7C4DFF
+; Les textes, les cartes, les panneaux.
+texte=#F0EAFF
+texte_vif=#FFFFFF
+texte_doux=#BCAEE8
+sombre=#04020C
+carte=#170A35
+bord=#4A2490
+pastille=#3D1F7A
+panneau=#0E0524
+accent=#FF2BD6
+accent_clair=#FF9CEC
+carte_choisie=#4A0F5C
+ligne_choisie=#A01D9A
+; Le relief et le mouvement.
+verre=165
+verre_depoli=oui
+ombre=110
+halo=190
+grossir=10
+titres=capitales
+fond_anime=lumieres
+fond_mouvement=non
+animation=douce

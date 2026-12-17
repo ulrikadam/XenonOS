@@ -1,5 +1,6 @@
 #include "version.h"
 #include "lang.h"
+#include "theme.h"
 #include "view.h"
 #include "french.h"
 #include "xenonos.h"
@@ -16,6 +17,9 @@
 #include "app.h"
 #include "gfx.h"
 #include "sound.h"
+#include "chime.h"
+#include "weather.h"
+#include "cdinfo.h"                     /* V1.80.0: an audio CD's titles. */
 #include "image.h"
 #include "save.h"
 #include "backup.h"
@@ -59,6 +63,7 @@
 #include "team.h"
 #include "keyboard.h"
 #include "logo.h"
+#include "bootanim.h"                   /* V1.55.0: the start-up screen alive. */
 #include "paint.h"
 #include "film.h"
 #include "games.h"
@@ -149,6 +154,10 @@ static struct {
     u32 place, places;                          /* V1.18.0: where doc_next last said it is, for the panel. */
     u32 video;                                  /* V1.19.0: a film, given to VIDEO.XOA (not a sound). */
     u32 game;                                   /* V1.26.0: a game of the section Jeux, given to its emulator. */
+    /* V1.72.0: its console's number + 1 for Réglages › Émulateurs (0: none of them); whether its emulator has
+     * shown the game's picture, and when it last did: the keys asked for are given only while the game is on the
+     * image, not in the emulator's own questions ("A : OUI   B : NON"), which are text. */
+    u32 emu, emu_seen, emu_seen_ms;
     u8 *memory;                                 /* V1.26.0: the game taken out of its .zip (the distributor's). */
     /* V1.32.0: the game's console (its folder, its place from Games) and its file, for its state and battery
      * memory (services of version 16); whether its state is to be taken up. */
@@ -162,6 +171,7 @@ static void document_forget(void) {
     if (document.memory) xo_heap_give(document.memory);
     document.memory = 0;
     document.game = 0;
+    document.emu = document.emu_seen = 0;       /* V1.72.0. */
     document.given = 0;
 }
 
@@ -180,6 +190,16 @@ static const char *save_of(u32 program) {
     return opened[program].save;
 }
 
+/* V1.82.1: the volume holding a program's files. One started from the key reads the key's, the same key, even while
+ * the browser shows a disc: an emulator started by a PlayStation disc in the drive, or from Jeux after a CD was
+ * opened, found no BIOS beside it (tried on the console, 17 December 2026). Saves already read the key so. */
+static struct xo_fat *program_files(u32 program, u32 *problem) {
+    if (program >= XO_PROGRAMS) return 0;
+    if (opened[program].source == XO_DISK_KEY)
+        return opened[program].generation == xo_usb_storage_generation() ? xo_disk_volume(problem) : 0;
+    return files_here(program) ? xo_disk_current(problem) : 0;
+}
+
 /* Low 32 bits of the time base; same instruction as libxenon mftb(). */
 static u32 timebase_low(void) {
     u32 value;
@@ -195,6 +215,14 @@ void xo_delay_ms(u32 milliseconds) {
     u32 ticks = milliseconds * (XO_TIMEBASE_HZ / 1000u);
     for (u32 spins = 0; spins < milliseconds * 400000u + 1000u; ++spins)
         if (timebase_low() - start >= ticks) return;
+}
+
+/* V1.62.1: an eighth of a millisecond, between two readings of the system controller's port (kernel/smc.c).
+ * Bounded as xo_delay_ms. */
+void xo_delay_eighth(void) {
+    u32 start = timebase_low();
+    for (u32 spins = 0; spins < 51000u; ++spins)
+        if (timebase_low() - start >= XO_TIMEBASE_HZ / 8000u) return;
 }
 
 /* Real mode: kernel addresses are physical RAM addresses. */
@@ -219,6 +247,62 @@ void xo_ram_low(u32 out[4]) {
 }
 
 static void ui_draw(u32 now);
+/* V1.78.0 (the user's "la météo (avec une option de localisation dans Réglages)"): the weather at the place set in
+ * Réglages › Langue et région (include/weather.h: asked of Open-Meteo, the place and nothing else of the user).
+ * A place typed is looked for once; then the weather there, every half hour while the Internet is open and the
+ * menu has the screen. One lookup at a time, through one of the programs' connections. */
+#define WEATHER_OWNER 9u                        /* Its connections' owner: no program's (theirs are 1 and 2). */
+#define WEATHER_EVERY_MS 1800000u
+#define WEATHER_AGAIN_MS 120000u                /* After a lookup that failed. */
+#define WEATHER_WAIT_MS 15000u
+#define WEATHER_OLD_MS 10800000u                /* Three hours without news: not shown any more. */
+static struct {
+    u32 set;                                    /* A place is known. */
+    int latitude, longitude;
+    char place[XO_WEATHER_PLACE_BYTES];
+    char typed[XO_WEATHER_TYPED_MOST + 1u];     /* A place to look for ("": none). */
+    u32 state, what, sock, since, got;          /* The lookup: 0 none, 1 connecting, 2 reading; 1 the weather, 2 a place. */
+    u32 tries, tried_at;
+    u32 known, known_at;
+    struct xo_weather now;
+    u8 answer[2048];
+} weather;
+static void launch_named(const char *name, const char *detail, u32 ending);     /* V1.77.0, below. */
+static void launch_show(const char *file);
+static void chime_turn(void);                   /* V1.78.0, below. */
+static void menu_sound(void);
+static void weather_turn(void);
+static void disc_watch(void);                   /* V1.79.0, below. */
+static void open_track(void);
+static void cd_turn(void);                     /* V1.80.0, below: an audio CD's titles. */
+static u32 track_piece(u32 offset, u8 *out, u32 bytes);
+static u32 rip_head(u32 track, const u8 **head);   /* V1.82.0, below: a track copied with its titles. */
+#ifndef XO_CRASH_TEST                           /* That build has no audio CD's titles. */
+static u32 track_head_make(u32 track);
+static void cd_ask(const struct xo_dvd_toc *toc);
+#endif
+static u32 track_next(int step, char *name, u32 capacity, u32 *where);
+/* V1.79.0 (the user's "dans le menu quand un CD/DVD est détecté il faudrait une notif ou un pop-up"): the drive is
+ * asked what it holds once the tray has been still (and once after the menu came), a packet at a time, never
+ * waiting; while the disc spins up, again a little later. */
+#define DISC_SEEN_FIRST_MS 3000u
+#define DISC_SEEN_AGAIN_MS 1500u
+#define DISC_SEEN_TRIES 14u
+static struct {
+    u32 due, at, tries;
+    u32 boot_done, from_boot;                   /* The disc that was there at power-on: a note, not a question. */
+} disc_seen;
+/* V1.79.0: document.source of a sound track of an audio disc (its number in document.cluster), not a file: read
+ * as the WAV its copy would be (xo_disk_track_read). No file's source is this one: every reader of files refuses
+ * it, and a document given from a file takes its own source again. */
+#define DOCUMENT_TRACK 9u
+/* V1.82.0: document.source of the PlayStation disc in the drive (document.cluster: 2352 or 2048 bytes a sector),
+ * read as the image of it PS1.XOA reads (xo_disk_image_read), while it is the disc mounted. */
+#define DOCUMENT_DISC 10u
+static u32 disc_piece(u32 offset, u8 *out, u32 bytes);
+static void launch_end(void);
+static u32 recent_parts_due;                    /* V1.77.0, below: where the films kept were left, to read again. */
+static void recent_parts(void);
 #ifndef XO_CRASH_TEST
 static void chip_ui_show(void);                 /* V1.8.0. */
 #endif
@@ -233,6 +317,15 @@ static struct {
  * start-up screen has the screen; since then until the key, its settings, the 1080p and the Wi-Fi have
  * had their turn (boot_screen_turn). */
 static u32 boot_screen_on;
+/* V1.55.0: the start-up screen's helper job (boot_motion_go, kernel/bootanim.c). */
+static struct {
+    struct xo_boot_anim anim;
+    volatile u32 stop, whole, frames, drawing;
+    u32 helper, start_tb, faults, paused;       /* paused: held on purpose, not started again by itself. */
+    u32 ahead;                                  /* V1.81.0: the loader showed its beginning: this much of it, in ticks. */
+} boot_motion;
+static void boot_motion_go(void);
+static void boot_motion_hold(void);
 static void boot_screen_say(const char *label);
 #ifndef XO_CRASH_TEST
 static void boot_screen_again(void);
@@ -280,6 +373,9 @@ __attribute__((noreturn)) void xo_crash_main(void) {
         for (;;) {}
     }
     xenonos_mailbox.stage = 0xee;
+    boot_motion.stop = 1;                       /* V1.55.0: the start-up screen's job leaves the image alone. */
+    __asm__ volatile("sync" ::: "memory");
+    for (u32 began = timebase_low(); boot_motion.drawing && timebase_low() - began < XO_TIMEBASE_HZ / 10u;) {}
     if (display && !xo_screen_crash(&xo_crash_frame, &video,
                                     (volatile u32 *)video.base, video.bytes))
         xo_flush_framebuffer(video.base, video.bytes);
@@ -2023,6 +2119,7 @@ static void step(void) {
                 ui_draw(1);
             } else if (!loop.app_running && !loop.working) {
                 u32 action = xo_menu_input(state);
+                menu_sound();                   /* V1.78.0. */
                 if (action) loop.action = action;
                 if (xo_disk_disc_tried()) disc_report();
             }
@@ -2053,6 +2150,10 @@ static void step(void) {
     }
     network();
     ui_draw(0);
+    chime_turn();                               /* V1.78.0: the interface's own sounds. */
+    weather_turn();                             /* And the weather, when one is due. */
+    disc_watch();                               /* V1.79.0: a disc put in the drive. */
+    cd_turn();                                  /* V1.80.0: its titles, asked of MusicBrainz. */
     xo_sound_pump();
     if (loop.sound_report && loop.uptime_ms >= loop.sound_report && !loop.app_running) {
         /* Tells apart "controller not consuming" from "nothing audible". */
@@ -2178,6 +2279,58 @@ static u32 wifi_reconnect(void) {
     xo_console_color(XO_WHITE);
     for (u32 i = 0; i < sizeof(link); ++i) ((u8 *)&link)[i] = 0;
     return result;                                          /* 0: none in range, 1: joined, 2: failed (M107). */
+}
+
+/* V1.56.0 (the user's "Oui, derrière le menu", 12 December 2026; docs/DEMARRAGE-ANIME.md): at power-on the
+ * Wi-Fi is joined again once the menu is there, and the menu lives meanwhile. While the module is waited for at
+ * high speed (kernel/usb.c, xo_usb_on_wait), about thirty times a second: the clock, the first pad, the menu's
+ * moves, the interface drawn. Only the pad of player 1 and the image: never the Wi-Fi, the key, the network or
+ * another device. What a press asks of the kernel (a page, a program, a list from the key) waits in loop.action,
+ * as any action, until the Wi-Fi is done; one at a time: the pad is not given to the menu while one waits. */
+/* V1.56.1 (the user's trial of V1.56.0: "ça a mis 8 ans à se connecter !!!"): the turn drew the whole interface
+ * thirty times a second (its moving background, a breathing halo), each image waited for the screen's blank:
+ * thread 0 spent most of the wait drawing, and the Wi-Fi's waits went on that much longer. Now it draws only
+ * what changed (ui_quiet): a press, then 0.4 s of its movement; the Wi-Fi's mark twice a second. Its time is
+ * counted for the journal, with the reconnection's steps (wifi_mark). */
+static u32 wifi_joining, wifi_turn_last, wifi_turns, wifi_turn_ticks, wifi_joined_from, ui_quiet;
+
+static void wifi_mark(u32 step, u32 value) {
+    char line[XO_NETLOG_WIDTH];
+    u32 n = put(line, 0, step == XO_WIFI_MARK_SCAN_ONE ? "WIFI : CANAL DU POINT RETENU ECOUTE A "
+                         : step == XO_WIFI_MARK_SCAN ? "WIFI : RESEAUX LISTES A "
+                         : step == XO_WIFI_MARK_JOIN_KEPT ? "WIFI : ESSAI DU POINT RETENU FINI A " : "WIFI : ESSAI DE CONNEXION FINI A ");
+    n = put_dec(line, n, (timebase_low() - wifi_joined_from) / (XO_TIMEBASE_HZ / 1000u));
+    n = put(line, n, step == XO_WIFI_MARK_SCAN || step == XO_WIFI_MARK_SCAN_ONE ? " MS, RESEAUX " : " MS, ISSUE ");
+    n = put_dec(line, n, value);
+    n = put(line, n, ", MENU ");
+    n = put_dec(line, n, wifi_turn_ticks / (XO_TIMEBASE_HZ / 1000u));
+    put(line, n, " MS");
+    xo_netlog_line(line);
+}
+
+static void wifi_menu_turn(void) {
+    if (!wifi_joining || !ui.on || ui.app || loop.app_running) return;
+    u32 now = timebase_low();
+    if (now - wifi_turn_last < XO_TIMEBASE_HZ / 30u) return;
+    wifi_turn_last = now;
+    wifi_turns++;
+    xenonos_mailbox.heartbeat++;
+    clock();
+    u32 event = loop.usb_running ? xo_usb_poll_pad() : 0u;
+    const struct xo_pad_state *state = effective_pad();
+    if (event && state) {
+        u32 touched = state->connected && ((state->buttons & 0xffffu) || state->lt > 64u || state->rt > 64u);
+        if (touched) ui.pressed_at = loop.uptime_ms;
+        if (!loop.action) {
+            u32 action = xo_menu_input(state);
+            menu_sound();                       /* V1.78.0. */
+            if (action) loop.action = action;
+        }
+    }
+    ui_quiet = 1;
+    ui_draw(0);
+    ui_quiet = 0;
+    wifi_turn_ticks += timebase_low() - now;
 }
 
 /* Do, mi, sol, do: a rising chord, about one second. */
@@ -2407,6 +2560,15 @@ static void api_clear(void) {
 
 static u32 api_player_pad(u32 player, struct xo_pad_state *out);
 static u32 api_mouse(struct xo_app_mouse *out);
+/* V1.72.0 (Réglages › Émulateurs): a pad's state as the game's emulator must see it: the keys the user asked
+ * for its console (include/games.h), while the game's picture is on the image (shown within the last 400 ms). */
+#define EMU_SEEN_MS 400u
+static void emu_keys(struct xo_pad_state *out) {
+    if (!out || !document.game || !document.emu || !document.emu_seen) return;
+    if (loop.uptime_ms - document.emu_seen_ms > EMU_SEEN_MS) return;
+    xo_emu_pad(document.emu - 1u, xo_menu_emu(document.emu - 1u), out);
+}
+
 static u32 api_pad(struct xo_pad_state *out) {
     step();
     const struct xo_pad_state *state = effective_pad();
@@ -2419,6 +2581,7 @@ static u32 api_pad(struct xo_pad_state *out) {
         out->ly = state ? state->ly : 0;
         out->rx = state ? state->rx : 0;
         out->ry = state ? state->ry : 0;
+        emu_keys(out);
     }
     return state && state->connected;
 }
@@ -2441,7 +2604,7 @@ static u32 api_uptime_ms(void) {
 static u32 api_file_read(const char *name, u32 offset, void *out, u32 bytes) {
     struct xo_fat_entry file;
     u32 problem = 0, done = 0;
-    struct xo_fat *fs = files_here(serving) ? xo_disk_current(&problem) : 0;
+    struct xo_fat *fs = program_files(serving, &problem);
     if (!fs || !out || xo_user_is_save(name) || xo_app_find(fs, opened[serving].directory, name, &file)) return 0;
     if (xo_fat_read(fs, file.cluster, file.size, offset, out, bytes, &done)) return 0;
     return done;
@@ -2611,6 +2774,10 @@ static struct ui_band {
     const struct xo_paint_list *list;
     u32 y0, y1;
     u32 clear, lights;                          /* V1.8.0: emptied first; the background's lights drawn. */
+    u32 bare;                                   /* V1.64.0: the lights alone, not the background's rows. */
+    /* V1.70.2, for the journal: its time to empty its rows, its whole time, each kind of order's, and whether
+     * thread 0 drew it. Written by the band's own job, read once every band is done. */
+    u32 clear_tb, whole_tb, mine, spent[XO_PAINT_KINDS];
 } ui_bands[UI_BANDS * 2u];
 static struct xo_canvas chip_layer_canvas, chip_back_canvas;    /* V1.8.0. */
 static struct xo_video_config chip_back_config;
@@ -2634,19 +2801,252 @@ static u32 settings_read(void) { return face.settings_done; }
 static struct {
     u32 wanted, on, tried, lost, shift, face_ready, failures, status_sum, mesh, target;
     u32 checked;                                /* V1.25.0: its check passed at this power-on: `shift` is right. */
+    u32 recheck;                                /* V1.62.0: the screen was set anew while running: checked again. */
     u32 *layer, *back;                          /* The face (the image's size), the background (half). */
+    u32 *old;                                   /* V1.63.0: the face before, for the slide (0: no slide). */
+    u32 *arrow;                                 /* V1.63.1: the mouse's pointer, a picture of its own (0: none). */
+    /* V1.64.0 (step 2 of the menu by the chip, the user's "Oui, étape 2"): a theme's picture as the chip's own
+     * ground: the whole image's size (it was stretched from half of it by the processor), laid a little larger
+     * than the screen and moved slowly by its pose; the background's lights alone on the half picture, over it.
+     * scene_right: the power-on's check passed. */
+    u32 *scene, scene_right, scene_on, scene_sets, scene_lights;
+    int scene_scale_num, scene_scale_den, scene_x, scene_y;        /* Its pose: the scale; its place over GROUND_DEN. */
     u32 back_width, back_height, back_pitch, back_bytes;
 } chip_ui = {.wanted = 1};
+
+#ifndef XO_CRASH_TEST                           /* That build has no menu. */
+/* ---- V1.63.0: the slide's reckoning (tests/test_v1630.py compiles from here to its end mark) ----
+ * The user's "Thèmes par la puce", then "Oui, étape 1" (15 December 2026). His journals: an image of the menu
+ * that moves takes the processor 16 to 21 ms to draw, then 7 to 10 to show: about thirty a second, on a screen
+ * that shows sixty. When the section or the page changes, the new face is drawn once, as it will be at rest, on
+ * a second layer; the chip then lays the face before and the new one side by side and moves them, an image at
+ * each blank of the screen, the processor drawing no face meanwhile: the old content leaves by one side, the new
+ * one comes in by the other. The top of the face stays (the bar; between two sections the tabs too): the face
+ * is cut along a row nothing is drawn on, and its two bands are two objects for the chip, each carrying its part
+ * of the layer. Nothing new goes to the chip: libxenon's code, its two shader programs, objects placed by their
+ * pose (the example's own way of moving its cube). The power-on's check draws known points moved and reads
+ * them back: the chip slides only if they come back where they should. A face with something drawn across the
+ * cut (a question over the whole image), a mouse's pointer, the rest, a theme that says "glissement=non": the
+ * face changes as before. */
+#define SLIDE_MS 280u
+#define SLIDE_CUT_SECTIONS 136u                 /* Of 720: between the tabs and the section's title. */
+#define SLIDE_CUT_PAGE 74u                      /* Between the top bar and a page. */
+enum { SLIDE_SECTIONS, SLIDE_PAGE, SLIDE_NONE };
+
+/* The row the face is cut along, on a screen `height` rows tall. */
+static u32 slide_cut(u32 height, u32 kind) {
+    return height * (kind == SLIDE_PAGE ? SLIDE_CUT_PAGE : SLIDE_CUT_SECTIONS) / 720u;
+}
+
+/* 0..256 along the slide, `ms` after its start: fast, then slow, as kernel/shell.c's own movements. */
+static u32 slide_eased(u32 ms) {
+    if (ms >= SLIDE_MS) return 256u;
+    u32 back = 256u - ms * 256u / SLIDE_MS;
+    return 256u - back * back * back / 65536u;
+}
+
+/* Where the two bands are `ms` after the start, in points from their own place: the new one comes from the right
+ * and the old one leaves by the left when `forward`, the other way otherwise. Whole points: a point of a layer
+ * stays a point of the image. */
+static void slide_places(u32 width, u32 forward, u32 ms, int *new_at, int *old_at) {
+    int gone = (int)(width * slide_eased(ms) / 256u);
+    *new_at = forward ? (int)width - gone : gone - (int)width;
+    *old_at = forward ? -gone : gone;
+}
+
+/* What a change of the face asks: SLIDE_PAGE (a page opened or left), SLIDE_SECTIONS (another section of the
+ * main menu), or SLIDE_NONE; *forward: the new content comes from the right (a page opened, the next section). */
+static u32 slide_asked(u32 was_page, u32 was_section, u32 page, u32 section, u32 sections, u32 *forward) {
+    if (page != was_page) {
+        *forward = page != 0u;
+        return SLIDE_PAGE;
+    }
+    if (!page && section != was_section) {
+        *forward = section == (was_section + 1u) % sections;
+        return SLIDE_SECTIONS;
+    }
+    return SLIDE_NONE;
+}
+
+/* V1.65.0: how much of themselves the two bands show, of 256, when the chip can make a picture fainter: sliding,
+ * the old one leaves down to a quarter and the new one comes from a quarter; `fading` (a theme's
+ * "glissement=fondu"), they stay where they are, the old one going out as the new one comes through. */
+static void slide_weights(u32 eased, u32 fading, u32 *new_part, u32 *old_part) {
+    if (eased > 256u) eased = 256u;
+    *new_part = fading ? eased : 64u + eased * 3u / 4u;
+    *old_part = fading ? 256u - eased : 256u - eased * 3u / 4u;
+}
+/* ---- the slide's reckoning ends ---- */
+
+/* ---- V1.64.0: the ground's reckoning (tests/test_v1640.py compiles from here to its end mark) ----
+ * A theme's picture is laid GROUND_SCALE times the screen's size, so that three hundredths of it are hidden on
+ * each side; it sways there, a wave across in GROUND_SWAY_X_MS and one up and down in GROUND_SWAY_Y_MS, never
+ * far enough to show an edge. Places are numbers over GROUND_DEN, the image being two wide and two tall. */
+#define GROUND_SCALE_NUM 53
+#define GROUND_SCALE_DEN 50
+#define GROUND_SWAY_X_MS 47000u
+#define GROUND_SWAY_Y_MS 31000u
+#define GROUND_DEN 4096000
+#define GROUND_REACH 48                         /* Thousandths of the image's half: 0.048 of the 0.06 hidden. */
+
+/* -4096..4096 along a wave `period` ms long: two arcs of parabola (the kernel has no floating point), joined
+ * without a corner. */
+static int ground_wave(u32 ms, u32 period) {
+    int q = (int)((ms % period) * 16384u / period);         /* 0..16383: four quarters. */
+    int x = (q % 8192) - 4096;
+    int arc = 4096 - x * x / 4096;                          /* 0, 4096 in the middle, 0. */
+    return q < 8192 ? arc : -arc;
+}
+
+static void ground_place(u32 ms, u32 moving, int *x, int *y) {
+    *x = moving ? ground_wave(ms, GROUND_SWAY_X_MS) * GROUND_REACH : 0;
+    *y = moving ? ground_wave(ms + GROUND_SWAY_Y_MS / 4u, GROUND_SWAY_Y_MS) * GROUND_REACH : 0;
+}
+/* ---- the ground's reckoning ends ---- */
+static void ground_turn(u32 now_ms, u32 animated);
+
+/* ---- V1.66.0: the chosen card's reckoning (tests/test_v1660.py compiles from here to its end mark) ----
+ * Step 4 of the menu by the chip (the user's "Oui, étape 4", 15 December 2026). Each time another card was
+ * chosen the processor drew the whole face again, and again for each image of the card's growth: 16 to 21 ms
+ * each. Now a section's face at rest is drawn with its chosen card as any other, and the chosen card alone,
+ * chosen and grown, on a layer of its own: the chip lays it over the face. Another card chosen: the processor
+ * draws that one card on a second layer, and for FOCUS_MS the chip shrinks and fades the one before while it
+ * grows and brings out the new one, an image at each blank; the face is not drawn again. Used only when the chip
+ * makes a picture fainter and larger (both checked at power-on), with nothing else moving on the face; a theme
+ * whose halo breathes keeps the processor's way. */
+#define FOCUS_MS 160u
+
+/* 0..256 along the card's change, `ms` after its start: fast, then slow. */
+static u32 focus_eased(u32 ms) {
+    if (ms >= FOCUS_MS) return 256u;
+    u32 back = 256u - ms * 256u / FOCUS_MS;
+    return 256u - back * back * back / 65536u;
+}
+
+/* The card's layer laid so that the card, drawn `size` points wide plus `grow` on each side at (x, y), shows from
+ * its size without the growth (part 0) to as it is drawn (part 256), about its own middle. Three numbers over
+ * their dividers: the scale, and where the layer goes across and up (the image is two wide and two tall, its
+ * middle at nothing). */
+static void focus_numbers(u32 width, u32 height, int x, int y, int size, int tall, int grow, u32 part, int *scale, u32 *scale_den,
+                          int *across, u32 *across_den, int *up, u32 *up_den) {
+    int den = (size + 2 * grow) * 256, num = size * 256 + 2 * grow * (int)part;
+    int middle_x = 2 * x + size, middle_y = 2 * y + tall;        /* Twice the card's middle (V1.68.0: `tall` high). */
+    *scale = num;
+    *scale_den = (u32)den;
+    *across = (den - num) * (middle_x - (int)width);
+    *across_den = (u32)den * width;
+    *up = (den - num) * ((int)height - middle_y);
+    *up_den = (u32)den * height;
+}
+/* ---- the chosen card's reckoning ends ---- */
+
+static void focus_draw(u32 at_once);
+static struct {
+    u32 right;                                  /* The chip makes a picture fainter and larger: both checked. */
+    u32 mode, asked;                            /* The face shown was drawn with its chosen card apart; was asked so. */
+    u32 due, on, fresh, start_tb, selection, blocked, rest;
+    u32 page_rest, page_chosen, page_known;     /* V1.67.0: a page's list, summed when the menu's sum changes. */
+    u32 *now, *before;                          /* The chosen card's layer; the one of the card chosen before. */
+    u32 shown, before_shown;
+    int x, y, size, grow, bx, by, bsize, bgrow;
+    int tall, btall;                            /* V1.68.0: a tile is not a square. */
+    u32 count, frames, last_tb, worst_tb;       /* For the journal. */
+} focus;
+
+static struct {
+    u32 right;                                  /* The power-on's check passed: the chip may slide. */
+    u32 mesh_top[2], mesh_rest[2];              /* The face's two bands, for each cut. */
+    u32 on, fresh, kind, forward, start_tb, wipe;
+    u32 known, was_page, was_section, was_private, crossed[2];     /* What the last face was. */
+    u32 was_pointer, drawn_sum;                 /* V1.63.1: a pointer drawn on it; the menu's sum it was drawn for. */
+    /* V1.63.1 (the journal of the trial of V1.63.0: no slide at all, a mouse being plugged in): the pointer is
+     * the chip's own object, a picture of one tile laid over the image at its place, when the power-on's check
+     * says the chip puts it there; the face is then drawn without it, and slides under it. */
+    u32 arrow_right, mesh_arrow, arrow_on, arrow_x, arrow_y;
+    u32 tint_right, fading;                     /* V1.65.0: the chip makes a picture fainter (checked); this slide fades. */
+    u32 *focus_old;                             /* V1.66.0: the chosen card's layer of the face that leaves (0: none). */
+    u32 count, frames, last_tb, worst_tb;       /* For the journal. */
+    /* V1.64.0 (the trials of V1.63.0 and V1.63.1: 66 ms between two images of a slide, again and again, and
+     * nothing says where they go): for each image, when ui_draw began it, when it was drawn, whether the face
+     * was drawn again, when the one before was given to the chip; kept for the worst wait of the ten seconds. */
+    u32 mark_start, mark_drawn, mark_face, end_tb, worst_away, worst_draw, worst_wait, worst_face;
+    u32 asked, not[4];                          /* V1.63.1: how many were asked; not done: 1 a pointer, 2 the cut, 3 else. */
+} slide;
+
+/* ---- V1.75.0: the layout "arc" by the chip (include/shell.h; the user's "tu as encore énormément de travail pour
+ * que ça ressemble à ce que tu m'as montré") ----
+ * The world's light: xo_shell_arc_light's little white picture, laid over the theme's picture in the chosen
+ * section's colour (the four numbers of a picture made fainter: red, green, blue, and how much of what is under
+ * goes), going from a section's colour to the next's in ARC_LIGHT_MS; it stays on the pages. The sections' discs:
+ * two little pictures each (as any section, as the chosen one), laid where xo_shell_arc_place says, at its size,
+ * weighed; a change of section turns them in ARC_TURN_MS, the face not drawn again for it; they go out when a page
+ * opens and come back after. Only with the arc's layout, when the chip makes a picture fainter (checked at
+ * power-on) and the memory was given; else the face draws its discs itself and the light is the picture's own. */
+#define ARC_TURN_MS 320u
+#define ARC_LIGHT_MS 450u
+#define ARC_LEVEL_MS 220u
+#define ARC_SIDE 160u                           /* A disc's picture: its side, whole tiles; its disc's radius: 64. */
+#define ARC_LIGHT_W 320u
+#define ARC_LIGHT_H 180u
+#define ARC_ART_BYTES 0x500000u                 /* V1.76.0: the cards' pictures kept: 48 of 200 by 128 words. */
+static struct {
+    u32 on, sets, known, section, made;
+    u32 *discs, *light;
+    int turn;                                   /* 256ths of a place there were to turn when the last change came. */
+    u32 turn_tb, turning;
+    u32 from[3], to[3], light_tb, lighting;     /* The light's colour: where it comes from, where it goes. */
+    u32 level_from, level_to, level_tb, levelling;      /* How much the discs are there, of 256. */
+} arc;
+static u32 arc_turn(u32 section, u32 page);
+/* V1.77.0 (the draft "Arc": "le lancement où la carte prend tout l'écran"): before a program starts, the picture of
+ * what is launched grows from its card (or from the middle) over the whole screen, a chip's object over the menu;
+ * then the launch's own face is laid over it: the name, xenon's lines. The program's first image takes its place.
+ * Only when the chip draws the interface in this layout, with movement on. */
+#define LAUNCH_MS 420u                          /* The picture's way to the whole screen. */
+#define LAUNCH_HOLD_MS 140u                     /* Then the launch's face, before the program is read. */
+#define LAUNCH_W 320u                           /* The picture as the chip takes it: whole tiles, a card's size */
+#define LAUNCH_H 192u                           /* at any height of image in its first points. */
+static struct {
+    u32 on;                                     /* 1: growing over the menu; 2: there, under the launch's face. */
+    u32 tb, w, h, shown_w, shown_h;
+    int x, y;
+    u32 *words, *art;
+    char name[XO_GAMES_LABEL], detail[40];
+} launch;
+
+/* The layer shown becomes the face before; the new face will be drawn on the other. 1 when started. */
+static u32 slide_start(u32 kind, u32 forward) {
+    u32 *before = chip_ui.layer;
+    if (xo_canvas_begin(&chip_layer_canvas, &video, (volatile u32 *)chip_ui.old)) {
+        xo_canvas_begin(&chip_layer_canvas, &video, (volatile u32 *)chip_ui.layer);
+        xo_canvas_layer(&chip_layer_canvas, 1);
+        return 0;
+    }
+    xo_canvas_layer(&chip_layer_canvas, 1);
+    chip_ui.layer = chip_ui.old;
+    chip_ui.old = before;
+    slide.on = slide.fresh = 1;
+    slide.kind = kind;
+    slide.forward = forward;
+    slide.fading = slide.tint_right && xo_theme_value(XO_THEME_SLIDE) == 2u;       /* V1.65.0. */
+    slide.wipe = slide.was_private;             /* What was typed does not stay on the layer before. */
+    slide.count++;
+    return 1;
+}
+#endif
 
 #ifndef XO_CRASH_TEST                           /* That build has no menu. */
 /* A helper's band: its rows of the background, then the face's orders on
  * them. The list, the letters and the pictograms are only read. */
 static u32 ui_band_job(void *argument) {
     struct ui_band *band = argument;
+    u32 from = timebase_low();
     if (band->clear) xo_canvas_clear_rows(&band->canvas, band->y0, band->y1);
-    if (band->backdrop) xo_backdrop_rows(&band->canvas, band->backdrop, band->y0, band->y1);
+    band->clear_tb = timebase_low() - from;
+    if (band->backdrop && !band->bare) xo_backdrop_rows(&band->canvas, band->backdrop, band->y0, band->y1);
     if (band->lights) xo_backdrop_lights(&band->canvas, band->backdrop);
-    if (band->list) xo_paint_replay(&band->canvas, band->list);
+    if (band->list) xo_paint_replay_timed(&band->canvas, band->list, timebase_low, band->spent);
+    band->whole_tb = timebase_low() - from;
     return 0;
 }
 
@@ -2664,6 +3064,9 @@ static u32 bands_of(struct ui_band *set, const struct xo_canvas *whole, u32 heig
         set[k].list = list;
         set[k].clear = clear;
         set[k].lights = lights;
+        set[k].bare = 0;
+        set[k].clear_tb = set[k].whole_tb = set[k].mine = 0;
+        for (u32 i = 0; i < XO_PAINT_KINDS; ++i) set[k].spent[i] = 0;
         set[k].y0 = y0;
         set[k].y1 = y1;
         xo_canvas_band(&set[k].canvas, whole, y0, y1);
@@ -2678,9 +3081,11 @@ static u32 bands_run(struct ui_band *set, u32 count) {
     u32 launched[UI_BANDS * 2u], ok = 1;
     for (u32 k = 1; k < count; ++k) {
         launched[k] = xo_smp_run(ui_band_job, &set[k]);
+        set[k].mine = !launched[k];
         if (!launched[k]) ui_band_job(&set[k]);
         else face.helped++;
     }
+    set[0].mine = 1;
     ui_band_job(&set[0]);
     for (u32 k = 1; k < count; ++k) {
         u32 result = 0;
@@ -2721,12 +3126,28 @@ static u32 ui_bands_draw(void) {
 /* V1.8.0: the background at half size with its lights, and the face's
  * layer when it is due (emptied, then the orders), in bands; then out of
  * the processor's cache, for the chip to read. */
+static void redrawn_bands(const struct ui_band *set, u32 count, u32 wall_ticks, u32 flush_ticks);     /* V1.70.2. */
 static u32 chip_ui_bands(u32 layer_due) {
-    u32 count = bands_of(ui_bands, &chip_back_canvas, chip_ui.back_height, ui_backdrop, 0, 0, 1);
-    if (layer_due) count += bands_of(ui_bands + count, &chip_layer_canvas, video.height, 0, ui_list, 1, 0);
-    u32 ok = bands_run(ui_bands, count);
-    xo_flush_framebuffer((u32)chip_ui.back, chip_ui.back_bytes);
+    u32 back = !chip_ui.scene_on || chip_ui.scene_lights;
+    xo_canvas_layer(&chip_back_canvas, chip_ui.scene_on);       /* V1.64.0: over the chip's ground, or the ground itself. */
+    /* V1.70.2: the face's bands first. bands_run gives the bands after the first to the helpers while there are
+     * helpers free, and thread 0 draws the others: the background's bands came first, short as they are, the
+     * helpers took them, and thread 0 drew a whole band of the face alone before any helper had one. Now the
+     * helpers take the face's bands and thread 0 the background's, then its own band of the face. */
+    u32 face_bands = layer_due ? bands_of(ui_bands, &chip_layer_canvas, video.height, 0, ui_list, 1, 0) : 0u;
+    u32 count = face_bands;
+    if (back) {
+        u32 more = bands_of(ui_bands + count, &chip_back_canvas, chip_ui.back_height, ui_backdrop, 0, chip_ui.scene_on, 1);
+        for (u32 k = 0; k < more; ++k) ui_bands[count + k].bare = chip_ui.scene_on;
+        count += more;
+    }
+    u32 from = timebase_low();
+    u32 ok = count ? bands_run(ui_bands, count) : 1u;
+    u32 ran = timebase_low() - from;
+    from = timebase_low();
+    if (back) xo_flush_framebuffer((u32)chip_ui.back, chip_ui.back_bytes);
     if (layer_due) xo_flush_framebuffer((u32)chip_ui.layer, video.bytes);
+    if (face_bands && ok) redrawn_bands(ui_bands, face_bands, ran, timebase_low() - from);
     return ok;
 }
 
@@ -2827,7 +3248,7 @@ static u32 memory_used_mb(void) {
 static void ui_status(struct xo_shell_status *s, u32 page) {
     u32 n = put(s->version, 0, XO_VERSION);
     (void)n;
-    s->wifi = xo_wifi_online();
+    s->wifi = xo_wifi_online() ? 1u : wifi_joining ? 2u : 0u;     /* V1.56.0: 2, being joined. */
     /* The processor's temperature, asked every five seconds. */
     if (!ui.sensors_read || loop.uptime_ms - ui.sensors_at >= 5000u) {
         u32 degrees[4];
@@ -2836,6 +3257,12 @@ static void ui_status(struct xo_shell_status *s, u32 page) {
         ui.degrees = xo_smc_sensors(degrees) ? 0 : degrees[0];
     }
     s->degrees = ui.degrees;
+    s->bare = xo_menu_bare_bar();               /* V1.78.0: Réglages › Personnalisation. */
+    if (weather.set && weather.known && loop.uptime_ms - weather.known_at < WEATHER_OLD_MS) {
+        s->sky = xo_weather_sky(weather.now.code, weather.now.day) + 1u;
+        s->fahrenheit = xo_menu_fahrenheit();
+        s->outside = s->fahrenheit ? xo_weather_fahrenheit(weather.now.tenths) : weather.now.tenths;
+    }
     /* The clock and the date, asked once a minute, counted in between. */
     if (!face.clock_known || loop.uptime_ms - face.clock_at >= 60000u) {
         struct xo_date local;
@@ -2898,6 +3325,30 @@ static void ui_notes(u32 key) {
 }
 
 /* M125: the screen going dark before the console switches off. */
+/* V1.81.0 (the user's "l'écran d'extinction avec une petite animation"): after the fade, the start-up's animation
+ * backwards (kernel/bootanim.c xo_boot_anim_farewell), straight on the image shown, each made apart first in
+ * memory lent for it when there is some; a second and a half, then the dark. */
+#define FAREWELL_SCRATCH_BYTES 0x200000u        /* As the start-up's: a 1080p's stage too. */
+static void ui_farewell(void) {
+    struct xo_boot_anim bye;
+    for (u32 i = 0; i < sizeof(bye); ++i) ((u8 *)&bye)[i] = 0;
+    bye.scratch = xo_heap_take(FAREWELL_SCRATCH_BYTES, XO_OWNER_KERNEL);
+    bye.scratch_words = bye.scratch ? FAREWELL_SCRATCH_BYTES / 4u : 0u;
+    u32 began = timebase_low(), frames = 0;
+    for (;;) {
+        u32 ms = (timebase_low() - began) / (XO_TIMEBASE_HZ / 1000u);
+        u32 over = xo_boot_anim_farewell(&video, (volatile u32 *)video.base, &bye, ms);
+        xo_flush_framebuffer(video.base, video.bytes);
+        frames++;
+        if (over || ms > 2 * XO_BOOT_FAREWELL_MS) break;
+        xo_delay_ms(4);
+    }
+    if (bye.scratch) xo_heap_give(bye.scratch);
+    char line[XO_NETLOG_WIDTH];
+    log_number(line, "EXTINCTION : AU REVOIR ANIME, IMAGES ", frames, "");
+    xo_netlog_line(line);
+}
+
 static void ui_goodbye(void) {
     if (!display || !ui.on || ui.app || !hidden_image()) return;
     if (chip_ui.on && !chip_ui.lost) {          /* V1.8.0: the hidden image did not follow; it does now. */
@@ -2910,6 +3361,111 @@ static void ui_goodbye(void) {
         xo_gfx_touch_all();
         api_gfx_present();
     }
+    ui_farewell();                              /* V1.81.0. */
+}
+#endif
+
+#ifndef XO_CRASH_TEST                           /* That build has no menu. */
+/* V1.70.1 (the journal of the trial of V1.70.0: "DESSIN n MS" is the mean of every image, most of them the
+ * background alone, and says nothing of what a face drawn again costs): the images of the interface by the chip,
+ * those whose face was drawn again apart from those of the background alone; for each, the time to write the
+ * face's orders (and the chosen card) and the time of the bands, as means and at most, in tenths of a millisecond. */
+static struct {
+    u32 count[2], write[2], bands[2], write_most[2], bands_most[2];
+    /* V1.70.2: where a face's bands go, summed over the faces drawn again: each kind of order (all the bands'),
+     * emptying the rows, the bands' times together, the longest band, the time from the first band given to the
+     * last one done, the time to push the images out of the cache; how many bands, and of them thread 0's. */
+    u32 faces, kind[XO_PAINT_KINDS], clear, together, longest, wall, flush, drawn, mine;
+} redrawn;
+
+/* V1.70.2: a face's bands, once all are done. */
+static void redrawn_bands(const struct ui_band *set, u32 count, u32 wall_ticks, u32 flush_ticks) {
+    u32 longest = 0;
+    for (u32 k = 0; k < count; ++k) {
+        for (u32 i = 0; i < XO_PAINT_KINDS; ++i) redrawn.kind[i] += set[k].spent[i];
+        redrawn.clear += set[k].clear_tb;
+        redrawn.together += set[k].whole_tb;
+        if (set[k].whole_tb > longest) longest = set[k].whole_tb;
+        redrawn.mine += set[k].mine;
+    }
+    redrawn.longest += longest;
+    redrawn.wall += wall_ticks;
+    redrawn.flush += flush_ticks;
+    redrawn.drawn += count;
+    redrawn.faces++;
+}
+
+static void redrawn_count(u32 face_too, u32 write_ticks, u32 band_ticks) {
+    u32 k = face_too != 0u;
+    redrawn.count[k]++;
+    redrawn.write[k] += write_ticks;
+    redrawn.bands[k] += band_ticks;
+    if (write_ticks > redrawn.write_most[k]) redrawn.write_most[k] = write_ticks;
+    if (band_ticks > redrawn.bands_most[k]) redrawn.bands_most[k] = band_ticks;
+}
+
+static void redrawn_part(char *line, u32 *n, const char *name, u32 ticks) {      /* `line`: XO_NETLOG_WIDTH signs. */
+    *n = put_in(line, XO_NETLOG_WIDTH, *n, name);
+    *n = put_dec_in(line, XO_NETLOG_WIDTH, *n, ticks / redrawn.faces / (XO_TIMEBASE_HZ / 10000u));
+}
+
+static void redrawn_log(void) {
+    char line[XO_NETLOG_WIDTH];
+    u32 tenth = XO_TIMEBASE_HZ / 10000u;
+    if (redrawn.count[1]) {
+        u32 n = put(line, 0, "FACE REDESSINEE : ");
+        n = put_dec(line, n, redrawn.count[1]);
+        n = put(line, n, " FOIS, ECRITE EN ");
+        n = put_dec(line, n, redrawn.write[1] / redrawn.count[1] / tenth);
+        n = put(line, n, " DIXIEMES DE MS, BANDES ");
+        n = put_dec(line, n, redrawn.bands[1] / redrawn.count[1] / tenth);
+        n = put(line, n, ", AU PLUS ");
+        n = put_dec(line, n, redrawn.write_most[1] / tenth);
+        n = put(line, n, " ET ");
+        put_dec(line, n, redrawn.bands_most[1] / tenth);
+        xo_netlog_line(line);
+    }
+    if (redrawn.count[0]) {
+        u32 n = put(line, 0, "FOND SEUL : ");
+        n = put_dec(line, n, redrawn.count[0]);
+        n = put(line, n, " FOIS, BANDES ");
+        n = put_dec(line, n, redrawn.bands[0] / redrawn.count[0] / tenth);
+        n = put(line, n, " DIXIEMES DE MS, AU PLUS ");
+        put_dec(line, n, redrawn.bands_most[0] / tenth);
+        xo_netlog_line(line);
+    }
+    static u32 art_said;
+    if (xo_shell_art_made() != art_said) {      /* V1.76.0: the arc's cards, their pictures made since power-on. */
+        u32 n = put(line, 0, "ARC : IMAGES DES CARTES FAITES ");
+        art_said = xo_shell_art_made();
+        put_dec(line, n, art_said);
+        xo_netlog_line(line);
+    }
+    if (redrawn.faces) {                        /* V1.70.2: for a face, in tenths of a millisecond. */
+        u32 n = put(line, 0, "FACE : EFFACER ");
+        n = put_dec(line, n, redrawn.clear / redrawn.faces / tenth);
+        redrawn_part(line, &n, ", PLEINS ", redrawn.kind[0]);
+        redrawn_part(line, &n, ", RONDS ", redrawn.kind[1]);
+        redrawn_part(line, &n, ", VERRE ", redrawn.kind[XO_PAINT_KIND_GLASS]);
+        redrawn_part(line, &n, ", CADRES ", redrawn.kind[2]);
+        redrawn_part(line, &n, ", TEXTES ", redrawn.kind[4] + redrawn.kind[5]);
+        redrawn_part(line, &n, ", PICTOS ", redrawn.kind[6]);
+        redrawn_part(line, &n, ", AUTRES ", redrawn.kind[3] + redrawn.kind[9]);
+        xo_netlog_line(line);
+        n = put(line, 0, "FACE : BANDES ENSEMBLE ");
+        n = put_dec(line, n, redrawn.together / redrawn.faces / tenth);
+        redrawn_part(line, &n, ", LA PLUS LONGUE ", redrawn.longest);
+        redrawn_part(line, &n, ", AU MUR ", redrawn.wall);
+        redrawn_part(line, &n, ", VIDAGE ", redrawn.flush);
+        n = put(line, n, ", FIL PRINCIPAL ");
+        n = put_dec(line, n, redrawn.mine);
+        n = put(line, n, " SUR ");
+        put_dec(line, n, redrawn.drawn);
+        xo_netlog_line(line);
+    }
+    for (u32 k = 0; k < 2u; ++k) redrawn.count[k] = redrawn.write[k] = redrawn.bands[k] = redrawn.write_most[k] = redrawn.bands_most[k] = 0;
+    redrawn.faces = redrawn.clear = redrawn.together = redrawn.longest = redrawn.wall = redrawn.flush = redrawn.drawn = redrawn.mine = 0;
+    for (u32 i = 0; i < XO_PAINT_KINDS; ++i) redrawn.kind[i] = 0;
 }
 #endif
 
@@ -2944,14 +3500,44 @@ static void ui_draw(u32 now) {
     u32 key = xo_usb_storage_blocks() != 0u;                /* Without it, the key's cards are greyed. */
     xo_menu_set_key(key);
     u32 sum = page * 0x10000u + xo_menu_section() * 256u + xo_menu_selection() + xo_menu_backdrop() * 0x100000u
-            + key * 0x1000000u + xo_menu_accent() * 0x4000000u
+            + key * 0x1000000u + xo_menu_accent() * 0x4000000u + xo_theme_sets() * 0x2545f491u   /* V1.52.0. */
             + xo_console_generation() * 0x9e3779b1u;        /* V1.5.2: a page written again (its text). */
-    if (now || sum != face.sum) {
+    /* V1.56.0: the Wi-Fi's mark blinks while it is joined; V1.56.1: one image each time, nothing more. */
+    static u32 blink_seen;
+    u32 blink = wifi_joining ? loop.uptime_ms / 500u + 1u : 0u;
+    if (blink != blink_seen) {
+        blink_seen = blink;
+        face.pending = 1;
+        face.cause = 1;
+    }
+    /* V1.66.1 (the journal of the trial of V1.66.0: not one card brought out by the chip, each change of card
+     * counted as a change of the menu): choosing another card writes the text screen underneath again, and its
+     * count is in the sum. On the main menu that text is not shown: what the face shows there, the chosen card
+     * and that count aside, is what must not have changed. */
+    u32 rest = sum - xo_menu_selection() - xo_console_generation() * 0x9e3779b1u, chosen_now = xo_menu_selection();
+    /* V1.67.0 (the journal of the trial of V1.66.2: the user moves mostly along the lists of the pages, each row
+     * chosen drawing the whole face again, 11 ms): a page's list too. What it shows, the chosen row aside, is
+     * summed by kernel/shell.c, again only when the menu's own sum changed. */
+    if (page) {
+        if (sum != face.sum || !focus.page_known) {
+            focus.page_rest = xo_shell_page_rest(&focus.page_chosen);
+            focus.page_known = 1;
+        }
+        rest = focus.page_rest ? rest * 31u + focus.page_rest : 0u;
+        chosen_now = focus.page_chosen;
+    } else {
+        focus.page_known = 0;
+    }
+    if (!now && focus.mode && !slide.on && rest && rest == focus.rest && chosen_now != focus.selection) {
+        focus.due = 1;                                      /* V1.66.0: another card chosen, nothing else: the chip's. */
+    } else if (now || sum != face.sum) {
         face.cause = now ? 0u : 1u;                         /* V1.5.3: asked (publish), or the menu changed. */
         face.pending = 1;
         face.busy_until = loop.uptime_ms + 400u;            /* What moves after a change. */
     }
     face.sum = sum;
+    focus.selection = chosen_now;
+    focus.rest = rest;
     /* The rest: minutes without a button (Réglages, Veille). */
     u32 minutes = xo_menu_rest_minutes();
     if (!ui.resting && minutes && loop.uptime_ms - ui.pressed_at >= minutes * 60000u) {
@@ -2964,12 +3550,32 @@ static void ui_draw(u32 now) {
     u32 moving = xo_shell_moving(loop.uptime_ms, motion) || (int)(face.busy_until - loop.uptime_ms) > 0
                  || (ui.resting && !rested);
     u32 animated = xo_menu_backdrop() != XO_BACKDROP_STILL && !rested;
+    if (ui_quiet) {                                 /* V1.56.1: while the Wi-Fi is joined, what changed only. */
+        animated = 0;
+        moving = (int)(face.busy_until - loop.uptime_ms) > 0;
+    }
+    u32 stirring = moving;                          /* V1.66.0: something of the face itself moves. */
+    if (slide.on || focus.due || focus.on || arc.turning || arc.lighting || arc.levelling || launch.on == 1u) moving = 1;     /* V1.63.0, V1.66.0, V1.75.0, V1.77.0:
+                                                             * an image at each blank while the chip moves. */
     u32 period = face.period ? face.period : XO_TIMEBASE_HZ / 60u;
     u32 wanted = moving || face.pending ? period : animated ? 4u * period : XO_TIMEBASE_HZ;
     u32 lead = face.draw_est + face.draw_est / 4u + XO_TIMEBASE_HZ / 1000u;
     u32 since = timebase_low() - face.shown_tb;
     if (since + lead < wanted) return;                      /* Not yet: thread 0 goes on with its turn. */
     if (bands_late()) return;                               /* V1.23.7: a late helper still reads what this would write. */
+    /* V1.76.0: the arc's cards are pictures (kernel/art.c): the memory they are kept in, lent once; and one made
+     * ahead at an image where nothing moves (a card of a section the arc may turn to), never while the Wi-Fi is
+     * joined. */
+    static u32 art_lent;
+    if (!art_lent && xo_theme_value(XO_THEME_LAYOUT) == 3u) {
+        u32 *room = xo_heap_take(ARC_ART_BYTES, XO_OWNER_KERNEL);
+        art_lent = 1;
+        xo_shell_art_room(room, room ? ARC_ART_BYTES / 4u : 0u);
+        xo_netlog_line(room ? "ARC : MEMOIRE DES IMAGES DES CARTES PRETEE" : "ARC : PAS DE MEMOIRE POUR LES IMAGES DES CARTES");
+    }
+    if (art_lent && !moving && !face.pending && !ui_quiet && !page) xo_shell_art_ahead();
+    /* V1.77.0: a program ran since the list "Reprendre" was read: where the films were left, read again. */
+    if (recent_parts_due && !loop.app_running && !loop.working && !ui_quiet) recent_parts();
     u32 why = face.pending ? face.cause : moving ? 2u : animated ? 3u : 4u;
     face.causes[why]++;
     face.pending = 0;
@@ -2986,21 +3592,112 @@ static void ui_draw(u32 now) {
     if (by_chip) {
         /* V1.8.0: the background at half size, the face on its layer only
          * when it changed (the menu, a movement, the top bar's figures). */
+        /* V1.63.1: the mouse's pointer is the chip's own object when it may be: the face is drawn without it. */
+        struct xo_shell_status drawn = status;
+        slide.arrow_on = slide.arrow_right && status.pointer && !status.rest;
+        slide.arrow_x = status.pointer_x;
+        slide.arrow_y = status.pointer_y;
+        if (slide.arrow_on) drawn.pointer = drawn.pointer_x = drawn.pointer_y = 0;
         u32 said = 0x811c9dc5u;
-        for (u32 i = 0; i < sizeof(status); ++i) said = (said ^ ((const u8 *)&status)[i]) * 0x01000193u;
-        u32 layer_due = !chip_ui.face_ready || why != 3u || said != chip_ui.status_sum;
-        chip_ui.status_sum = said;
+        for (u32 i = 0; i < sizeof(drawn); ++i) said = (said ^ ((const u8 *)&drawn)[i]) * 0x01000193u;
+        /* V1.63.0: the section or the page changes: the chip slides the face before out and the new one in. */
+        u32 section = xo_menu_section(), forward = 0, begins = 0, shown_as = page ? XO_SHELL_PAGE : XO_SHELL_SECTIONS;
+        u32 kind = slide.known ? slide_asked(slide.was_page, slide.was_section, page, section, XO_MENU_SECTIONS, &forward)
+                               : SLIDE_NONE;
+        /* V1.75.0: the arc's sections begin right under the top bar, as a page does: the same cut. */
+        if (kind == SLIDE_SECTIONS && xo_theme_value(XO_THEME_LAYOUT) == 3u) kind = SLIDE_PAGE;
+        if (kind != SLIDE_NONE) {
+            /* V1.63.1: why not, counted for the journal: a pointer drawn on a face (1), something across the
+             * cut on the face before (2), anything else (3). */
+            u32 why_not = !slide.right || !chip_ui.face_ready || !motion || ui_quiet || ui.resting || drawn.rest
+                          || !xo_theme_value(XO_THEME_SLIDE) ? 3u
+                          : drawn.pointer || slide.was_pointer ? 1u : slide.crossed[kind] ? 2u : 0u;
+            slide.asked++;
+            if (why_not) slide.not[why_not]++;
+            else begins = slide_start(kind, forward);
+        }
+        /* While it slides the face is drawn again only if the menu itself changed, and then at rest; what the top
+         * bar says, and an image asked for nothing new, wait for its end (V1.63.1: they stopped it up to 66 ms). */
+        /* V1.66.0: the chosen card apart, when the chip can and nothing of the face moves. */
+        u32 apart = focus.right && !slide.on && rest && motion && !stirring && !drawn.rest && !ui.resting
+                    && focus.blocked != rest + 1u
+                    && !(xo_theme_value(XO_THEME_MOTION) >= 2u && xo_theme_value(XO_THEME_HALO));
+        if (begins) {
+            slide.focus_old = focus.mode && focus.shown ? focus.now : 0;   /* It leaves with the face it was on. */
+            focus.mode = focus.on = focus.due = 0;
+        }
+        u32 layer_due = slide.on ? begins || !chip_ui.face_ready || sum != slide.drawn_sum
+                                 : !chip_ui.face_ready || said != chip_ui.status_sum || why < 2u || why == 4u || stirring
+                                   || apart != focus.asked;
+        /* V1.75.0: the discs become the chip's, or the face's again; they go out under a page and while the screen rests. */
+        if (arc_turn(section, page || drawn.rest || ui.resting)) layer_due = 1;
         xo_backdrop_prepare(ui_backdrop, chip_ui.back_width, chip_ui.back_height, when, xo_menu_backdrop());
+        ground_turn(when, animated);                /* V1.64.0: a theme's picture is the chip's own ground. */
+        slide.mark_start = start;                   /* V1.64.0: where an image's time goes, for the journal. */
+        slide.mark_face = layer_due;
+        u32 write_tb = timebase_low();              /* V1.70.1: the face written, then drawn in bands, timed apart. */
         if (layer_due) {
+            chip_ui.status_sum = said;
+            slide.drawn_sum = sum;
+            xo_shell_apart(apart);
+            focus.asked = apart;
             xo_paint_list_start(&chip_layer_canvas, ui_list);
-            xo_shell_face(&chip_layer_canvas, drawn_for, page ? XO_SHELL_PAGE : XO_SHELL_SECTIONS, &status, motion);
+            xo_shell_face(&chip_layer_canvas, drawn_for, shown_as, &drawn, slide.on ? 0u : motion);
             xo_paint_list_stop(&chip_layer_canvas);
+            if (apart) {
+                /* V1.66.0: is there a chosen card at rest on it? Else the face again, as before, and not asked
+                 * again until the menu changes. */
+                int fx, fy, fs, ft, fg;
+                focus.mode = xo_shell_apart_card(&fx, &fy, &fs, &ft, &fg);
+                if (!focus.mode) {
+                    focus.blocked = rest + 1u;
+                    focus.asked = 0;
+                    xo_shell_apart(0);
+                    xo_paint_list_start(&chip_layer_canvas, ui_list);
+                    xo_shell_face(&chip_layer_canvas, drawn_for, shown_as, &drawn, motion);
+                    xo_paint_list_stop(&chip_layer_canvas);
+                } else {
+                    focus_draw(1);
+                }
+            } else {
+                focus.mode = 0;
+            }
+            if (begins && xo_paint_list_crosses(ui_list, (int)slide_cut(video.height, kind))) {
+                /* Something of the new face is drawn across the cut: it comes as before, moved by the processor. */
+                slide.on = 0;
+                slide.count--;
+                slide.not[2]++;
+                xo_paint_list_start(&chip_layer_canvas, ui_list);
+                xo_shell_face(&chip_layer_canvas, drawn_for, shown_as, &drawn, motion);
+                xo_paint_list_stop(&chip_layer_canvas);
+                slide.focus_old = 0;
+            }
+            if (slide.on) {
+                xo_shell_settle(drawn_for);
+                /* V1.66.2 (the trial of V1.66.1: three changes of card in five still drawn by the processor,
+                 * those made within 0.4 s of a slide): the face is at rest from here on, the chip moves it; nothing
+                 * of it is taken as still moving once the slide is over, and the chosen card is held apart at once. */
+                if (begins) face.busy_until = loop.uptime_ms;
+            }
+            for (u32 k = 0; k < 2u; ++k) slide.crossed[k] = xo_paint_list_crosses(ui_list, (int)slide_cut(video.height, k));
+            slide.was_pointer = drawn.pointer;
             face.lost += ui_list->lost;
         }
+        if (focus.due && focus.mode && !layer_due) focus_draw(0);      /* V1.66.0: another card chosen. */
+        focus.due = 0;
+        slide.known = 1;
+        slide.was_page = page;
+        slide.was_section = section;
+        slide.was_private = xo_menu_private() != 0u;
+        u32 bands_tb = timebase_low();
         ok = chip_ui_bands(layer_due);
+        redrawn_count(layer_due, bands_tb - write_tb, timebase_low() - bands_tb);
         if (layer_due && xo_menu_private()) xo_paint_list_wipe(ui_list);
         chip_ui.face_ready = ok && (layer_due || chip_ui.face_ready);
     } else {
+        slide.on = slide.known = slide.arrow_on = chip_ui.scene_on = 0;    /* V1.63.0: the processor draws. */
+        focus.mode = focus.on = focus.due = focus.asked = 0;                /* V1.66.0. */
+        xo_shell_apart(0);
         xo_backdrop_prepare(ui_backdrop, video.width, video.height, when, xo_menu_backdrop());
         xo_paint_list_start(&ui_canvas, ui_list);
         xo_backdrop_lights(&ui_canvas, ui_backdrop);
@@ -3017,6 +3714,7 @@ static void ui_draw(u32 now) {
     if (ok) {
         u32 before = timebase_low();
         if (by_chip) {
+            slide.mark_drawn = before;
             if (present_sync) present_wait();       /* V1.8.0: the chip writes the image shown, at the blank. */
             chip_ui_show();
         } else {
@@ -3063,6 +3761,47 @@ static void ui_draw(u32 now) {
         put_dec(line, n, face.causes[4]);
         xo_netlog_line(line);
         for (u32 i = 0; i < 5u; ++i) face.causes[i] = 0;
+        redrawn_log();                                  /* V1.70.1. */
+        if (slide.asked) {                              /* V1.63.0: what the chip slid, and how evenly. */
+            n = put(line, 0, "GLISSEMENTS : ");
+            n = put_dec(line, n, slide.count);
+            n = put(line, n, " SUR ");                  /* V1.63.1: of how many asked, and why not the others. */
+            n = put_dec(line, n, slide.asked);
+            n = put(line, n, ", IMAGES ");
+            n = put_dec(line, n, slide.frames);
+            n = put(line, n, ", AU PLUS ");
+            n = put_dec(line, n, slide.worst_tb / (XO_TIMEBASE_HZ / 1000u));
+            n = put(line, n, " MS, SANS : SOURIS ");
+            n = put_dec(line, n, slide.not[1]);
+            n = put(line, n, ", COUPE ");
+            n = put_dec(line, n, slide.not[2]);
+            n = put(line, n, ", AUTRE ");
+            put_dec(line, n, slide.not[3]);
+            xo_netlog_line(line);
+            if (slide.worst_tb) {                       /* V1.64.0: where the worst wait went. */
+                n = put(line, 0, "GLISSEMENTS : LE PIRE : AILLEURS ");
+                n = put_dec(line, n, slide.worst_away / (XO_TIMEBASE_HZ / 1000u));
+                n = put(line, n, " MS, DESSIN ");
+                n = put_dec(line, n, slide.worst_draw / (XO_TIMEBASE_HZ / 1000u));
+                n = put(line, n, " MS, ECRAN ");
+                n = put_dec(line, n, slide.worst_wait / (XO_TIMEBASE_HZ / 1000u));
+                n = put(line, n, " MS, FACE REDESSINEE ");
+                put_dec(line, n, slide.worst_face);
+                xo_netlog_line(line);
+            }
+            slide.count = slide.frames = slide.worst_tb = slide.asked = slide.not[1] = slide.not[2] = slide.not[3] = 0;
+        }
+        if (focus.count || focus.mode) {                /* V1.66.0: the cards the chip brought out, and how evenly. */
+            n = put(line, 0, "CARTE CHOISIE PAR LA PUCE : ");
+            n = put_dec(line, n, focus.count);
+            n = put(line, n, ", IMAGES ");
+            n = put_dec(line, n, focus.frames);
+            n = put(line, n, ", AU PLUS ");
+            n = put_dec(line, n, focus.worst_tb / (XO_TIMEBASE_HZ / 1000u));
+            put(line, n, " MS");
+            xo_netlog_line(line);
+            focus.count = focus.frames = focus.worst_tb = 0;
+        }
         face.frames = face.ticks = face.show_ticks = face.helped = face.lost = 0;
         face.counted_since = loop.uptime_ms;
     }
@@ -3445,12 +4184,23 @@ static u32 favorite_at(const char *place, const char *file) {
     return 0;
 }
 
+static void last_load(struct xo_fat *fs, u32 games);
+static void recents_load(struct xo_fat *fs);
+static void recents_named(void);
+static void recent_parts(void);
+
 static void favorites_load(void) {
     u32 problem = 0, games = 0, cluster = 0, size = 0, done = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     fav.count = 0;
     if (!fav.list) fav.list = xo_heap_take(XO_FAVORITES_MOST * sizeof(struct xo_favorite), XO_OWNER_KERNEL);
-    if (!fav.list || !fs || !xo_app_folder_in(fs, 0, XO_GAMES_FOLDER, &games)) return;
+    recents_load(fs);                           /* V1.77.0: what was played last, of every kind. */
+    if (!fav.list || !fs || !xo_app_folder_in(fs, 0, XO_GAMES_FOLDER, &games)) {
+        recents_named();
+        recent_parts();
+        return;
+    }
+    last_load(fs, games);                       /* V1.54.0. */
     if (!file_in(fs, games, FAVORITES_FILE, &cluster, &size) && !file_in(fs, games, FAVORITES_FILE ".new", &cluster, &size))
         return;
     if (!size || size > FAVORITES_BYTES) return;
@@ -3625,7 +4375,25 @@ LITTLE static void favorite_cards(u32 row) {
     xo_cards_match(shelf.xml, size, shelf.cards, shelf.cards_count, shelf.games + first, last - first + 1u);
 }
 
-static void favorites_open(void) {
+/* V1.54.0: the last game played (Games\DERNIER.TXT, written as the favourites are), for the card "Reprendre".
+ * V1.76.0 (the interface "Arc", its row "Reprendre"): the games played before it too, the latest first.
+ * V1.77.0 (the user's "les films et la musique dans « Reprendre », et les barres d'avancement"): what was played
+ * last of every kind, games, films and sounds, in the key's APP\DERNIERS.TXT (kernel/games.c, xo_recents_*);
+ * without that file, the last game of Games\DERNIER.TXT as before. How far a film was left comes from the film
+ * player's own save (xo_film_part): it is the one that knows, and that goes on from there. */
+#define LAST_FILE "DERNIER.TXT"
+#define RECENTS_FILE "DERNIERS.TXT"
+#define RECENTS_FOLDER "APP"
+#define RECENTS_BYTES (XO_MENU_RECENTS * (XO_FAVORITE_PLACE + XO_FAT_NAME_BYTES + XO_GAMES_LABEL + 32u))
+static struct xo_recent recents[XO_MENU_RECENTS];
+static u32 recent_count, recents_read, recent_part[XO_MENU_RECENTS], recent_parts_due;
+
+/* The list of `list` (`count` games, their places and files): the favourites', or the last game's. */
+static void shelf_from(const struct xo_favorite *list, u32 count, const char *heading);
+
+static void favorites_open(void) { shelf_from(fav.list, fav.count, "Favoris"); }
+
+static void shelf_from(const struct xo_favorite *list, u32 count, const char *heading) {
     char line[XO_NETLOG_WIDTH], place[XO_FAVORITE_PLACE];
     u32 problem = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
@@ -3641,26 +4409,26 @@ static void favorites_open(void) {
     loop.working++;
     /* V1.33.0: console after console (their cards are read one console at a time). */
     for (u32 c = 0; c < shelf.consoles; ++c)
-    for (u32 k = 0; k < fav.count && shelf.count < XO_FAVORITES_MOST; ++k) {
+    for (u32 k = 0; list && k < count && shelf.count < XO_FAVORITES_MOST; ++k) {
         u32 cluster = 0, size = 0;
-        if (!console_place(c, place, sizeof(place)) || !name_is(place, fav.list[k].place)) continue;
-        if (!file_in(fs, shelf.console[c].cluster, fav.list[k].file, &cluster, &size)) continue;
+        if (!console_place(c, place, sizeof(place)) || !name_is(place, list[k].place)) continue;
+        if (!file_in(fs, shelf.console[c].cluster, list[k].file, &cluster, &size)) continue;
         struct xo_game *g = &shelf.games[shelf.count];
-        put(g->file, 0, fav.list[k].file);
-        put(g->label, 0, fav.list[k].label[0] ? fav.list[k].label : fav.list[k].file);
+        put(g->file, 0, list[k].file);
+        put(g->label, 0, list[k].label[0] ? list[k].label : list[k].file);
         g->cluster = cluster;
         g->size = size;
         g->card = 0;
         shelf.row_console[shelf.count] = (u8)c;
-        fav_marks[shelf.count++] = 1;
+        fav_marks[shelf.count++] = list == fav.list || favorite_at(list[k].place, list[k].file);
     }
     loop.working--;
     shelf.favorites = 1;
-    put(shelf.heading, 0, "Favoris");
-    u32 n = put(line, 0, "JEUX : FAVORIS, ");
+    put(shelf.heading, 0, heading);
+    u32 n = put(line, 0, list == fav.list ? "JEUX : FAVORIS, " : "JEUX : DERNIER JEU, ");
     n = put_dec(line, n, shelf.count);
     n = put(line, n, " SUR ");
-    put_dec(line, n, fav.count);
+    put_dec(line, n, count);
     xo_netlog_line(line);
     if (shelf.count) favorite_cards(0);
     /* V1.50.0 (the user's "affiche de quelle console elles viennent"): each row's console named. */
@@ -3807,6 +4575,213 @@ static u32 emulator_find(struct xo_fat *fs, const struct xo_console *c, struct x
     return 1;
 }
 
+/* V1.76.0: the things kept, said to the menu: a game's name and its console, when that console is on the key;
+ * V1.77.0: a film's or a sound's name (its file's, without what follows its last dot) and what it is. */
+static void recents_named(void) {
+    char place[XO_FAVORITE_PLACE], label[XO_FAT_NAME_BYTES];
+    for (u32 k = 0; k < recent_count; ++k) {
+        const struct xo_recent *r = &recents[k];
+        if (r->kind == XO_RECENT_GAME) {
+            const char *console = "";
+            u32 index = XO_MENU_CONSOLES_MOST;
+            for (u32 c = 0; c < shelf.consoles; ++c)
+                if (console_place(c, place, sizeof(place)) && name_is(place, r->place)) {
+                    console = shelf.console[c].kind ? shelf.console[c].kind->label : shelf.console[c].folder;
+                    index = c;
+                }
+            xo_menu_set_recent(k, r->label[0] ? r->label : r->file, console, index);
+        } else {
+            u32 n = 0, dot = 0;
+            for (; r->file[n] && n + 1u < sizeof(label); ++n) {
+                label[n] = r->file[n];
+                if (r->file[n] == '.') dot = n;
+            }
+            label[dot ? dot : n] = 0;
+            xo_menu_set_recent(k, label, r->kind == XO_RECENT_FILM ? "Film" : "Musique", XO_MENU_CONSOLES_MOST);
+            xo_menu_set_recent_more(k, r->kind, recent_part[k]);
+        }
+    }
+    if (recent_count < XO_MENU_RECENTS) xo_menu_set_recent(recent_count, "", "", XO_MENU_CONSOLES_MOST);
+}
+
+/* V1.77.0: how far each film kept was left: the film player's save (CINEMA.SAV, in APP or at the key's top), read
+ * at power-on with the list and once the menu has the screen again after a program. Nothing is read when the list
+ * holds no film. */
+static void recent_parts(void) {
+    u32 problem = 0, folder = 0, length = 0, films = 0;
+    u8 save[XO_SAVE_MAX];
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    recent_parts_due = 0;
+    for (u32 k = 0; k < recent_count; ++k) films += recents[k].kind == XO_RECENT_FILM;
+    if (!films || !fs) return;
+    if (!xo_app_folder_in(fs, 0, RECENTS_FOLDER, &folder)) folder = 0;
+    u32 code = xo_save_read(fs, folder, "CINEMA.SAV", save, sizeof(save), &length);
+    if (code == XO_SAVE_ABSENT && folder) code = xo_save_read(fs, 0, "CINEMA.SAV", save, sizeof(save), &length);
+    if (length > sizeof(save)) length = sizeof(save);
+    for (u32 k = 0; k < recent_count; ++k) {
+        u32 part = !code && recents[k].kind == XO_RECENT_FILM ? xo_film_part(save, length, recents[k].file, recents[k].size) : 0u;
+        recent_part[k] = part;
+        xo_menu_set_recent_more(k, recents[k].kind, part);
+    }
+}
+
+/* V1.77.0: something played goes to the head of the list (the fifth before it leaves); the list is written when
+ * it changed. */
+static void recent_note(const struct xo_recent *fresh) {
+    u32 count = xo_recents_note(recents, recent_count, XO_MENU_RECENTS, fresh);
+    recent_parts_due = 1;                       /* The program about to run may write where a film is left. */
+    if (count == 0xffffffffu) return;           /* The head already. */
+    recent_count = count;
+    for (u32 k = 0; k < XO_MENU_RECENTS; ++k) recent_part[k] = 0;
+    recents_named();
+    u8 text[RECENTS_BYTES];
+    u32 written = 0, bytes = xo_recents_write(recents, recent_count, text, sizeof(text));
+    u32 code = bytes ? xo_disk_key_replace(RECENTS_FOLDER, RECENTS_FILE, text, bytes, fatx_stamp(), &written) : 0xffu;
+    xo_netlog_line(code ? "REPRENDRE : LISTE NON ECRITE" : "REPRENDRE : LISTE ECRITE");
+}
+
+/* V1.54.0: the game given to its emulator, kept as the last one. V1.76.0, V1.77.0: at the head of what is kept. */
+static void last_played(u32 console, const struct xo_game *g) {
+    struct xo_recent r;
+    for (u32 i = 0; i < sizeof(r); ++i) ((u8 *)&r)[i] = 0;
+    if (!console_place(console, r.place, sizeof(r.place))) return;
+    r.kind = XO_RECENT_GAME;
+    put(r.file, 0, g->file);
+    put(r.label, 0, g->label);
+    recent_note(&r);
+}
+
+/* V1.77.0: a film or a sound given to its player from the key, the hard disk or the network drive: kept too, by
+ * the folders it is in. Not from a disc (it may not be in the drive tomorrow), nor deeper than the list can say. */
+static void media_played(const struct xo_fat_entry *file, u32 kind) {
+    struct xo_recent r;
+    u32 source = xo_disk_source();
+    if (!file || source == XO_DISK_DISC) return;
+    for (u32 i = 0; i < sizeof(r); ++i) ((u8 *)&r)[i] = 0;
+    if (!xo_files_path(r.place, sizeof(r.place))) return;
+    r.kind = kind;
+    r.source = source;
+    r.size = file->size;
+    put(r.file, 0, file->name);
+    recent_note(&r);
+}
+
+/* V1.77.0: the list, read at power-on before the favourites (the key's APP\DERNIERS.TXT). */
+static void recents_load(struct xo_fat *fs) {
+    u32 folder = 0, cluster = 0, size = 0, done = 0;
+    u8 text[RECENTS_BYTES];
+    recent_count = recents_read = 0;
+    if (fs && xo_app_folder_in(fs, 0, RECENTS_FOLDER, &folder)
+        && (file_in(fs, folder, RECENTS_FILE, &cluster, &size) || file_in(fs, folder, RECENTS_FILE ".new", &cluster, &size))
+        && size && size <= sizeof(text) && !xo_fat_read(fs, cluster, size, 0, text, size, &done) && done == size) {
+        recent_count = xo_recents_read(text, size, recents, XO_MENU_RECENTS);
+        recents_read = 1;
+    }
+}
+
+/* V1.54.0: the last game, read at power-on with the favourites; its console named once the consoles are known.
+ * V1.77.0: only when the list of every kind is not on the key yet: it then begins with that game. */
+static void last_load(struct xo_fat *fs, u32 games) {
+    u32 cluster = 0, size = 0, done = 0;
+    u8 text[XO_FAVORITE_PLACE + XO_FAT_NAME_BYTES + XO_GAMES_LABEL + 8u];
+    struct xo_favorite last;
+    if (!recents_read && fs && file_in(fs, games, LAST_FILE, &cluster, &size) && size && size <= sizeof(text)
+        && !xo_fat_read(fs, cluster, size, 0, text, size, &done) && done == size && xo_favorites_read(text, size, &last, 1) == 1u) {
+        for (u32 i = 0; i < sizeof(recents[0]); ++i) ((u8 *)&recents[0])[i] = 0;
+        recents[0].kind = XO_RECENT_GAME;
+        put(recents[0].place, 0, last.place);
+        put(recents[0].file, 0, last.file);
+        put(recents[0].label, 0, last.label);
+        recent_count = 1;
+    }
+    recents_named();
+    recent_parts();
+}
+
+/* V1.82.0: a piece of the PlayStation disc's image: whole sectors straight in, a sector cut by an end through `one`. */
+static u32 disc_piece(u32 offset, u8 *out, u32 bytes) {
+    static u8 one[XO_DVD_AUDIO_BYTES];
+    u32 each = document.cluster;
+    if (each != XO_DVD_AUDIO_BYTES && each != XO_ISO_SECTOR_BYTES) return 1;
+    while (bytes) {
+        u32 lba = offset / each, within = offset % each;
+        if (!within && bytes >= each) {
+            u32 count = bytes / each;
+            if (xo_disk_image_read(lba, count, each, out)) return 1;
+            offset += count * each;
+            out += count * each;
+            bytes -= count * each;
+            continue;
+        }
+        if (xo_disk_image_read(lba, 1, each, one)) return 1;
+        u32 n = each - within < bytes ? each - within : bytes;
+        for (u32 i = 0; i < n; ++i) out[i] = one[within + i];
+        offset += n;
+        out += n;
+        bytes -= n;
+    }
+    return 0;
+}
+
+/* V1.82.0 (the user's "il faut aussi pouvoir jouer avec un vrai CD de PlayStation dans le lecteur"): the disc in the
+ * drive, a PlayStation's, given to its emulator (found as for the games of Jeux) as the image of it it reads: whole
+ * sectors when the drive gives them, else its data alone (then no films, no streamed sounds). Nothing kept of it in
+ * "Reprendre" (it may not be in the drive tomorrow), no saved state. The journal never names the game. */
+static void disc_game_play(void) {
+    char line[XO_NETLOG_WIDTH];
+    struct xo_fat_entry emulator;
+    struct xo_console console;
+    u32 problem = 0, where = 0, each = 0, waiting = waiting_program();
+    struct xo_fat *key = xo_disk_volume(&problem);
+    u32 sectors = xo_disk_image(&each);
+    for (u32 i = 0; i < sizeof(console); ++i) ((u8 *)&console)[i] = 0;
+    console.kind = xo_games_kind("PS1");
+    if (!sectors || sectors > 0xffffffffu / XO_DVD_AUDIO_BYTES) {
+        xo_netlog_line("JEUX : DISQUE PLAYSTATION, SA TABLE NON LUE");
+        xo_shell_note("Disque PlayStation illisible.", XO_ICON_ALERT, loop.uptime_ms);
+        return;
+    }
+    if (!key || !console.kind || !emulator_find(key, &console, &emulator, &where)) {
+        xo_netlog_line("JEUX : DISQUE PLAYSTATION, PS1.XOA ABSENT DE LA CLE");
+        xo_shell_note("Absent de la cl\xe9 : PS1.XOA", XO_ICON_ALERT, loop.uptime_ms);
+        return;
+    }
+    if (document.given && waiting < XO_PROGRAMS && document.program == waiting && !document.game) {
+        xo_shell_note("Un lecteur attend : l'arr\xeater d'abord (bouton Guide).", XO_ICON_ALERT, loop.uptime_ms);
+        return;
+    }
+    document_forget();
+    document.memory = 0;
+    document.size = sectors * each;
+    document.cluster = each;
+    document.vob.parts = 0;
+    put(document.name, 0, each == XO_DVD_AUDIO_BYTES ? "PlayStation.bin" : "PlayStation.iso");
+    document.given = 0;                         /* Given by run_program, to the place it takes. */
+    document.source = DOCUMENT_DISC;
+    document.generation = 0;
+    document.mounts = xo_disk_mounts();
+    document.folder = 0;
+    document.place = document.places = 0;
+    document.video = 0;
+    document.game = 1;
+    document.emu = xo_emu_of(console.kind);     /* Réglages › Émulateurs, as for its games. */
+    document.emu_seen = 0;
+    document.saves = document.resume = 0;
+    document.save_place[0] = document.save_file[0] = 0;
+    game_picture_settle();
+    game_picture_let_go();
+    launch_named("Disque PlayStation", "PlayStation", 0);
+    u32 n = put(line, 0, "JEUX : LE DISQUE PLAYSTATION EST DONNE A PS1.XOA, SECTEURS DE ");
+    n = put_dec(line, n, each);
+    n = put(line, n, " OCTETS, ");
+    n = put_dec(line, n, sectors);
+    put(line, n, " SECTEURS");
+    xo_netlog_line(line);
+    run_program(key, &emulator, XO_DISK_KEY, where, 1);
+    launch_end();
+    if (!document.given) document_forget();
+}
+
 static void game_play(void) {
     char line[XO_NETLOG_WIDTH];
     struct xo_fat_entry emulator;
@@ -3878,6 +4853,16 @@ static void game_play(void) {
     document.place = document.places = 0;
     document.video = 0;
     document.game = 1;
+    document.emu = xo_emu_of(c->kind);          /* V1.72.0: Réglages › Émulateurs, for this console. */
+    document.emu_seen = 0;
+    if (document.emu && xo_emu_changed(document.emu - 1u, xo_menu_emu(document.emu - 1u))) {
+        const struct xo_emu_settings *asked = xo_menu_emu(document.emu - 1u);
+        u32 m = put(line, 0, xo_emu_plain(document.emu - 1u, asked) ? "EMULATEUR : SES TOUCHES, IMAGE " : "EMULATEUR : TOUCHES CHOISIES, IMAGE ");
+        m = put_dec(line, m, asked->image);
+        m = put(line, m, ", LISSAGE ");
+        put_dec(line, m, asked->smooth);
+        xo_netlog_line(line);
+    }
     /* V1.32.0: where its state and battery memory are kept; its state taken up unless X asked for a new game. */
     document.saves = console_place(console, document.save_place, sizeof(document.save_place)) ? c->cluster : 0u;
     put(document.save_file, 0, g->file);
@@ -3885,10 +4870,13 @@ static void game_play(void) {
     if (document.resume) xo_netlog_line("JEUX : LA PARTIE GARDEE EST REPRISE");
     game_picture_settle();                      /* V1.27.0: the picture's memory back for the game. */
     game_picture_let_go();
+    last_played(console, g);                    /* V1.54.0: for "Reprendre". */
+    launch_named(g->label, c->kind->label, 0);  /* V1.77.0: what the launch says. */
     u32 n = put(line, 0, "JEUX : UN JEU EST DONNE A ");
     put(line, n, c->kind->emulator);
     xo_netlog_line(line);
     run_program(fs, &emulator, XO_DISK_KEY, where, 1);
+    launch_end();                               /* V1.77.0. */
     if (!document.given) document_forget();     /* Not started: its memory back. */
 }
 
@@ -3912,9 +4900,15 @@ static void game_play(void) {
 #define GAME_PICTURE_AHEAD (256u << 10)                 /* for one around it: the menu stays quick meanwhile. */
 #define GAME_PICTURE_SLOTS 6u                           /* Pictures kept. */
 #define GAME_PICTURE_BYTES (GAME_PICTURE_FILE_MOST + GAME_PICTURE_WORK + 4u * GAME_PICTURE_POINTS \
-                            + 4u * GAME_PICTURE_SLOTS * GAME_PICTURE_SHOWN)
+                            + 4u * GAME_PICTURE_SLOTS * GAME_PICTURE_SHOWN + 4u * GAME_TILES * GAME_TILE_POINTS)
 #define GAME_PICTURE_NAMES 2048u                        /* The pictures' folder, listed once. */
 #define GAME_PICTURE_TOLD 8u                            /* Pictures timed in the journal. */
+/* V1.80.0 (the user's "dans les rom toutes les petites cards sont des images génériques, on peut remplacer par
+ * les images de rom"): every picture decoded is also made a tile's size (cut to its shape, its corners rounded)
+ * by the same job, and kept for the tiles of the layout "arc": GAME_TILES of them. The rows of the page of tiles
+ * shown are made ready one at a time while the cursor rests, after the rows around the chosen one. */
+#define GAME_TILES 48u
+#define GAME_TILE_POINTS (XO_VIEW_TILE_W * XO_VIEW_TILE_H)
 struct game_slot {
     u32 list, row;                              /* For that row + 1 of that list; row 0: empty. */
     u32 state, width, height, used;             /* XO_VIEW_PICTURE_SHOWN or _MISSING; its size; when last used. */
@@ -3934,6 +4928,10 @@ struct game_picture {
     u32 reading, target, read_at, cluster, size, refused;       /* The file being read: for the row target. */
     u32 began, decoding, told;                  /* Its times, for the journal (timebase). */
     u32 side_row;                               /* The lines under the picture: for that row + 1. */
+    u32 *tiles, *tile_out, tile_into, tile_made;    /* V1.80.0: the tiles' points; the job's tile (+1), made. */
+    struct {
+        u32 list, row, state, used;             /* For that row + 1 of that list; XO_VIEW_PICTURE_SHOWN or _MISSING. */
+    } tile[GAME_TILES];
 };
 static struct game_picture gpic;
 
@@ -3943,6 +4941,8 @@ static u32 game_picture_job(void *argument) {
     u32 code = xo_picture_decode(p->file, p->bytes, p->decoded, GAME_PICTURE_POINTS, p->work, GAME_PICTURE_WORK, &width,
                                  &height);
     if (code) return code;
+    /* V1.80.0: its tile, from the whole decoded picture. */
+    p->tile_made = p->tile_out && xo_games_cover(p->decoded, width, height, p->tile_out, XO_VIEW_TILE_W, XO_VIEW_TILE_H, 14u);
     xo_games_fit(width, height, p->room_w, p->room_h, &p->out_w, &p->out_h);
     if (!p->out_w || !p->out_h || p->out_w * p->out_h > GAME_PICTURE_SHOWN) return 0xf0u;
     return xo_games_scale(p->decoded, width, height, p->out, p->out_w, p->out_h) ? 0u : 0xf1u;
@@ -3963,6 +4963,43 @@ static void game_picture_let_go(void) {
     }
     gpic.names_count = gpic.names_list = gpic.folder_list = gpic.wanted = gpic.have = gpic.reading = gpic.side_row = 0;
     gpic.shown_slot = 0;
+    xo_menu_game_tile(0xffffffffu, 0);          /* V1.80.0: the tiles' memory goes too. */
+    gpic.tiles = gpic.tile_out = 0;
+    for (u32 t = 0; t < GAME_TILES; ++t) gpic.tile[t].row = 0;
+}
+
+/* V1.80.0: what is known of a row's tile in the list shown: its entry + 1 (made or missing); 0: nothing yet. */
+static u32 game_tile_known(u32 row) {
+    for (u32 t = 0; t < GAME_TILES; ++t)
+        if (gpic.tile[t].row == row + 1u && gpic.tile[t].list == gpic.list_now) return t + 1u;
+    return 0;
+}
+
+/* An entry for a row's tile: its own, else an empty one, else the one used longest ago that is not on the page. */
+static u32 game_tile_room(u32 row) {
+    u32 page[XO_VIEW_ROWS], count = xo_menu_game_page(page, XO_VIEW_ROWS), best = 0, oldest = 0xffffffffu;
+    u32 known = game_tile_known(row);
+    if (known) return known;
+    for (u32 t = 0; t < GAME_TILES; ++t) {
+        if (!gpic.tile[t].row) return t + 1u;
+        u32 shown = 0;
+        for (u32 k = 0; k < count && !shown; ++k) shown = gpic.tile[t].list == gpic.list_now && gpic.tile[t].row == page[k] + 1u;
+        if (!shown && gpic.tile[t].used < oldest) {
+            oldest = gpic.tile[t].used;
+            best = t + 1u;
+        }
+    }
+    return best;
+}
+
+/* What became of a row's tile; a made one given to the menu. */
+static void game_tile_note(u32 row, u32 list, u32 entry, u32 made) {
+    if (!entry || entry > GAME_TILES) return;
+    gpic.tile[entry - 1u].list = list;
+    gpic.tile[entry - 1u].row = row + 1u;
+    gpic.tile[entry - 1u].state = made ? XO_VIEW_PICTURE_SHOWN : XO_VIEW_PICTURE_MISSING;
+    gpic.tile[entry - 1u].used = ++gpic.uses;
+    if (made && list == gpic.list_now) xo_menu_game_tile(row, gpic.tiles + (entry - 1u) * GAME_TILE_POINTS);
 }
 
 /* The slot of the row of the list shown, + 1; 0: none. */
@@ -4028,6 +5065,8 @@ static void game_picture_done(u32 code) {
         put_hex(line, n, code, 2);
         xo_netlog_line(line);
     }
+    game_tile_note(gpic.row, gpic.list, gpic.tile_into, !code && gpic.tile_made);       /* V1.80.0. */
+    gpic.tile_into = 0;
     game_picture_keep(gpic.row, gpic.list, gpic.into, code ? XO_VIEW_PICTURE_MISSING : XO_VIEW_PICTURE_SHOWN, gpic.out_w,
                       gpic.out_h);
 }
@@ -4140,6 +5179,11 @@ static u32 game_picture_next(u32 row) {
         if (r >= shelf.count) continue;
         if (!game_picture_kept(r)) return r;
     }
+    /* V1.80.0: then the page of tiles shown, each row whose tile is not known yet. */
+    u32 page[XO_VIEW_ROWS], count = xo_menu_game_page(page, XO_VIEW_ROWS);
+    for (u32 k = 0; k < count; ++k) {
+        if (page[k] < shelf.count && !game_tile_known(page[k])) return page[k];
+    }
     return shelf.count;
 }
 
@@ -4192,10 +5236,13 @@ static void game_picture_turn(void) {
                     gpic.slot[s].row = 0;
                 }
                 gpic.shown_slot = 0;
+                gpic.tiles = gpic.decoded + GAME_PICTURE_POINTS + GAME_PICTURE_SLOTS * GAME_PICTURE_SHOWN;     /* V1.80.0. */
+                for (u32 t = 0; t < GAME_TILES; ++t) gpic.tile[t].row = 0;
             }
         }
         u32 into = gpic.memory ? game_picture_room_for() : 0;
         if (!fs || !into || !game_picture_file(fs, target)) {
+            if (into) game_tile_note(target, gpic.list_now, game_tile_room(target), 0);     /* V1.80.0: none to make. */
             if (into) game_picture_keep(target, gpic.list_now, into, XO_VIEW_PICTURE_MISSING, 0, 0);
             else if (target == row) {
                 gpic.have = gpic.wanted;
@@ -4226,6 +5273,10 @@ static void game_picture_turn(void) {
     if (!gpic.into) return;
     gpic.out = gpic.slot[gpic.into - 1u].points;
     gpic.slot[gpic.into - 1u].row = 0;          /* Being written: no longer what it held. */
+    gpic.tile_into = gpic.tiles ? game_tile_room(target) : 0u;      /* V1.80.0: and its tile. */
+    gpic.tile_out = gpic.tile_into ? gpic.tiles + (gpic.tile_into - 1u) * GAME_TILE_POINTS : 0;
+    gpic.tile_made = 0;
+    if (gpic.tile_into) gpic.tile[gpic.tile_into - 1u].row = 0;
     gpic.bytes = gpic.size;
     gpic.row = target;
     gpic.list = gpic.list_now;
@@ -4241,6 +5292,7 @@ static void game_picture_new_list(void) {
     gpic.list_now++;
     gpic.wanted = gpic.have = gpic.reading = gpic.side_row = 0;
     gpic.shown_slot = 0;
+    xo_menu_game_tile(0xffffffffu, 0);          /* V1.80.0: another list's tiles. */
     xo_menu_game_picture(0xffffffffu, 0, 0, 0, XO_VIEW_PICTURE_NONE);
     xo_menu_game_side(0xffffffffu, 0, 0);
 }
@@ -4256,7 +5308,20 @@ static void game_picture_settle(void) {
  * 2) the interface's colour and its rest. A version 1 file is still read.
  * Rewritten in place like any save (docs/SAUVEGARDE.md); never created. */
 static u32 net_boot_kept = 1;                   /* V1.29.0: as REGLAGES.SAV says (yes at first). */
-#define SETTINGS_BYTES 19u                      /* V1.51.0: version 8, the language (V1.30.0: 7, the region, the mouse). */
+#define SETTINGS_OLD 39u                        /* V1.60.0: version 11, its channel (V1.59.0: 10, the Wi-Fi's access point). */
+/* V1.72.0: version 12: Réglages › Émulateurs after them, XO_EMU_SAVED bytes a console, XO_EMU_MOST consoles. */
+#define SETTINGS_BYTES (SETTINGS_OLD + XO_EMU_MOST * XO_EMU_SAVED)
+/* V1.78.0, version 13: after the consoles' settings, the menu's sounds (none, soft, loud), the start's sound, the
+ * top bar without its measures, the weather's degrees (1: Fahrenheit), whether a place is set, its latitude and
+ * its longitude (ten-thousandths of a degree, the high byte first), and its name as it was found. */
+#define SETTINGS_NEW (SETTINGS_BYTES + 5u + 8u + XO_WEATHER_PLACE_BYTES)
+/* V1.80.0, version 14: then whether the titles of the CDs are asked of MusicBrainz (Réglages › Son). */
+#define SETTINGS_LAST (SETTINGS_NEW + 1u)
+/* V1.59.0: the access point that gave an address last time (its hardware address), tried first at power-on;
+ * kept in REGLAGES.SAV (bytes 31 to 37: 1, then the six bytes), never said in the journal. */
+static u8 wifi_point[6];
+static u32 wifi_point_known, wifi_point_channel;   /* V1.60.0: its channel, byte 38. */
+#define SETTINGS_THEME 12u                      /* Its letters kept: a folder named so at most. */
 /* V1.51.0 (the user's "Oui, commence" for the interface in other languages, docs/LANGUES.md): the languages of
  * the key, APP\Langues\*.TXT (24 at most, 256 KiB each at most, a name of 15 letters at most), each named by its
  * "@nom=" line; the one chosen is
@@ -4268,8 +5333,8 @@ static struct {
     u32 count, loaded;                          /* Found; the one in use (0: French). */
     char file[XO_MENU_LANGUAGES][16];          /* "EN.TXT". */
     char name[XO_MENU_LANGUAGES][XO_MENU_LANGUAGE_NAME];
-    u8 *text;
-    u32 *slots;
+    u8 *text, *back;                            /* V1.51.2: English's too, behind another language. */
+    u32 *slots, *back_slots;
     char wanted[3];                             /* REGLAGES.SAV's, until the languages are found. */
 } langs;
 
@@ -4325,13 +5390,28 @@ LITTLE static void languages_scan(void) {
 }
 
 /* Language `k` (0: French), its page shown again in it; French when its file cannot be read. */
+/* V1.51.2: the file of language `k` (1 and up) read whole in memory of its own; 0 when it cannot be. */
+SMALL static u8 *language_read(struct xo_fat *fs, u32 k, u32 *size) {
+    u32 folder = 0, cluster = 0, done = 0;
+    *size = 0;
+    if (!k || k > langs.count || !language_folder(fs, &folder) || !file_in(fs, folder, langs.file[k - 1u], &cluster, size)
+        || !*size || *size > LANGUAGE_FILE_MOST) return 0;
+    u8 *text = xo_heap_take(*size + 1u, XO_OWNER_KERNEL);
+    if (text && (xo_fat_read(fs, cluster, *size, 0, text, *size, &done) || done != *size)) {
+        xo_heap_give(text);
+        text = 0;
+    }
+    return text;
+}
+
 SMALL static void language_load(u32 k) {
     char line[XO_NETLOG_WIDTH], code[3];
-    u32 problem = 0, folder = 0, cluster = 0, size = 0, done = 0, count = 0;
+    u32 problem = 0, folder = 0, cluster = 0, size = 0, done = 0, count = 0, behind = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
-    xo_lang_set(0, 0, 0, 0);                    /* French meanwhile; the file before goes. */
+    xo_lang_set(0, 0, 0, 0);                    /* French meanwhile; the files before go. */
     if (langs.text) xo_heap_give(langs.text);
-    langs.text = 0;
+    if (langs.back) xo_heap_give(langs.back);
+    langs.text = langs.back = 0;
     langs.loaded = 0;
     if (k && k <= langs.count && language_folder(fs, &folder) && file_in(fs, folder, langs.file[k - 1u], &cluster, &size)
         && size && size <= LANGUAGE_FILE_MOST) {
@@ -4347,12 +5427,165 @@ SMALL static void language_load(u32 k) {
         }
     }
     language_code(langs.loaded ? langs.file[langs.loaded - 1u] : "FR", code);
+    /* V1.51.2 (the user's "Oui, ajoute-les"): English behind another language, for what it does not say. */
+    for (u32 e = 0; langs.loaded && !name_is(code, "EN") && e < langs.count && !behind; ++e) {
+        char other[3];
+        language_code(langs.file[e], other);
+        if (!name_is(other, "EN")) continue;
+        if (!langs.back_slots) langs.back_slots = xo_heap_take(LANGUAGE_SLOTS * 4u, XO_OWNER_KERNEL);
+        langs.back = langs.back_slots ? language_read(fs, e + 1u, &size) : 0;
+        behind = langs.back ? xo_lang_set_back(langs.back, size, langs.back_slots, LANGUAGE_SLOTS) : 0u;
+        if (!behind && langs.back) {
+            xo_heap_give(langs.back);
+            langs.back = 0;
+        }
+        if (!behind) break;
+    }
     u32 n = put(line, 0, k && !langs.loaded ? "LANGUE : FICHIER NON LU, FR, " : "LANGUE : ");
     n = put(line, n, code);
     n = put(line, n, ", TEXTES : ");
-    put_dec(line, n, count);
+    n = put_dec(line, n, count);
+    if (behind) {
+        n = put(line, n, ", ANGLAIS DERRIERE : ");
+        put_dec(line, n, behind);
+    }
     xo_netlog_line(line);
     xo_menu_set_languages(&langs.name[0][0], langs.count, langs.loaded);
+}
+
+/* V1.52.0 (the user's "les thèmes, ce serait pas mieux de les dissocier du noyau pour en créer autant que l'on
+ * veut ?", then "Oui, commence"; docs/THEMES.md): the themes of the key, a folder each in APP\Themes (16 at most,
+ * a name of 12 letters at most) with its THEME.TXT, named by its "nom=" line; FOND.JPG or FOND.PNG beside it, if
+ * any, the background's picture (1920 x 1080 points at most). Classique stays built in: the theme when none is
+ * chosen, or when the chosen one cannot be read. REGLAGES.SAV keeps the folder's name. The journal says the
+ * theme's number, never its name. */
+#define THEME_PICTURE_FILE_MOST (8u * 1024u * 1024u)
+#define THEME_PICTURE_POINTS (1920u * 1080u)
+static struct {
+    u32 count, loaded;                          /* Found; the one in use (0: Classique). */
+    char folder[XO_MENU_THEMES][SETTINGS_THEME + 1u];
+    char name[XO_MENU_THEMES][XO_MENU_LANGUAGE_NAME];
+    u32 *picture;
+    char wanted[SETTINGS_THEME + 1u];           /* REGLAGES.SAV's, until the themes are found. */
+} looks;
+
+static u32 themes_folder(struct xo_fat *fs, u32 *folder) {
+    u32 app = 0;
+    return fs && xo_app_folder(fs, &app) && xo_app_folder_in(fs, app, "THEMES", folder);
+}
+
+/* Theme `k` (1 and up): its folder's THEME.TXT read whole into `file` (XO_THEME_FILE_MOST + 1 bytes), its size;
+ * 0 when there is none. Its folder in *dir. */
+SMALL static u32 theme_file(struct xo_fat *fs, u32 k, u8 *file, u32 *dir) {
+    u32 themes = 0, cluster = 0, size = 0, done = 0;
+    if (!k || k > looks.count || !themes_folder(fs, &themes) || !xo_app_folder_in(fs, themes, looks.folder[k - 1u], dir)
+        || !file_in(fs, *dir, "THEME.TXT", &cluster, &size) || !size || size > XO_THEME_FILE_MOST
+        || xo_fat_read(fs, cluster, size, 0, file, size, &done) || done != size) return 0;
+    return size;
+}
+
+LITTLE static void themes_scan(struct xo_fat *fs, u8 *file) {
+    u32 folder = 0, skip = 0;
+    looks.count = 0;
+    if (!themes_folder(fs, &folder)) return;
+    for (;;) {
+        struct xo_fat_entry list[16];
+        u32 listed = 0, more = 0;
+        if (xo_fat_list(fs, folder, skip, list, 16u, &listed, &more)) break;
+        for (u32 i = 0; i < listed && looks.count < XO_MENU_THEMES; ++i) {
+            const struct xo_fat_entry *e = &list[i];
+            u32 n = 0, dir = 0;
+            while (e->name[n]) n++;
+            if (!e->directory || !n || n > SETTINGS_THEME || e->name[0] == '.') continue;
+            put(looks.folder[looks.count], 0, e->name);
+            looks.count++;
+            struct xo_theme read;
+            u32 size = theme_file(fs, looks.count, file, &dir);
+            if (!size) {
+                looks.count--;                  /* No THEME.TXT: not a theme. */
+                continue;
+            }
+            xo_theme_read(file, size, &read);
+            put(looks.name[looks.count - 1u], 0, read.name[0] ? read.name : e->name);
+        }
+        if (!more) break;
+        skip += listed;
+    }
+}
+
+/* Its picture, if any: decoded, kept as the image's words; 0 when there is none or it cannot be. */
+SMALL static u32 theme_picture(struct xo_fat *fs, u32 dir, u32 *width, u32 *height) {
+    static const char *const names[2] = {"FOND.JPG", "FOND.PNG"};
+    u32 cluster = 0, size = 0, done = 0, code = XO_PICTURE_NOT_THIS;
+    for (u32 k = 0; k < 2u && !file_in(fs, dir, names[k], &cluster, &size); ++k) {}
+    if (!size || size > THEME_PICTURE_FILE_MOST) return 0;
+    u32 work_bytes = size + 5u * THEME_PICTURE_POINTS;
+    u8 *file = xo_heap_take(size, XO_OWNER_KERNEL), *work = xo_heap_take(work_bytes, XO_OWNER_KERNEL);
+    looks.picture = xo_heap_take(THEME_PICTURE_POINTS * 4u, XO_OWNER_KERNEL);
+    if (file && work && looks.picture && !xo_fat_read(fs, cluster, size, 0, file, size, &done) && done == size)
+        code = xo_picture_decode(file, size, looks.picture, THEME_PICTURE_POINTS, work, work_bytes, width, height);
+    if (file) xo_heap_give(file);
+    if (work) xo_heap_give(work);
+    if (code != XO_PICTURE_OK || !*width || !*height || *width * *height > THEME_PICTURE_POINTS) {
+        if (looks.picture) xo_heap_give(looks.picture);
+        looks.picture = 0;
+        return 0;
+    }
+    for (u32 i = 0; i < *width * *height; ++i) looks.picture[i] = xo_paint_word(looks.picture[i]);
+    return 1;
+}
+
+/* Theme `k` (0: Classique), drawn at once; Classique when its file cannot be read. */
+SMALL static void theme_load(u32 k) {
+    char line[XO_NETLOG_WIDTH];
+    u32 problem = 0, dir = 0, colours = 0, width = 0, height = 0, shown = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    struct xo_theme read;
+    xo_theme_use(0);                            /* Classique meanwhile; the picture before goes. */
+    if (looks.picture) xo_heap_give(looks.picture);
+    looks.picture = 0;
+    looks.loaded = 0;
+    u8 *file = k ? xo_heap_take(XO_THEME_FILE_MOST + 1u, XO_OWNER_KERNEL) : 0;
+    u32 size = file && fs ? theme_file(fs, k, file, &dir) : 0u;
+    if (size) {
+        colours = xo_theme_read(file, size, &read);
+        xo_theme_use(&read);
+        looks.loaded = k;
+        shown = theme_picture(fs, dir, &width, &height);
+        if (shown) xo_theme_picture(looks.picture, width, height);
+    }
+    if (file) xo_heap_give(file);
+    u32 n = put(line, 0, k && !looks.loaded ? "THEME : FICHIER NON LU, CLASSIQUE" : looks.loaded ? "THEME : " : "THEME : CLASSIQUE");
+    if (looks.loaded) {
+        n = put_dec(line, n, looks.loaded);
+        n = put(line, n, " SUR ");
+        n = put_dec(line, n, looks.count);
+        n = put(line, n, ", COULEURS : ");
+        n = put_dec(line, n, colours);
+        n = put(line, n, shown ? ", IMAGE : " : ", SANS IMAGE");
+        if (shown) {
+            n = put_dec(line, n, width);
+            n = put(line, n, " X ");
+            put_dec(line, n, height);
+        }
+    }
+    xo_netlog_line(line);
+    xo_menu_set_themes(&looks.name[0][0], looks.count, looks.loaded);
+}
+
+/* At power-on, once the key is read: the themes found, the one REGLAGES.SAV asks for. */
+LITTLE static void themes_start(void) {
+    u32 chosen = 0, problem = 0;
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    u8 *file = fs ? xo_heap_take(XO_THEME_FILE_MOST + 1u, XO_OWNER_KERNEL) : 0;
+    if (file) {
+        themes_scan(fs, file);
+        xo_heap_give(file);
+    }
+    for (u32 k = 0; looks.wanted[0] && k < looks.count && !chosen; ++k)
+        if (name_is(looks.folder[k], looks.wanted)) chosen = k + 1u;
+    if (chosen) theme_load(chosen);
+    else xo_menu_set_themes(&looks.name[0][0], looks.count, 0);
 }
 
 /* At power-on, once the key is read: the languages found, the one REGLAGES.SAV asks for. */
@@ -4369,7 +5602,7 @@ LITTLE static void languages_start(void) {
 }
 
 static void settings_load(void) {
-    u8 data[24] = {0};
+    u8 data[SETTINGS_LAST + 1u] = {0};
     u32 problem = 0, length = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     u32 code = fs ? xo_save_read(fs, 0, "REGLAGES.SAV", data, sizeof(data), &length) : XO_SAVE_ABSENT;
@@ -4378,7 +5611,10 @@ static void settings_load(void) {
     if (ours && (data[4] == 1u || (data[4] == 2u && length >= 9u) || (data[4] == 3u && length >= 10u)
                  || (data[4] == 4u && length >= 11u) || (data[4] == 5u && length >= 12u)
                  || (data[4] == 6u && length >= 13u) || (data[4] == 7u && length >= 17u)
-                 || (data[4] == 8u && length >= SETTINGS_BYTES))) {
+                 || (data[4] == 8u && length >= 19u) || (data[4] == 9u && length >= 31u)
+                 || (data[4] == 10u && length >= 38u) || (data[4] == 11u && length >= SETTINGS_OLD)
+                 || (data[4] == 12u && length >= SETTINGS_BYTES) || (data[4] == 13u && length >= SETTINGS_NEW)
+                 || (data[4] >= 14u && length >= SETTINGS_LAST))) {
         xo_menu_set_settings(data[5], data[6]);
         if (data[4] >= 2u) xo_menu_set_look(data[7], data[8]);
         if (data[4] >= 3u) chip_ui.wanted = data[9] != 0;
@@ -4391,6 +5627,31 @@ static void settings_load(void) {
         for (u32 k = 0; k < 2u; ++k)            /* V1.51.0: the language, two capitals (none: French). */
             langs.wanted[k] = data[4] >= 8u && data[17 + k] >= 'A' && data[17 + k] <= 'Z' ? (char)data[17 + k] : 0;
         langs.wanted[2] = 0;
+        u32 t = 0;                              /* V1.52.0: the theme's folder (none: Classique). */
+        for (; data[4] >= 9u && t < SETTINGS_THEME && data[19 + t] >= 32u && data[19 + t] < 127u; ++t)
+            looks.wanted[t] = (char)data[19 + t];
+        looks.wanted[t] = 0;
+        wifi_point_known = data[4] >= 10u && data[31] == 1u;    /* V1.59.0. */
+        for (u32 k = 0; k < 6u; ++k) wifi_point[k] = wifi_point_known ? data[32 + k] : 0u;
+        wifi_point_channel = wifi_point_known && data[4] >= 11u ? data[38] : 0u;
+        for (u32 k = 0; data[4] >= 12u && k < xo_emu_count() && k < XO_EMU_MOST; ++k) {     /* V1.72.0. */
+            struct xo_emu_settings asked;
+            xo_emu_unpack(k, data + SETTINGS_OLD + k * XO_EMU_SAVED, &asked);
+            xo_menu_set_emu(k, &asked);
+        }
+        if (data[4] >= 13u) {                   /* V1.78.0: the sounds, the top bar, the weather. */
+            const u8 *more = data + SETTINGS_BYTES;
+            xo_menu_set_sounds(more[0], more[1], more[2]);
+            weather.set = more[4] == 1u;
+            weather.latitude = (int)(((u32)more[5] << 24) | ((u32)more[6] << 16) | ((u32)more[7] << 8) | more[8]);
+            weather.longitude = (int)(((u32)more[9] << 24) | ((u32)more[10] << 16) | ((u32)more[11] << 8) | more[12]);
+            u32 n = 0;
+            for (; weather.set && n + 1u < XO_WEATHER_PLACE_BYTES && more[13u + n] >= 32u; ++n) weather.place[n] = (char)more[13u + n];
+            weather.place[n] = 0;
+            if (!n) weather.set = 0;
+            xo_menu_set_weather(weather.place, more[3]);
+        }
+        if (data[4] >= 14u) xo_menu_set_cd_titles(data[SETTINGS_NEW]);       /* V1.80.0. */
         xo_netlog_line(data[4] >= 2u ? "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV)"
                                      : "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV, VERSION 1)");
     } else {
@@ -4399,22 +5660,47 @@ static void settings_load(void) {
     }
 }
 
-static void settings_save(void) {
+static void settings_write(u32 quiet);
+static void settings_save(void) { settings_write(0); }
+
+/* `quiet`: no note on the screen (V1.59.0: the access point kept at power-on, behind the menu). */
+static void settings_write(u32 quiet) {
+    (void)quiet;                                /* The crash test's build shows no note. */
     char asked[3] = {0, 0, 0};
     if (langs.loaded) language_code(langs.file[langs.loaded - 1u], asked);
-    u8 data[SETTINGS_BYTES + 1u] = {'X', 'O', 'U', 'I', 8u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
+    u8 data[SETTINGS_LAST + 1u] = {'X', 'O', 'U', 'I', 14u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
                                     (u8)xo_menu_accent(), (u8)xo_menu_rest(), (u8)chip_ui.wanted,
                                     (u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),
                                     (u8)xo_menu_timezone(), (u8)xo_keymap_selected(), (u8)xo_menu_mouse_speed(),
                                     (u8)xo_menu_mouse_left_handed(), (u8)asked[0], (u8)asked[1], 0};
+    for (u32 k = 0; looks.loaded && k < SETTINGS_THEME && looks.folder[looks.loaded - 1u][k]; ++k)
+        data[19 + k] = (u8)looks.folder[looks.loaded - 1u][k];     /* V1.52.0: the theme's folder. */
+    data[31] = (u8)wifi_point_known;                                /* V1.59.0: the access point. */
+    for (u32 k = 0; k < 6u; ++k) data[32 + k] = wifi_point[k];
+    data[38] = (u8)wifi_point_channel;                              /* V1.60.0. */
+    for (u32 k = 0; k < xo_emu_count() && k < XO_EMU_MOST; ++k)      /* V1.72.0: Réglages › Émulateurs. */
+        xo_emu_pack(xo_menu_emu(k), data + SETTINGS_OLD + k * XO_EMU_SAVED);
+    u8 *more = data + SETTINGS_BYTES;           /* V1.78.0: the sounds, the top bar, the weather. */
+    more[0] = (u8)xo_menu_sounds();
+    more[1] = (u8)xo_menu_boot_sound();
+    more[2] = (u8)xo_menu_bare_bar();
+    more[3] = (u8)xo_menu_fahrenheit();
+    more[4] = (u8)weather.set;
+    for (u32 k = 0; k < 4u; ++k) {
+        more[5u + k] = (u8)((u32)weather.latitude >> (24u - 8u * k));
+        more[9u + k] = (u8)((u32)weather.longitude >> (24u - 8u * k));
+    }
+    for (u32 k = 0; weather.set && k + 1u < XO_WEATHER_PLACE_BYTES && weather.place[k]; ++k) more[13u + k] = (u8)weather.place[k];
+    data[SETTINGS_NEW] = (u8)xo_menu_cd_titles();       /* V1.80.0. */
     u32 problem = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     net_boot_kept = xo_menu_net_boot();
-    u32 code = fs ? xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_BYTES, xo_disk_write) : XO_SAVE_ABSENT;
+    u32 code = fs ? xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write) : XO_SAVE_ABSENT;
     xo_netlog_line(code == XO_SAVE_OK ? "REGLAGES : GARDES SUR LA CLE"
                    : code == XO_SAVE_ABSENT ? "REGLAGES : PAS DE REGLAGES.SAV, GARDES POUR CETTE SESSION"
                                             : "REGLAGES : NON GARDES (ERREUR DE LA CLE)");
 #ifndef XO_CRASH_TEST
+    if (!quiet)
     xo_shell_note(code == XO_SAVE_OK ? "R\xe9glages gard\xe9s sur la cl\xe9"
                   : code == XO_SAVE_ABSENT ? "R\xe9glages gard\xe9s pour cette session"
                                            : "R\xe9glages non gard\xe9s : erreur de la cl\xe9",
@@ -6042,9 +7328,14 @@ static u32 copies_speed(u32 ticks) {            /* Millions of bytes a second. *
  * M119 (the user's decision) also once at power-on, right after the
  * screen, as XeLL does (kernel_main): hdmi_prepare is the one way in. */
 static struct xo_hdmi_sound_report hdmi_report;
+static u32 hdmi_took_ms, hdmi_waited;           /* V1.62.0: what the last one cost. */
 
 static u32 hdmi_prepare(void) {
-    return xo_hdmi_sound_trial(&hdmi_report);
+    u32 start = timebase_low(), waited = xo_smc_ask_waited();
+    u32 code = xo_hdmi_sound_trial(&hdmi_report);
+    hdmi_took_ms = (timebase_low() - start) / (XO_TIMEBASE_HZ / 1000u);
+    hdmi_waited = xo_smc_ask_waited() - waited;
+    return code;
 }
 
 static const char *hdmi_said(u32 code) {
@@ -6075,7 +7366,48 @@ static void hdmi_log(u32 code) {
     n = put(line, n, ", MESSAGES ");
     put_dec(line, n, report->messages);
     xo_netlog_line(line);
+    /* V1.62.0 (lot 6): the screen's EDID in one pass, each byte with its budget; what it cost. */
+    u32 passes = 0, cut = 0;
+    xo_xenos_edid_cost(&passes, &cut);
+    n = put(line, 0, "SON HDMI : EN ");
+    n = put_dec(line, n, hdmi_took_ms);
+    n = put(line, n, " MS, ATTENTES ");
+    n = put_dec(line, n, hdmi_waited);
+    n = put(line, n, ", IDENTITE DE L'ECRAN : PASSES ");
+    n = put_dec(line, n, passes);
+    put(line, n, cut ? ", COUPEE (LIGNE OCCUPEE)" : xo_hdmi_sound_blind() ? ", PAS VENUE" : "");
+    xo_netlog_line(line);
 }
+
+#ifndef XO_CRASH_TEST                           /* That build has no menu. */
+/* V1.62.0 (lot 6): an HDMI cable and no EDID at power-on (a television or an amplifier switched on after the
+ * console): the HDMI chip was not set and the session stayed silent. While that lasts, the EDID's first two
+ * bytes are asked for now and then (xo_hdmi_screen_probe: 27 of libxenon's messages), from the main loop, never
+ * with a program open; once they come, the sound is prepared again, the power-on's way. Every 5 s for two
+ * minutes, then every 30 s; three preparations at most. */
+#define HDMI_LATE_SOON_MS 5000u
+#define HDMI_LATE_LATER_MS 30000u
+#define HDMI_LATE_TRIES 3u
+static struct {
+    u32 next_ms, probes, tries;
+} hdmi_late = {.next_ms = HDMI_LATE_SOON_MS};
+
+static void hdmi_late_turn(void) {
+    if (!xo_hdmi_sound_blind() || hdmi_late.tries >= HDMI_LATE_TRIES || loop.uptime_ms < hdmi_late.next_ms) return;
+    if (loop.working || loop.app_running || programs_open()) return;
+    hdmi_late.next_ms = loop.uptime_ms + (loop.uptime_ms < 120000u ? HDMI_LATE_SOON_MS : HDMI_LATE_LATER_MS);
+    hdmi_late.probes++;
+    if (!xo_hdmi_screen_probe()) return;
+    char line[XO_NETLOG_WIDTH];
+    log_number(line, "SON HDMI : L'ECRAN REPOND MAINTENANT (DEMANDE ", hdmi_late.probes, "), PREPARE COMME AU DEMARRAGE");
+    xo_netlog_line(line);
+    hdmi_late.tries++;
+    loop.working++;                             /* The pad's buttons wait. */
+    u32 code = hdmi_prepare();
+    loop.working--;
+    hdmi_log(code);
+}
+#endif
 
 /* M114: the hard disk's and the drive's controllers prepared by XenonOS
  * (kernel/atainit.c), from the hardware page after its question. Never with
@@ -6124,6 +7456,43 @@ static void ata_log(void) {
  * On request only. How fast the key is read is measured before and after,
  * on its first sectors, whatever they hold. */
 
+/* V1.58.0 (the journal of 12 December 2026: the key's turn under the logo the longest, 4.8 s, of which 2.5 s
+ * waited whatever happened): what the ordinary controllers hold before the key changes hands, and whether it is
+ * all there again. Each device by its plug and its identity; neither the key nor the Wi-Fi module (045E:0765),
+ * which go to the fast controller; the mouse behind the hub, whether one is followed. */
+#define FAST_PLUGS 8u
+struct fast_census {
+    u32 count, mouse;
+    u32 controller[2u * FAST_PLUGS], port[2u * FAST_PLUGS], vendor[2u * FAST_PLUGS], product[2u * FAST_PLUGS];
+};
+
+static void fast_census_take(struct fast_census *c) {
+    c->count = 0;
+    c->mouse = xo_usb_mouse_there();
+    for (u32 k = 0; k < 2u; ++k) {
+        u32 ports = xo_usb_ports(k);
+        for (u32 p = 0; p < ports && p < FAST_PLUGS; ++p) {
+            struct xo_usb_identity id;
+            if (!xo_usb_identity(k, p, &id) || id.kind == XO_USB_NONE || id.kind == XO_USB_KEY
+                || (id.vendor == 0x045eu && id.product == 0x0765u)) continue;
+            c->controller[c->count] = k;
+            c->port[c->count] = p;
+            c->vendor[c->count] = id.vendor;
+            c->product[c->count] = id.product;
+            c->count++;
+        }
+    }
+}
+
+static u32 fast_census_back(const struct fast_census *c) {
+    for (u32 i = 0; i < c->count; ++i) {
+        struct xo_usb_identity id;
+        if (!xo_usb_identity(c->controller[i], c->port[i], &id) || id.kind == XO_USB_NONE || id.vendor != c->vendor[i]
+            || id.product != c->product[i]) return 0;
+    }
+    return !c->mouse || xo_usb_mouse_there();
+}
+
 /* At power-on, by itself: only when nothing but a keyboard shares the key's
  * controller (a rear plug on the consoles tried), so that neither the pad
  * nor the Wi-Fi module is interrupted. Returns 0 while there is no key to
@@ -6147,13 +7516,27 @@ static u32 fast_boot(void) {
             xo_delay_ms(1);
         }
     }
+    struct fast_census before;
+    fast_census_take(&before);                  /* V1.58.0. */
     u32 code = xo_usb_storage_fast(&report, with);
     if (code == XO_FAST_NO_KEY) return 0;
-    if (with)
-        for (u32 i = 0; i < 2500u; ++i) {       /* The ordinary controller finds its devices again. */
+    if (with) {
+        /* The ordinary controller finds its devices again: V1.58.0, until they are all back (looked at every
+         * 50 ms, a tenth of a second at least), 2.5 s at most as before. */
+        u32 waited = 0, back = 0;
+        for (; waited < 2500u && !back; ++waited) {
             step();
             xo_delay_ms(1);
+            if (waited >= 100u && waited % 50u == 0u) back = fast_census_back(&before);
         }
+        u32 m = put(line, 0, back ? "CLE RAPIDE AU DEMARRAGE : APPAREILS RETROUVES EN "
+                                  : "CLE RAPIDE AU DEMARRAGE : PAS TOUS RETROUVES EN ");
+        m = put_dec(line, m, waited);
+        m = put(line, m, " MS, ");
+        m = put_dec(line, m, before.count);
+        put(line, m, before.mouse ? " APPAREILS ET LA SOURIS" : " APPAREILS");
+        xo_netlog_line(line);
+    }
     u32 n = put(line, 0, "CLE RAPIDE AU DEMARRAGE : ");
     n = put_hex(line, n, code, 2);
     n = put(line, n, " ETAPE ");
@@ -6594,7 +7977,7 @@ static struct xo_image picture;        /* One picture at a time: 1 KiB of palett
 static u32 api_image_load(const char *name, u32 *pixels, u32 capacity, u32 *width, u32 *height) {
     struct xo_fat_entry file;
     u32 problem = 0;
-    struct xo_fat *fs = files_here(serving) ? xo_disk_current(&problem) : 0;
+    struct xo_fat *fs = program_files(serving, &problem);
     if (!fs || !pixels || !width || !height || xo_app_find(fs, opened[serving].directory, name, &file)) return 0;
     if (xo_image_open(fs, &file, &picture) || xo_image_load(&picture, pixels, capacity)) return 0;
     *width = picture.width;
@@ -6727,6 +8110,7 @@ static u32 api_player_pad(u32 player, struct xo_pad_state *out) {
         out->ly = state ? state->ly : 0;
         out->rx = state ? state->rx : 0;
         out->ry = state ? state->ry : 0;
+        emu_keys(out);                          /* V1.72.0: every player's pad the same way. */
     }
     return state && state->connected;
 }
@@ -6812,6 +8196,20 @@ static u32 api_doc_read(u32 offset, void *out, u32 bytes) {
         if (bytes > document.size - offset) bytes = document.size - offset;
         for (u32 i = 0; i < bytes; ++i) ((u8 *)out)[i] = document.memory[offset + i];
         return bytes;
+    }
+    if (document.source == DOCUMENT_DISC) {     /* V1.82.0: a PlayStation disc in the drive, as its image. */
+        if (!out || !document.given || document.program != serving || document.mounts != xo_disk_mounts()
+            || offset >= document.size)
+            return 0;
+        if (bytes > document.size - offset) bytes = document.size - offset;
+        return disc_piece(offset, (u8 *)out, bytes) ? 0u : bytes;
+    }
+    if (document.source == DOCUMENT_TRACK) {    /* V1.79.0: a track of an audio disc, as the WAV its copy would be. */
+        if (!out || !document.given || document.program != serving || document.mounts != xo_disk_mounts()
+            || offset >= document.size)
+            return 0;
+        if (bytes > document.size - offset) bytes = document.size - offset;
+        return track_piece(offset, (u8 *)out, bytes) ? 0u : bytes;    /* V1.80.0: with its titles in its head. */
     }
     struct xo_fat *fs = out ? document_volume() : 0;
     if (!fs || offset >= document.size) return 0;
@@ -6918,6 +8316,7 @@ static u32 same_name(const char *a, const char *b) {
 static struct xo_fat_entry doc_list[16];
 
 static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {
+    if (document.source == DOCUMENT_TRACK) return track_next(step, name, capacity, where);      /* V1.79.0. */
     struct xo_fat *fs = name && where && !document.game ? document_volume() : 0;     /* V1.26.0: a game has none. */
     u32 count = 0, current = 0xffffffffu, target, found = 0, dvd = document.vob.parts != 0;
     u32 first_size = dvd ? document.vob.size[0] : document.size;
@@ -8318,6 +9717,7 @@ static void lost_came_back(void) {
 static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 source, u32 directory, u32 media) {
     u32 entry = 0, program = XO_PROGRAMS, others = 0, alone = 0, waiting = 0;
     const char *name = file ? file->name : "PROGRAMME";
+    launch_show(name);                          /* V1.77.0: what is launched takes the screen first; launch_end after. */
     lost_came_back();
     for (u32 p = XO_PROGRAMS; p--;) {
         if (opened[p].state == OPEN_NONE) {
@@ -8450,6 +9850,7 @@ static void open_media(void) {
         if (document.source == XO_DISK_HARD) xo_disk_hard_forget();   /* V1.17.1: mounted afresh. */
         opened[waiting].orders = XO_ORDER_NEW;
         xo_netlog_line("LECTEUR : UN AUTRE SON EST DONNE AU LECTEUR QUI ATTENDAIT");
+        media_played(file, XO_RECENT_MUSIC);    /* V1.77.0: kept for "Reprendre". */
         bring_back(waiting);
         front(waiting, 0);
         return;
@@ -8477,7 +9878,10 @@ static void open_media(void) {
     if (document.source == XO_DISK_HARD) xo_disk_hard_forget();       /* V1.17.1: mounted afresh. */
     document.video = 0;
     xo_netlog_line("LECTEUR : UN SON EST DONNE A PULSAR.XOA");
+    media_played(file, XO_RECENT_MUSIC);        /* V1.77.0: kept for "Reprendre". */
+    launch_named(file->name, "Musique", 1);
     run_program(key, &player, XO_DISK_KEY, where, 1);
+    launch_end();                               /* V1.77.0. */
 }
 
 /* V1.40.0: a DVD's film, read before it is given (its first packs), from the browser's folder. */
@@ -8551,6 +9955,7 @@ static void open_video(void) {
         if (document.source == XO_DISK_HARD) xo_disk_hard_forget();
         opened[waiting].orders = XO_ORDER_NEW;
         xo_netlog_line("VIDEO : UN AUTRE FILM EST DONNE AU LECTEUR QUI ATTENDAIT");
+        media_played(file, XO_RECENT_FILM);     /* V1.77.0: kept for "Reprendre". */
         bring_back(waiting);
         front(waiting, 0);
         return;
@@ -8573,7 +9978,10 @@ static void open_video(void) {
     if (document.source == XO_DISK_HARD) xo_disk_hard_forget();
     document.video = 1;
     xo_netlog_line("VIDEO : UN FILM EST DONNE A CINEMA.XOA");
+    media_played(file, XO_RECENT_FILM);         /* V1.77.0: kept for "Reprendre". */
+    launch_named(file->name, "Film", 1);
     run_program(key, &player, XO_DISK_KEY, where, 1);
+    launch_end();                               /* V1.77.0. */
 }
 
 /* Guide button in the menu while a program waits: back to it, or stop it. */
@@ -8967,6 +10375,13 @@ static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown
     /* V1.26.1 (XNES on the console: 8.6 ms an image to enlarge and copy it): enlarged, not smoothed. */
     u32 sharp = shown_width & XO_FILM_SHARP;
     shown_width &= ~XO_FILM_SHARP;
+    /* V1.72.0 (Réglages › Émulateurs): a game's picture as large and as smooth as the user asked for its console. */
+    if (document.game && document.emu && shown_width && shown_height && video.width && video.height) {
+        u32 kept_sharp = sharp != 0u;
+        xo_emu_picture(xo_menu_emu(document.emu - 1u), width, height, video.width, video.height, &shown_width, &shown_height,
+                       &kept_sharp);
+        sharp = kept_sharp ? XO_FILM_SHARP : 0u;
+    }
     /* Checked again here, whoever asks (a program with all rights too). */
     if (!may_draw() || g3d.on || film.broken || !display || !hidden_image()) return 0;
     if (!points || (points & 0xfffu) || width < 16u || width > 1920u || height < 16u || height > 1088u
@@ -9004,6 +10419,10 @@ static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown
         code = xo_xe_scene_show_into(0xff000000u, (u32)video.base, &draw_report);
     if (code) return film_stop("ARRET", code);
     film.images++;
+    if (document.game) {                        /* V1.72.0: the game is on the image: its keys are the user's. */
+        document.emu_seen = 1;
+        document.emu_seen_ms = loop.uptime_ms;
+    }
     return 1;
 }
 
@@ -9046,19 +10465,478 @@ static void chip_ui_corners(u32 shift) {
     }
 }
 
+/* ---- V1.63.1: the mouse's pointer, the chip's own object ----
+ * A square of ARROW_SIDE points at the image's top left corner, carrying a picture of its own (one tile: the
+ * pointer drawn once by kernel/shell.c, the rest of it transparent), and laid by its pose where the pointer is.
+ * The corners as chip_ui_corners lays the whole image's. */
+#define ARROW_SIDE 32u
+static void chip_arrow_corners(u32 *quad, u32 shift) {
+    static const u32 right[4] = {0, 0, 1, 1}, low[4] = {1, 0, 0, 1};
+    for (u32 i = 0; i < 4u; ++i) {
+        u32 *v = quad + i * 12u;
+        v[0] = xo_paint_float((right[i] ? 2 * (int)ARROW_SIDE : 0) - (int)video.width - (shift ? 1 : 0), video.width);
+        v[1] = xo_paint_float((int)video.height - (low[i] ? 2 * (int)ARROW_SIDE : 0) + (shift ? 1 : 0), video.height);
+        v[2] = v[3] = v[4] = 0;
+        v[5] = CHIP_MINUS_ONE;
+        v[6] = CHIP_ONE;
+        v[7] = v[8] = v[9] = 0;
+        v[10] = right[i] ? CHIP_ONE : 0;
+        v[11] = low[i] ? CHIP_ONE : 0;
+    }
+}
+
+/* An object `x` points to the right and `y` points down from its place: the example's pose, its place in the
+ * last number of the first two rows (the image is two wide and two tall, its top at 1). */
+static void arrow_pose(u32 *pose, u32 x, u32 y) {
+    for (u32 i = 0; i < 32u; ++i) pose[i] = chip_pose[i];
+    pose[3] = xo_paint_float(2 * (int)x, video.width);
+    pose[7] = xo_paint_float(-2 * (int)y, video.height);
+}
+
+/* The pointer over what the image holds, when it is the chip's (slide.arrow_on). 1 when taken, or not asked. */
+static u32 chip_arrow_draw(void) {
+    static u32 pose[32];
+    if (!slide.arrow_on) return 1;
+    arrow_pose(pose, slide.arrow_x, slide.arrow_y);
+    return xo_xe_scene_picture((u32)chip_ui.arrow, ARROW_SIDE, ARROW_SIDE, ARROW_SIDE, 0)
+           && xo_xe_scene_draw(slide.mesh_arrow, pose, chip_light, (u32)chip_ui.arrow);
+}
+
+/* ---- V1.64.0: the image's ground ----
+ * The half picture the processor draws, stretched by the chip, as since V1.8.0; or, when a theme gives a picture
+ * and the power-on's check passed (chip_ui.scene_on), that picture at the image's own size, laid by its pose
+ * (scale and place), and over it the half picture carrying the lights alone. 1 when the chip took it. */
+static u32 chip_ground_draw(void) {
+    static u32 pose[32];
+    if (!chip_ui.scene_on)
+        return xo_xe_scene_picture((u32)chip_ui.back, chip_ui.back_width, chip_ui.back_height, chip_ui.back_pitch, 1)
+               && xo_xe_scene_draw(chip_ui.mesh, chip_pose, chip_light, (u32)chip_ui.back);
+    for (u32 i = 0; i < 32u; ++i) pose[i] = chip_pose[i];
+    pose[0] = pose[5] = xo_paint_float(chip_ui.scene_scale_num, (u32)chip_ui.scene_scale_den);
+    pose[3] = xo_paint_float(chip_ui.scene_x, GROUND_DEN);
+    pose[7] = xo_paint_float(chip_ui.scene_y, GROUND_DEN);
+    if (!xo_xe_scene_picture((u32)chip_ui.scene, video.width, video.height, video.pitch, 1)
+        || !xo_xe_scene_draw(chip_ui.mesh, pose, chip_light, (u32)chip_ui.scene))
+        return 0;
+    if (!chip_ui.scene_lights) return 1;
+    return xo_xe_scene_blend_over()
+           && xo_xe_scene_picture((u32)chip_ui.back, chip_ui.back_width, chip_ui.back_height, chip_ui.back_pitch, 1)
+           && xo_xe_scene_draw(chip_ui.mesh, chip_pose, chip_light, (u32)chip_ui.back);
+}
+
+/* A theme's picture, `pw` x `ph` words of the image's kind, made the image's size where the chip reads it: each
+ * point the mean of four of the picture's around its place. */
+static void scene_fill(const u32 *given, u32 pw, u32 ph) {
+    for (u32 y = 0; y < video.height; ++y) {
+        u32 y0 = (2u * y) * ph / (2u * video.height), y1 = (2u * y + 1u) * ph / (2u * video.height);
+        for (u32 x = 0; x < video.width; ++x) {
+            u32 x0 = (2u * x) * pw / (2u * video.width), x1 = (2u * x + 1u) * pw / (2u * video.width);
+            u32 a = given[y0 * pw + x0], b = given[y0 * pw + x1], c = given[y1 * pw + x0], d = given[y1 * pw + x1];
+            u32 word = 0;
+            for (u32 shift = 8u; shift < 32u; shift += 8u)
+                word |= ((((a >> shift) & 0xffu) + ((b >> shift) & 0xffu) + ((c >> shift) & 0xffu) + ((d >> shift) & 0xffu) + 2u) / 4u) << shift;
+            chip_ui.scene[xo_video_offset(x, y, video.pitch)] = word;
+        }
+    }
+    xo_flush_framebuffer((u32)chip_ui.scene, video.bytes);
+}
+
+/* Each image of the interface by the chip: is the ground the theme's picture, and where is it now? */
+static void ground_turn(u32 now_ms, u32 animated) {
+    u32 pw = 0, ph = 0;
+    const u32 *given = xo_theme_picture_of(&pw, &ph);
+    chip_ui.scene_on = chip_ui.scene_right && chip_ui.scene && given && pw && ph;
+    if (!chip_ui.scene_on) return;
+    if (chip_ui.scene_sets != xo_theme_sets() + 1u) {       /* Another picture: made the image's size, once. */
+        scene_fill(given, pw, ph);
+        chip_ui.scene_sets = xo_theme_sets() + 1u;
+    }
+    u32 moving = animated && xo_theme_value(XO_THEME_DRIFT);
+    chip_ui.scene_scale_num = moving ? GROUND_SCALE_NUM : 1;
+    chip_ui.scene_scale_den = moving ? GROUND_SCALE_DEN : 1;
+    ground_place(now_ms, moving, &chip_ui.scene_x, &chip_ui.scene_y);
+    chip_ui.scene_lights = ui_backdrop->style == XO_BACKDROP_BOTH || ui_backdrop->style == XO_BACKDROP_LIGHTS;
+}
+
+/* ---- V1.66.0: the chosen card, a layer of its own ----
+ * The card chosen now drawn alone on focus.now by the processor (the one before kept on focus.before unless
+ * `at_once`: then it is simply there, as after the face was drawn again). */
+static void focus_draw(u32 at_once) {
+    static struct xo_canvas canvas;
+    if (!at_once && focus.shown) {
+        u32 *swap = focus.now;
+        focus.now = focus.before;
+        focus.before = swap;
+        focus.bx = focus.x;
+        focus.by = focus.y;
+        focus.bsize = focus.size;
+        focus.btall = focus.tall;
+        focus.bgrow = focus.grow;
+        focus.before_shown = 1;
+    } else {
+        focus.before_shown = 0;
+    }
+    focus.shown = focus.on = 0;
+    if (!xo_canvas_begin(&canvas, &video, (volatile u32 *)focus.now)) {
+        xo_canvas_layer(&canvas, 1);
+        xo_canvas_clear_rows(&canvas, 0, video.height);
+        xo_shell_chosen(&canvas);
+        focus.shown = xo_shell_apart_card(&focus.x, &focus.y, &focus.size, &focus.tall, &focus.grow);
+        xo_flush_framebuffer((u32)focus.now, video.bytes);
+    }
+    if (!focus.shown) {                         /* No such card after all: the face again, the processor's way. */
+        focus.mode = 0;
+        focus.blocked = focus.rest + 1u;
+        face.pending = 1;
+        return;
+    }
+    if (focus.before_shown) {
+        focus.on = focus.fresh = 1;
+        focus.count++;
+    }
+}
+
+static void focus_pose(u32 *pose, int x, int y, int size, int tall, int grow, u32 part) {
+    int scale, across, up;
+    u32 scale_den, across_den, up_den;
+    focus_numbers(video.width, video.height, x, y, size, tall, grow, part, &scale, &scale_den, &across, &across_den, &up, &up_den);
+    for (u32 i = 0; i < 32u; ++i) pose[i] = chip_pose[i];
+    pose[0] = pose[5] = xo_paint_float(scale, scale_den);
+    pose[3] = xo_paint_float(across, across_den);
+    pose[7] = xo_paint_float(up, up_den);
+}
+
+/* Over the face: the chosen card as it is; or, for FOCUS_MS after another was chosen, the one before shrinking
+ * and going out, this one growing and coming through. 1 when the chip took it, or nothing to lay. */
+static u32 chip_focus_draw(void) {
+    static u32 pose_now[32], pose_before[32], weigh_now[4], weigh_before[4];
+    if (!focus.mode || !focus.shown) return 1;
+    u32 part = 256u;
+    if (focus.on) {
+        u32 now = timebase_low();
+        if (focus.fresh) {
+            focus.fresh = 0;
+            focus.start_tb = now - XO_TIMEBASE_HZ / 60u;
+            focus.last_tb = 0;
+        }
+        u32 ms = (now - focus.start_tb) / (XO_TIMEBASE_HZ / 1000u);
+        if (ms >= FOCUS_MS) {
+            focus.on = 0;
+        } else {
+            part = focus_eased(ms);
+            focus.frames++;
+            if (focus.last_tb && now - focus.last_tb > focus.worst_tb) focus.worst_tb = now - focus.last_tb;
+            focus.last_tb = now ? now : 1u;
+        }
+    }
+    if (!focus.on) return xo_xe_scene_draw(chip_ui.mesh, chip_pose, chip_light, (u32)focus.now);
+    focus_pose(pose_now, focus.x, focus.y, focus.size, focus.tall, focus.grow, part);
+    focus_pose(pose_before, focus.bx, focus.by, focus.bsize, focus.btall, focus.bgrow, 256u - part);
+    for (u32 i = 0; i < 4u; ++i) {
+        weigh_now[i] = xo_paint_float((int)part, 256u);
+        weigh_before[i] = xo_paint_float((int)(256u - part), 256u);
+    }
+    if (!xo_xe_scene_picture((u32)focus.before, video.width, video.height, video.pitch, 1) || !xo_xe_scene_tint(1)) return 0;
+    u32 drawn = xo_xe_scene_draw(chip_ui.mesh, pose_before, weigh_before, (u32)focus.before)
+                && xo_xe_scene_picture((u32)focus.now, video.width, video.height, video.pitch, 1)
+                && xo_xe_scene_draw(chip_ui.mesh, pose_now, weigh_now, (u32)focus.now);
+    xo_xe_scene_tint(0);
+    xo_xe_scene_picture(0, 0, 0, 0, 0);
+    return drawn;
+}
+
+/* ---- V1.75.0: the arc (its state is above ui_draw) ---- */
+static u32 arc_eased(u32 ms, u32 length) {      /* 0 to 256 along a change: fast, then slow. */
+    if (ms >= length) return 256u;
+    u32 back = 256u - ms * 256u / length;
+    return 256u - back * back * back / 65536u;
+}
+
+static int arc_turn_left(void) {                /* What is still to turn, in 256ths of a place. */
+    if (!arc.turning) return 0;
+    u32 ms = (timebase_low() - arc.turn_tb) / (XO_TIMEBASE_HZ / 1000u);
+    if (ms >= ARC_TURN_MS) {
+        arc.turning = 0;
+        return 0;
+    }
+    return arc.turn * (int)(256u - arc_eased(ms, ARC_TURN_MS)) / 256;
+}
+
+static void arc_colour(u32 *rgb) {              /* The light's colour now: red, green, blue, of 255. */
+    u32 part = 256u;
+    if (arc.lighting) {
+        u32 ms = (timebase_low() - arc.light_tb) / (XO_TIMEBASE_HZ / 1000u);
+        if (ms >= ARC_LIGHT_MS) arc.lighting = 0;
+        else part = ms * 256u / ARC_LIGHT_MS;
+    }
+    for (u32 i = 0; i < 3u; ++i) rgb[i] = (arc.from[i] * (256u - part) + arc.to[i] * part) >> 8;
+}
+
+static u32 arc_level(void) {                    /* How much the discs are there now, of 256. */
+    u32 part = 256u;
+    if (arc.levelling) {
+        u32 ms = (timebase_low() - arc.level_tb) / (XO_TIMEBASE_HZ / 1000u);
+        if (ms >= ARC_LEVEL_MS) arc.levelling = 0;
+        else part = ms * 256u / ARC_LEVEL_MS;
+    }
+    return (arc.level_from * (256u - part) + arc.level_to * part) >> 8;
+}
+
+/* The discs' pictures and the light's, for the theme as it is now. */
+static void arc_pictures(void) {
+    static struct xo_canvas canvas;
+    struct xo_video_config small = video;
+    u32 words = ARC_SIDE * ARC_SIDE;
+    small.width = small.height = small.pitch = ARC_SIDE;
+    small.bytes = words * 4u;
+    for (u32 n = 0; n < 2u * XO_MENU_SECTIONS; ++n) {
+        u32 *disc = arc.discs + n * words;
+        for (u32 i = 0; i < words; ++i) disc[i] = 0;
+        if (xo_canvas_begin(&canvas, &small, (volatile u32 *)disc)) continue;
+        xo_canvas_layer(&canvas, 1);
+        xo_shell_arc_disc(&canvas, n / 2u, n & 1u);
+    }
+    xo_flush_framebuffer((u32)arc.discs, 2u * XO_MENU_SECTIONS * words * 4u);
+    for (u32 i = 0; i < ARC_LIGHT_W * 192u; ++i) arc.light[i] = 0;
+    xo_shell_arc_light(arc.light, ARC_LIGHT_W, ARC_LIGHT_H, ARC_LIGHT_W);
+    xo_flush_framebuffer((u32)arc.light, ARC_LIGHT_W * 192u * 4u);
+    if (!arc.made) xo_netlog_line("ARC PAR LA PUCE : DISQUES ET LUMIERE FAITS");
+    arc.made = 1;
+}
+
+/* Each image of the interface by the chip: is the arc the chip's, which section is at its top, where does its
+ * light go? 1 when the discs changed hands: the face is drawn again, with or without them. */
+static u32 arc_turn(u32 section, u32 page) {
+    u32 was = arc.on;
+    u32 wanted = xo_theme_value(XO_THEME_LAYOUT) == 3u && slide.tint_right && chip_ui.on && !chip_ui.lost && section < XO_MENU_SECTIONS;
+    if (wanted && !arc.discs) {
+        arc.discs = xo_heap_take((2u * XO_MENU_SECTIONS * ARC_SIDE * ARC_SIDE * 4u + 0xffffu) & ~0xffffu, XO_OWNER_KERNEL);
+        arc.light = arc.discs ? xo_heap_take(0x40000u, XO_OWNER_KERNEL) : 0;        /* 320 x 192 words. */
+    }
+    if (!wanted || !arc.discs || !arc.light) {
+        arc.on = arc.turning = arc.lighting = arc.levelling = arc.known = 0;
+        xo_shell_arc(0);
+        return was;
+    }
+    u32 colour = xo_theme_given(XO_THEME_SECTION + section) ? xo_theme_colour(XO_THEME_SECTION + section) : xo_theme_colour(XO_THEME_ACCENT);
+    u32 to[3] = {(colour >> 16) & 0xffu, (colour >> 8) & 0xffu, colour & 0xffu}, now[3];
+    if (arc.sets != xo_theme_sets() + 1u) {     /* Another theme, or its colours: its pictures, once. */
+        arc_pictures();
+        arc.sets = xo_theme_sets() + 1u;
+        arc.known = 0;
+    }
+    if (!arc.known) {
+        arc.known = 1;
+        arc.section = section;
+        arc.turn = 0;
+        arc.turning = arc.lighting = arc.levelling = 0;
+        arc.level_from = arc.level_to = page ? 0u : 256u;
+        for (u32 i = 0; i < 3u; ++i) arc.from[i] = arc.to[i] = to[i];
+    } else if (section != arc.section) {
+        arc.turn = arc_turn_left() + ((int)((section + XO_MENU_SECTIONS + 3u - arc.section) % XO_MENU_SECTIONS) - 3) * 256;
+        arc.turn_tb = arc.light_tb = timebase_low();
+        arc_colour(now);
+        for (u32 i = 0; i < 3u; ++i) {
+            arc.from[i] = now[i];
+            arc.to[i] = to[i];
+        }
+        arc.turning = arc.lighting = 1;
+        arc.section = section;
+    }
+    u32 level = page ? 0u : 256u;               /* A page opens: the discs go out; it closes: they come back. */
+    if (level != arc.level_to) {
+        arc.level_from = arc_level();
+        arc.level_to = level;
+        arc.level_tb = timebase_low();
+        arc.levelling = 1;
+    }
+    arc.on = 1;
+    xo_shell_arc(1);
+    return !was;
+}
+
+/* The world's light, over the ground, in the chosen section's colour. 1 when the chip took it, or none to lay. */
+static u32 chip_arc_light_draw(void) {
+    static u32 weigh[4];
+    u32 rgb[3];
+    if (!arc.on) return 1;
+    arc_colour(rgb);
+    for (u32 i = 0; i < 3u; ++i) weigh[i] = xo_paint_float((int)rgb[i], 255u);
+    weigh[3] = xo_paint_float(1, 6u);            /* A sixth of what is under it goes; the rest of it is added. */
+    if (!xo_xe_scene_blend_over() || !xo_xe_scene_picture((u32)arc.light, ARC_LIGHT_W, ARC_LIGHT_H, ARC_LIGHT_W, 1) || !xo_xe_scene_tint(1))
+        return 0;
+    u32 drawn = xo_xe_scene_draw(chip_ui.mesh, chip_pose, weigh, (u32)arc.light);
+    xo_xe_scene_tint(0);
+    xo_xe_scene_picture(0, 0, 0, 0, 0);
+    return drawn;
+}
+
+/* The sections' discs, over the face: each where the arc puts it now, at its size, as any section and as the
+ * chosen one by how near the top it is. 1 when the chip took them, or none to lay. */
+static u32 chip_arc_discs_draw(void) {
+    static u32 pose[32], weigh[4];
+    if (!arc.on || launch.on == 2u) return 1;   /* V1.77.0: nothing of the arc over a launch's picture. */
+    u32 level = arc_level(), drawn = 1;
+    int turn = arc_turn_left();
+    if (!level) return 1;
+    if (!xo_xe_scene_tint(1)) return 0;
+    for (u32 i = 0; i < 32u; ++i) pose[i] = chip_pose[i];
+    for (u32 pass = 0; pass < 2u; ++pass) {     /* The one at the top last, over its neighbours. */
+        for (u32 s = 0; s < XO_MENU_SECTIONS && drawn; ++s) {
+            int d = (int)((s + XO_MENU_SECTIONS + 3u - arc.section) % XO_MENU_SECTIONS) - 3, x16, y16, r16;
+            u32 seen, lit;
+            if ((d == 0) != pass || !xo_shell_arc_place(video.width, video.height, d * 256 + turn, &x16, &y16, &r16, &seen, &lit)) continue;
+            int side16 = r16 * (int)ARC_SIDE / 64;        /* The picture's side on the image, in sixteenths. */
+            pose[0] = xo_paint_float(side16, video.width * 16u);
+            pose[5] = xo_paint_float(side16, video.height * 16u);
+            pose[3] = xo_paint_float(2 * x16 - (int)video.width * 16, video.width * 16u);
+            pose[7] = xo_paint_float((int)video.height * 16 - 2 * y16, video.height * 16u);
+            for (u32 look = 0; look < 2u && drawn; ++look) {
+                u32 part = seen * (look ? lit : 256u - lit) / 256u * level / 256u;      /* Of 255. */
+                u32 disc = (u32)(arc.discs + (s * 2u + look) * (ARC_SIDE * ARC_SIDE));
+                if (!part) continue;
+                for (u32 i = 0; i < 4u; ++i) weigh[i] = xo_paint_float((int)part, 255u);
+                drawn = xo_xe_scene_picture(disc, ARC_SIDE, ARC_SIDE, ARC_SIDE, 1) && xo_xe_scene_draw(chip_ui.mesh, pose, weigh, disc);
+            }
+        }
+    }
+    xo_xe_scene_tint(0);
+    xo_xe_scene_picture(0, 0, 0, 0, 0);
+    return drawn;
+}
+
+/* V1.77.0: the launch's picture, where it is now on its way from its card to the whole screen. The picture is
+ * LAUNCH_W by LAUNCH_H, the card in its first launch.w by launch.h points: laid so that this part covers the place. */
+static u32 chip_launch_draw(void) {
+    static u32 pose[32], weigh[4];
+    if (!launch.on || !launch.words || !launch.w || !launch.h) return 1;
+    u32 ms = (timebase_low() - launch.tb) / (XO_TIMEBASE_HZ / 1000u), part = launch.on == 2u ? 256u : arc_eased(ms, LAUNCH_MS);
+    int x = launch.x - launch.x * (int)part / 256, y = launch.y - launch.y * (int)part / 256;
+    int w = (int)launch.shown_w + ((int)video.width - (int)launch.shown_w) * (int)part / 256;
+    int h = (int)launch.shown_h + ((int)video.height - (int)launch.shown_h) * (int)part / 256;
+    int wide16 = w * 16 * (int)LAUNCH_W / (int)launch.w, high16 = h * 16 * (int)LAUNCH_H / (int)launch.h;
+    int cx16 = x * 16 + wide16 / 2, cy16 = y * 16 + high16 / 2;
+    if (!xo_xe_scene_tint(1)) return 0;
+    for (u32 i = 0; i < 32u; ++i) pose[i] = chip_pose[i];
+    pose[0] = xo_paint_float(wide16, video.width * 16u);
+    pose[5] = xo_paint_float(high16, video.height * 16u);
+    pose[3] = xo_paint_float(2 * cx16 - (int)video.width * 16, video.width * 16u);
+    pose[7] = xo_paint_float((int)video.height * 16 - 2 * cy16, video.height * 16u);
+    for (u32 i = 0; i < 4u; ++i) weigh[i] = xo_paint_float(255, 255u);
+    u32 drawn = xo_xe_scene_picture((u32)launch.words, LAUNCH_W, LAUNCH_H, LAUNCH_W, 1)
+                && xo_xe_scene_draw(chip_ui.mesh, pose, weigh, (u32)launch.words);
+    xo_xe_scene_tint(0);
+    xo_xe_scene_picture(0, 0, 0, 0, 0);
+    return drawn;
+}
+
 /* The background, then the face's layer over it, into `target`. */
 static u32 chip_ui_compose(u32 target) {
-    if (!xo_xe_scene_picture((u32)chip_ui.back, chip_ui.back_width, chip_ui.back_height, chip_ui.back_pitch, 1)
-        || !xo_xe_scene_draw(chip_ui.mesh, chip_pose, chip_light, (u32)chip_ui.back))
-        return 0xf0u;
+    if (!chip_ground_draw()) return 0xf0u;
     xo_xe_scene_picture(0, 0, 0, 0, 0);
+    if (!chip_arc_light_draw()) return 0xf6u;   /* V1.75.0. */
+    if (launch.on == 2u && !chip_launch_draw()) return 0xf8u;   /* V1.77.0: there: under the launch's face. */
     if (!xo_xe_scene_blend_over() || !xo_xe_scene_draw(chip_ui.mesh, chip_pose, chip_light, (u32)chip_ui.layer))
         return 0xf1u;
+    if (!chip_focus_draw()) return 0xf5u;       /* V1.66.0. */
+    if (!chip_arc_discs_draw()) return 0xf7u;   /* V1.75.0. */
+    if (!chip_arrow_draw()) return 0xf3u;       /* V1.63.1. */
+    if (launch.on == 1u && !chip_launch_draw()) return 0xf8u;   /* V1.77.0: on its way: over the menu. */
     return xo_xe_scene_show_into(0xff000000u, target, &draw_report);
+}
+
+/* ---- V1.63.0: the slide (its reckoning and its state are above ui_draw) ----
+ * Rows `from` to `to` of the image as an object: its corners as chip_ui_corners lays them, and the part of the
+ * picture it carries. */
+static void chip_band_corners(u32 *quad, u32 shift, u32 from, u32 to) {
+    static const int xs[4] = {-1, -1, 1, 1};
+    static const u32 us[4] = {0, 0, 1, 1}, low[4] = {1, 0, 0, 1};
+    for (u32 i = 0; i < 4u; ++i) {
+        u32 *v = quad + i * 12u, row = low[i] ? to : from;
+        v[0] = xo_paint_float(xs[i] * (int)video.width - (shift ? 1 : 0), video.width);
+        v[1] = xo_paint_float((int)video.height - 2 * (int)row + (shift ? 1 : 0), video.height);
+        v[2] = v[3] = v[4] = 0;
+        v[5] = CHIP_MINUS_ONE;
+        v[6] = CHIP_ONE;
+        v[7] = v[8] = v[9] = 0;
+        v[10] = us[i] ? CHIP_ONE : 0;
+        v[11] = xo_paint_float((int)row, video.height);
+    }
+}
+
+/* The four bands, in the scene as it is now. 1 when the chip took them all. */
+static u32 chip_slide_meshes(void) {
+    static u32 quad[48];
+    for (u32 kind = 0; kind < 2u; ++kind) {
+        chip_band_corners(quad, chip_ui.shift, 0, slide_cut(video.height, kind));
+        slide.mesh_top[kind] = xo_xe_scene_mesh(quad, 4, chip_ui_square, 6);
+        chip_band_corners(quad, chip_ui.shift, slide_cut(video.height, kind), video.height);
+        slide.mesh_rest[kind] = xo_xe_scene_mesh(quad, 4, chip_ui_square, 6);
+        if (!slide.mesh_top[kind] || !slide.mesh_rest[kind]) return 0;
+    }
+    /* V1.63.1: the pointer's square; without it the pointer stays drawn on the face, as before. */
+    slide.mesh_arrow = 0;
+    if (chip_ui.arrow) {
+        chip_arrow_corners(quad, chip_ui.shift);
+        slide.mesh_arrow = xo_xe_scene_mesh(quad, 4, chip_ui_square, 6);
+    }
+    if (!slide.mesh_arrow) slide.arrow_right = 0;
+    return 1;
+}
+
+/* An object `points` to the right of its place (to the left when negative): the example's pose, its place in
+ * the first row's last number (what its M_LoadMV loads for a cube moved aside), the image being two wide. */
+static void slide_pose(u32 *pose, int points) {
+    for (u32 i = 0; i < 32u; ++i) pose[i] = chip_pose[i];
+    pose[3] = xo_paint_float(2 * points, video.width);
+}
+
+/* The background; the new face's top band, still; below it the band of the face before, `old_at` points aside,
+ * and the new face's, `new_at` points aside. */
+static u32 chip_ui_compose_slide(u32 target, u32 kind, int new_at, int old_at, u32 new_part, u32 old_part) {
+    static u32 pose_new[32], pose_old[32], weigh_new[4], weigh_old[4];
+    /* V1.65.0: each band a part of itself (of 256), by the second pixel program; 256 and 256: as before. */
+    u32 faint = slide.tint_right && (new_part < 256u || old_part < 256u);
+    slide_pose(pose_new, new_at);
+    slide_pose(pose_old, old_at);
+    for (u32 i = 0; i < 4u; ++i) {
+        weigh_new[i] = xo_paint_float((int)new_part, 256u);
+        weigh_old[i] = xo_paint_float((int)old_part, 256u);
+    }
+    if (!chip_ground_draw()) return 0xf0u;         /* V1.64.0. */
+    xo_xe_scene_picture(0, 0, 0, 0, 0);
+    if (!chip_arc_light_draw()) return 0xf6u;      /* V1.75.0. */
+    if (!xo_xe_scene_blend_over() || !xo_xe_scene_draw(slide.mesh_top[kind], chip_pose, chip_light, (u32)chip_ui.layer))
+        return 0xf2u;
+    if (faint && !xo_xe_scene_tint(1)) return 0xf4u;
+    u32 drawn = xo_xe_scene_draw(slide.mesh_rest[kind], pose_old, faint ? weigh_old : chip_light, (u32)chip_ui.old)
+                /* V1.66.0: the chosen card of the face that leaves goes with it. */
+                && (!slide.focus_old
+                    || xo_xe_scene_draw(slide.mesh_rest[kind], pose_old, faint ? weigh_old : chip_light, (u32)slide.focus_old))
+                && xo_xe_scene_draw(slide.mesh_rest[kind], pose_new, faint ? weigh_new : chip_light, (u32)chip_ui.layer);
+    if (faint) xo_xe_scene_tint(0);
+    if (!drawn) return 0xf2u;
+    if (!chip_arc_discs_draw()) return 0xf7u;   /* V1.75.0: the arc turns while the faces change. */
+    if (!chip_arrow_draw()) return 0xf3u;       /* V1.63.1: the pointer stays where it is, over the bands. */
+    if (launch.on && !chip_launch_draw()) return 0xf8u;         /* V1.77.0: a launch begun while a face was coming. */
+    return xo_xe_scene_show_into(0xff000000u, target, &draw_report);
+}
+
+static void slide_end(void) {
+    slide.on = 0;
+    if (slide.wipe && chip_ui.old) {            /* A page that showed what was typed. */
+        for (u32 i = 0; i < video.bytes / 4u; ++i) chip_ui.old[i] = 0;
+        xo_flush_framebuffer((u32)chip_ui.old, video.bytes);
+    }
+    slide.wipe = 0;
 }
 
 static void chip_ui_off(u32 code) {
     char line[XO_NETLOG_WIDTH];
+    slide.on = slide.arrow_on = chip_ui.scene_on = 0;       /* V1.63.0, V1.63.1, V1.64.0. */
+    focus.mode = focus.on = focus.due = 0;                  /* V1.66.0. */
+    arc.on = arc.turning = arc.lighting = arc.levelling = arc.known = 0;    /* V1.75.0: the face draws its discs again. */
+    xo_shell_arc(0);
     u32 n = put(line, 0, code ? "INTERFACE PAR LA PUCE : ARRETEE, CODE " : "INTERFACE PAR LA PUCE : ARRETEE (REGLAGE)");
     if (code) {
         n = put_hex(line, n, code, 2);
@@ -9074,7 +10952,38 @@ static void chip_ui_off(u32 code) {
 }
 
 static void chip_ui_show(void) {
-    u32 code = chip_ui_compose(chip_ui.target);
+    u32 code = 0, slid = 0;
+    if (slide.on) {                             /* V1.63.0: where the bands are now, by the clock. */
+        u32 now = timebase_low();
+        if (slide.fresh) {
+            slide.fresh = 0;
+            slide.start_tb = now - XO_TIMEBASE_HZ / 60u;       /* Its first image already one blank along. */
+            slide.last_tb = 0;
+        }
+        u32 ms = (now - slide.start_tb) / (XO_TIMEBASE_HZ / 1000u);
+        if (ms >= SLIDE_MS) {
+            slide_end();                        /* Over: the new face, whole, as always. */
+        } else {
+            int new_at, old_at;
+            u32 new_part = 256u, old_part = 256u;
+            slide_places(video.width, slide.forward, ms, &new_at, &old_at);
+            if (slide.tint_right) slide_weights(slide_eased(ms), slide.fading, &new_part, &old_part);     /* V1.65.0. */
+            if (slide.fading) new_at = old_at = 0;
+            code = chip_ui_compose_slide(chip_ui.target, slide.kind, new_at, old_at, new_part, old_part);
+            slid = 1;
+            slide.frames++;
+            if (slide.last_tb && now - slide.last_tb > slide.worst_tb) {
+                slide.worst_tb = now - slide.last_tb;
+                slide.worst_away = slide.mark_start - slide.end_tb;         /* V1.64.0: elsewhere than in ui_draw, */
+                slide.worst_draw = slide.mark_drawn - slide.mark_start;     /* drawing, */
+                slide.worst_wait = now - slide.mark_drawn;                  /* waiting for the screen's blank. */
+                slide.worst_face = slide.mark_face;
+            }
+            slide.last_tb = now ? now : 1u;
+            slide.end_tb = timebase_low();
+        }
+    }
+    if (!slid) code = chip_ui_compose(chip_ui.target);
     if (code) chip_ui_off(code);
 }
 
@@ -9087,6 +10996,12 @@ static u32 chip_ui_memory(void) {
     if (!chip_ui.layer) chip_ui.layer = xo_heap_take((video.bytes + 0xffffu) & ~0xffffu, XO_OWNER_KERNEL);
     if (!chip_ui.back) chip_ui.back = xo_heap_take((chip_ui.back_bytes + 0xffffu) & ~0xffffu, XO_OWNER_KERNEL);
     if (!chip_ui.layer || !chip_ui.back) return 0;
+    /* V1.63.0: the face before, for the slide; without it the face changes as before. */
+    if (!chip_ui.old) chip_ui.old = xo_heap_take((video.bytes + 0xffffu) & ~0xffffu, XO_OWNER_KERNEL);
+    if (!chip_ui.arrow) chip_ui.arrow = xo_heap_take(0x10000u, XO_OWNER_KERNEL);       /* V1.63.1: one tile of it. */
+    if (!chip_ui.scene) chip_ui.scene = xo_heap_take((video.bytes + 0xffffu) & ~0xffffu, XO_OWNER_KERNEL);     /* V1.64.0. */
+    if (!focus.now) focus.now = xo_heap_take((video.bytes + 0xffffu) & ~0xffffu, XO_OWNER_KERNEL);             /* V1.66.0. */
+    if (!focus.before) focus.before = xo_heap_take((video.bytes + 0xffffu) & ~0xffffu, XO_OWNER_KERNEL);
     chip_back_config.width = chip_ui.back_width;
     chip_back_config.height = chip_ui.back_height;
     chip_back_config.pitch = chip_ui.back_pitch;
@@ -9143,6 +11058,212 @@ static u32 chip_ui_check(u32 *worst) {
     return 0;
 }
 
+/* V1.63.0: the slide's check. A point on the new face's top band, one on its band below, one on the band of the
+ * face before; one image as a slide would make it (the new band 64 points to the right, the old one 320 to the
+ * left), into the hidden image; each point read back where it should be, and the ground where it was. For
+ * both cuts. 1 when right. */
+static u32 chip_slide_check(u32 *worst) {
+    const u32 top_x = 101u, top_y = slide_cut(video.height, SLIDE_PAGE) / 2u + 3u;
+    const u32 new_x = 301u, new_y = video.height / 2u + 43u, old_x = 901u, old_y = video.height - 219u;
+    *worst = 0;
+    for (u32 kind = 0; kind < 2u; ++kind) {
+        for (u32 i = 0; i < chip_ui.back_bytes / 4u; ++i) chip_ui.back[i] = CHIP_UI_GROUND;
+        for (u32 i = 0; i < video.bytes / 4u; ++i) chip_ui.layer[i] = chip_ui.old[i] = 0;
+        chip_ui.layer[xo_video_offset(top_x, top_y, video.pitch)] = CHIP_UI_POINT;
+        chip_ui.layer[xo_video_offset(new_x, new_y, video.pitch)] = CHIP_UI_POINT;
+        chip_ui.old[xo_video_offset(old_x, old_y, video.pitch)] = CHIP_UI_POINT;
+        xo_flush_framebuffer((u32)chip_ui.back, chip_ui.back_bytes);
+        xo_flush_framebuffer((u32)chip_ui.layer, video.bytes);
+        xo_flush_framebuffer((u32)chip_ui.old, video.bytes);
+        if (chip_ui_compose_slide(XO_BACK_BASE, kind, 64, -320, 256u, 256u)) {
+            *worst = 0xffu;
+            return 0;
+        }
+        const u32 there[3][2] = {{top_x, top_y}, {new_x + 64u, new_y}, {old_x - 320u, old_y}};
+        const u32 left[2][2] = {{new_x, new_y}, {old_x, old_y}};
+        u32 gap = 0;
+        for (u32 k = 0; k < 3u; ++k) {
+            u32 d = chip_gap(chip_point(XO_BACK_BASE, there[k][0], there[k][1]), CHIP_UI_POINT);
+            u32 e = chip_gap(chip_point(XO_BACK_BASE, there[k][0] + 1u, there[k][1]), CHIP_UI_GROUND);
+            u32 f = chip_gap(chip_point(XO_BACK_BASE, there[k][0], there[k][1] + 1u), CHIP_UI_GROUND);
+            if (d > gap) gap = d;
+            if (e > gap) gap = e;
+            if (f > gap) gap = f;
+        }
+        for (u32 k = 0; k < 2u; ++k) {
+            u32 d = chip_gap(chip_point(XO_BACK_BASE, left[k][0], left[k][1]), CHIP_UI_GROUND);
+            if (d > gap) gap = d;
+        }
+        if (gap > *worst) *worst = gap;
+    }
+    chip_ui.old[xo_video_offset(old_x, old_y, video.pitch)] = 0;
+    xo_flush_framebuffer((u32)chip_ui.old, video.bytes);
+    return *worst <= 3u;
+}
+
+/* V1.63.1: the pointer's check. Its picture holds one known point; one image with it laid 400 points to the right
+ * and 300 down, into the hidden image; the point read back there, and the ground around it and where an object
+ * that had not moved would have put it. Then its picture for good: the pointer as kernel/shell.c draws it. */
+static u32 chip_arrow_check(u32 *worst) {
+    static struct xo_canvas canvas;
+    static struct xo_video_config config;
+    const u32 in_x = 5u, in_y = 7u, at_x = 400u, at_y = 300u;
+    *worst = 0xffu;
+    if (!chip_ui.arrow || !slide.mesh_arrow) return 0;
+    for (u32 i = 0; i < chip_ui.back_bytes / 4u; ++i) chip_ui.back[i] = CHIP_UI_GROUND;
+    for (u32 i = 0; i < video.bytes / 4u; ++i) chip_ui.layer[i] = 0;
+    for (u32 i = 0; i < ARROW_SIDE * ARROW_SIDE; ++i) chip_ui.arrow[i] = 0;
+    chip_ui.arrow[xo_video_offset(in_x, in_y, ARROW_SIDE)] = CHIP_UI_POINT;
+    xo_flush_framebuffer((u32)chip_ui.back, chip_ui.back_bytes);
+    xo_flush_framebuffer((u32)chip_ui.layer, video.bytes);
+    xo_flush_framebuffer((u32)chip_ui.arrow, ARROW_SIDE * ARROW_SIDE * 4u);
+    slide.arrow_on = 1;
+    slide.arrow_x = at_x;
+    slide.arrow_y = at_y;
+    u32 code = chip_ui_compose(XO_BACK_BASE);
+    slide.arrow_on = 0;
+    if (code) return 0;
+    const u32 ground[5][2] = {{at_x + in_x + 1u, at_y + in_y}, {at_x + in_x, at_y + in_y + 1u}, {at_x, at_y}, {in_x, in_y},
+                              {at_x + in_x, video.height - 1u - at_y - in_y}};
+    u32 gap = chip_gap(chip_point(XO_BACK_BASE, at_x + in_x, at_y + in_y), CHIP_UI_POINT);
+    for (u32 k = 0; k < 5u; ++k) {
+        u32 d = chip_gap(chip_point(XO_BACK_BASE, ground[k][0], ground[k][1]), CHIP_UI_GROUND);
+        if (d > gap) gap = d;
+    }
+    *worst = gap;
+    for (u32 i = 0; i < ARROW_SIDE * ARROW_SIDE; ++i) chip_ui.arrow[i] = 0;
+    config.width = config.height = config.pitch = ARROW_SIDE;
+    config.bytes = ARROW_SIDE * ARROW_SIDE * 4u;
+    if (gap <= 3u && !xo_canvas_begin(&canvas, &config, (volatile u32 *)chip_ui.arrow)) {
+        xo_canvas_layer(&canvas, 1);
+        xo_shell_pointer(&canvas, 0, 0);
+        xo_flush_framebuffer((u32)chip_ui.arrow, ARROW_SIDE * ARROW_SIDE * 4u);
+        return 1;
+    }
+    return 0;
+}
+
+/* V1.64.0: the ground's check. A picture of the image's size, the ground's colour but for a square of eight
+ * points; one image with it laid twice its size, a quarter of the image to the right and as much up, into the
+ * hidden image; the square read back where that puts it, sixteen points wide, and the ground around it. */
+static u32 chip_scene_check(u32 *worst) {
+    const u32 in_x = 496u, in_y = 296u;
+    *worst = 0xffu;
+    if (!chip_ui.scene) return 0;
+    for (u32 i = 0; i < video.bytes / 4u; ++i) {
+        chip_ui.scene[i] = CHIP_UI_GROUND;
+        chip_ui.layer[i] = 0;
+    }
+    for (u32 y = in_y; y < in_y + 8u; ++y)
+        for (u32 x = in_x; x < in_x + 8u; ++x) chip_ui.scene[xo_video_offset(x, y, video.pitch)] = CHIP_UI_POINT;
+    xo_flush_framebuffer((u32)chip_ui.scene, video.bytes);
+    xo_flush_framebuffer((u32)chip_ui.layer, video.bytes);
+    chip_ui.scene_on = 1;
+    chip_ui.scene_lights = 0;
+    chip_ui.scene_scale_num = 2;
+    chip_ui.scene_scale_den = 1;
+    chip_ui.scene_x = GROUND_DEN / 4;
+    chip_ui.scene_y = GROUND_DEN / 4;
+    u32 code = chip_ui_compose(XO_BACK_BASE);
+    chip_ui.scene_on = 0;
+    chip_ui.scene_sets = 0;                     /* The theme's picture is to be made again. */
+    if (code) return 0;
+    /* A point of the picture at (x, y) goes to ((x - half) * 2 + half + a quarter of the width, the same up). */
+    u32 at_x = (in_x + 4u) * 2u - video.width / 2u + video.width / 8u, at_y = (in_y + 4u) * 2u - video.height / 2u - video.height / 8u;
+    const int around[4][2] = {{-24, 0}, {24, 0}, {0, -24}, {0, 24}};
+    u32 gap = chip_gap(chip_point(XO_BACK_BASE, at_x, at_y), CHIP_UI_POINT);
+    for (u32 k = 0; k < 4u; ++k) {
+        u32 d = chip_gap(chip_point(XO_BACK_BASE, (u32)((int)at_x + around[k][0]), (u32)((int)at_y + around[k][1])), CHIP_UI_GROUND);
+        if (d > gap) gap = d;
+    }
+    u32 still = chip_gap(chip_point(XO_BACK_BASE, in_x + 4u, in_y + 4u), CHIP_UI_GROUND);  /* Not where it was. */
+    if (still > gap) gap = still;
+    *worst = gap;
+    return gap <= 3u;
+}
+
+/* V1.65.0: the second pixel program's check. Two known points on the layer over the ground's colour; one image
+ * with the layer shown whole (weights of one), one with it shown by half: the points read back as they are, then
+ * as half of themselves over half of the ground; the ground itself unchanged both times. 1 when right. */
+static u32 chip_tint_check(u32 *worst) {
+    static u32 weights[4];
+    const u32 px[2] = {211u, video.width - 137u}, py[2] = {357u, video.height - 91u};
+    *worst = 0xffu;
+    u32 worst_now = 0;
+    for (u32 part = 256u; part >= 128u; part -= 128u) {
+        for (u32 i = 0; i < chip_ui.back_bytes / 4u; ++i) chip_ui.back[i] = CHIP_UI_GROUND;
+        for (u32 i = 0; i < video.bytes / 4u; ++i) chip_ui.layer[i] = 0;
+        for (u32 k = 0; k < 2u; ++k) chip_ui.layer[xo_video_offset(px[k], py[k], video.pitch)] = CHIP_UI_POINT;
+        xo_flush_framebuffer((u32)chip_ui.back, chip_ui.back_bytes);
+        xo_flush_framebuffer((u32)chip_ui.layer, video.bytes);
+        for (u32 i = 0; i < 4u; ++i) weights[i] = xo_paint_float((int)part, 256u);
+        if (!chip_ground_draw()) return 0;
+        xo_xe_scene_picture(0, 0, 0, 0, 0);
+        if (!xo_xe_scene_blend_over() || !xo_xe_scene_tint(1)) return 0;
+        u32 drawn = xo_xe_scene_draw(chip_ui.mesh, chip_pose, weights, (u32)chip_ui.layer);
+        xo_xe_scene_tint(0);
+        if (!drawn || xo_xe_scene_show_into(0xff000000u, XO_BACK_BASE, &draw_report)) return 0;
+        /* The point's colours by `part`, over the ground left by what the point's transparency (whole) took. */
+        u32 expected = 0;
+        for (u32 shift = 8u; shift < 32u; shift += 8u) {
+            u32 over = (CHIP_UI_POINT >> shift) & 0xffu, under = (CHIP_UI_GROUND >> shift) & 0xffu;
+            expected |= ((over * part + under * (256u - part)) / 256u) << shift;
+        }
+        for (u32 k = 0; k < 2u; ++k) {
+            u32 d = chip_gap(chip_point(XO_BACK_BASE, px[k], py[k]), expected);
+            u32 e = chip_gap(chip_point(XO_BACK_BASE, px[k] + 9u, py[k]), CHIP_UI_GROUND);
+            if (d > worst_now) worst_now = d;
+            if (e > worst_now) worst_now = e;
+        }
+    }
+    *worst = worst_now;
+    return worst_now <= 3u;
+}
+
+/* Once the chip's interface is on: may it slide? */
+static void chip_slide_boot(void) {
+    char line[XO_NETLOG_WIDTH];
+    u32 worst = 0xffu;
+    slide.right = slide.on = slide.known = slide.arrow_right = slide.arrow_on = slide.tint_right = 0;
+    if (!chip_ui.old) {
+        xo_netlog_line("INTERFACE PAR LA PUCE : GLISSEMENTS NON (PAS DE MEMOIRE POUR LA FACE D'AVANT)");
+        return;
+    }
+    if (!chip_slide_meshes()) {
+        xo_netlog_line("INTERFACE PAR LA PUCE : GLISSEMENTS NON (LA PUCE REFUSE LEURS BANDES)");
+        return;
+    }
+    slide.right = chip_slide_check(&worst);
+    u32 n = put(line, 0, slide.right ? "INTERFACE PAR LA PUCE : GLISSEMENTS VERIFIES, ECART AU PLUS "
+                                     : "INTERFACE PAR LA PUCE : GLISSEMENTS NON (VERIFICATION MAUVAISE), ECART AU PLUS ");
+    put_dec(line, n, worst);
+    xo_netlog_line(line);
+    if (!slide.right) return;
+    /* V1.63.1: and the mouse's pointer, as the chip's own object. */
+    slide.arrow_right = chip_arrow_check(&worst);
+    n = put(line, 0, slide.arrow_right ? "INTERFACE PAR LA PUCE : POINTEUR DE LA SOURIS VERIFIE, ECART AU PLUS "
+                                       : "INTERFACE PAR LA PUCE : POINTEUR DE LA SOURIS PAR LE PROCESSEUR, ECART AU PLUS ");
+    put_dec(line, n, worst);
+    xo_netlog_line(line);
+    /* V1.65.0: and the second pixel program: a picture made fainter. */
+    slide.tint_right = chip_tint_check(&worst);
+    n = put(line, 0, slide.tint_right ? "INTERFACE PAR LA PUCE : FONDU VERIFIE, ECART AU PLUS "
+                                      : "INTERFACE PAR LA PUCE : PAS DE FONDU (VERIFICATION MAUVAISE), ECART AU PLUS ");
+    put_dec(line, n, worst);
+    xo_netlog_line(line);
+    /* V1.64.0: and a theme's picture as the chip's own ground. */
+    chip_ui.scene_right = chip_scene_check(&worst);
+    n = put(line, 0, chip_ui.scene_right ? "INTERFACE PAR LA PUCE : IMAGE DE FOND VERIFIEE, ECART AU PLUS "
+                                         : "INTERFACE PAR LA PUCE : IMAGE DE FOND PAR LE PROCESSEUR, ECART AU PLUS ");
+    put_dec(line, n, worst);
+    xo_netlog_line(line);
+    /* V1.66.0: the chosen card apart needs both: a picture made fainter, and laid larger. */
+    focus.right = slide.tint_right && chip_ui.scene_right && focus.now && focus.before;
+    focus.mode = focus.on = focus.due = focus.asked = focus.shown = 0;
+    xo_netlog_line(focus.right ? "INTERFACE PAR LA PUCE : CARTE CHOISIE PAR LA PUCE"
+                               : "INTERFACE PAR LA PUCE : CARTE CHOISIE PAR LE PROCESSEUR");
+}
+
 static void chip_ui_boot(void) {
     char line[XO_NETLOG_WIDTH];
     struct xo_gpu_screen shown;
@@ -9196,6 +11317,7 @@ static void chip_ui_boot(void) {
     chip_ui.checked = 1;
     chip_ui.lost = chip_ui.face_ready = 0;
     face.pending = 1;
+    chip_slide_boot();                          /* V1.63.0. */
     xo_netlog_line("INTERFACE PAR LA PUCE : OUI");
     xo_menu_set_chip(1, 1);
 }
@@ -9203,13 +11325,33 @@ static void chip_ui_boot(void) {
 /* Another user of the chip was there: its scene and its square again. */
 static void chip_ui_again(void) {
     struct xo_gpu_screen shown;
+    slide.on = slide.arrow_on = chip_ui.scene_on = 0;       /* V1.63.1: the scene is new; nothing of the slide's until its bands. */
+    focus.mode = focus.on = focus.due = focus.asked = 0;    /* V1.66.0: the face is drawn again, and its chosen card. */
     if (!chip_shows_ours(&shown) || chip_scene(&shown, 0xff000000u)) {
         chip_ui.lost = 1;
         chip_ui_off(0xfeu);
         return;
     }
-    chip_ui_corners(chip_ui.shift);
-    chip_ui.mesh = xo_xe_scene_mesh(chip_ui_quad, 4, chip_ui_square, 6);
+    if (chip_ui.recheck) {
+        /* V1.62.0 (lot 6): the screen was set anew while running (the 1080p's trial, its way back): the chip was
+         * taken for good as before. The power-on's check again (chip_ui_check: into the hidden image, read
+         * back); wrong, and the processor draws. */
+        char line[XO_NETLOG_WIDTH];
+        u32 worst = 0xffu, right = chip_ui_check(&worst);
+        chip_ui.recheck = 0;
+        u32 n = put(line, 0, "INTERFACE PAR LA PUCE : APRES LE NOUVEL ECRAN, VERIFICATION ");
+        n = put(line, n, right ? "BONNE, DEMI-POINT " : "MAUVAISE, ECART AU PLUS ");
+        put_dec(line, n, right ? chip_ui.shift : worst);
+        xo_netlog_line(line);
+        if (!right) {
+            chip_ui.lost = chip_ui.checked = 0;
+            chip_ui_off(0xfcu);
+            return;
+        }
+    } else {
+        chip_ui_corners(chip_ui.shift);
+        chip_ui.mesh = xo_xe_scene_mesh(chip_ui_quad, 4, chip_ui_square, 6);
+    }
     if (!chip_ui.mesh) {
         chip_ui.lost = 0;
         chip_ui_off(0xfdu);
@@ -9217,6 +11359,12 @@ static void chip_ui_again(void) {
     }
     chip_ui.lost = chip_ui.face_ready = 0;
     face.pending = 1;
+    /* V1.63.0: the scene is new: the slide's bands again (checked at power-on). */
+    slide.on = slide.known = 0;
+    if (slide.right && !chip_slide_meshes()) {
+        slide.right = 0;
+        xo_netlog_line("INTERFACE PAR LA PUCE : GLISSEMENTS NON (LA PUCE REFUSE LEURS BANDES)");
+    }
     xo_netlog_line("INTERFACE PAR LA PUCE : REPRISE APRES UN AUTRE USAGE DE LA PUCE");
 }
 
@@ -9341,6 +11489,10 @@ static u32 api_chip_run(u32 list, u32 words, u32 program) {
     u32 at = 0, last = 0;
     if (!g3d.on || !g3d.chip || !xo_xe_chip_on()) return XO_CHIP_STATE;
     if (!list || !words || words > XO_CHIP_LIST_MOST) return XO_CHIP_LIST;
+    if (document.game) {                        /* V1.72.0: a game drawn by the chip is on the image too. */
+        document.emu_seen = 1;
+        document.emu_seen_ms = loop.uptime_ms;
+    }
     if (!chip_copy) chip_copy = (u32 *)xo_heap_take(XO_CHIP_LIST_MOST * 4u, XO_OWNER_KERNEL);
     if (!chip_copy) return XO_CHIP_LIST;
     for (u32 i = 0; i < words; ++i) chip_copy[i] = ((const volatile u32 *)list)[i];  /* Read once. */
@@ -9428,6 +11580,9 @@ static void smc_listen(void) {
         power_changed = 1;
         if (event.kind == XO_SMC_TRAY) {
             xo_disk_tray(loop.uptime_ms);       /* The disc's page reads it again (M100). */
+            disc_seen.due = 1;                  /* V1.79.0: and the menu says what was put in. */
+            disc_seen.at = loop.uptime_ms + DISC_SEEN_FIRST_MS;
+            disc_seen.tries = disc_seen.from_boot = 0;
         }
         u32 buttons = 0;
         const char *name = event.kind == XO_SMC_REMOTE ? remote_key(event.second, &buttons) : "";
@@ -9614,12 +11769,14 @@ static void hdd_copy(void) {
     copy_folder = xo_files_copy_folder();      /* Chosen with X, or by its kind (M97). */
     u32 track = xo_disk_source() == XO_DISK_DISC && xo_disk_audio();
     u32 size = 0;
+    xo_disk_copy_heads(track ? rip_head : 0);   /* V1.82.0: each track with its titles in its head. */
     for (u32 i = 0; i < count; ++i) size += xo_disk_copy_size(&list[i]);
     u32 to_key = xo_disk_source() == XO_DISK_HARD;  /* V1.31.0: from the hard disk onto the key. */
     u32 key_before[3], key_after[3];
     xo_disk_key_counts(key_before);
     xo_netlog_line(to_key ? "CLE USB : COPIE DEPUIS LE DISQUE DUR"
                    : xo_disk_source() == XO_DISK_KEY ? "DISQUE DUR : COPIE DEPUIS LA CLE USB"
+                   : rip && xo_disk_album_folder()[0] ? "DISQUE DUR : COPIE DE TOUT LE CD, EN WAV, AU NOM DE L'ALBUM ET DES TITRES"
                    : rip ? "DISQUE DUR : COPIE DE TOUT LE CD, EN WAV"
                    : track ? "DISQUE DUR : COPIE D'UNE PISTE DU CD, EN WAV" : "DISQUE DUR : COPIE DEPUIS LE DISQUE");
     u32 n = put(line, 0, to_key ? "CLE USB : COPIE CONFIRMEE" : "DISQUE DUR : COPIE CONFIRMEE VERS XENONOS");
@@ -9687,6 +11844,7 @@ static void hdd_copy(void) {
         put(line, n, xo_disk_copy_run() > 1u ? " SECTEURS A LA FOIS" : " SECTEUR A LA FOIS (LE LECTEUR REFUSE PLUS)");
         xo_netlog_line(line);
     }
+    xo_disk_copy_heads(0);
     loop.working--;
     if (count == 1u && !many.renamed && !many.made[0]) xo_files_after_copy(code, written, stopped);
     else xo_files_after_copy_many(&many);
@@ -10461,6 +12619,7 @@ static void hd_set(void) {
     u32 served = devices.one[DEVICE_SCREEN].on != 0;
     device_leave(DEVICE_SCREEN, DEVICE_LEFT_TRIAL);
     chip_ui.lost = 1;                           /* The chip's interface: taken back from the main menu. */
+    chip_ui.recheck = 1;                        /* V1.62.0: and checked again there. */
     loop.working++;                             /* The pad's buttons wait. */
     hd_try.code = xo_xenos_hd(cpu_version(), &hd_try.report);
     loop.working--;
@@ -10489,6 +12648,7 @@ static void hd_back(const char *why) {
     u32 served = devices.one[DEVICE_SCREEN].on != 0;
     device_leave(DEVICE_SCREEN, DEVICE_LEFT_TRIAL);
     chip_ui.lost = 1;
+    chip_ui.recheck = 1;                        /* V1.62.0. */
     loop.working++;
     u32 code = video_prepare();                 /* libxenon's 720p, the screen's trial way. */
     loop.working--;
@@ -10586,23 +12746,41 @@ static void hd_boot(void) {
     }
     xo_netlog_line("1080P : AU DEMARRAGE (REGLAGES, SECOURS : LB + RB + B TENUS 3 S)");
     boot_screen_say("ECRAN EN 1080P");          /* V1.23.9: under the logo. */
+    boot_motion_hold();                         /* V1.55.0: nothing drawn while the screen is set. */
     u32 served = devices.one[DEVICE_SCREEN].on != 0;
     device_leave(DEVICE_SCREEN, DEVICE_LEFT_TRIAL);
     chip_ui.lost = 1;
     loop.working++;
+    /* V1.57.0: the screen's EDID, read at power-on for the HDMI sound, given again to the sound prepared after
+     * the 1080p (it read it anew: 3.7 s of the 6.3 s this took on the journal of 12 December 2026). */
+    u32 again_before = xo_xenos_edid_given_again();
+    xo_xenos_edid_again(1);
     hd_try.code = xo_xenos_hd(cpu_version(), &hd_try.report);
+    /* V1.62.0 (lot 6): the menu's trial asks within 15 s whether the picture is there; here nobody is asked. A
+     * 1080p that passed with incidents is not kept: libxenon's 720p again (the trial's way back, hd_back), at
+     * once. The setting stays: the next power-on tries again. */
+    u32 back = hd_try.code == XO_XENOS_TROUBLE, back_code = 0;
+    if (back) back_code = video_prepare();
     loop.working--;
     hd_screen_again(served);
     hd_try_log(hd_try.code == XO_XENOS_OK ? "AU DEMARRAGE, PASSE" : hd_try.code == XO_XENOS_TROUBLE
                ? "AU DEMARRAGE, PASSE AVEC DES INCIDENTS" : "AU DEMARRAGE, REFUSE", hd_try.code);
-    if (hd_try.code == XO_XENOS_OK || hd_try.code == XO_XENOS_TROUBLE) {
+    if (back) {
+        xo_netlog_line("1080P : AU DEMARRAGE, DES INCIDENTS ET PERSONNE POUR DIRE SI L'IMAGE EST LA : RETOUR AU 720P");
+        video_log(back_code);
+        if (back_code == XO_XENOS_OK || back_code == XO_XENOS_TROUBLE) hd_sound_again();
+    } else if (hd_try.code == XO_XENOS_OK) {
         hd_sound_again();
         hd_try.kept = 1;
     }
+    xo_xenos_edid_again(0);
+    log_number(line, "1080P : AU DEMARRAGE, IDENTITE DE L'ECRAN REPRISE ", xo_xenos_edid_given_again() - again_before, " FOIS");
+    xo_netlog_line(line);
     u32 n = put(line, 0, "1080P : AU DEMARRAGE, ");
     put(line, n, hd_try.kept ? "L'ECRAN EST EN 1080P" : "L'ECRAN RESTE EN 720P");
     xo_netlog_line(line);
     xo_menu_set_resolution(hd_try.kept, hd_wanted);
+    boot_motion_go();                           /* V1.55.0: alive again. */
 }
 
 /* In a pad's turn: only noticed; done by the main loop (hd_turn). */
@@ -10676,6 +12854,15 @@ static void pointer_click(void) {
     } else if (kind == XO_SHELL_HIT_ROW && chosen != 0xffffffffu) {
         if (index > chosen) pointer_queue(XO_PAD_DOWN, index - chosen);
         else pointer_queue(XO_PAD_UP, chosen - index);
+        pointer_queue(XO_PAD_A, 1);
+    } else if (kind == XO_SHELL_HIT_TILE && chosen != 0xffffffffu) {
+        /* V1.77.0: a tile of a list four across: up first when it is higher (a row above is whole), then along its
+         * row, then down; never left from the first column (the tabs are there). */
+        u32 row = index / 4u, col = index % 4u, row_now = chosen / 4u, col_now = chosen % 4u;
+        if (row < row_now) pointer_queue(XO_PAD_UP, row_now - row);
+        if (col > col_now) pointer_queue(XO_PAD_RIGHT, col - col_now);
+        else if (col < col_now) pointer_queue(XO_PAD_LEFT, col_now - col);
+        if (row > row_now) pointer_queue(XO_PAD_DOWN, row - row_now);
         pointer_queue(XO_PAD_A, 1);
     }
 }
@@ -10791,6 +12978,19 @@ static u32 survey_gpu(u32 place) {
     for (u32 i = 0; i < XO_SURVEY_GPU; ++i)
         if (xo_survey_gpu_places[i] == place) return survey_seen.gpu[i];
     return 0;
+}
+
+/* V1.81.0: the loader's mark that its screen shows xenon's whole filament (include/logo.h): the start-up's animation
+ * then goes on from that image (XO_BOOT_MARK_MS into it), on an image of the same size. Taken once, wiped. */
+static u32 boot_mark_width, boot_mark_height;
+
+static void boot_mark_take(void) {
+    volatile u32 *mark = (volatile u32 *)XO_BOOT_MARK_BASE;
+    if (mark[0] == XO_BOOT_MARK_MAGIC) {
+        boot_mark_width = mark[1];
+        boot_mark_height = mark[2];
+    }
+    mark[0] = 0;
 }
 
 static void survey_log(u32 whole) {
@@ -10949,9 +13149,652 @@ static void boot_log(void) {
                    : boot_video_source == 1u ? "ECRAN : PRIS TEL QUE LAISSE AU DEPART" : "ECRAN : AUCUNE IMAGE UTILISABLE");
     xo_netlog_line("SON HDMI : PREPARE AU DEMARRAGE PAR XENONOS (COMME LIBXENON)");
     hdmi_log(boot_hdmi_code);
+    /* V1.62.1: after how many eighths of a millisecond the controller's answers came so far (the EDID's
+     * messages, nearly all of them). */
+    char line[XO_NETLOG_WIDTH];
+    u32 spread[10], n = put(line, 0, "CONTROLEUR : REPONSES APRES 0 A 8 HUITIEMES DE MS :");
+    xo_smc_ask_spread(spread);
+    for (u32 i = 0; i < 9u; ++i) {
+        n = put(line, n, " ");
+        n = put_dec(line, n, spread[i]);
+    }
+    n = put(line, n, ", PLUS TARD ");
+    put_dec(line, n, spread[9]);
+    xo_netlog_line(line);
+    log_number(line, "CONTROLEUR : ATTENDU AVANT D'ENVOYER ", xo_smc_send_waited(), " HUITIEMES DE MS");      /* V1.63.1. */
+    xo_netlog_line(line);
     xo_netlog_line("DISQUE ET LECTEUR : PREPARATION AU DEMARRAGE PAR XENONOS (COMME LIBXENON)");
     ata_log();
 }
+
+/* ---- V1.78.0: the interface's sounds, the weather, "Reprendre" forgotten ---- */
+#ifdef XO_CRASH_TEST                            /* That build has no menu: none of it. */
+static void chime_turn(void) {}
+static void menu_sound(void) {}
+static void weather_turn(void) {}
+static void disc_watch(void) {}
+static void cd_turn(void) {}
+static u32 track_piece(u32 offset, u8 *out, u32 bytes) {
+    (void)offset;
+    (void)out;
+    (void)bytes;
+    return 1;
+}
+static void open_track(void) { play_track(); }  /* That build has no programs' player: the kernel's own. */
+static u32 rip_head(u32 track, const u8 **head) {
+    (void)track;
+    (void)head;
+    return 0;
+}
+static u32 track_next(int step, char *name, u32 capacity, u32 *where) {
+    (void)step;
+    (void)name;
+    (void)capacity;
+    (void)where;
+    return 0;
+}
+#else
+/* The sound being played is given to the sound driver block by block, as it has room: `most` blocks at most, never
+ * a wait. */
+static void chime_feed(u32 most) {
+    static u8 block[XO_CHIME_BLOCK];
+    for (; most && xo_chime_busy() && xo_sound_room(); --most) {
+        if (!xo_chime_block(block)) break;
+        xo_sound_pcm(block);
+    }
+}
+
+/* The start's own sound, once, when the menu has taken the screen (the settings are read by then: Réglages › Son
+ * may have said no), then fed turn after turn. Never while a program is open: the sound is its own, and what was
+ * left of the start's is let go. */
+static void chime_turn(void) {
+    static u32 started;
+    if (!started && ui.on && !boot_screen_on) {
+        started = 1;
+        if (xo_menu_boot_sound() && !programs_open()) xo_chime_play(XO_CHIME_START, 210u);
+    }
+    if (programs_open()) {
+        if (xo_chime_busy()) xo_chime_play(0, 0);
+        return;
+    }
+    chime_feed(8u);
+}
+
+/* What the menu just heard: B, A (and START, X, Y), LB or RB, anything else (the cross, a stick). A menu's sound
+ * is short (a fifth of a second at most): given whole to the driver at once, so that it is heard even when what was
+ * pressed keeps the kernel busy (a page read on the key, a program launched). */
+static void menu_sound(void) {
+    u32 pressed = xo_menu_pressed(), level = xo_menu_sounds() == 2u ? 230u : xo_menu_sounds() ? 110u : 0u;
+    if (!level || !pressed || programs_open() || loop.working) return;
+    xo_chime_play(pressed & XO_PAD_B ? XO_CHIME_BACK
+                  : pressed & (XO_PAD_A | XO_PAD_START | XO_PAD_X | XO_PAD_Y) ? XO_CHIME_OPEN
+                  : pressed & (XO_PAD_LB | XO_PAD_RB) ? XO_CHIME_TURN : XO_CHIME_MOVE, level);
+    chime_feed(24u);
+}
+
+/* The lookup let go: its connection closed, tried again later (a place: three times, then given up). */
+static void weather_fail(const char *why) {
+    if (weather.sock) xo_sock_close(&socks, WEATHER_OWNER, weather.sock, loop.uptime_ms);
+    weather.sock = weather.state = 0;
+    weather.tries++;
+    weather.tried_at = loop.uptime_ms;
+    xo_netlog_line(why);
+    if (weather.what == 2u && weather.tries >= 3u) {
+        weather.typed[0] = 0;
+        weather.tries = 0;
+        xo_shell_note("M\xe9t\xe9o : pas de r\xe9ponse", XO_ICON_ALERT, loop.uptime_ms);
+    }
+}
+
+/* The answer is whole: the weather, or where the place typed is (kept, with the settings). The journal says
+ * that it was read, never what or where. */
+static void weather_done(void) {
+    u32 what = weather.what;
+    xo_sock_close(&socks, WEATHER_OWNER, weather.sock, loop.uptime_ms);
+    weather.sock = weather.state = 0;
+    if (what == 1u) {
+        struct xo_weather read;
+        if (!xo_weather_read(weather.answer, weather.got, &read)) {
+            weather.tries++;
+            weather.tried_at = loop.uptime_ms;
+            xo_netlog_line("METEO : REPONSE NON COMPRISE");
+            return;
+        }
+        weather.now = read;
+        weather.known = 1;
+        weather.known_at = loop.uptime_ms;
+        weather.tries = 0;
+        xo_netlog_line("METEO : LUE");
+        return;
+    }
+    struct xo_weather_place place;
+    weather.typed[0] = 0;
+    weather.tries = 0;
+    if (xo_weather_place_read(weather.answer, weather.got, &place)) {
+        u32 n = 0;
+        for (; place.name[n] && n + 1u < sizeof(weather.place); ++n) weather.place[n] = place.name[n];
+        weather.place[n] = 0;
+        weather.latitude = place.latitude;
+        weather.longitude = place.longitude;
+        weather.set = 1;
+        weather.known = 0;                      /* Its weather: at the next turn. */
+        xo_menu_set_weather(weather.place, xo_menu_fahrenheit());
+        settings_save();
+        xo_netlog_line("METEO : LIEU TROUVE");
+    } else {
+        xo_netlog_line("METEO : LIEU INTROUVABLE");
+        xo_shell_note("M\xe9t\xe9o : lieu introuvable", XO_ICON_ALERT, loop.uptime_ms);
+    }
+    publish();
+}
+
+/* One turn: a lookup begun when one is due (a place typed; the weather when it is half an hour old), then led
+ * to its end without ever waiting: the name found, the connection made, the request sent, the answer read. */
+static void weather_turn(void) {
+    u8 request[320], random[16];
+    if (!weather.state) {
+        u32 what = weather.typed[0] ? 2u
+                   : weather.set && (!weather.known || loop.uptime_ms - weather.known_at >= WEATHER_EVERY_MS) ? 1u : 0u;
+        if (!what || !inet.open || loop.app_running || loop.working || !xo_heap_is_open()) return;
+        if (weather.tries && loop.uptime_ms - weather.tried_at < (what == 2u ? 3000u : WEATHER_AGAIN_MS)) return;
+        if (!socks_memory) {
+            socks_memory = (u8 *)xo_heap_take(XO_SOCK_MEMORY, XO_OWNER_KERNEL);
+            if (!socks_memory) return;
+            xo_socks_init(&socks, socks_memory);
+        }
+        xo_socks_switch(&socks, inet.open);
+        if (!xo_socks_busy(&socks)) socks_way(1);
+        entropy_take(random, sizeof(random));
+        weather.sock = xo_sock_open(&socks, WEATHER_OWNER, what == 2u ? XO_WEATHER_PLACES_HOST : XO_WEATHER_HOST, 80u, random,
+                                    loop.uptime_ms);
+        for (u32 i = 0; i < sizeof(random); ++i) ((volatile u8 *)random)[i] = 0;
+        weather.what = what;
+        if (!weather.sock) {
+            weather.tries++;
+            weather.tried_at = loop.uptime_ms;
+            return;
+        }
+        weather.state = 1;
+        weather.since = loop.uptime_ms;
+        weather.got = 0;
+        return;
+    }
+    u32 state = xo_sock_state(&socks, WEATHER_OWNER, weather.sock);
+    if (weather.state == 1u) {
+        if (state == XO_NET_OPEN) {
+            u32 bytes = weather.what == 2u ? xo_weather_place_request(request, sizeof(request), weather.typed)
+                                           : xo_weather_request(request, sizeof(request), weather.latitude, weather.longitude);
+            if (!bytes || xo_sock_send(&socks, WEATHER_OWNER, weather.sock, request, bytes) != bytes) {
+                weather_fail("METEO : DEMANDE NON ENVOYEE");
+                return;
+            }
+            weather.state = 2;
+            weather.since = loop.uptime_ms;
+        } else if ((state != XO_NET_FINDING && state != XO_NET_CONNECTING) || loop.uptime_ms - weather.since > WEATHER_WAIT_MS) {
+            weather_fail("METEO : PAS DE CONNEXION AU SERVICE");
+        }
+        return;
+    }
+    u32 room = (u32)sizeof(weather.answer) - weather.got;
+    u32 came = room ? xo_sock_receive(&socks, WEATHER_OWNER, weather.sock, weather.answer + weather.got, room) : 0u;
+    weather.got += came;
+    if (!room || (state != XO_NET_OPEN && !came)) weather_done();       /* All of it: the other side has closed. */
+    else if (loop.uptime_ms - weather.since > WEATHER_WAIT_MS) weather_fail("METEO : REPONSE TROP LENTE");
+}
+
+/* Réglages › Langue et région › Lieu de la météo: what was typed. Nothing: no weather any more, nothing asked of
+ * anyone. A name: looked for at the next turn, when the Internet is open. */
+static void weather_asked(void) {
+    char text[XO_KEYBOARD_MAX + 1u];
+    u32 from = 0, n = 0;
+    if (xo_menu_answer(text, sizeof(text)) != XO_TEXT_WEATHER) return;
+    if (loop.remote_until) {                    /* The user's, from his pad: a press sent by the PC changes nothing. */
+        xo_netlog_line("METEO : REFUSE (APPUI VENU DU PC)");
+        return;
+    }
+    while (text[from] == ' ') ++from;
+    if (!text[from]) {
+        weather.set = weather.known = weather.state = 0;
+        if (weather.sock) xo_sock_close(&socks, WEATHER_OWNER, weather.sock, loop.uptime_ms);
+        weather.sock = 0;
+        weather.place[0] = weather.typed[0] = 0;
+        xo_menu_set_weather("", xo_menu_fahrenheit());
+        settings_save();
+        xo_netlog_line("METEO : PLUS DE LIEU");
+        return;
+    }
+    if (!inet.open) {
+        xo_shell_note("M\xe9t\xe9o : Internet est ferm\xe9", XO_ICON_ALERT, loop.uptime_ms);
+        return;
+    }
+    for (; text[from + n] && n < XO_WEATHER_TYPED_MOST; ++n) weather.typed[n] = text[from + n];
+    weather.typed[n] = 0;
+    weather.tries = 0;
+    xo_shell_note("Recherche du lieu...", XO_ICON_GLOBE, loop.uptime_ms);
+}
+
+/* Réglages › Personnalisation › Oublier « Reprendre »: the list empty, on the key too (a blank line: the file
+ * stays, so that the last game of before V1.77.0 is not taken for the list again). */
+static void recents_forget(void) {
+    u8 blank[2] = {'\r', '\n'};
+    u32 written = 0;
+    recent_count = 0;
+    for (u32 k = 0; k < XO_MENU_RECENTS; ++k) recent_part[k] = 0;
+    recents_named();
+    u32 code = xo_disk_key_replace(RECENTS_FOLDER, RECENTS_FILE, blank, sizeof(blank), fatx_stamp(), &written);
+    xo_netlog_line(code ? "REPRENDRE : LISTE NON EFFACEE" : "REPRENDRE : LISTE EFFACEE");
+    xo_shell_note(code ? "Liste non effac\xe9" "e : erreur de la cl\xe9" : "\xab Reprendre \xbb est vide",
+                  code ? XO_ICON_ALERT : XO_ICON_CHECK, loop.uptime_ms);
+}
+
+/* V1.79.0: the document becomes the sound track `track` of the audio disc the browser shows: "Piste 03.wav", its
+ * size as a WAV. */
+static void document_track(u32 track) {
+    u32 n = put(document.name, 0, "Piste 00.wav");
+    if (n >= 8u) {
+        document.name[6] = (char)('0' + track / 10u % 10u);
+        document.name[7] = (char)('0' + track % 10u);
+    }
+    document.source = DOCUMENT_TRACK;
+    document.generation = 0;
+    document.mounts = xo_disk_mounts();
+    document.cluster = track;
+    document.vob.parts = 0;
+    document.size = track_head_make(track);     /* V1.80.0: its titles in its head, when MusicBrainz said them. */
+    document.folder = 0;
+    document.place = document.places = 0;
+}
+
+/* The disc's sound track before (`step` < 0), after (> 0) or the same (0), as doc_next gives a folder's sounds:
+ * data tracks are passed over. */
+static u32 track_next(int step, char *name, u32 capacity, u32 *where) {
+    const struct xo_dvd_toc *toc = xo_disk_toc();
+    u32 count = 0, place = 0, target = 0;
+    if (!name || !where || !toc || !document.given || document.program != serving || document.mounts != xo_disk_mounts())
+        return 0;
+    for (u32 t = 1; t <= toc->tracks; ++t) {
+        if (!xo_disk_track_size(t)) continue;
+        ++count;
+        if (t == document.cluster) place = count;
+    }
+    u32 want = !place ? 0u : step < 0 ? place - 1u : step > 0 ? place + 1u : place;
+    if (!want || want > count) return 0;                /* No longer there; or the first, the last. */
+    for (u32 t = 1, seen = 0; t <= toc->tracks && !target; ++t)
+        if (xo_disk_track_size(t) && ++seen == want) target = t;
+    document_track(target);
+    where[0] = want;
+    where[1] = count;
+    document.place = want;                      /* Said by the guide's panel. */
+    document.places = count;
+    return api_doc_name(name, capacity);
+}
+
+/* V1.79.0 (the user's "quand un CD audio est dans le lecteur ce n'est pas Pulsar qui lit la musique"): a track
+ * of an audio disc chosen in the browser is given to PULSAR.XOA as its document, as a sound file is (the track
+ * read as a WAV, the next and the one before by doc_next). Without PULSAR.XOA on the key: the kernel's own player,
+ * as before. Nothing of a disc is kept for "Reprendre". The journal says the track's number, never a title. */
+static void open_track(void) {
+    char line[XO_NETLOG_WIDTH];
+    const struct xo_fat_entry *chosen = xo_files_selected();
+    u32 problem = 0, where = 0, track = chosen ? chosen->cluster : 0u, waiting = waiting_program();
+    struct xo_fat *key = xo_disk_volume(&problem);
+    struct xo_fat_entry player;
+    if (document.game) document_forget();
+    if (!xo_disk_track_size(track)) {            /* Not a sound track (or the disc changed): the list again. */
+        xo_files_after_picture(0);
+        return;
+    }
+    if (document.given && waiting < XO_PROGRAMS && document.program == waiting) {
+        if (document.video) {                   /* The video player waits behind with its film. */
+            xo_files_after_picture(XO_FILES_PLAYER_BUSY);
+            return;
+        }
+        document_track(track);                  /* The player waiting behind plays this one instead. */
+        opened[waiting].orders = XO_ORDER_NEW;
+        log_number(line, "CD AUDIO : UNE AUTRE PISTE AU LECTEUR QUI ATTENDAIT, PISTE ", track, "");
+        xo_netlog_line(line);
+        bring_back(waiting);
+        front(waiting, 0);
+        return;
+    }
+    if (!key || xo_app_locate(key, "PULSAR.XOA", &player, &where)) {
+        xo_netlog_line("CD AUDIO : PULSAR.XOA ABSENT DE LA CLE, LE LECTEUR DU NOYAU");
+        play_track();
+        return;
+    }
+    document.given = 0;                         /* Given by run_program, to the place it takes. */
+    document_track(track);
+    document.video = 0;
+    log_number(line, "CD AUDIO : UNE PISTE EST DONNEE A PULSAR.XOA, PISTE ", track, "");
+    xo_netlog_line(line);
+    launch_named(document.name, "CD audio", 1);
+    run_program(key, &player, XO_DISK_KEY, where, 1);
+    launch_end();
+}
+
+/* V1.79.0: a disc put in the drive (or there when the menu came) is said: on the main menu, the question
+ * "A : JOUER (OUVRIR), B : FERMER"; elsewhere, and for the one that was there at power-on, a note. Asked of the
+ * drive only when nothing else may be using it: no program open, nothing at work, the browser not on the screen.
+ * The journal says the kind, never what the disc is. */
+static void disc_watch(void) {
+    static struct xo_dvd_toc toc;
+    u32 audio = 0;
+    if (!disc_seen.boot_done && ui.on && !boot_screen_on) {
+        disc_seen.boot_done = 1;
+        if (!disc_seen.due) {
+            disc_seen.due = disc_seen.from_boot = 1;
+            disc_seen.at = loop.uptime_ms + DISC_SEEN_FIRST_MS + 2000u;
+            disc_seen.tries = 0;
+        }
+    }
+    if (!disc_seen.due || !disc_seen.boot_done || (int)(loop.uptime_ms - disc_seen.at) < 0) return;
+    if (programs_open() || loop.app_running || loop.working || ui.resting || xo_menu_screen() == XO_MENU_FILES) {
+        disc_seen.due = 0;                      /* The user is at something: not asked, not said. */
+        return;
+    }
+    u32 code = xo_dvd_peek(&toc);
+    if (code == XO_DVD_NOT_READY && ++disc_seen.tries < DISC_SEEN_TRIES) {
+        disc_seen.at = loop.uptime_ms + DISC_SEEN_AGAIN_MS;
+        return;
+    }
+    disc_seen.due = 0;
+    if (code != XO_DVD_OK) return;              /* No disc, a tray open, a drive that says nothing: nothing said. */
+    for (u32 t = 0; t < toc.tracks; ++t) audio |= !toc.data[t];
+    if (audio) cd_ask(&toc);                    /* V1.80.0: its titles, asked of MusicBrainz. */
+    xo_netlog_line(audio ? "DISQUE : UN CD AUDIO EST DANS LE LECTEUR" : "DISQUE : UN DISQUE EST DANS LE LECTEUR");
+    if (disc_seen.from_boot || !xo_menu_disc(audio))
+        xo_shell_note(audio ? "CD audio" : "Un disque est dans le lecteur.", XO_ICON_DISC, loop.uptime_ms);
+    publish();
+}
+
+/* ---- V1.80.0 (the user's "comme on a le https on peut ajouter la détection du CD audio ?"): an audio CD's album,
+ * artist and titles, asked of MusicBrainz (include/cdinfo.h: what is sent, and nothing else). A disc is asked about
+ * once (its identifier kept: the same disc put in again is not asked again), when the Internet is open and
+ * Réglages › Son says yes, through one of the programs' connections, never waiting; a program may be open (Pulsar
+ * playing the disc). What was found names the disc page's rows, fills the disc's window and goes into the head of
+ * the WAV a track is read as (Pulsar shows it). The journal says that titles were found, never which. ---- */
+#define CDINFO_OWNER 10u                        /* Its connections' owner: no program's, not the weather's. */
+#define CDINFO_ANSWER_MOST (256u << 10)
+#define CDINFO_WAIT_MS 20000u
+#define CDINFO_AGAIN_MS 30000u
+#define CDINFO_TRIES 3u
+/* V1.80.1 (the console, 16 December 2026: "MUSICBRAINZ OCCUPE" three times in a minute, no titles; from the PC it
+ * answers "busy" about one time in two): its "busy" asked again soon, 3 s later (it asks for one request a second
+ * at most), for a minute; then given up for this disc. */
+#define CDINFO_BUSY_AGAIN_MS 3000u
+#define CDINFO_BUSY_TRIES 20u
+static struct {
+    char id[XO_CDINFO_ID_BYTES], toc[XO_CDINFO_TOC_BYTES];
+    u32 tracks, table;                          /* Its sound tracks; the table's tracks. */
+    u32 state, sock, since, got, tries, tried_at;   /* The lookup: 0 none, 1 connecting, 2 reading. */
+    u32 busy, again;                            /* V1.80.1: its "busy" answers; how long before asking again. */
+    u32 done;                                   /* 0 not yet, 1 found, 2 unknown to it, 3 given up. */
+    u32 mounts_seen, mounts_named;              /* The disc page's mount looked at; the one its rows were named in. */
+    u8 *answer;
+    struct xo_cdinfo found;
+} cd;
+static u8 track_head[XO_CDINFO_HEAD_MOST];
+static u32 track_head_bytes;
+
+/* The answer's memory and the connection let go. */
+static void cd_let_go(void) {
+    if (cd.sock) xo_sock_close(&socks, CDINFO_OWNER, cd.sock, loop.uptime_ms);
+    if (cd.answer) xo_heap_give(cd.answer);
+    cd.sock = cd.state = 0;
+    cd.answer = 0;
+}
+
+/* The disc whose table this is: asked about, unless it is the one asked about already. */
+static void cd_ask(const struct xo_dvd_toc *toc) {
+    char id[XO_CDINFO_ID_BYTES];
+    static char table[XO_CDINFO_TOC_BYTES];
+    u32 sound = xo_cdinfo_disc(toc, id, table), same = 1;
+    if (!sound) return;
+    for (u32 k = 0; same && k < XO_CDINFO_ID_BYTES; ++k) {
+        same = id[k] == cd.id[k];
+        if (!id[k]) break;
+    }
+    if (same) return;
+    cd_let_go();
+    for (u32 k = 0; k < XO_CDINFO_ID_BYTES; ++k) cd.id[k] = id[k];
+    for (u32 k = 0; k < XO_CDINFO_TOC_BYTES; ++k) cd.toc[k] = table[k];
+    cd.tracks = sound;
+    cd.table = toc->tracks;
+    cd.done = cd.tries = cd.busy = cd.again = cd.mounts_named = 0;
+}
+
+/* The title of the table's track `track`: by its place among the sound tracks, or by its number when MusicBrainz
+ * lists every track of the table. */
+static const char *cd_title(const struct xo_dvd_toc *toc, u32 track) {
+    u32 place = 0;
+    if (cd.done != 1u || !toc || !track || track > toc->tracks || toc->data[track - 1u]) return 0;
+    if (cd.found.tracks == toc->tracks) return cd.found.title[track - 1u];
+    for (u32 t = 0; t < track; ++t) place += !toc->data[t];
+    return place && place <= cd.found.tracks ? cd.found.title[place - 1u] : 0;
+}
+
+/* The disc page's rows named, when what was found is for the disc mounted. */
+static void cd_name_rows(void) {
+    static char names[XO_DVD_TRACKS][XO_CDINFO_TEXT];
+    const struct xo_dvd_toc *toc = xo_disk_toc();
+    if (!toc || cd.mounts_seen != xo_disk_mounts()) return;
+    for (u32 t = 0; t < XO_DVD_TRACKS; ++t) {
+        const char *title = t < toc->tracks ? cd_title(toc, t + 1u) : 0;
+        u32 n = 0;
+        for (; title && title[n] && n + 1u < XO_CDINFO_TEXT; ++n) names[t][n] = title[n];
+        names[t][n] = 0;
+    }
+    xo_disk_track_names(&names[0][0], XO_CDINFO_TEXT, toc->tracks);
+    xo_disk_album(cd.done == 1u ? cd.found.album : 0);     /* V1.82.0: a whole CD copied goes into its folder. */
+    cd.mounts_named = xo_disk_mounts();
+    if (xo_menu_screen() == XO_MENU_FILES && xo_files_names_changed()) publish();
+}
+
+static void cd_fail(const char *why) {
+    cd_let_go();
+    cd.tries++;
+    cd.tried_at = loop.uptime_ms;
+    cd.again = CDINFO_AGAIN_MS;
+    xo_netlog_line(why);
+    if (cd.tries >= CDINFO_TRIES) cd.done = 3;
+}
+
+/* The answer is whole: what it says. */
+static void cd_done(void) {
+    char line[XO_NETLOG_WIDTH];
+    u32 code = xo_cdinfo_read(cd.answer, cd.got, cd.id, cd.tracks, &cd.found);
+    if (code == XO_CDINFO_BUSY) {               /* V1.80.1: asked again soon; said once, and when given up. */
+        cd_let_go();
+        cd.busy++;
+        cd.tried_at = loop.uptime_ms;
+        cd.again = CDINFO_BUSY_AGAIN_MS;
+        if (cd.busy == 1u) xo_netlog_line("CD AUDIO : MUSICBRAINZ OCCUPE, REDEMANDE DANS 3 S");
+        if (cd.busy >= CDINFO_BUSY_TRIES) {
+            cd.done = 3;
+            xo_netlog_line("CD AUDIO : MUSICBRAINZ TOUJOURS OCCUPE, ABANDON");
+        }
+        return;
+    }
+    if (code == XO_CDINFO_WRONG) {
+        cd_fail("CD AUDIO : REPONSE DE MUSICBRAINZ NON COMPRISE");
+        return;
+    }
+    cd_let_go();
+    if (code == XO_CDINFO_UNKNOWN) {
+        cd.done = 2;
+        log_number(line, "CD AUDIO : DISQUE INCONNU DE MUSICBRAINZ, PISTES ", cd.tracks, "");    /* V1.80.1: how many. */
+        xo_netlog_line(line);
+        return;
+    }
+    cd.done = 1;
+    log_number(line, "CD AUDIO : TITRES TROUVES (MUSICBRAINZ), PISTES ", cd.found.tracks, "");
+    xo_netlog_line(line);
+    if (!xo_menu_disc_titles(cd.found.album, cd.found.artist) && cd.found.album[0])
+        xo_shell_note(cd.found.album, XO_ICON_DISC, loop.uptime_ms);
+    if (xo_disk_source() == XO_DISK_DISC && xo_disk_audio()) cd_name_rows();
+    publish();
+}
+
+static void cd_turn(void) {
+    static u8 request[1600];
+    u8 random[16];
+    /* The disc page's audio CD: its table looked at once a mount; its rows named once titles are known. */
+    if (xo_disk_source() == XO_DISK_DISC && xo_disk_audio() && cd.mounts_seen != xo_disk_mounts()) {
+        cd.mounts_seen = xo_disk_mounts();
+        cd_ask(xo_disk_toc());
+    }
+    if (cd.done == 1u && xo_disk_source() == XO_DISK_DISC && xo_disk_audio() && cd.mounts_named != xo_disk_mounts())
+        cd_name_rows();
+    if (!cd.id[0] || cd.done) return;
+    if (!cd.state) {
+        if (!inet.open || !xo_menu_cd_titles() || loop.working || !xo_heap_is_open()) return;
+        if ((cd.tries || cd.busy) && loop.uptime_ms - cd.tried_at < cd.again) return;
+        if (!socks_memory) {
+            socks_memory = (u8 *)xo_heap_take(XO_SOCK_MEMORY, XO_OWNER_KERNEL);
+            if (!socks_memory) return;
+            xo_socks_init(&socks, socks_memory);
+        }
+        if (!cd.answer) cd.answer = (u8 *)xo_heap_take(CDINFO_ANSWER_MOST, XO_OWNER_KERNEL);
+        if (!cd.answer) return;
+        xo_socks_switch(&socks, inet.open);
+        if (!xo_socks_busy(&socks)) socks_way(1);
+        entropy_take(random, sizeof(random));
+        cd.sock = xo_sock_open(&socks, CDINFO_OWNER, XO_CDINFO_HOST, 80u, random, loop.uptime_ms);
+        for (u32 i = 0; i < sizeof(random); ++i) ((volatile u8 *)random)[i] = 0;
+        if (!cd.sock) {
+            cd_fail("CD AUDIO : PAS DE CONNEXION POUR MUSICBRAINZ");
+            return;
+        }
+        cd.state = 1;
+        cd.since = loop.uptime_ms;
+        cd.got = 0;
+        return;
+    }
+    u32 state = xo_sock_state(&socks, CDINFO_OWNER, cd.sock);
+    if (cd.state == 1u) {
+        if (state == XO_NET_OPEN) {
+            char agent[32];
+            u32 n = put(agent, 0, "XenonOS/");
+            static const char version[] = XO_VERSION;
+            put(agent, n, version[0] == 'V' ? &version[1] : version);     /* "XenonOS/1.80.0": nothing of the user. */
+            u32 bytes = xo_cdinfo_request(request, sizeof(request), cd.id, cd.toc, agent);
+            if (!bytes || xo_sock_send(&socks, CDINFO_OWNER, cd.sock, request, bytes) != bytes) {
+                cd_fail("CD AUDIO : DEMANDE A MUSICBRAINZ NON ENVOYEE");
+                return;
+            }
+            cd.state = 2;
+            cd.since = loop.uptime_ms;
+        } else if ((state != XO_NET_FINDING && state != XO_NET_CONNECTING) || loop.uptime_ms - cd.since > CDINFO_WAIT_MS) {
+            cd_fail("CD AUDIO : PAS DE CONNEXION A MUSICBRAINZ");
+        }
+        return;
+    }
+    for (u32 turns = 0; turns < 8u; ++turns) {
+        u32 room = CDINFO_ANSWER_MOST - cd.got;
+        u32 came = room ? xo_sock_receive(&socks, CDINFO_OWNER, cd.sock, cd.answer + cd.got, room) : 0u;
+        cd.got += came;
+        if (!room || (state != XO_NET_OPEN && !came)) {     /* All of it (the other side has closed), or room for no more. */
+            cd_done();
+            return;
+        }
+        if (!came) break;
+    }
+    if (loop.uptime_ms - cd.since > CDINFO_WAIT_MS) cd_fail("CD AUDIO : REPONSE DE MUSICBRAINZ TROP LENTE");
+}
+
+/* The head of the WAV the track `track` is read as: its titles in it when they are known (Pulsar reads them).
+ * The document's size. */
+static u32 track_head_make(u32 track) {
+    u32 plain = xo_disk_track_size(track);
+    const char *title = cd_title(xo_disk_toc(), track);
+    if (!plain) return 0;
+    if (cd.mounts_seen != xo_disk_mounts()) title = 0;        /* What was found is another disc's. */
+    track_head_bytes = xo_cdinfo_wav_head(track_head, sizeof(track_head), plain - XO_DISK_WAV_HEADER, title,
+                                          title ? cd.found.artist : 0, title ? cd.found.album : 0);
+    if (!track_head_bytes) track_head_bytes = xo_cdinfo_wav_head(track_head, sizeof(track_head), plain - XO_DISK_WAV_HEADER, 0, 0, 0);
+    return plain - XO_DISK_WAV_HEADER + track_head_bytes;
+}
+
+static u32 track_piece(u32 offset, u8 *out, u32 bytes) {
+    return xo_disk_track_read_with(document.cluster, track_head, track_head_bytes, offset, out, bytes);
+}
+
+/* V1.82.0 (the user's "si on rip un CD audio il faut créer un dossier avec le nom de l'album et le titre des
+ * tracks"): a track copied as WAV gets the head Pulsar reads, its titles in it when they are known. */
+static u32 rip_head(u32 track, const u8 **head) {
+    if (!head || !track_head_make(track)) return 0;
+    *head = track_head;
+    return track_head_bytes;
+}
+#endif
+
+/* V1.77.0: what is launched, said by who launches it (a game and its console, a film, a sound); without it, the
+ * program's own file. `ending`: the name is a file's, what follows its last dot is left out. */
+#ifdef XO_CRASH_TEST                            /* That build has no menu: nothing to show. */
+static void launch_named(const char *name, const char *detail, u32 ending) {
+    (void)name;
+    (void)detail;
+    (void)ending;
+}
+static void launch_show(const char *file) { (void)file; }
+static void launch_end(void) {}
+#else
+static void launch_named(const char *name, const char *detail, u32 ending) {
+    u32 n = 0, dot = 0, d = 0;
+    for (; name && name[n] && n + 1u < sizeof(launch.name); ++n) {
+        launch.name[n] = name[n];
+        if (name[n] == '.') dot = n;
+    }
+    launch.name[ending && dot ? dot : n] = 0;
+    for (; detail && detail[d] && d + 1u < sizeof(launch.detail); ++d) launch.detail[d] = detail[d];
+    launch.detail[d] = 0;
+}
+
+/* The launch shown (see `launch`, above): the picture made, grown over the menu image after image, then the
+ * launch's face. Nothing when the chip does not draw the interface, in another layout, or without movement. */
+static void launch_show(const char *file) {
+    static struct xo_canvas canvas;
+    struct xo_video_config small = video;
+    if (!launch.name[0]) launch_named(file, "", 1);
+    if (!ui.on || ui.resting || !chip_ui.on || chip_ui.lost || !slide.tint_right || !xo_menu_motion()
+        || xo_theme_value(XO_THEME_LAYOUT) != 3u || loop.app_running)
+        return;
+    if (!launch.words) launch.words = xo_heap_take(LAUNCH_W * LAUNCH_H * 4u, XO_OWNER_KERNEL);
+    if (!launch.art) launch.art = xo_heap_take(LAUNCH_W * LAUNCH_H * 4u, XO_OWNER_KERNEL);
+    if (!launch.words || !launch.art) return;
+    launch.w = 200u * video.height / 720u;
+    launch.h = 128u * video.height / 720u;
+    if (!launch.w || !launch.h || launch.w > LAUNCH_W || launch.h > LAUNCH_H) return;
+    xo_shell_launch_from(launch.name, launch.art, launch.w, launch.h, &launch.x, &launch.y, &launch.shown_w, &launch.shown_h);
+    small.width = small.pitch = LAUNCH_W;
+    small.height = LAUNCH_H;
+    small.bytes = LAUNCH_W * LAUNCH_H * 4u;
+    for (u32 i = 0; i < LAUNCH_W * LAUNCH_H; ++i) launch.words[i] = 0;
+    if (xo_canvas_begin(&canvas, &small, (volatile u32 *)launch.words)) return;
+    xo_canvas_layer(&canvas, 1);
+    xo_paint_picture(&canvas, 0, 0, launch.w, launch.h, launch.art, 255u);
+    xo_flush_framebuffer((u32)launch.words, LAUNCH_W * LAUNCH_H * 4u);
+    launch.tb = timebase_low();
+    launch.on = 1;
+    while (timebase_low() - launch.tb < LAUNCH_MS * (XO_TIMEBASE_HZ / 1000u) && chip_ui.on && !chip_ui.lost) ui_draw(0);
+    launch.on = 2;
+    xo_shell_launching(launch.name, launch.detail);
+    u32 held = timebase_low();
+    ui_draw(1);                                 /* The launch's face, at once. */
+    while (timebase_low() - held < LAUNCH_HOLD_MS * (XO_TIMEBASE_HZ / 1000u) && chip_ui.on && !chip_ui.lost) ui_draw(0);
+    xo_netlog_line("LANCEMENT : L'IMAGE A PRIS L'ECRAN");
+}
+
+/* The menu again, when the program is in front or was not started. */
+static void launch_end(void) {
+    launch.name[0] = launch.detail[0] = 0;
+    if (!launch.on) return;
+    launch.on = 0;
+    xo_shell_launching("", "");
+    face.pending = 1;
+    face.cause = 0;
+}
+#endif
 
 /* M122 (the user's decision, 5 December 2026, "Oui, écris M122"): the
  * start-up screen, from the moment the screen is ready until the launcher
@@ -10963,10 +13806,93 @@ static void boot_log(void) {
 static const char *boot_label = "DEMARRAGE";
 static u32 boot_whole, boot_steps_done;
 
+/* V1.55.0 (the user's "au démarrage on n'exploite pas le plein potentiel de la Xbox 360", then "Oui, étape 1";
+ * docs/DEMARRAGE-ANIME.md): the start-up screen drawn about thirty times a second by a helper thread (kernel/bootanim.c),
+ * so that it never stops while thread 0 waits for the key, the Wi-Fi or the screen. Thread 0 only gives it the
+ * steps and the words; the job writes the image's memory and nothing else (no register, no device), and empties
+ * its cache lines as thread 0 does. Held (the job asked to stop, then waited for) before anything else writes the
+ * image or the screen's settings: the 1080p, the chip's start, the menu, a fault of thread 0. Thread 1 is never
+ * asked: it watches thread 0 (xo_smp_guard). Without a free thread the screen stays as before, still. */
+#define BOOT_MOTION_FRAME_MS 33u
+#define BOOT_SCRATCH_BYTES 0x200000u
+#define BOOT_SETTLED_MS 3200u                 /* V1.77.0: from there the animation only shimmers and fills its line. */
+
+static u32 boot_motion_job(void *argument) {
+    (void)argument;
+    boot_motion.drawing = 1;
+    __asm__ volatile("sync" ::: "memory");
+    while (!boot_motion.stop) {
+        u32 began = timebase_low(), whole = boot_motion.whole;
+        boot_motion.whole = 0;
+        u32 now = (began - boot_motion.start_tb) / (XO_TIMEBASE_HZ / 1000u);
+        if (xo_boot_anim_frame(&video, (volatile u32 *)video.base, &boot_motion.anim, now, whole)) break;
+        xo_flush_framebuffer(video.base, video.bytes);
+        boot_motion.frames++;
+        while (!boot_motion.stop && timebase_low() - began < BOOT_MOTION_FRAME_MS * (XO_TIMEBASE_HZ / 1000u))
+            xo_smp_pause();
+    }
+    __asm__ volatile("sync" ::: "memory");
+    boot_motion.drawing = 0;
+    return boot_motion.frames;
+}
+
+/* Thread 0: the job on a free thread of another core first (5, 4, 3, 2), with the steps as they are. */
+static void boot_motion_go(void) {
+    boot_motion.paused = 0;
+    if (!boot_screen_on || boot_motion.helper || boot_motion.faults) return;
+    boot_motion.anim.done = boot_steps_done;
+    boot_motion.anim.steps = BOOT_STEPS;
+    boot_motion.anim.label = boot_label;
+    boot_motion.stop = 0;
+    boot_motion.whole = 1;
+    if (!boot_motion.start_tb) boot_motion.start_tb = timebase_low() - boot_motion.ahead;     /* V1.81.0: on from the loader's. */
+    /* V1.77.0: where the job makes each image before it shows it (two megabytes: a 1080p's stage too), taken once and
+     * given back when the menu takes the screen; and the canvases' table of places made here, by thread 0, before
+     * the job draws through one. */
+    if (!boot_motion.anim.scratch) {
+        struct xo_canvas first;
+        boot_motion.anim.scratch = xo_heap_take(BOOT_SCRATCH_BYTES, XO_OWNER_KERNEL);
+        boot_motion.anim.scratch_words = boot_motion.anim.scratch ? BOOT_SCRATCH_BYTES / 4u : 0u;
+        (void)xo_canvas_begin(&first, &video, (volatile u32 *)video.base);
+    }
+    __asm__ volatile("sync" ::: "memory");
+    static const u32 order[4] = {5u, 4u, 3u, 2u};
+    for (u32 k = 0; k < 4u && !boot_motion.helper; ++k) boot_motion.helper = xo_smp_run_on(order[k], boot_motion_job, 0);
+}
+
+/* Thread 0: the job stopped and waited for (a tenth of a second at most: it draws an image in a few
+ * milliseconds); after, the image is thread 0's alone. */
+static void boot_motion_hold(void) {
+    boot_motion.paused = 1;                     /* Until boot_motion_go: what is shown meanwhile is drawn still. */
+    if (!boot_motion.helper) return;
+    boot_motion.stop = 1;
+    __asm__ volatile("sync" ::: "memory");
+    u32 frames = 0;
+    if (!xo_smp_wait(boot_motion.helper, &frames, 100u)) boot_motion.faults++;     /* Never again this start. */
+    boot_motion.helper = 0;
+}
+
 static void boot_screen_show(u32 done) {
     if (!boot_screen_on) return;
     boot_steps_done = done;
-    if (xo_boot_screen(&video, (volatile u32 *)video.base, done, BOOT_STEPS, done == 0u || boot_whole, boot_label)) {
+    if (!boot_motion.helper && !boot_motion.paused) boot_motion_go();   /* V1.55.0: once the helpers are there. */
+    if (boot_motion.helper) {                           /* The job draws: it is only told. */
+        boot_motion.anim.done = done;
+        boot_motion.anim.steps = BOOT_STEPS;
+        boot_motion.anim.label = boot_label;
+        if (boot_whole) boot_motion.whole = 1;
+        boot_whole = 0;
+        return;
+    }
+    /* V1.77.0: no job (not yet, held, or no free thread): the same screen, one image of it by thread 0, where the
+     * animation is now; settled when the job never drew (its name, its words and its line are then all there). */
+    if (!boot_motion.start_tb) boot_motion.start_tb = timebase_low() - boot_motion.ahead;
+    u32 since = (timebase_low() - boot_motion.start_tb) / (XO_TIMEBASE_HZ / 1000u);
+    if (!boot_motion.frames && since < BOOT_SETTLED_MS) since = BOOT_SETTLED_MS;
+    boot_motion.anim.done = done;
+    boot_motion.anim.steps = BOOT_STEPS;
+    boot_motion.anim.label = boot_label;
+    if (xo_boot_anim_frame(&video, (volatile u32 *)video.base, &boot_motion.anim, since, done == 0u || boot_whole)) {
         boot_screen_on = 0;                     /* Too small an image: the text, as before M122. */
         xo_console_hold(0);
     }
@@ -10991,16 +13917,36 @@ static void boot_screen_again(void) {
 }
 #endif
 
+/* V1.81.0: the loader's screen was the animation's beginning, whole, on an image of this size: on from there. */
+static void boot_ahead(void) {
+    if (boot_mark_width && boot_mark_width == video.width && boot_mark_height == video.height)
+        boot_motion.ahead = XO_BOOT_MARK_MS * (XO_TIMEBASE_HZ / 1000u);
+}
+
 static void boot_screen_start(void) {
     if (!display || xenonos_mailbox.selftest_error) return;
     xo_console_hold(1);
     boot_screen_on = 1;
+    boot_ahead();                               /* V1.81.0: on from the loader's filament. */
     boot_screen_show(0);
 }
 
 static void boot_screen_end(void) {
     if (!boot_screen_on) return;
+    u32 helper = boot_motion.helper;
+    boot_motion_hold();                         /* V1.55.0: the menu's from now on. */
+    if (helper || boot_motion.faults) {
+        char line[XO_NETLOG_WIDTH];
+        u32 n = put(line, 0, "DEMARRAGE : ECRAN ANIME, ");
+        n = put_dec(line, n, boot_motion.frames);
+        n = put(line, n, " IMAGES");
+        if (boot_motion.faults) put(line, n, ", ARRETE (FIL D'AIDE SANS REPONSE)");
+        xo_netlog_line(line);
+    }
     boot_screen_show(BOOT_STEPS);
+    if (boot_motion.anim.scratch) xo_heap_give(boot_motion.anim.scratch);       /* V1.77.0: the animation's own memory. */
+    boot_motion.anim.scratch = 0;
+    boot_motion.anim.scratch_words = 0;
     boot_screen_on = 0;
 #ifndef XO_CRASH_TEST
     xo_menu_deaf(0);                            /* V1.23.9: the menu hears again. */
@@ -11040,7 +13986,9 @@ static void boot_screen_wait(void) {
 #ifndef XO_CRASH_TEST
 static void boot_screen_turn(void) {
     if (!boot_screen_on) return;
-    u32 done = loop.fast_auto_done + face.settings_done + hd_try.boot_done + loop.wifi_auto_done
+    if (!boot_motion.helper && !boot_motion.paused) boot_motion_go();   /* V1.55.0: the helpers came late. */
+    /* V1.56.0 (the user's "Oui, derrière le menu"): the Wi-Fi is joined once the menu is there: not waited for. */
+    u32 done = loop.fast_auto_done + face.settings_done + hd_try.boot_done + 1u
                + (chip_ui.tried || (face.settings_done && !chip_ui.wanted) ? 1u : 0u);
     /* V1.25.1 (the menu came at 16 s on the console): when each step was first seen done, for the journal:
      * what is worth shortening is decided on these numbers, not guessed. */
@@ -11114,6 +14062,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
      * then XeLL's order: the controller (M117), the screen (M111); since
      * M122 the HDMI sound (M116) once the logo shows. Logged by boot_log,
      * once the journal has begun. */
+    boot_mark_take();                           /* V1.81.0: the loader's filament, whole on the screen. */
     xo_leftover_read(&leftover_seen);
     survey_ok = xo_survey_take((const volatile struct xo_survey *)XO_SURVEY_BASE, &survey_seen);   /* V1.11.0 */
     ((volatile struct xo_survey *)XO_SURVEY_BASE)->magic = 0;  /* Taken: a later start does not find it again. */
@@ -11248,7 +14197,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             ui.rest_ticks += timebase_low() - resting_from;
         }
         /* The key at high speed first: the Wi-Fi reconnection reads the key. */
-        if (!loop.fast_auto_done && !action && xo_menu_screen() == XO_MENU_MAIN && loop.uptime_ms >= 2000u
+        if (!loop.fast_auto_done && !action && xo_menu_screen() == XO_MENU_MAIN && loop.uptime_ms >= 1000u   /* V1.58.0: 2 s before. */
             && loop.uptime_ms - loop.fast_auto_tried >= 250u) {
             loop.fast_auto_tried = loop.uptime_ms;
             if (!loop.usb_running || fast_boot() || loop.uptime_ms >= 20000u) loop.fast_auto_done = 1;
@@ -11259,7 +14208,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
          * V1.26.1: the floors of 8, 10 and 12 s were for a menu already shown; under
          * the logo (boot_screen_on) the translation, the controller's service and the
          * chip follow at once, in the same order (the menu came at 16.6 s with V1.26.0). */
-        if (!vm_boot_done && irq_tried && loop.fast_auto_done && loop.wifi_auto_done && !action
+        if (!vm_boot_done && irq_tried && loop.fast_auto_done && (loop.wifi_auto_done || boot_screen_on) && !action
             && xo_menu_screen() == XO_MENU_MAIN && (loop.uptime_ms >= 8000u || boot_screen_on)) {
             vm_boot();
             publish();
@@ -11273,6 +14222,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         }
 #ifndef XO_CRASH_TEST
         hd_turn();                              /* V1.12.0: the 1080p's time to answer. */
+        if (!action) hdmi_late_turn();          /* V1.62.0: a screen switched on after the console. */
 #endif
         /* V1.9.0: the devices joined to the service, from the main loop. */
         if (devices.pending && !action && !loop.working && !programs_open()) {
@@ -11291,8 +14241,10 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
          * and the settings were read; again after another user of the chip. */
         if (!chip_ui.tried && smcserve_boot_done && face.settings_done && !action && xo_menu_screen() == XO_MENU_MAIN
             && !programs_open() && !g3d.on && (loop.uptime_ms >= 12000u || boot_screen_on)) {
+            boot_motion_hold();                 /* V1.55.0: the image is the chip's for a moment. */
             chip_ui_boot();
             boot_screen_again();                /* V1.24.1: the chip's start emptied the image: the logo again. */
+            boot_motion_go();
             publish();
         }
         if (chip_ui.on && chip_ui.lost && !action && !g3d.on && !ui.app && xo_menu_screen() == XO_MENU_MAIN
@@ -11308,21 +14260,54 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
                 face.settings_done = 1;
                 settings_load();
                 languages_start();                  /* V1.51.0. */
+                themes_start();                     /* V1.52.0. */
                 nas_load();                         /* V1.36.0: NAS.SAV. */
             } else if (loop.uptime_ms >= 20000u) {
                 face.settings_done = 1;
             }
         }
-        if (!loop.wifi_auto_done && loop.fast_auto_done && !action && xo_menu_screen() == XO_MENU_MAIN
+        /* V1.56.0 (the user's "Oui, derrière le menu"): no longer under the logo but once the menu is there
+         * (boot_screen_on over), the menu living meanwhile (wifi_menu_turn). */
+        if (!loop.wifi_auto_done && loop.fast_auto_done && !action && xo_menu_screen() == XO_MENU_MAIN && !boot_screen_on
             && loop.uptime_ms >= 4000u && loop.uptime_ms - loop.wifi_auto_tried >= 1000u) {
             u32 problem = 0;
             loop.wifi_auto_tried = loop.uptime_ms;
             if (xo_disk_volume(&problem)) {
                 loop.wifi_auto_done = 1;
                 u32 joining_from = timebase_low();      /* V1.27.0: the longest turn under the logo (7.5 s). */
+                wifi_joining = 1;
+                wifi_turns = wifi_turn_ticks = 0;
+                wifi_joined_from = joining_from;
+                xo_usb_on_wait(wifi_menu_turn);
+                xo_wifi_on_mark(wifi_mark);             /* V1.56.1: where the time goes. */
+                xo_wifi_prefer(wifi_point_known ? wifi_point : 0, wifi_point_channel);  /* V1.59.0, V1.60.0. */
+                ui_draw(1);                             /* The Wi-Fi's mark, waiting, at once. */
                 wifi_reconnect();
+                xo_wifi_on_mark(0);
+                xo_wifi_prefer(0, 0);
+                u8 point[6];
+                u32 channel = 0;
+                if (xo_wifi_auto_point(point, &channel)) {   /* V1.59.0: kept when it is another one. */
+                    u32 same = wifi_point_known && channel == wifi_point_channel;
+                    for (u32 k = 0; k < 6u; ++k) same = same && point[k] == wifi_point[k];
+                    if (!same) {
+                        for (u32 k = 0; k < 6u; ++k) wifi_point[k] = point[k];
+                        wifi_point_known = 1;
+                        wifi_point_channel = channel;
+                        xo_netlog_line("WIFI : POINT D'ACCES RETENU POUR LE PROCHAIN DEMARRAGE");
+                        settings_write(1);
+                    }
+                }
+                xo_usb_on_wait(0);
+                wifi_joining = 0;
                 char said[XO_NETLOG_WIDTH];
-                log_number(said, "DEMARRAGE : WIFI RETROUVE EN MS ", (timebase_low() - joining_from) / (XO_TIMEBASE_HZ / 1000u), "");
+                u32 n = put(said, 0, "DEMARRAGE : WIFI DERRIERE LE MENU, RETROUVE EN MS ");
+                n = put_dec(said, n, (timebase_low() - joining_from) / (XO_TIMEBASE_HZ / 1000u));
+                n = put(said, n, ", MENU VIVANT ");
+                n = put_dec(said, n, wifi_turns);
+                n = put(said, n, " FOIS, ");
+                n = put_dec(said, n, wifi_turn_ticks / (XO_TIMEBASE_HZ / 1000u));
+                put(said, n, " MS");
                 xo_netlog_line(said);
                 publish();
             } else if (loop.uptime_ms >= 20000u) {
@@ -11366,6 +14351,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         } else if (action == XO_ACTION_RUN) {
             u32 problem = 0;
             run_program(xo_disk_current(&problem), xo_files_selected(), xo_disk_source(), xo_files_directory(), 0);
+            launch_end();                               /* V1.77.0. */
             publish();
         } else if (action == XO_ACTION_MEDIA) {
             open_media();
@@ -11377,7 +14363,10 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             view_picture();
             publish();
         } else if (action == XO_ACTION_TRACK) {
-            play_track();
+            open_track();                       /* V1.79.0: by PULSAR.XOA (without it: play_track, as before). */
+            publish();
+        } else if (action == XO_ACTION_DISC_GAME) {
+            disc_game_play();                   /* V1.82.0. */
             publish();
         } else if (action == XO_ACTION_SOUND_FILE) {
             play_file();
@@ -11437,12 +14426,45 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
         } else if (action == XO_ACTION_FAVORITES) {
             favorites_open();                   /* V1.32.0. */
             publish();
+        } else if (action == XO_ACTION_RESUME) {
+            /* V1.54.0: "Reprendre": the last game's card, its saved state offered there as from any list. */
+            /* V1.76.0: the arc's row has a card for each thing kept: the one chosen. */
+            u32 chosen = xo_menu_recent_chosen();
+            if (chosen < recent_count && recents[chosen].kind == XO_RECENT_GAME) {
+                struct xo_favorite game;
+                put(game.place, 0, recents[chosen].place);
+                put(game.file, 0, recents[chosen].file);
+                put(game.label, 0, recents[chosen].label);
+                shelf_from(&game, 1, "Reprendre");
+                if (shelf.count) game_card();
+            } else if (chosen < recent_count) {
+                /* V1.77.0: a film, a sound: the browser in its folder, on it, then its player as from there (the
+                 * film player offers to go on where the film was left). Not there any more: its folder is shown. */
+                const struct xo_recent *r = &recents[chosen];
+                if (r->source == XO_DISK_NAS) {
+                    nas_start();
+                    xo_nas_focus(&nas, XO_NAS_ALL);
+                }
+                if (xo_files_open_file(r->source, r->place, r->file)) {
+                    if (r->kind == XO_RECENT_FILM) open_video();
+                    else open_media();
+                }
+            }
+            publish();
         } else if (action == XO_ACTION_GAME_FAVORITE) {
             favorite_toggle();
             publish();
         } else if (action == XO_ACTION_NAS_TEXT) {
             nas_answer();                       /* V1.36.0: the network drive. */
             publish();
+#ifndef XO_CRASH_TEST
+        } else if (action == XO_ACTION_WEATHER_PLACE) {
+            weather_asked();                    /* V1.78.0: the weather's place, typed. */
+            publish();
+        } else if (action == XO_ACTION_FORGET_RECENTS) {
+            recents_forget();                   /* V1.78.0. */
+            publish();
+#endif
         } else if (action == XO_ACTION_NAS_FORGET) {
             nas_forget();
             publish();
@@ -11459,6 +14481,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
                 xo_netlog_line("INTERNET AU DEMARRAGE : REFUSE (APPUI VENU DU PC)");
             } else {
                 if (xo_menu_language() != langs.loaded) language_load(xo_menu_language());     /* V1.51.0. */
+                if (xo_menu_theme() != looks.loaded) theme_load(xo_menu_theme());               /* V1.52.0. */
                 settings_save();
             }
             publish();

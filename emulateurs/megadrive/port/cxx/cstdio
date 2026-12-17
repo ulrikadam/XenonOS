@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cstdio>: the C library's <stdio.h>. Written for XenonOS, GPL-2.0. */
+#include <stdio.h>

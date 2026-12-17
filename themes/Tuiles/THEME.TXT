@@ -1,0 +1,41 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Tuiles vivantes
+; Des facettes de bleu profond, comme du papier plié, sous des tuiles de couleur.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#070B1A
+fond_bas=#111D3E
+voile1=#2E6BFF
+voile2=#36B8FF
+voile3=#7C4DFF
+; Les textes, les cartes, les panneaux.
+texte=#EEF3FF
+texte_vif=#FFFFFF
+texte_doux=#8E9BBF
+sombre=#060914
+carte=#111A36
+bord=#2A3A66
+pastille=#24305A
+panneau=#0C1430
+accent=#4F8BFF
+accent_clair=#A8C4FF
+carte_choisie=#1E3A7A
+ligne_choisie=#2A52B0
+; La couleur de chaque section (absente : l'accent).
+accueil=#FF6F91
+programmes=#C792EA
+jeux=#FF9F43
+multimedia=#3FCF8E
+fichiers=#F7C948
+reglages=#4FC3F7
+systeme=#8F7BFF
+; Le relief et le mouvement.
+verre=200
+verre_depoli=oui
+ombre=120
+halo=90
+grossir=6
+disposition=tuiles
+fond_anime=fixe
+fond_mouvement=non
+animation=douce

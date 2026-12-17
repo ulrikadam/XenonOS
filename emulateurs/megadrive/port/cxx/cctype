@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cctype>: the C library's <ctype.h>. Written for XenonOS, GPL-2.0. */
+#include <ctype.h>

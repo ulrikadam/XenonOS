@@ -1,0 +1,33 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Horizon
+; V1.64.0 : l'image du fond est posée par la puce, à la taille de l'écran, et bouge lentement.
+; « fond_mouvement=non » la laisse immobile.
+fond_mouvement=lent
+fond_anime=lumieres
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#0A0C26
+fond_bas=#3A1530
+voile1=#FFD9A0
+voile2=#FFB47A
+voile3=#E8C8FF
+; Les textes, les cartes, les panneaux.
+texte=#F6ECE6
+texte_vif=#FFFFFF
+texte_doux=#C2A9B8
+sombre=#07060F
+carte=#1E1532
+bord=#4B3158
+pastille=#4B3158
+panneau=#150E24
+accent=#FF9A5C
+accent_clair=#FFC79A
+carte_choisie=#5A2E52
+ligne_choisie=#8A4660
+; Le relief.
+verre=170
+ombre=120
+halo=80
+animation=douce
+; V1.69.0 : les cartes et les panneaux laissent voir l'image du fond, floue (« non » : comme avant).
+verre_depoli=oui

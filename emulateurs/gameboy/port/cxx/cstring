@@ -1,0 +1,18 @@
+/* GB.XOA (from MD.XOA's): C++'s <cstring>: the C library's <string.h>, its functions also in std. Written for
+ * XenonOS, GPL-2.0. */
+#ifndef GB_CSTRING
+#define GB_CSTRING
+#include <string.h>
+#include <cstddef>
+namespace std {
+using ::memcpy;
+using ::memmove;
+using ::memset;
+using ::memcmp;
+using ::strcmp;
+using ::strncmp;
+using ::strlen;
+using ::strcpy;
+using ::strncpy;
+}  // namespace std
+#endif

@@ -46,6 +46,7 @@ static u32 irq_active = 1, sleep_level, lines, mode;
 static struct { u32 uptime_ms, remote_until; } loop;
 static void step(void) {}
 void xo_delay_ms(u32 ms) { (void)ms; }
+void xo_delay_eighth(void) {}
 void xo_netlog_line(const char *line) { (void)line; ++lines; }
 static void xo_console_color(u32 c) { (void)c; }
 static void xo_console_puts(const char *t) { (void)t; }

@@ -23,7 +23,8 @@ def both16(value):
 class IsoImage:
     """tree: {name: bytes for a file, dict for a folder}."""
 
-    def __init__(self, tree, joliet=False, block=SECTOR):
+    def __init__(self, tree, joliet=False, block=SECTOR, system=b""):
+        self.system = system                # V1.82.0: the primary descriptor's system ("PLAYSTATION").
         self.sectors = [bytes(SECTOR)] * 16 + [None] * (3 if joliet else 2)
         self.reads = []
         plain = self._folder(tree, False, {})
@@ -83,6 +84,8 @@ class IsoImage:
     def _descriptor(self, kind, root, total, block, escape):
         data = bytearray(SECTOR)
         data[0:7] = bytes([kind]) + b"CD001\x01"
+        if kind == 1:
+            data[8:40] = self.system.ljust(32)
         data[80:88] = both32(total)
         data[88:88 + len(escape)] = escape
         data[120:124] = both16(1)
@@ -94,6 +97,17 @@ class IsoImage:
     def read(self, sector):
         self.reads.append(sector)
         return self.sectors[sector] if sector < len(self.sectors) else None
+
+    def raw(self, sector):
+        """V1.82.0: the whole sector a CD-ROM XA disc holds there (mode 2, form 1): the mark, the header (its place
+        in minutes, seconds, frames, BCD), the sub-header twice, the data, its error codes (zeros here)."""
+        data = self.read(sector)
+        if data is None:
+            return None
+        at = sector + 150
+        bcd = lambda v: (v // 10) * 16 + v % 10
+        head = bytes([0] + [0xff] * 10 + [0, bcd(at // 4500), bcd(at // 75 % 60), bcd(at % 75), 2])
+        return head + bytes([0, 0, 8, 0]) * 2 + data + bytes(280)
 
     def patch(self, sector, offset, data):
         raw = bytearray(self.sectors[sector])
@@ -172,6 +186,7 @@ class Drive:
         self.audio_most = 99                # Sectors one READ CD may carry; more is refused (1: one at a time).
         self.audio_block = None             # Bytes offered at a time (None: everything at once).
         self.audio_bad = set()              # Sectors of sound that cannot be read.
+        self.raw_refused = False            # V1.82.0: refuses whole sectors of data (READ CD, its byte 9 0xF8).
         self.blocks = None
         self.status, self.error, self.sense = 0x40, 0, (0, 0, 0)
         self.incoming, self.outgoing = None, b""
@@ -275,8 +290,13 @@ class Drive:
             self.status, self.error, self.outgoing = 0x40, 0, b""
         elif code == 0xbe:
             if self.disc is None: return self.refuse(2, 0x3a)
-            if not isinstance(self.disc, AudioDisc): return self.refuse(5, 0x64)
             sector, count = struct.unpack(">I", packet[2:6])[0], int.from_bytes(packet[6:9], "big")
+            if not isinstance(self.disc, AudioDisc):     # V1.82.0: whole sectors of a data disc.
+                if packet[9] != 0xf8 or self.raw_refused or not count: return self.refuse(5, 0x64 if packet[9] != 0xf8 else 0x24)
+                raws = [self.disc.raw(sector + i) for i in range(count)]
+                if any(r is None for r in raws): return self.refuse(5, 0x21)
+                self.give(b"".join(raws))
+                return
             if not count or packet[9] != 0x10: return self.refuse(5, 0x21)
             if count > 1 and self.attention:                            # M105: a run meets a changed disc.
                 self.attention = False

@@ -21,8 +21,8 @@ struct xo_icons {
     const u8 *box;              /* V1.23.6: for each, its ink in the square: left, top, width, height. */
     const u32 *offset;          /* V1.23.6: for each, where its rows start in data. */
 };
-extern const struct xo_font xo_font_small, xo_font_body, xo_font_title;
-extern const struct xo_icons xo_icons_big, xo_icons_small, xo_icons_tiny;
+extern const struct xo_font xo_font_small, xo_font_body, xo_font_title, xo_font_display;
+extern const struct xo_icons xo_icons_big, xo_icons_small, xo_icons_tiny, xo_icons_arc;
 extern const short xo_sine[1024];      /* sin(2 pi i / 1024) x 16384. */
 
 enum {
@@ -66,6 +66,13 @@ enum {
     XO_ICON_NEXT,
     XO_ICON_PREVIOUS,
     XO_ICON_MOUSE,
+    XO_ICON_SUN,
+    XO_ICON_PARTLY,
+    XO_ICON_CLOUD,
+    XO_ICON_RAIN,
+    XO_ICON_SNOW,
+    XO_ICON_STORM,
+    XO_ICON_FOG,
     XO_ICON_COUNT
 };
 

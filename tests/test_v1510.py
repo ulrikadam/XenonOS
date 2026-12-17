@@ -51,7 +51,8 @@ class Language:
         self.count = lib.xo_lang_set(self.data, len(data), self.slots, slots)
 
     def __call__(self, french):
-        return ctypes.string_at(self.lib.xo_lang(french.encode("latin-1"))).decode("latin-1")
+        raw = french.encode("latin-1")                      # Kept while read: xo_lang may give it back.
+        return ctypes.string_at(self.lib.xo_lang(raw)).decode("latin-1")
 
     def close(self):
         self.lib.xo_lang_set(None, 0, None, 0)
@@ -134,7 +135,7 @@ class FileTests(unittest.TestCase):
             self.assertTrue(key and value, line)
             self.assertEqual(key.count("#"), value.count("#"), line)
             self.assertEqual(key.count("*"), value.count("*"), line)
-            self.assertTrue("*" not in key or key.endswith(" *"), line)
+            self.assertLessEqual(key.count("*"), 1, line)                  # V1.51.2: a hole anywhere, one.
             self.assertLess(len(value), 112, line)
             self.assertFalse([c for c in value if not (32 <= ord(c) < 127 or 160 <= ord(c) < 256)], line)
         self.assertEqual(len(keys), len(set(keys)))
@@ -218,10 +219,11 @@ class MenuTests(test_v1280.Base):
         self.assertEqual(view.title, b"Language")
         self.assertEqual([(view.row[i].label, view.row[i].detail) for i in range(view.rows)],
                          [(b"Interface language", b"English"), (b"Time zone", b"Paris, Brussels (UTC+1)"),
-                          (b"Keyboard language", b"AZERTY France")])
+                          (b"Keyboard language", b"AZERTY France"),
+                          (b"Weather location", b"None"), (b"Temperature in", b"\xb0C")])     # V1.78.0.
         self.assertEqual(view.place, b"The language, the local time, the keyboard. Left and right: change.")
         self.assertEqual(self.lines()[0], "LANGUE ET REGION")                # The text screen: French.
-        self.assertEqual([view.key[i].label for i in range(view.keys)], [b"Choisir", b"Ouvrir", b"Retour"])   # Said when drawn.
+        self.assertEqual([view.key[i].label for i in range(view.keys)], [b"Choisir", b"Ouvrir", b"Sous-menu", b"Retour"])   # Said when drawn.
         english.close()
 
 

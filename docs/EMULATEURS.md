@@ -1,15 +1,17 @@
 # Les émulateurs de XenonOS
 
-État au 11 décembre 2026 (noyau V1.49.3).
+État au 17 décembre 2026 (noyau V1.82.1).
 
-XenonOS **ne contient ni jeu, ni ROM, ni émulateur**. Le noyau sait seulement
-ranger les jeux que vous mettez sur votre clé USB et les donner au programme
-émulateur que vous y mettez aussi. Chaque émulateur est un programme XenonOS
-ordinaire (`.XOA`), sans droits, qui ne demande au noyau que ses services
-publics (`include/xo_app.h`). Ils sont écrits ou portés à part, hors de ce
-dépôt. Les émulateurs prêts, leurs sources (qui refont les programmes octet
-pour octet) et une archive à copier sur la clé sont publiés dans le dépôt
-[XenonOS-Emulateurs](https://github.com/ulrikadam/XenonOS-Emulateurs) ; la Nintendo 64 n'y est pas encore.
+XenonOS **ne contient ni jeu, ni ROM, ni BIOS**. Le noyau range les jeux que
+vous mettez sur votre clé USB et les donne à un programme émulateur. Chaque
+émulateur est un programme XenonOS ordinaire (`.XOA`), sans droits, qui ne
+demande au noyau que ses services publics (`include/xo_app.h`). Depuis la
+V1.82.1, leurs sources sont dans ce dépôt, dossier
+[`emulateurs/`](../emulateurs/LISEZMOI.md) (elles refont les programmes octet
+pour octet), et les programmes prêts sont dans l'archive USB de chaque
+version, rangés dans `APP\Emulator`. Avant, ils étaient publiés dans un
+dépôt à part, XenonOS-Emulateurs. La Nintendo 64 n'est pas publiée (voir
+plus bas).
 
 Ce document dit, pour chacun : d'où il vient, sa licence, ce qui a été changé
 pour XenonOS, ce qui a été essayé sur PC et sur la console, ses commandes et
@@ -60,23 +62,26 @@ son nom, les extensions de ses jeux et son émulateur. Une console sans
 | `GBC` | Game Boy Color | `.gbc`, `.gb` | `GB.XOA` | V1.49.3 |
 | `GAMECUBE`, `WII`, `WIIU` | GameCube, Wii, Wii U | `.iso`, `.gcm`, `.rvz`, `.wbfs`, `.wud`, `.wux`, `.rpx` | aucun | — |
 | `SATURN`, `DREAMCAST` | Saturn, Dreamcast | `.cue`, `.chd`, `.iso`, `.gdi`, `.cdi` | aucun | — |
-| `PS1`, `PS2` | PlayStation, PlayStation 2 | `.cue`, `.chd`, `.pbp`, `.iso` | aucun | — |
+| `PS1` | PlayStation | `.bin`, `.img`, `.iso` | `PS1.XOA` | V1.73.0 |
+| `PS2` | PlayStation 2 | `.iso`, `.chd` | aucun | — |
 | `XBOX ORIGINAL`, `XBOX360` | Xbox, Xbox 360 | `.iso`, `.xiso`, `.xex` | aucun | — |
 
 Les noms de dossiers sont comparés sans tenir compte des majuscules. Une ligne
 de cette table est un changement du noyau, fait seulement quand l'émulateur
-existe et a été essayé.
+existe et a été essayé. La PlayStation fait exception (V1.73.0, à la demande
+de l'utilisateur) : son émulateur est encore lent et sans son.
 
 ## Vue d'ensemble
 
 | Console | Programme | Cœur | Licence | Jeux qui jouent sur PC | Sur la console |
 | --- | --- | --- | --- | --- | --- |
 | NES | XNES 1.3 | écrit en C, fourni par l'auteur du projet, amélioré | GPL-2.0 | 326 sur 365 | marche très bien, 250 images sur 250 à 50 Hz |
-| Super Nintendo | XSNES 0.10 | écrit en C, fourni par l'auteur du projet, amélioré | GPL-2.0 | 462 sur 569 | marche ; à améliorer un peu |
+| Super Nintendo | XSNES 0.11 | écrit en C, fourni par l'auteur du projet, amélioré | GPL-2.0 | 462 sur 569 | la 0.10 marche, à améliorer un peu ; la 0.11 pas encore essayée |
 | Nintendo 64 | N64.XOA | mupen64-360 (Mupen64Plus, recompilateur PowerPC de Wii64, Rice Video) | GPL-2.0 ou ultérieure | essai partiel | pleine vitesse et image, mais formes en morceaux ; mis de côté |
 | Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX (libretro) | GPL-2.0 ou ultérieure, BSD-3 | 256 sur 273 | marche très bien, 300 images sur 300 à 60 Hz |
 | Mega Drive | MD.XOA | module Mega Drive de Mednafen 1.32.1, ymfm, CrabEmu | GPL-2.0 ou ultérieure, BSD-3 | 455 sur 561 | marche très bien, 249 images sur 249 à 50 Hz |
 | Game Boy, Game Boy Color | GB.XOA | Gambatte (version libretro) | GPL-2.0 | 846 sur 963 | marche très bien, toutes les images montrées |
+| PlayStation | PS1.XOA | écrit pour XenonOS | GPL-2.0 | 2 sur 2 essayés | en cours : un jeu se joue, à 44 % de la vitesse |
 | Game Boy Advance | à venir | VBA Next (proposé) | GPL-2.0 | — | — |
 | Game & Watch | à venir | gw-libretro (proposé) | zlib | — | — |
 
@@ -122,7 +127,8 @@ qui a été vu sur la console est noté à part.
 
 ## Super Nintendo : XSNES
 
-- **Programme** : `APP\Emulator\SNES\XSNES.XOA`, version 0.10.
+- **Programme** : `APP\Emulator\SNES\XSNES.XOA`, version 0.11 (sources :
+  [`emulateurs/snes`](../emulateurs/snes/LISEZMOI.md)).
 - **Origine** : un émulateur Super Nintendo en C sous GPL-2.0, fourni par
   l'auteur du projet (version 0.5), amélioré pour XenonOS de la 0.6 à la
   0.10.
@@ -134,7 +140,11 @@ qui a été vu sur la console est noté à part.
     décalages variables, lents sur le processeur de la Xbox 360 ;
   - des images sautées quand le jeu est en retard (3 au plus de suite) ;
   - l'image montrée au tour suivant, pour ne plus attendre l'écran ;
-  - la partie gardée.
+  - la partie gardée ;
+  - **0.11** (16 décembre 2026) : le dessin des lignes d'une image partagé
+    entre trois fils, la même image point pour point (12 000 états comparés
+    sur PC). Copiée sur la clé de l'auteur, pas encore essayée sur la
+    console.
 - **Essais sur PC** (569 jeux) : 462 jouent (97 avant ces corrections), 13
   noirs, 67 figés, 27 refusés (jeux à puce spéciale : Super FX, SA-1, DSP…).
 - **Sur la console** (9 décembre 2026, version 0.10) : vitesse juste à
@@ -200,7 +210,10 @@ qui a été vu sur la console est noté à part.
   - un essai en 720p s'est arrêté au bout de 37 s sur un défaut du cache de
     textures, corrigé depuis (version `8e76645d`, pas encore copiée).
   
-  **L'émulateur est mis de côté** depuis le 11 décembre 2026.
+  **L'émulateur est mis de côté** depuis le 11 décembre 2026. **Il n'est pas
+  publié** : le dessin pour la puce Xenos (`xenos_backend.cpp` et `.h`, et
+  deux en-têtes) vient de mupen64-360, dont le dépôt n'écrit nulle part leur
+  licence.
 - **Commandes** :
   - le stick gauche ;
   - A = A, B ou X = B, gâchette gauche = Z, START = Start ;
@@ -340,6 +353,33 @@ qui a été vu sur la console est noté à part.
   sont pas gérées par Gambatte (aucune sur la clé) ; pas de câble entre deux
   consoles.
 
+## PlayStation : PS1.XOA (en cours)
+
+Écrit de zéro pour XenonOS (GPL-2.0) à partir du 16 décembre 2026 ; sources :
+[`emulateurs/playstation`](../emulateurs/playstation/LISEZMOI.md). **Aucun BIOS ni aucun jeu n'est fourni** : le BIOS est le
+fichier de l'utilisateur, posé à côté de `PS1.XOA` (`SCPH5502.BIN` pour
+l'Europe, `SCPH5501.BIN` ou `SCPH1001.BIN` pour l'Amérique, `SCPH5500.BIN`
+pour le Japon, ou `BIOS.BIN`) ; celui de la région du disque est pris d'abord.
+
+| | |
+| --- | --- |
+| Jeux | l'image d'un disque : `.bin` ou `.img` (secteurs entiers de 2 352 octets), `.iso` (leurs 2 048 octets de données) |
+| Pas encore lus | `.cue` (il nomme d'autres fichiers, qu'un programme ne peut pas ouvrir), `.chd`, `.pbp`, les disques à plusieurs fichiers |
+| Écrit | processeur, moteur de géométrie, puce de l'image (dessinée par quatre fils), minuteries, transferts, lecteur de disque, manette numérique, le son (24 voix, enveloppes, écho, son XA du disque) |
+| Manque | la vitesse (un recompilateur MIPS vers PowerPC), les films, les cartes mémoire, les pistes audio du disque, les manettes analogiques |
+| Vrai disque | depuis V1.82.0, un CD PlayStation mis dans le lecteur de la console lui est donné (A dans la fenêtre du disque) ; pas encore essayé sur la console |
+| Manette | croix ou stick gauche ; A = croix, B = rond, X = carré, Y = triangle ; LB, RB = L1, R1 ; gâchettes = L2, R2 ; Back = Select |
+
+**Sur le PC** : les BIOS de l'utilisateur démarrent (logo, menu), et un disque
+d'essai fabriqué sur place est lu, chargé et lancé par trois BIOS sur quatre.
+**Sur la console** (16 décembre 2026, BIOS seul, sans disque) : il tourne, à
+75 % de la vitesse réelle sur le logo et 45 à 50 % dans le menu du BIOS. La
+boucle du processeur a été réécrite depuis ; pas encore mesurée de nouveau.
+**Sur la console** (17 décembre 2026) : un jeu de l'auteur va jusqu'à la
+course et se joue, à 44 % de la vitesse réelle (38 ms de calcul par image
+pour 20). Le son (PS1.XOA `b4003625`) est copié, pas encore essayé sur la
+console.
+
 ## À venir
 
 Ces consoles ont été ajoutées sur la clé de l'auteur le 11 décembre 2026.
@@ -401,3 +441,36 @@ Ce qui a servi pour ces cinq programmes, en plus du guide du kit
 - **Essayer sur PC avant la console** : avec le simulateur du kit, ou un faux
   noyau qui vérifie les listes de la puce avec le code du noyau. Puis passer
   tous les jeux de la clé dans un bilan automatique, avant toute copie.
+
+## Les réglages de chaque console (V1.72.0)
+
+Réglages › Émulateurs donne, pour chaque console qui a un émulateur :
+
+- **ses touches** : pour chaque bouton de la console, la touche de la manette ;
+- **la taille de son image** : comme l'émulateur, en points entiers, en écran
+  4:3, plein écran ;
+- **le lissage de son image** : comme l'émulateur, non, oui.
+
+Le noyau fait tout lui-même : il change l'état de la manette avant de le
+donner à l'émulateur, et la taille demandée par l'émulateur avant de montrer
+son image. Aucun émulateur n'a à le savoir.
+
+**Pour qui écrit un émulateur.** La façon dont chaque émulateur lit la manette
+est écrite dans `kernel/games.c` (table `emus`) : pour chaque bouton de la
+console, la touche de la manette que l'émulateur lit (`native`), les autres
+touches qu'il lit pour le même bouton (`also`), et celle que XenonOS demande au
+départ (`usual`). **Un émulateur qui change sa façon de lire la manette doit
+changer ses lignes dans cette table**, sinon les touches choisies ne tombent
+plus sur les bons boutons. Les touches choisies ne valent que pendant que
+l'image du jeu est montrée (`film_show`, ou une liste donnée à la puce) depuis
+moins de 0,4 s : un émulateur qui pose une question en texte y retrouve la
+manette telle quelle.
+
+| Console | Boutons réglables | Au départ |
+|---|---|---|
+| NES | A, B, Select, Start | comme XNES |
+| Super Nintendo | B, A, Y, X, L, R, Select, Start | comme sa propre manette (B en bas, A à droite, Y à gauche, X en haut) |
+| Nintendo 64 | A, B, Z, L, R, Start, C haut | comme N64.XOA |
+| Game Boy, Game Boy Color | A, B, Select, Start | comme GB.XOA |
+| Master System | Bouton 1, Bouton 2, Pause | comme SMS.XOA |
+| Mega Drive | A, B, C, X, Y, Z, Start, Mode | comme MD.XOA |

@@ -298,6 +298,38 @@ EXPORTS = {
                                           ctypes.c_char_p, ctypes.c_char_p]),
     # V1.51.0: the interface's other languages (tests/test_v1510.py).
     "xo_lang_set": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    # V1.52.0: the themes (tests/test_v1520.py).
+    "xo_theme_classic": (None, [ctypes.c_void_p]),
+    "xo_theme_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_theme_use": (None, [ctypes.c_void_p]),
+    "xo_theme_colour": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_theme_given": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_theme_sets": (ctypes.c_uint32, []),
+    "xo_theme_value": (ctypes.c_uint32, [ctypes.c_uint32]),   # V1.53.0.
+    "xo_theme_value_given": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_theme_picture": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_set_themes": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_theme": (ctypes.c_uint32, []),
+    # V1.72.0: Réglages › Émulateurs.
+    "xo_menu_emu": (ctypes.c_void_p, [ctypes.c_uint32]),
+    "xo_menu_set_emu": (None, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_emu_count": (ctypes.c_uint32, []),
+    "xo_emu_console": (ctypes.c_void_p, [ctypes.c_uint32]),
+    "xo_emu_kind": (ctypes.c_void_p, [ctypes.c_uint32]),
+    "xo_emu_of": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_emu_usual": (None, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_emu_plain": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_emu_changed": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_emu_pad": (None, [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_emu_picture": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_emu_pack": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_emu_unpack": (None, [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_emu_source_text": (ctypes.c_char_p, [ctypes.c_uint32]),
+    "xo_menu_set_resume": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]),   # V1.54.0.
+    "xo_menu_resume_shown": (ctypes.c_uint32, []),
+    "xo_boot_anim_frame": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),   # V1.55.0.
+    "xo_boot_anim_farewell": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]),   # V1.81.0.
+    "xo_lang_set_back": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),   # V1.51.2.
     "xo_lang": (ctypes.c_void_p, [ctypes.c_char_p]),
     "xo_lang_copy": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p]),
     "xo_menu_set_languages": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
@@ -370,6 +402,88 @@ EXPORTS = {
     "xo_paint_list_wipe": (None, [ctypes.c_void_p]),
     "xo_shell_note": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_shell_moving": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_shell_settle": (None, [ctypes.c_uint32]),                       # V1.63.0.
+    "xo_shell_pointer": (None, [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]),      # V1.63.1.
+    "xo_shell_apart": (None, [ctypes.c_uint32]),                                    # V1.66.0.
+    "xo_shell_apart_card": (ctypes.c_uint32, [ctypes.POINTER(ctypes.c_int)] * 5),
+    # V1.75.0: the layout "arc" by the chip.
+    "xo_shell_arc": (None, [ctypes.c_uint32]),
+    "xo_shell_arc_place": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int] + [ctypes.POINTER(ctypes.c_int)] * 3
+                           + [ctypes.POINTER(ctypes.c_uint32)] * 2),
+    "xo_shell_arc_disc": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_shell_arc_light": (None, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    # V1.76.0: the arc's cards are pictures (kernel/art.c), kept in memory lent to the interface; the games played last.
+    "xo_art_draw": (None, [ctypes.c_void_p] + [ctypes.c_uint32] * 7),
+    "xo_shell_art_room": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_shell_art_ahead": (ctypes.c_uint32, []),
+    "xo_shell_art_made": (ctypes.c_uint32, []),
+    "xo_menu_set_recent": (None, [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_menu_recents": (ctypes.c_uint32, []),
+    "xo_menu_recent_label": (ctypes.c_char_p, [ctypes.c_uint32]),
+    "xo_menu_recent_console": (ctypes.c_char_p, [ctypes.c_uint32]),
+    "xo_menu_recent_chosen": (ctypes.c_uint32, []),
+    # V1.77.0: what was played last of every kind, how far a film was left; a file opened by its folders; the tabs.
+    "xo_menu_set_recent_more": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_recent_kind": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_menu_recent_part": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_recents_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_recents_write": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_recents_note": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_film_part": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_files_path": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_files_open_file": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p]),
+    "xo_files_direct": (ctypes.c_uint32, []),
+    "xo_shell_launch_from": (None, [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(ctypes.c_int),
+                                    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_shell_launching": (None, [ctypes.c_char_p, ctypes.c_char_p]),
+    # V1.78.0: the interface's sounds, the weather's words, the new settings.
+    "xo_chime_play": (None, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_chime_block": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_chime_busy": (ctypes.c_uint32, []),
+    "xo_chime_length": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_weather_request": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_int]),
+    "xo_weather_place_request": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p]),
+    "xo_weather_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_weather_place_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_weather_sky": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_weather_fahrenheit": (ctypes.c_int, [ctypes.c_int]),
+    "xo_menu_set_sounds": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_menu_sounds": (ctypes.c_uint32, []),
+    "xo_menu_boot_sound": (ctypes.c_uint32, []),
+    "xo_menu_bare_bar": (ctypes.c_uint32, []),
+    "xo_menu_set_weather": (None, [ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_menu_fahrenheit": (ctypes.c_uint32, []),
+    "xo_menu_pressed": (ctypes.c_uint32, []),
+    "xo_menu_disc": (ctypes.c_uint32, [ctypes.c_uint32]),                                          # V1.79.0.
+    "xo_menu_disc_titles": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p]),                  # V1.80.0.
+    "xo_menu_set_cd_titles": (None, [ctypes.c_uint32]),
+    "xo_menu_cd_titles": (ctypes.c_uint32, []),
+    "xo_menu_game_tile": (None, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_menu_game_page": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_cdinfo_disc": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_cdinfo_request": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]),
+    "xo_cdinfo_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_cdinfo_wav_head": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]),
+    "xo_disk_track_read_with": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_disk_track_names": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_disk_album": (None, [ctypes.c_char_p]),                                        # V1.82.0.
+    "xo_disk_album_folder": (ctypes.c_char_p, []),
+    "xo_disk_title_name": (None, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_disk_copy_heads": (None, [ctypes.c_void_p]),
+    "xo_disk_playstation": (ctypes.c_uint32, []),
+    "xo_disk_image": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_disk_image_read": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_files_disc_game": (ctypes.c_uint32, []),
+    "xo_files_names_changed": (ctypes.c_uint32, []),
+    "xo_games_cover": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_disk_track_size": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_disk_track_read": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_dvd_peek": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_shell_chosen": (None, [ctypes.c_void_p]),
+    "xo_paint_frost": (ctypes.c_uint32, [ctypes.c_uint32]),      # V1.69.0.
+    "xo_paint_replay_timed": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),    # V1.70.2.
+    "xo_shell_page_rest": (ctypes.c_uint32, [ctypes.POINTER(ctypes.c_uint32)]),    # V1.67.0.
+    "xo_paint_list_crosses": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_int]),
     "xo_shell_goodbye": (None, [ctypes.c_void_p, ctypes.c_uint32]),
     "xo_shell_accent": (ctypes.c_uint32, [ctypes.c_uint32]),
     "xo_shell_page_layout": (ctypes.c_uint32, []),
@@ -629,6 +743,9 @@ EXPORTS = {
     "xo_wifi_kept": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),
     "xo_wifi_connect_key": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_void_p]),
     "xo_wifi_auto": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_wifi_on_mark": (None, [ctypes.c_void_p]),   # V1.56.1.
+    "xo_wifi_prefer": (None, [ctypes.c_char_p, ctypes.c_uint32]),   # V1.59.0, V1.60.0.
+    "xo_wifi_auto_point": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p]),
     "xo_wifistore_count": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32]),
     "xo_wifistore_find": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
                                             ctypes.c_void_p]),
@@ -693,6 +810,15 @@ EXPORTS = {
     "xo_xenos_edid": (ctypes.c_void_p, [ctypes.c_void_p]),
     "xo_xenos_survey": (None, [ctypes.c_void_p, ctypes.c_void_p]),
     "xo_xenos_hd": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_xenos_edid_again": (None, [ctypes.c_uint32]),   # V1.57.0.
+    "xo_xenos_edid_given_again": (ctypes.c_uint32, []),
+    "xo_xenos_edid_cost": (None, [ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),   # V1.62.0.
+    "xo_hdmi_sound_blind": (ctypes.c_uint32, []),
+    "xo_hdmi_screen_probe": (ctypes.c_uint32, []),
+    "xo_smc_ask_waited": (ctypes.c_uint32, []),
+    "xo_smc_ask_spread": (None, [ctypes.POINTER(ctypes.c_uint32)]),     # V1.62.1.
+    "xo_smc_send_waited": (ctypes.c_uint32, []),                        # V1.63.1.
+    "xo_test_eighths": (ctypes.c_uint32, []),
     "xo_survey_sum": (ctypes.c_uint32, [ctypes.c_void_p]),
     "xo_survey_take": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p]),
     "xo_leftover_read": (None, [ctypes.c_void_p]),
@@ -1049,7 +1175,7 @@ class OfProgram:
 # The public number shown on the screen (include/version.h, since V1.0.0).
 VERSION = re.search(r'#define XO_VERSION "([^"]+)"', (ROOT / "include/version.h").read_text(encoding="utf-8")).group(1)
 
-RENDERER_SOURCES = ("chip_check", "film", "games", "vob", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "logo_data", "ui_assets", "paint", "shell", "french", "view", "lang", "edid",
+RENDERER_SOURCES = ("chip_check", "film", "games", "vob", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "bootanim", "logo_data", "ui_assets", "paint", "art", "chime", "weather", "cdinfo", "shell", "french", "view", "lang", "theme", "edid",
                  "../tests/host_usb_shim")
 _variants = 0
 

@@ -159,6 +159,16 @@ void xo_wifi_entropy(u8 out[16]);
  * proper (kernel/main.c) keep its clock and its wired log going, so that
  * the PC learns the address while it can still be pinged. */
 void xo_wifi_tick(void);
+/* V1.56.1: the reconnection's steps told as they end (xo_wifi_auto): the list of networks (its count), then each
+ * try to join one (its outcome); 0: nobody told. */
+enum { XO_WIFI_MARK_SCAN = 1, XO_WIFI_MARK_JOIN = 2, XO_WIFI_MARK_JOIN_KEPT = 3,   /* 3: V1.59.0, the one kept. */
+       XO_WIFI_MARK_SCAN_ONE = 4 };                                                 /* V1.60.0: its channel alone. */
+void xo_wifi_on_mark(void (*hook)(u32 step, u32 value));
+/* V1.59.0: the access point (its hardware address) that gave an address last time, tried first by xo_wifi_auto
+ * when it is heard (0: none); V1.60.0: with its channel (1 to 11; 0: not known), listened to alone first. The
+ * one that gave it in the last xo_wifi_auto (1, its channel), or none (0). */
+void xo_wifi_prefer(const u8 bssid[6], u32 channel);
+u32 xo_wifi_auto_point(u8 bssid[6], u32 *channel);
 
 /* ---- A link that stays up (M24) ----
  * After a connection that obtained an address, the kernel stays on the

@@ -89,7 +89,8 @@ class MenuTests(unittest.TestCase):
                      "OUBLIER LES RESEAUX WIFI", "ETEINDRE LA CONSOLE"):
             self.goto(text)
             self.assertIn("> " + text, self.lines())
-        for gone in ("ATELIER", "SON", "ESSAI DU MODULE WIFI"):         # V1.35.0 (the user's "Tout l'Atelier").
+        for gone in ("ATELIER", "ESSAI DU MODULE WIFI"):                # V1.35.0 (the user's "Tout l'Atelier"); V1.78.0: "Son" is
+                                                                        # a sub-menu again, the interface's own sounds.
             with self.assertRaises(AssertionError):
                 self.goto(gone)
 
@@ -152,7 +153,7 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.lib.xo_menu_screen(), GROUP)          # V1.28.0: Réglages › Manettes et clavier.
         self.assertEqual(self.lines(), ["MANETTE, CLAVIER ET SOURIS", "> ESSAI DE LA MANETTE", "  ESSAI DU CLAVIER",
                                         "  VITESSE DE LA SOURIS : NORMALE", "  BOUTON PRINCIPAL DE LA SOURIS : GAUCHE",
-                                        "CROIX : CHOISIR   A : OUVRIR   B : RETOUR"])          # Test lines are gone.
+                                        "CROIX : CHOISIR   A : OUVRIR   LB RB : SOUS-MENU   B : RETOUR"])          # Test lines are gone.
 
     def test_forgetting_networks_needs_confirmation(self):
         self.goto("OUBLIER LES RESEAUX WIFI")

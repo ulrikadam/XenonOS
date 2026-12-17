@@ -1,0 +1,7 @@
+/* MD.XOA: <tuple>: only the empty std::tuple<> that Mednafen's 68000 uses as a type of its own. GPL-2.0. */
+#ifndef MD_TUPLE
+#define MD_TUPLE
+namespace std {
+template <class... T> class tuple {};
+}
+#endif

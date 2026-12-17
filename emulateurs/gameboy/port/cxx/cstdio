@@ -1,0 +1,10 @@
+/* GB.XOA (from MD.XOA's): C++'s <cstdio>: the C library's <stdio.h>, std::puts (Gambatte's messages). Written for
+ * XenonOS, GPL-2.0. */
+#ifndef GB_CSTDIO
+#define GB_CSTDIO
+#include <stdio.h>
+namespace std {
+using ::puts;
+using ::printf;
+}  // namespace std
+#endif

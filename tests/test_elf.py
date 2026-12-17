@@ -77,7 +77,9 @@ class ElfTests(unittest.TestCase):
         # V1.17.1 (the document wherever the browser goes) crossed a page (857.6 KiB): fatx_write.c built for
         # size made the room (862 KiB again). V1.18.0 (the guide's panel in the interface's style) took the
         # launcher of M34 and kernel/skin.c out, dead since M124: 878 KiB.
-        self.assertGreater(KERNEL_END - report["symbols"]["__reserve_start"], 860 * 1024)
+        # V1.76.0 (the interface "Arc": its large light letters, 116 KiB, and its cards' pictures): 859 KiB left. The
+        # line is the alarm the user chose on 11 December 2026: 512 KiB (the wall itself is 64 KiB, kernel.ld).
+        self.assertGreater(KERNEL_END - report["symbols"]["__reserve_start"], 512 * 1024)
         # The reserve is not in the file; since M124 the interface's letters and pictograms are (about 400 KiB).
         self.assertLess(len(self.original), 0x200000)
 

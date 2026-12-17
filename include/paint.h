@@ -69,6 +69,15 @@ void xo_paint_list_stop(struct xo_canvas *c);                                /* 
 /* `band`: `whole`'s image, its rows [y0, y1) only, drawing. */
 void xo_canvas_band(struct xo_canvas *band, const struct xo_canvas *whole, u32 y0, u32 y1);
 void xo_paint_replay(struct xo_canvas *band, const struct xo_paint_list *list);
+/* V1.70.2: the same; with a clock (any unit, wrapping) the time of each order is added to `spent` for its kind:
+ * 0 a plain rectangle, 1 a rounded one, 2 a frame, 3 a disc, 4 a mask, 5 a text, 6 a pictogram, 7 and 8 the
+ * clip, 9 a picture, 10 a rounded rectangle of frosted glass. `spent`: XO_PAINT_KINDS numbers, the caller's. */
+#define XO_PAINT_KINDS 11u
+#define XO_PAINT_KIND_GLASS 10u
+void xo_paint_replay_timed(struct xo_canvas *band, const struct xo_paint_list *list, u32 (*clock)(void), u32 *spent);
+/* V1.63.0: 1 when one of the list's orders may draw on row `row` (its height taken whole, its clip not looked
+ * at: never 0 when something is drawn there). */
+u32 xo_paint_list_crosses(const struct xo_paint_list *list, int row);
 /* The texts the list holds, wiped (a page that showed what is typed). */
 void xo_paint_list_wipe(struct xo_paint_list *list);
 u32 xo_paint_word(u32 rgb);                     /* The image's word: blue, green, red, zero. */
@@ -78,6 +87,14 @@ u32 xo_paint_mix(u32 rgb_a, u32 rgb_b, u32 t256); /* From a (0) to b (256), as 0
 void xo_paint_fill(struct xo_canvas *c, int x, int y, int w, int h, u32 rgb, u32 alpha);
 /* A rounded rectangle, its corners smoothed; radius at most half the smaller side. */
 void xo_paint_round(struct xo_canvas *c, int x, int y, int w, int h, int radius, u32 rgb, u32 alpha);
+/* V1.69.0, frosted glass: with XO_PAINT_GLASS(tint) in `rgb`, a rounded rectangle is the theme's picture seen
+ * blurred through it, tinted by the colour as much as `tint` says (0 to 255), and `alpha` is how much of that
+ * replaces what was under it (255: all). xo_paint_frost(on): said before a face is drawn (the blurred picture is
+ * made again when the theme's picture changed); returns whether there is one. Without one the mark is ignored
+ * and the rectangle is as ever: the colour, as strong as `alpha`. */
+#define XO_PAINT_FROST 0x01000000u
+#define XO_PAINT_GLASS(tint) (XO_PAINT_FROST | ((((u32)(tint) > 255u ? 255u : (u32)(tint)) >> 1) << 25))
+u32 xo_paint_frost(u32 on);
 /* Its outline only, `thickness` points wide, inside the rectangle. */
 void xo_paint_frame(struct xo_canvas *c, int x, int y, int w, int h, int radius, int thickness, u32 rgb, u32 alpha);
 /* A disc, centre and radius in sixteenths of a point. */

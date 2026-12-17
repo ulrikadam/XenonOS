@@ -354,6 +354,36 @@ u32 xo_dvd_toc(struct xo_dvd_toc *out) {
     return last.outcome = XO_DVD_NOT_READY;
 }
 
+/* V1.79.0: xo_dvd_toc's packet once, nothing waited for. A disc that changed is counted as there. */
+u32 xo_dvd_peek(struct xo_dvd_toc *out) {
+    static const u8 command[12] = {0x43, 0, 0, 0, 0, 0, 0, 0x03, 0x24};
+    static u8 data[804];
+    if (!out) return XO_DVD_REFUSED;
+    out->tracks = 0;
+    if (!last.present && xo_dvd_probe()) return XO_DVD_REFUSED;
+    if (packet(command)) return XO_DVD_REFUSED;
+    u32 got = answer_some(data, sizeof(data));
+    if (got >= 12u) {
+        u32 listed = (((u32)data[0] << 8) | data[1]) + 2u;
+        if (listed > got) listed = got;
+        for (u32 at = 4; at + 8u <= listed; at += 8u) {
+            u32 start = ((u32)data[at + 4u] << 24) | ((u32)data[at + 5u] << 16) | ((u32)data[at + 6u] << 8) | data[at + 7u];
+            if (out->tracks && start < out->start[out->tracks - 1u]) break;
+            out->start[out->tracks] = start;
+            if (data[at + 2u] == 0xaau) return out->tracks ? XO_DVD_OK : XO_DVD_REFUSED;
+            if (out->tracks >= XO_DVD_TRACKS) break;
+            out->data[out->tracks] = (data[at + 1u] & 0x04u) != 0;
+            out->tracks++;
+        }
+        out->tracks = 0;
+        return XO_DVD_REFUSED;
+    }
+    u32 said = sense(), key = said >> 16, reason = (said >> 8) & 0xffu;
+    if (key == 6u) ++changes;
+    if (key == 2u && reason == 0x3au) return XO_DVD_NO_DISC;
+    return (key == 2u && reason == 0x04u) || key == 6u ? XO_DVD_NOT_READY : XO_DVD_REFUSED;
+}
+
 u32 xo_dvd_read_audio(u32 sector, u8 *out) {
     /* Any kind of sector, user data only: on an audio CD, 2352 bytes of sound. */
     halted = 0;
@@ -416,10 +446,11 @@ static u32 judged(void) {
     return (k == 2u && why == 0x04u) ? 0 : XO_DVD_REFUSED;
 }
 
-u32 xo_dvd_read_audio_many(u32 sector, u32 count, u8 *out) {
-    /* xo_dvd_read_audio's READ CD, its count above one (M105). */
+/* M105: xo_dvd_read_audio's READ CD, its count above one; V1.82.0: `fields` its ninth byte (0x10 the user data
+ * alone, 0xF8 the whole sector). */
+static u32 read_cd_many(u32 sector, u32 count, u8 *out, u8 fields) {
     u8 command[12] = {0xbe, 0, (u8)(sector >> 24), (u8)(sector >> 16), (u8)(sector >> 8), (u8)sector,
-                      0, 0, (u8)count, 0x10, 0, 0};
+                      0, 0, (u8)count, fields, 0, 0};
     if (!out || count < 1u || count > XO_DVD_RUN) return last.outcome = XO_DVD_REFUSED;     /* Nothing sent. */
     halted = 0;
     if (!last.present && xo_dvd_probe()) return last.outcome;
@@ -445,5 +476,12 @@ u32 xo_dvd_read_audio_many(u32 sector, u32 count, u8 *out) {
     }
     return last.outcome = XO_DVD_NOT_READY;
 }
+
+u32 xo_dvd_read_audio_many(u32 sector, u32 count, u8 *out) { return read_cd_many(sector, count, out, 0x10); }
+
+/* V1.82.0 (the user's "il faut aussi pouvoir jouer avec un vrai CD de PlayStation dans le lecteur"): whole sectors
+ * of any kind: the mark, the header, the sub-header, the data and its error codes, 2352 bytes each, as a disc's
+ * image keeps them (the PlayStation's films and sounds are in sectors whose data is not 2048 bytes). */
+u32 xo_dvd_read_raw_many(u32 sector, u32 count, u8 *out) { return read_cd_many(sector, count, out, 0xf8); }
 
 const struct xo_dvd_report *xo_dvd_report(void) { return &last; }

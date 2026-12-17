@@ -258,3 +258,37 @@ par jeu.
 (des « mappers » que XNES ne connaissait pas, le processeur du son de
 XSNES), pas dans le noyau : à corriger dans XNES et XSNES, des programmes à
 part qui ne sont pas dans ce dépôt.
+
+## Les images des jeux sur leurs tuiles (V1.80.0)
+
+Dans la disposition « arc », les jeux d'une console sont des tuiles
+(V1.77.0). Chaque tuile montre maintenant **l'image du jeu**, celle que sa
+fiche nomme (la même que la page montre en grand pour le jeu choisi),
+coupée à la forme de la tuile (190 × 102 points), ses coins arrondis.
+
+Chaque image lue et décodée pour un jeu donne aussi sa tuile, par le même
+travail, sur un fil d'aide. L'ordre : le jeu choisi, ses voisins, puis les
+autres tuiles de la page, une à la fois pendant que le curseur se repose.
+Une tuile dont l'image n'est pas encore prête garde son image dessinée ; un
+jeu sans image la garde toujours. 48 tuiles sont gardées, dans la mémoire
+déjà prêtée aux images des jeux (3,7 Mo de plus), rendue en quittant Jeux.
+
+Limite : dans les Favoris, seules les tuiles des jeux de la console du jeu
+choisi ont leur image (les fiches d'une seule console sont lues à la fois).
+
+Sur la console : pas encore essayé ; le temps pour remplir une page est à
+lire dans le journal (`JEUX : IMAGE LUE EN ... MS, PREPAREE EN ... MS`).
+
+## Un vrai CD PlayStation dans le lecteur (V1.82.0)
+
+Le disque mis dans le lecteur est annoncé (V1.79.0) ; si c'est un disque
+PlayStation, A le lance dans `PS1.XOA` (cherché comme pour les jeux de la
+console PlayStation : à côté des jeux, dans `APP\Emulator\PS1`, dans
+`APP\Emulator`, puis dans `APP`), avec ses réglages de Réglages ›
+Émulateurs. Il n'entre pas dans « Reprendre » (il peut ne plus être dans le
+lecteur) et n'a pas de partie gardée. Détails : [DISQUE.md](DISQUE.md).
+
+Depuis la V1.82.1, l'émulateur lit son BIOS et ses autres fichiers sur la clé
+d'où il a été lancé, même quand le navigateur montre le disque du lecteur
+(avant, il ne trouvait plus son BIOS dès qu'un CD avait été ouvert).
+

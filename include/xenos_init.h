@@ -70,6 +70,17 @@ u32 xo_survey_sum(const struct xo_survey *s);   /* Over everything after `sum`. 
 #ifndef XO_IN_LOADER
 /* V1.12.0: the screen in 1080p as this console's dashboard sets it (kernel/xenos_init.c). */
 u32 xo_xenos_hd(u32 pvr, struct xo_xenos_report *out);
+/* V1.57.0: while on, libxenon's readings of the screen's EDID are given the last good one again, without asking
+ * the screen (the power-on's 1080p, which read it twice more, 3 s each); how many times it was. The kernel's only. */
+void xo_xenos_edid_again(u32 on);
+u32 xo_xenos_edid_given_again(void);
+
+/* V1.62.0 (lot 6): the EDID's last reading for the HDMI sound: its passes (1 when all went well), and whether a
+ * byte's budget ended it. An HDMI cable without an EDID: blind, until the probe (the EDID's first two bytes, 27
+ * of libxenon's messages) says a screen answers; then the sound's trial again. */
+void xo_xenos_edid_cost(u32 *passes, u32 *cut);
+u32 xo_hdmi_sound_blind(void);
+u32 xo_hdmi_screen_probe(void);
 
 /* V1.10.0: the EDID read last, as libxenon left it (0: none); `bytes` its room. */
 const u8 *xo_xenos_edid(u32 *bytes);

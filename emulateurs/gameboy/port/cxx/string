@@ -1,0 +1,63 @@
+/* GB.XOA (from MD.XOA's): a std::string just large enough for messages (made from text, read back with c_str),
+ * and for Gambatte's cheat codes (a piece of it, a character found, one read), which GB.XOA never gives. Written for XenonOS, GPL-2.0. */
+#ifndef MD_STRING
+#define MD_STRING
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace std {
+
+class string {
+public:
+    string() : text(0) {}
+    string(const char *t) : text(copy(t)) {}
+    string(const string &o) : text(copy(o.text)) {}
+    ~string() { free(text); }
+    string &operator=(const string &o) {
+        if (this != &o) {
+            free(text);
+            text = copy(o.text);
+        }
+        return *this;
+    }
+    const char *c_str() const { return text ? text : ""; }
+    size_t size() const { return text ? strlen(text) : 0; }
+    size_t length() const { return size(); }
+    bool empty() const { return size() == 0; }
+    bool operator==(const char *t) const { return strcmp(c_str(), t) == 0; }
+    bool operator!=(const char *t) const { return strcmp(c_str(), t) != 0; }
+    static const size_t npos = (size_t)-1;
+    char operator[](size_t i) const { return c_str()[i]; }
+    size_t find(char c, size_t from = 0) const {
+        size_t n = size();
+        for (size_t i = from; i < n; i++)
+            if (text[i] == c) return i;
+        return npos;
+    }
+    string substr(size_t from, size_t n = npos) const {
+        size_t all = size();
+        if (from > all) from = all;
+        if (n > all - from) n = all - from;
+        string piece;
+        piece.text = (char *)malloc(n + 1);
+        if (piece.text) {
+            memcpy(piece.text, c_str() + from, n);
+            piece.text[n] = 0;
+        }
+        return piece;
+    }
+
+private:
+    char *text;
+    static char *copy(const char *t) {
+        if (!t) return 0;
+        size_t n = strlen(t) + 1;
+        char *c = (char *)malloc(n);
+        if (c) memcpy(c, t, n);
+        return c;
+    }
+};
+
+}  // namespace std
+#endif

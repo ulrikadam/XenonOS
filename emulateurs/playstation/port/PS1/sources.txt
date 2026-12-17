@@ -1,0 +1,11 @@
+# PS1.XOA: the machine's own files, kept beside the program (work/ps1/src).
+inclure ../../src
+noyau ../../src/cpu.c
+noyau ../../src/bus.c
+noyau ../../src/machine.c
+noyau ../../src/gte.c
+noyau ../../src/gpu.c
+noyau ../../src/dma.c
+noyau ../../src/cdrom.c
+noyau ../../src/sio.c
+noyau ../../src/spu.c

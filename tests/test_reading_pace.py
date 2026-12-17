@@ -52,7 +52,7 @@ class PadTests(unittest.TestCase):
         branch = branch[:branch.index("if (!state && !loop.app_running")]
         self.assertIn("if (!ui.on) publish();", branch)
         self.assertEqual(branch.count("publish();"), 1)
-        self.assertIn("+ xo_console_generation() * 0x9e3779b1u;", MAIN)       # A page written again still shows.
+        self.assertIn("+ xo_console_generation() * 0x9e3779b1u", MAIN)        # A page written again still shows.
 
 
 class UsbTurnTests(unittest.TestCase):

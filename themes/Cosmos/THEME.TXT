@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Nébuleuse
+; Des nuages de gaz roses et bleus, et les étoiles au travers.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#04040E
+fond_bas=#0A0A20
+voile1=#FFFFFF
+voile2=#FFC1DF
+voile3=#9CB4FF
+; Les textes, les cartes, les panneaux.
+texte=#F2EEFF
+texte_vif=#FFFFFF
+texte_doux=#A59CCB
+sombre=#05040F
+carte=#150F2E
+bord=#3A2A6A
+pastille=#2C2054
+panneau=#0E0A22
+accent=#FF6FB5
+accent_clair=#FFC1DF
+carte_choisie=#4A1F5E
+ligne_choisie=#7A2F8A
+; Le relief et le mouvement.
+verre=155
+verre_depoli=oui
+ombre=130
+halo=100
+fond_anime=lumieres
+fond_mouvement=lent
+animation=douce

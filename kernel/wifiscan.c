@@ -342,6 +342,8 @@ static u32 finish(struct xo_wifi_scan *out) {
     return out->outcome;
 }
 
+static u32 only_channel;                        /* V1.60.0: 0, every channel. */
+
 u32 xo_wifi_scan(struct xo_wifi_scan *out) {
     static struct xo_wifi_probe probe;
     u32 bytes = 0;
@@ -387,8 +389,10 @@ u32 xo_wifi_scan(struct xo_wifi_scan *out) {
 
     /* Stage 3: listen, a few channels per command. */
     out->stage = 3;
-    for (u32 first = FIRST_CHANNEL; first <= LAST_CHANNEL; first += CHANNELS_PER_COMMAND) {
-        u32 count = LAST_CHANNEL + 1u - first;
+    /* V1.60.0: one channel only when asked (xo_wifi_auto, the access point kept: its channel first). */
+    u32 lowest = only_channel ? only_channel : FIRST_CHANNEL, highest = only_channel ? only_channel : LAST_CHANNEL;
+    for (u32 first = lowest; first <= highest; first += CHANNELS_PER_COMMAND) {
+        u32 count = highest + 1u - first;
         if (count > CHANNELS_PER_COMMAND) count = CHANNELS_PER_COMMAND;
         u8 *p = outbox + 12;
         *p++ = BSS_MODE_ANY;
@@ -1122,6 +1126,12 @@ static u32 receive_packet(u32 limit_ms) {
 /* Asks for an address the way any device does, then holds the link twenty
  * seconds answering ARP and ping for that address. Only a private address
  * is accepted. */
+/* V1.61.0 (the journal of 13 December 2026: an access point that gave no address held the reconnection 8 s,
+ * four DISCOVERs of two seconds; the next one gave its address in 1.3 s): during the power-on's reconnection
+ * (xo_wifi_auto), two DISCOVERs without an offer and the next access point is tried. Once an offer came, as
+ * before; a connection asked by hand, as before. */
+static u32 dhcp_quick;
+
 static void lease_and_serve(u32 row, struct xo_wifi_link *out) {
     struct xo_dhcp_lease lease, offer;
     u8 entropy[16];
@@ -1129,7 +1139,7 @@ static void lease_and_serve(u32 row, struct xo_wifi_link *out) {
     xo_wifi_entropy(entropy);
     u32 xid = get32(entropy) ^ get32(entropy + 8);
     offer.address = offer.server = 0;
-    for (u32 sends = 0; sends < 4u && out->dhcp < 2u; ++sends) {
+    for (u32 sends = 0; sends < 4u && out->dhcp < 2u && !(dhcp_quick && sends >= 2u && !out->dhcp); ++sends) {
         u32 size = xo_dhcp_build(reply_packet, sizeof(reply_packet), own, xid,
                                  out->dhcp ? XO_DHCP_REQUEST : XO_DHCP_DISCOVER, offer.address, offer.server);
         if (!size || send_packet(reply_packet, size)) break;
@@ -1683,28 +1693,96 @@ u32 xo_wifi_connect_key(u32 row, const u8 key[32], struct xo_wifi_link *out) {
     return outcome;
 }
 
+/* V1.56.1: who is told the reconnection's steps (xo_wifi_on_mark). */
+static void (*mark_hook)(u32 step, u32 value);
+void xo_wifi_on_mark(void (*hook)(u32 step, u32 value)) { mark_hook = hook; }
+
+/* V1.59.0 (the journal of 12 December 2026: the strongest access point first, a repeater that gave no address,
+ * 10 s lost before the next one): the one that gave an address last time, tried first when it is heard
+ * (xo_wifi_prefer); the one that gave it this time (xo_wifi_auto_point). */
+static u8 preferred[6], joined_point[6];
+static u32 preferred_set, joined_set, preferred_channel, joined_channel;
+void xo_wifi_prefer(const u8 bssid[6], u32 channel) {
+    preferred_set = bssid != 0;
+    preferred_channel = bssid && channel >= FIRST_CHANNEL && channel <= LAST_CHANNEL ? channel : 0u;
+    for (u32 i = 0; i < 6u; ++i) preferred[i] = bssid ? bssid[i] : 0u;
+}
+u32 xo_wifi_auto_point(u8 bssid[6], u32 *channel) {
+    for (u32 i = 0; i < 6u; ++i) bssid[i] = joined_set ? joined_point[i] : 0u;
+    if (channel) *channel = joined_set ? joined_channel : 0u;
+    return joined_set;
+}
+
+static u32 is_preferred(u32 row) {
+    if (!preferred_set) return 0;
+    for (u32 i = 0; i < 6u; ++i)
+        if (heard[row].bssid[i] != preferred[i]) return 0;
+    return 1;
+}
+
 u32 xo_wifi_auto(const u8 *store, u32 length, struct xo_wifi_link *out) {
     u8 key[32];
     u32 result = 0;
     if (!out) return 0;
     for (u32 i = 0; i < sizeof(*out); ++i) ((u8 *)out)[i] = 0;
+    joined_set = 0;
     if (!xo_wifistore_count(store, length)) return 0;
-    if (xo_wifi_scan(&list) == XO_WIFI_SCAN_OK) {
+    /* V1.60.0: the access point kept heard on its own channel first (a fraction of a second instead of every
+     * channel); joined there, done; else every channel, as before. */
+    if (preferred_set && preferred_channel) {
+        dhcp_quick = 1;                         /* V1.61.0. */
+        only_channel = preferred_channel;
+        u32 quick = xo_wifi_scan(&list);
+        only_channel = 0;
+        if (mark_hook) mark_hook(XO_WIFI_MARK_SCAN_ONE, quick == XO_WIFI_SCAN_OK ? xo_wifi_listed() : 0u);
+        for (u32 row = 0; quick == XO_WIFI_SCAN_OK && row < xo_wifi_listed(); ++row) {
+            const struct xo_wifi_network *n = &list.network[row];
+            if (!is_preferred(row) || !n->joinable || !same4(heard[row].group_cipher, 0x00, 0x0f, 0xac, 0x04)
+                || !xo_wifistore_find(store, length, n->name, n->name_bytes, key))
+                continue;
+            xo_wifi_connect_key(row, key, out);
+            if (mark_hook) mark_hook(XO_WIFI_MARK_JOIN_KEPT, out->outcome);
+            if (out->kept) {
+                for (u32 i = 0; i < 6u; ++i) joined_point[i] = heard[row].bssid[i];
+                joined_channel = n->channel;
+                joined_set = 1;
+                for (u32 i = 0; i < sizeof(key); ++i) key[i] = 0;
+                xo_wifi_forget();
+                dhcp_quick = 0;
+                return 1;
+            }
+            break;
+        }
+    }
+    u32 scanned = xo_wifi_scan(&list);
+    if (mark_hook) mark_hook(XO_WIFI_MARK_SCAN, scanned == XO_WIFI_SCAN_OK ? xo_wifi_listed() : 0u);
+    if (scanned == XO_WIFI_SCAN_OK) {
         /* Strongest first. A home may have several access points under one
          * name (a box and its repeaters), and not all of them hand out an
          * address: up to three known ones are tried before giving up
          * (observed on a Corona: handshake accepted, no address, on the
          * first one; a connection by hand through another one worked). */
-        for (u32 row = 0, tries = 0; row < xo_wifi_listed() && result != 1u && tries < 3u; ++row) {
+        /* V1.59.0: the one that gave an address last time first (pass 0), then the others, strongest first. */
+        dhcp_quick = 1;                         /* V1.61.0. */
+        for (u32 pass = 0, tries = 0; pass < 2u && result != 1u; ++pass)
+        for (u32 row = 0; row < xo_wifi_listed() && result != 1u && tries < 3u; ++row) {
             const struct xo_wifi_network *n = &list.network[row];
+            if ((pass == 0u) != (is_preferred(row) != 0u)) continue;
             if (!n->joinable || !same4(heard[row].group_cipher, 0x00, 0x0f, 0xac, 0x04)
                 || !xo_wifistore_find(store, length, n->name, n->name_bytes, key))
                 continue;
             xo_wifi_connect_key(row, key, out);
             result = out->kept ? 1u : 2u;
             tries++;
+            if (mark_hook) mark_hook(pass ? XO_WIFI_MARK_JOIN : XO_WIFI_MARK_JOIN_KEPT, out->outcome);
+            if (result == 1u) {
+                for (u32 i = 0; i < 6u; ++i) joined_point[i] = heard[row].bssid[i];
+                joined_channel = n->channel;
+                joined_set = 1;
+            }
         }
     }
+    dhcp_quick = 0;
     for (u32 i = 0; i < sizeof(key); ++i) key[i] = 0;
     xo_wifi_forget();                           /* The list was never shown: nothing of it stays. */
     return result;

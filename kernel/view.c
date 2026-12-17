@@ -35,10 +35,26 @@ void xo_view_begin(u32 kind, u32 icon, const char *title) {
 
 void xo_view_place(const char *text) { copy(view.place, sizeof(view.place), text); }
 
+/* V1.80.0: the last row's own picture (include/view.h). */
+void xo_view_tile(const u32 *points) {
+    if (view.rows) view.tile[view.rows - 1u] = points;
+}
+
 void xo_view_row(u32 icon, const char *label, const char *detail, u32 flags) {
     if (view.rows >= XO_VIEW_ROWS) return;
     struct xo_view_row *r = &view.row[view.rows++];
     r->icon = icon;
+    r->flags = flags;
+    copy(r->label, sizeof(r->label), label);
+    copy(r->detail, sizeof(r->detail), detail);
+}
+
+void xo_view_grid(u32 across) { view.grid = across; }
+
+void xo_view_tab(const char *label, const char *detail, u32 flags) {
+    if (view.tabs >= XO_VIEW_TABS) return;
+    struct xo_view_row *r = &view.tab[view.tabs++];
+    r->icon = 0;
     r->flags = flags;
     copy(r->label, sizeof(r->label), label);
     copy(r->detail, sizeof(r->detail), detail);

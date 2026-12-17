@@ -27,11 +27,16 @@ ROOT = Path(__file__).resolve().parents[1]
 CODES = list(range(32, 127)) + list(range(160, 256))
 # (name, pixel size, cell width or 0 for each letter's own width, cell height or 0 for ascent + descent)
 # M125: the two sizes in cells (the text screen in M124's panel) left: every page is drawn in its own letters now.
-FONTS = [("small", 18, 0, 0), ("body", 26, 0, 0), ("title", 40, 0, 0)]
+FONTS = [("small", 18, 0, 0), ("body", 26, 0, 0), ("title", 40, 0, 0), ("display", 72, 0, 0)]
+# V1.76.0 (the interface "Arc", the large light title of its draft): the font has one weight; the display size is
+# drawn THIN_N times as large, every stroke eaten by THIN points on each side, and brought down to size.
+THIN = {"display": 1.45}
+THIN_N = 4
 # M125: the big size only for the pictograms of the menu's cards (kernel/menu.c; tests/test_interface.py
 # checks that every card's is here); tiny, in lists and the status bar.
 CARD_ICONS = ["usb", "programs", "wifi", "cpu", "power", "folder", "image", "music", "video", "disc", "harddisk",
-              "network", "globe", "forget", "sparkles", "play", "palette", "moon", "gamepad", "keyboard", "tool", "info"]
+              "network", "globe", "forget", "sparkles", "play", "palette", "moon", "gamepad", "keyboard", "tool", "info",
+              "volume"]                                 # V1.78.0: Réglages › Son.
 # ICON_SIZES: after the pictograms (V1.18.0: some are drawn at the tiny size only).
 SAMPLES = 4
 
@@ -128,12 +133,27 @@ ICONS = [
     ("previous", [fill(18, 20, 14, 56, 4), poly((80, 20), (36, 48), (80, 76))]),
     # V1.34.0: the top bar says when a mouse is there (a keyboard and the pads have theirs).
     ("mouse", [box(26, 10, 44, 76, 22), line(48, 12, 48, 38, 6), line(28, 40, 68, 40, 6)]),
+    # V1.78.0: the sky, for the weather in the top bar (a clear night is the moon's).
+    ("sun", [disc(48, 48, 15)] + [line(48 + 25 * math.cos(math.radians(a)), 48 + 25 * math.sin(math.radians(a)),
+                                       48 + 36 * math.cos(math.radians(a)), 48 + 36 * math.sin(math.radians(a)), 7) for a in range(0, 360, 45)]),
+    ("partly", [disc(64, 30, 12)] + [line(64 + 19 * math.cos(math.radians(a)), 30 + 19 * math.sin(math.radians(a)),
+                                          64 + 27 * math.cos(math.radians(a)), 30 + 27 * math.sin(math.radians(a)), 6) for a in range(180, 451, 45)]
+               + [fill(10, 54, 68, 26, 13), disc(34, 54, 16), disc(54, 50, 20)]),
+    ("cloud", [fill(10, 46, 76, 30, 15), disc(36, 46, 18), disc(60, 40, 22)]),
+    ("rain", [fill(10, 30, 76, 28, 14), disc(36, 30, 17), disc(60, 26, 20), line(30, 68, 24, 84, 7), line(50, 68, 44, 84, 7),
+              line(70, 68, 64, 84, 7)]),
+    ("snow", [fill(10, 30, 76, 28, 14), disc(36, 30, 17), disc(60, 26, 20), disc(28, 76, 6), disc(48, 80, 6), disc(68, 76, 6)]),
+    ("storm", [fill(10, 26, 76, 28, 14), disc(36, 26, 17), disc(60, 22, 20), poly((52, 56), (36, 74), (48, 74), (40, 92), (62, 68), (50, 68))]),
+    ("fog", [line(14, 30, 82, 30, 8), line(22, 48, 74, 48, 8), line(14, 66, 82, 66, 8)]),
 ]
 ICON_NAMES = [name for name, _ in ICONS]
 # V1.18.0: the panel's own pictograms are drawn in its rows only, at the tiny size: not at the others, for the
 # kernel's window.
-TINY_ONLY = ["pause", "next", "previous", "mouse"]
-ICON_SIZES = [("big", 96, CARD_ICONS), ("small", 40, [n for n in ICON_NAMES if n not in TINY_ONLY]), ("tiny", 28, None)]
+TINY_ONLY = ["pause", "next", "previous", "mouse", "sun", "partly", "cloud", "rain", "snow", "storm", "fog"]
+# V1.74.0 (the layout "arc"): the sections' own pictograms at 64 points, for the chosen section's disc on the arc.
+ARC_ICONS = ["home", "programs", "gamepad", "play", "folder", "settings", "cpu"]
+ICON_SIZES = [("big", 96, CARD_ICONS), ("small", 40, [n for n in ICON_NAMES if n not in TINY_ONLY]), ("tiny", 28, None),
+              ("arc", 64, ARC_ICONS)]
 
 
 def coverage(shapes, size):
@@ -266,8 +286,8 @@ def accent_cover(kind, cx, top, base, size, width, height):
     return ink.reshape(height, n, width, n).mean(axis=(1, 3))
 
 
-def glyphs(size, cell_w=0, cell_h=0):
-    """(box width, height, baseline, advances, levels): each letter in a box one point wider on
+def glyphs(size, cell_w=0, cell_h=0, margin=1):
+    """(box width, height, baseline, advances, levels): each letter in a box one point (`margin`) wider on
     each side than the widest; in a cell font, centred in its cell and advancing by the cell."""
     font = ImageFont.load_default(size=size)
     ascent, descent = font.getmetrics()
@@ -282,21 +302,21 @@ def glyphs(size, cell_w=0, cell_h=0):
             return " "
         return ch if bytes(font.getmask(ch)) != missing else "?"
     real = [int(round(font.getlength(drawn(ch)))) for ch in chars]
-    box = (cell_w or max(real)) + 2
+    box = (cell_w or max(real)) + 2 * margin
     height = cell_h or ascent + descent
     top = (height - ascent - descent) // 2
     baseline = top + ascent
     # The tops of the small and the capital letters, where accents rest.
     def ink_top(ch):
         image = Image.new("L", (box, height), 0)
-        ImageDraw.Draw(image).text((1, top), ch, font=font, fill=255)
+        ImageDraw.Draw(image).text((margin, top), ch, font=font, fill=255)
         rows = np.nonzero(np.asarray(image).max(axis=1))[0]
         return int(rows[0]) if len(rows) else baseline
     x_top, cap_top = ink_top("x"), ink_top("H")
     data = []
     for ch, advance in zip(chars, real):
         image = Image.new("L", (box, height), 0)
-        x = 1 + ((cell_w - advance) // 2 if cell_w else 0)
+        x = margin + ((cell_w - advance) // 2 if cell_w else 0)
         ImageDraw.Draw(image).text((x, top), drawn(ch), font=font, fill=255)
         level = np.asarray(image, dtype=np.float64) / 255.0
         if ch in ACCENTS:
@@ -314,6 +334,28 @@ def glyphs(size, cell_w=0, cell_h=0):
         data.append(to_levels(level))
     advances = [cell_w] * len(chars) if cell_w else real
     return box, height, baseline, advances, data
+
+
+def glyphs_thin(size, thin):
+    """V1.76.0: the letters of `size` lighter than the font draws them: each drawn THIN_N times as large, what is
+    nearer than `thin` points to the paper taken away, and the rest averaged down to size."""
+    n = THIN_N
+    box, height, baseline, advances, data = glyphs(size * n, margin=n)
+    reach = thin * n
+    near = [(dy, dx) for dy in range(-int(reach) - 1, int(reach) + 2) for dx in range(-int(reach) - 1, int(reach) + 2)
+            if dx * dx + dy * dy <= reach * reach]
+    pad = int(reach) + 2
+    wide, high = -(-box // n) * n, -(-height // n) * n
+    out = []
+    for g in data:
+        ink = np.zeros((high + 2 * pad, wide + 2 * pad), dtype=bool)
+        ink[pad:pad + height, pad:pad + box] = g >= 8
+        kept = ink.copy()
+        for dy, dx in near:
+            kept &= np.roll(np.roll(ink, dy, axis=0), dx, axis=1)
+        level = kept[pad:pad + high, pad:pad + wide].reshape(high // n, n, wide // n, n).mean(axis=(1, 3))
+        out.append(to_levels(level))
+    return wide // n, high // n, int(round(baseline / n)), [int(round(a / n)) for a in advances], out
 
 
 def icon_levels(size, only=None):
@@ -335,7 +377,7 @@ def c_source():
            " * it (THIRD_PARTY.md); the pictograms are XenonOS's own. */",
            '#include "ui_assets.h"', ""]
     for name, size, cell_w, cell_h in FONTS:
-        width, height, baseline, advances, data = glyphs(size, cell_w, cell_h)
+        width, height, baseline, advances, data = glyphs_thin(size, THIN[name]) if name in THIN else glyphs(size, cell_w, cell_h)
         # V1.23.5 (the review of 7 December 2026): signs drawn alike are kept once (some 35 a font are
         # the "?" of a sign the font lacks, and the two spaces are empty): each sign's place in slot_*.
         kept, slots = [], []

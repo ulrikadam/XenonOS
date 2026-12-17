@@ -16,3 +16,5 @@ SHA256SUMS.txt
 /sdk/zig-*/
 # What "xoa.py run" or "build" leave when started inside sdk/.
 /sdk/build/
+# What the emulators' builds and trials leave (emulateurs/<console>/build, port/build).
+/emulateurs/**/build/

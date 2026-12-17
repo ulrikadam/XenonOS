@@ -14,7 +14,9 @@ enum { XO_MENU_MAIN, XO_MENU_PAD, XO_MENU_INFO, XO_MENU_ASK_FAULT, XO_MENU_ASK_O
        XO_MENU_GAME_LIST, XO_MENU_GAME_CARD,                         /* V1.26.0 */
        XO_MENU_GROUP, XO_MENU_MEDIA_CHOICE,                          /* V1.28.0 */
        XO_MENU_PLATFORM,                                             /* V1.32.0 */
-       XO_MENU_ASK_TEXT };                                           /* V1.34.0 */
+       XO_MENU_ASK_TEXT,                                             /* V1.34.0 */
+       XO_MENU_EMUS, XO_MENU_EMU, XO_MENU_EMU_KEYS,                  /* V1.72.0: Réglages › Émulateurs. */
+       XO_MENU_ASK_DISC };                                           /* V1.79.0: a disc was put in the drive. */
 enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_ACTION_SOUND,
        XO_ACTION_PICTURE, XO_ACTION_WIFI, XO_ACTION_WIFI_SCAN, XO_ACTION_WIFI_JOIN,
        XO_ACTION_WIFI_CONNECT, XO_ACTION_WIFI_REMEMBER, XO_ACTION_WIFI_FORGET, XO_ACTION_CORES,
@@ -41,7 +43,10 @@ enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_A
        XO_ACTION_MEDIA_PLACES, XO_ACTION_MEDIA_OPEN,       /* V1.28.0: where a kind of media is; one of them opened. */
        XO_ACTION_FAVORITES, XO_ACTION_GAME_FAVORITE,       /* V1.32.0: the favourites' list; a game made one, or not. */
        XO_ACTION_NAS_TEXT, XO_ACTION_NAS_FORGET, XO_ACTION_NAS_OPEN,    /* V1.36.0: the network drive. */
-       XO_ACTION_NAS_SLOT };                               /* V1.38.0: another of its servers shown. */
+       XO_ACTION_NAS_SLOT,                                 /* V1.38.0: another of its servers shown. */
+       XO_ACTION_RESUME,                                   /* V1.54.0: the last game played, its card. */
+       XO_ACTION_FORGET_RECENTS, XO_ACTION_WEATHER_PLACE,  /* V1.78.0: "Reprendre" forgotten; a place typed for the weather. */
+       XO_ACTION_DISC_GAME };                              /* V1.82.0: the PlayStation disc in the drive, to play. */
 
 #define XO_MENU_ITEMS 13u               /* The launcher of M34 (kernel/launcher.c): its tiles. */
 /* M124: the main menu in sections (docs/INTERFACE.md), LB and RB between them. */
@@ -101,6 +106,47 @@ void xo_menu_set_region(u32 zone, u32 keyboard, u32 mouse_speed, u32 left_handed
 #define XO_MENU_LANGUAGE_NAME 24u
 void xo_menu_set_languages(const char *names, u32 count, u32 chosen);
 u32 xo_menu_language(void);
+/* V1.52.0 (docs/THEMES.md): the themes found on the key (APP\Themes\<folder>\THEME.TXT, kernel/main.c), named
+ * as each file names itself, and the one in use (0: Classique, built in). Réglages › Personnalisation › Thème
+ * goes from one to the next (XO_ACTION_SETTINGS), as the language does. */
+#define XO_MENU_THEMES 16u
+/* V1.54.0 (the user's "écris-les", the drafts B and C): the last game played (its name, its console), or "" for
+ * none; when the theme's layout is not Classique's, Accueil begins with a card "Reprendre" (XO_ACTION_RESUME). */
+void xo_menu_set_resume(const char *label, const char *console, u32 index);   /* V1.54.1: its console's index. */
+/* V1.76.0 (the interface "Arc", its row "Reprendre"): the games played before the last one too, the latest
+ * first: `at` 0 is the last game (xo_menu_set_resume), "" ends the list there. The arc's Accueil begins with a
+ * card for each (xo_menu_recents of them; the other layouts keep the one card); A on one is XO_ACTION_RESUME,
+ * and xo_menu_recent_chosen says which. */
+#define XO_MENU_RECENTS 5u
+void xo_menu_set_recent(u32 at, const char *label, const char *console, u32 index);
+u32 xo_menu_recents(void);
+const char *xo_menu_recent_label(u32 at);
+const char *xo_menu_recent_console(u32 at);
+const u32 *xo_menu_recent_logo(u32 at, u32 *width, u32 *height);
+u32 xo_menu_recent_chosen(void);
+/* V1.77.0: what each is (1 a game, 2 a film, 3 a sound: include/games.h's XO_RECENT_*) and how far it was left, in
+ * thousandths (0: not known, no line under its card). A on a film or a sound leaves the menu on the files' screen:
+ * the caller opens the browser on it (XO_ACTION_RESUME). */
+void xo_menu_set_recent_more(u32 at, u32 kind, u32 part);
+u32 xo_menu_recent_kind(u32 at);
+u32 xo_menu_recent_part(u32 at);
+/* V1.78.0 (the user's "sons de démarrage et de menu", "les petites options", "la météo"): Réglages › Son: the
+ * menu's sounds (0 none, 1 soft, 2 loud) and the start's; Personnalisation: the top bar without the console's
+ * measures, and "Reprendre" forgotten (XO_ACTION_FORGET_RECENTS); Langue et région: the weather's place, typed
+ * (XO_ACTION_WEATHER_PLACE, then xo_menu_answer: XO_TEXT_WEATHER) and shown as the caller found it, and its
+ * degrees. The caller keeps them all. xo_menu_pressed: the buttons the last input saw pressed, for the sounds. */
+void xo_menu_set_sounds(u32 sounds, u32 boot_sound, u32 bare_bar);
+u32 xo_menu_sounds(void);
+u32 xo_menu_boot_sound(void);
+u32 xo_menu_bare_bar(void);
+void xo_menu_set_weather(const char *place, u32 fahrenheit);
+u32 xo_menu_fahrenheit(void);
+u32 xo_menu_pressed(void);
+const char *xo_menu_resume_console(void);
+const u32 *xo_menu_resume_logo(u32 *width, u32 *height);             /* V1.54.1: that console's logo, or 0. */
+u32 xo_menu_resume_shown(void);
+void xo_menu_set_themes(const char *names, u32 count, u32 chosen);
+u32 xo_menu_theme(void);
 /* V1.51.1 (the user's "s'il y a deux lignes d'icônes ou plus, il faut passer par la droite ou la gauche pour
  * atteindre la deuxième ligne : il faut pouvoir se déplacer dans les 4 directions"): how `count` cards are laid out,
  * a section's (tiles 0) or a platform's page's (tiles 1): their rows, and how many in each row but the last (each
@@ -118,6 +164,13 @@ struct xo_menu_info {
 void xo_menu_start(const struct xo_menu_info *);
 /* Call whenever the pad state changed. pad may be 0 (no pad). */
 u32 xo_menu_input(const struct xo_pad_state *pad);
+/* V1.72.0 (the user's "dans le menu Réglages ajouter une section pour les émulateurs avec divers réglages et
+ * surtout le mapping des touches"): Réglages › Émulateurs: the consoles that have an emulator; for one, its keys,
+ * its picture's size and smoothing (include/games.h). Changed from the pad (XO_ACTION_SETTINGS: the caller keeps
+ * them in REGLAGES.SAV), given back by the caller at power-on. `index`: the console's number (xo_emu_count). */
+struct xo_emu_settings;
+const struct xo_emu_settings *xo_menu_emu(u32 index);
+void xo_menu_set_emu(u32 index, const struct xo_emu_settings *settings);
 /* V1.23.9: deaf (1) while the start-up screen still shows: no button, key or click moves a menu nobody
  * sees. Hearing again (0), a button acts only once released and pressed again. */
 void xo_menu_deaf(u32 on);
@@ -220,11 +273,25 @@ const char *xo_menu_page_heading(void);
  * accents aside. Its room (`most` rows) is the caller's; without it X does nothing. */
 enum { XO_TEXT_NONE, XO_TEXT_SEARCH,
        XO_TEXT_NAS_ADDRESS, XO_TEXT_NAS_SHARE, XO_TEXT_NAS_USER, XO_TEXT_NAS_PASSWORD,      /* V1.36.0. */
-       XO_TEXT_FILES_SEARCH };                    /* V1.39.0: words looked for in a network drive's folder. */
+       XO_TEXT_FILES_SEARCH,                      /* V1.39.0: words looked for in a network drive's folder. */
+       XO_TEXT_WEATHER };                         /* V1.78.0: the weather's place (taken by xo_menu_answer too). */
 #define XO_MENU_SEARCH_BYTES 32u
 void xo_menu_set_search_room(u32 *room, u32 most);
 const char *xo_menu_search(void);       /* The list's search, "" when none. */
 u32 xo_menu_text_for(void);             /* What the keyboard on the screen is asked for (XO_TEXT_*). */
+/* V1.79.0 (the user's "quand un CD/DVD est détecté il faudrait une notif ou un pop-up"): a disc was put in the
+ * drive (`audio`: it has sound tracks). On the main menu, the question "A : play (or open), B : close" is
+ * shown (A on an audio disc gives XO_ACTION_TRACK, its first track chosen): 1. Anywhere else nothing changes: 0, and the caller says it with a note. */
+u32 xo_menu_disc(u32 audio);
+/* V1.80.0: the album and its artist, as MusicBrainz said them, in the window when it is shown (1). */
+u32 xo_menu_disc_titles(const char *album, const char *artist);
+/* V1.80.0: Réglages › Son › Titres des CD (Internet): 1 yes (the default), 0 no. The caller keeps it. */
+void xo_menu_set_cd_titles(u32 on);
+u32 xo_menu_cd_titles(void);
+/* V1.80.0: a game's own picture for its tile (include/view.h's size), for that row of the list shown; row
+ * 0xffffffff: every one forgotten (their memory is given back). The rows of the page of tiles shown: how many. */
+void xo_menu_game_tile(u32 row, const u32 *points);
+u32 xo_menu_game_page(u32 *rows, u32 most);
 /* 1 while the keyboard on the screen is shown (the trial, the Wi-Fi's password, a name, a text asked). */
 u32 xo_menu_typing(void);
 /* V1.36.0: the network drive as Réglages › Réseau › Lecteur réseau shows it, the caller's (the password never,

@@ -1,0 +1,43 @@
+/* MD.XOA: a std::string just large enough for ymfm's and Mednafen's messages (made from text, read back with
+ * c_str), which MD.XOA never shows. Written for XenonOS, GPL-2.0. */
+#ifndef MD_STRING
+#define MD_STRING
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace std {
+
+class string {
+public:
+    string() : text(0) {}
+    string(const char *t) : text(copy(t)) {}
+    string(const string &o) : text(copy(o.text)) {}
+    ~string() { free(text); }
+    string &operator=(const string &o) {
+        if (this != &o) {
+            free(text);
+            text = copy(o.text);
+        }
+        return *this;
+    }
+    const char *c_str() const { return text ? text : ""; }
+    size_t size() const { return text ? strlen(text) : 0; }
+    size_t length() const { return size(); }
+    bool empty() const { return size() == 0; }
+    bool operator==(const char *t) const { return strcmp(c_str(), t) == 0; }
+    bool operator!=(const char *t) const { return strcmp(c_str(), t) != 0; }
+
+private:
+    char *text;
+    static char *copy(const char *t) {
+        if (!t) return 0;
+        size_t n = strlen(t) + 1;
+        char *c = (char *)malloc(n);
+        if (c) memcpy(c, t, n);
+        return c;
+    }
+};
+
+}  // namespace std
+#endif

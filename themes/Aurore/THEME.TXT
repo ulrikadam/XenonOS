@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Aurore
+; Des rideaux de lumière verte et violette sur des montagnes enneigées.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#04091A
+fond_bas=#0C2A3C
+voile1=#4BFFB0
+voile2=#39E6D0
+voile3=#A56BFF
+; Les textes, les cartes, les panneaux.
+texte=#E8F6F4
+texte_vif=#FFFFFF
+texte_doux=#8FB5B8
+sombre=#030A10
+carte=#0C2230
+bord=#1F4A56
+pastille=#16404A
+panneau=#081A26
+accent=#4BE3A8
+accent_clair=#A8F5D8
+carte_choisie=#14514A
+ligne_choisie=#1E7A68
+; Le relief et le mouvement.
+verre=150
+verre_depoli=oui
+ombre=130
+halo=100
+fond_anime=lumieres
+fond_mouvement=lent
+animation=douce

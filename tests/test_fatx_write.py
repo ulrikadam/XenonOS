@@ -253,25 +253,43 @@ class Disk:
 
 
 class Reader:
-    """The kernel's own reader (kernel/fatx.c), mounted afresh."""
+    """The kernel's own reader (kernel/fatx.c), mounted afresh.
+
+    kernel/fatx.c holds one partition at a time, and the hook it reads it with: whoever mounted last is read by
+    every reader. A reader used after a later one (tree_paths makes its own, as do many lines here) was then
+    read through that later one's hook, and Python frees a hook with its reader: the kernel called freed
+    memory. It mostly still held the hook; now and then the process died of an access violation inside
+    xo_fat_read (seen from 13 to 15 December 2026, three runs of the whole suite in about ten), taking the
+    modules after it with it. So: one hook for the whole process, never freed, that reads the image mounted
+    last; and each reader mounts again before each of its readings, so that it reads its own image as it is
+    now (the kernel's two kept sectors are forgotten at each mount)."""
     lib = None
+    hook = None                                 # The one hook, kept for good.
+    mounted = None                              # The image kernel/fatx.c was mounted on last.
+
+    @staticmethod
+    def read(sector, out):
+        image = Reader.mounted
+        data = image.read(sector - FIRST) if image is not None and sector >= FIRST else None
+        if data is None:
+            return 1
+        ctypes.memmove(out, data, SECTOR)
+        return 0
 
     def __init__(self, image):
         if Reader.lib is None:
             Reader.lib = load_renderer()
-
-        def read(sector, out):
-            data = image.read(sector - FIRST) if sector >= FIRST else None
-            if data is None:
-                return 1
-            ctypes.memmove(out, data, SECTOR)
-            return 0
-
-        self.hook = HOOK(read)
+            Reader.hook = HOOK(Reader.read)
+        self.image = image
         self.fs = ctypes.create_string_buffer(self.lib.xo_test_fat_bytes())
-        self.code = self.lib.xo_fatx_mount(self.fs, ctypes.cast(self.hook, ctypes.c_void_p), FIRST, image.sectors)
+        self.code = self.mount()
+
+    def mount(self):
+        Reader.mounted = self.image
+        return self.lib.xo_fatx_mount(self.fs, ctypes.cast(Reader.hook, ctypes.c_void_p), FIRST, self.image.sectors)
 
     def listing(self, directory=0):
+        self.mount()
         entries = (FatEntry * 300)()
         count, more = ctypes.c_uint32(), ctypes.c_uint32()
         code = self.lib.xo_fat_list(self.fs, directory, 0, entries, 300, ctypes.byref(count), ctypes.byref(more))
@@ -290,6 +308,7 @@ class Reader:
         return entry
 
     def content(self, entry):
+        self.mount()
         buffer, done = ctypes.create_string_buffer(entry[2] + 1), ctypes.c_uint32()
         code = self.lib.xo_fat_read(self.fs, entry[3], entry[2], 0, buffer, entry[2], ctypes.byref(done))
         return code, buffer.raw[:done.value]
@@ -1974,6 +1993,42 @@ class KernelTests(unittest.TestCase):
     def test_the_driver_has_three_commands(self):
         hdd = (ROOT / "kernel/hdd.c").read_text(encoding="utf-8")
         self.assertEqual(sorted(set(re.findall(r"xo_mmio_write8\(COMMAND, (0x[0-9a-f]+)\)", hdd))), ["0x24", "0x34", "0xec"])
+
+
+@unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
+class ReaderTests(unittest.TestCase):
+    """The readers of these tests themselves (see Reader): one used after a later one reads its own image, and
+    the kernel never calls a hook that was freed."""
+
+    def test_a_reader_used_after_a_later_one_that_is_gone(self):
+        import gc
+        lib = build()
+        album, _ = with_album(lib)
+        videos, _, _ = with_videos(lib)
+        strangers = []
+
+        def stranger(sector, out):
+            strangers.append(sector)
+            return 1
+
+        for turn in range(40):
+            first = Reader(album)                           # kernel/fatx.c is mounted on the album,
+            Reader(videos).listing()                        # then on another image, by a reader gone at once.
+            gc.collect()
+            others = [HOOK(stranger) for _ in range(64)]    # Whatever takes a freed hook's place.
+            names = [e[0] for e in first.listing(first.find("XENONOS")[3])[1]]
+            self.assertIn("ALBUM", names, turn)             # Its own image, not the other one,
+            self.assertNotIn("VIDEOS", names, turn)
+            self.assertEqual(first.content(first.find("XENONOS/GARDE.TXT")), (OK, TEXT), turn)
+            del others
+        self.assertEqual(strangers, [])                     # and never another function.
+
+    def test_one_hook_for_good(self):
+        album, _ = with_album(build())
+        a, b = Reader(album), Reader(album)
+        self.assertIs(Reader.hook, a.hook)
+        self.assertIs(a.hook, b.hook)
+        self.assertIs(Reader.mounted, album)
 
 
 if __name__ == "__main__":

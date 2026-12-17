@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Braise
+; La fin d'un feu : des étincelles qui montent, la lueur des braises.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#07060A
+fond_bas=#3A1208
+voile1=#FFC06A
+voile2=#FF7A2F
+voile3=#FFE0A0
+; Les textes, les cartes, les panneaux.
+texte=#FBEFE8
+texte_vif=#FFFFFF
+texte_doux=#BFA094
+sombre=#0A0504
+carte=#1E0E0C
+bord=#5A2A18
+pastille=#44200F
+panneau=#140908
+accent=#FF7A2F
+accent_clair=#FFC08A
+carte_choisie=#6A2A10
+ligne_choisie=#A8441A
+; Le relief et le mouvement.
+verre=165
+verre_depoli=oui
+ombre=130
+halo=120
+fond_anime=lumieres
+fond_mouvement=non
+animation=douce

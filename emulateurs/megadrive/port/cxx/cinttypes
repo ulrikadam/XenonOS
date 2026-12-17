@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cinttypes>: the C library's <inttypes.h>. Written for XenonOS, GPL-2.0. */
+#include <inttypes.h>

@@ -22,6 +22,12 @@ enum { XO_TONE_NORMAL, XO_TONE_DIM, XO_TONE_ALERT, XO_TONE_GOOD, XO_TONE_STRONG 
 #define XO_VIEW_LINE_BYTES 112u
 #define XO_VIEW_CHOSEN 1u               /* A row's flags. */
 #define XO_VIEW_DIM 2u
+#define XO_VIEW_POINTED 4u              /* V1.77.0: a tab the cursor is on. */
+#define XO_VIEW_TABS 8u                 /* V1.77.0: the tabs shown beside a list in tiles. */
+/* V1.80.0: a tile's own picture (a game's), as the layout "arc" draws its tiles at 720 lines: these points,
+ * 0x00RRGGBB, the corners' transparency in the top byte (kernel/games.c xo_games_cover). */
+#define XO_VIEW_TILE_W 190u
+#define XO_VIEW_TILE_H 102u
 enum { XO_VIEW_PICTURE_NONE, XO_VIEW_PICTURE_WAITING, XO_VIEW_PICTURE_SHOWN, XO_VIEW_PICTURE_MISSING };
 
 struct xo_view_row {
@@ -64,6 +70,15 @@ struct xo_view {
     const u32 *badge_logo;
     u32 badge_width, badge_height, badge_favorite;
     char badge[XO_VIEW_LINE_BYTES];
+    /* V1.77.0 (the draft "Arc", its pages "en grille avec leurs onglets"): a list that a layout may show as tiles,
+     * `grid` across (0: rows only), and the tabs beside it: the lists one may go to from this one (a console's
+     * games: the favourites and every console), the one shown XO_VIEW_CHOSEN, the one the cursor is on (when it is
+     * among the tabs) XO_VIEW_POINTED; `detail`: how many it holds. */
+    u32 grid, tabs;
+    struct xo_view_row tab[XO_VIEW_TABS];
+    /* V1.80.0 (the user's "dans les rom toutes les petites cards sont des images génériques"): a row's own picture,
+     * XO_VIEW_TILE_W x XO_VIEW_TILE_H (0: the layout draws one from its name). */
+    const u32 *tile[XO_VIEW_ROWS];
 };
 
 /* A new description for the page the text screen now shows. */
@@ -71,6 +86,9 @@ void xo_view_begin(u32 kind, u32 icon, const char *title);
 void xo_view_place(const char *text);
 void xo_view_row(u32 icon, const char *label, const char *detail, u32 flags);
 void xo_view_scroll(u32 first, u32 total, u32 more);
+void xo_view_grid(u32 across);                                  /* V1.77.0. */
+void xo_view_tab(const char *label, const char *detail, u32 flags);
+void xo_view_tile(const u32 *points);   /* V1.80.0: the last row's own picture. */
 void xo_view_line(const char *text, u32 tone);
 void xo_view_gauge(const char *label, u32 value, u32 most, const char *text, u32 alert);
 void xo_view_key(u32 button, const char *label);

@@ -297,7 +297,7 @@ class ResolutionMenuTests(unittest.TestCase):
 
     def test_its_card_its_page_its_choice(self):
         settings = 5                                                              # Réglages (V1.28.0: Réseau inside).
-        self.assertEqual(self.lib.xo_menu_entries(settings), 6)                  # V1.35.0: no Workshop, no Son.
+        self.assertEqual(self.lib.xo_menu_entries(settings), 8)   # V1.78.0: Son.                  # V1.35.0: no Workshop, no Son; V1.72.0: Émulateurs.
         self.assertEqual(self.lib.xo_menu_entry_label(settings, 1), b"Affichage")    # V1.28.0: its sub-menu.
         menu_goto(self.press, self.lines, "RESOLUTION")
         self.assertIn("> RESOLUTION : 720P", self.lines())

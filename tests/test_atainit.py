@@ -128,6 +128,10 @@ def prepare(lib, device, kind):
     lib.xo_test_set_hooks8(*(ctypes.cast(h, ctypes.c_void_p) for h in hooks8))
     report = Report()
     code = lib.xo_ata_prepare(device, ctypes.byref(report))
+    # 15 December 2026: the byte hooks are taken back, as every other module does. Left there, the next module of
+    # the same process that expects no disk (tests/test_v1280.py) met this controller's model, its story over,
+    # and failed now and then, as the modules happened to be dealt to the processes.
+    lib.xo_test_set_hooks8(None, None)
     return code, report, model.events
 
 

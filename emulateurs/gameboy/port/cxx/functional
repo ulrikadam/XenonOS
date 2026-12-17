@@ -1,0 +1,10 @@
+/* GB.XOA (from MD.XOA's): C++'s <functional>, as much as Gambatte uses (std::less, insertion_sort.h). Written for
+ * XenonOS, GPL-2.0. */
+#ifndef MD_FUNCTIONAL
+#define MD_FUNCTIONAL
+namespace std {
+template <class T = void> struct less {
+    constexpr bool operator()(const T &a, const T &b) const { return a < b; }
+};
+}  // namespace std
+#endif

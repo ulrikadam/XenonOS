@@ -44,17 +44,28 @@ static struct { u32 boot_done; } hd_try;
 static struct { u32 on; } ui;
 static struct { u32 tried, wanted; } chip_ui;
 static u32 vm_boot_done, smcserve_boot_done;    /* V1.26.1: in the journal's measures only. */
+/* V1.55.0: the start-up screen's helper job, absent here: the screen is drawn still, as before. */
+static struct { struct { u32 done, steps; const char *label; u32 *scratch; u32 scratch_words; } anim; u32 stop, whole, frames, drawing, helper, start_tb, faults, paused, ahead; } boot_motion;
+static u32 motion_holds;
+static void boot_motion_go(void) { boot_motion.paused = 0; }
+static void boot_motion_hold(void) { boot_motion.paused = 1; motion_holds++; }
 static u32 boot_screen_on, blocks, bar, steps, wholes, held = 1, deaf, menus, wrong_draw;
 static const char *said = "";
 static char journal[XO_NETLOG_WIDTH];
 static u32 xo_usb_storage_blocks(void) { return blocks; }
-static u32 xo_boot_screen(const void *c, volatile u32 *fb, u32 done, u32 of, u32 whole, const char *label) {
-    (void)c; (void)fb;
-    bar = done;
-    steps = of;
+/* V1.77.0: the start-up's screen is one image of its animation (kernel/bootanim.c), drawn by thread 0 when no job
+ * draws it: what the animation is told (the steps, the words) is what it shows. */
+#define XO_TIMEBASE_HZ 49875000u
+#define BOOT_SETTLED_MS 3200u
+static u32 timebase_low(void) { return 1; }
+static u32 xo_heap_give(const void *base) { (void)base; return 0; }
+static u32 xo_boot_anim_frame(const void *c, volatile u32 *fb, void *a, u32 time_ms, u32 whole) {
+    (void)c; (void)fb; (void)a; (void)time_ms;
+    bar = boot_motion.anim.done;
+    steps = boot_motion.anim.steps;
     if (whole) {
         wholes++;
-        said = label;
+        said = boot_motion.anim.label;
     }
     return 0;
 }
@@ -98,16 +109,15 @@ int main(void) {
     boot_screen_turn();
     boot_screen_say("CLE USB");
     boot_screen_say("CLE USB");                 /* Said twice: drawn once. */
-    wrong += (!boot_screen_on || bar != 5u || strcmp(said, "CLE USB") || wholes != 2u) << 1;
+    wrong += (!boot_screen_on || bar != 6u || strcmp(said, "CLE USB") || wholes != 2u) << 1;   /* V1.56.0: the Wi-Fi counted. */
     loop.fast_auto_done = 1;
     loop.uptime_ms = 5500u;
     boot_screen_turn();
-    wrong += (!boot_screen_on || bar != 6u) << 2;
+    wrong += (!boot_screen_on || bar != 7u) << 2;                        /* V1.56.0: the Wi-Fi counted, not waited for. */
     face.settings_done = 1;
     boot_screen_turn();
-    boot_screen_say("CONNEXION AU WIFI");
-    wrong += (bar != 7u || strcmp(said, "CONNEXION AU WIFI") || wholes != 3u) << 3;
-    loop.wifi_auto_done = 1;
+    boot_screen_say("PROTECTION");
+    wrong += (bar != 8u || strcmp(said, "PROTECTION") || wholes != 3u) << 3;
     loop.uptime_ms = 9000u;
     boot_screen_turn();
     wrong += (!boot_screen_on || bar != 8u || menus || !deaf) << 4;     /* Not before the 1080p. */
@@ -123,16 +133,17 @@ int main(void) {
     loop.uptime_ms = 12400u;
     boot_screen_turn();
     wrong += (boot_screen_on || bar != 11u || deaf || menus != 1u || !ui.on) << 5;      /* The menu, once, hearing. */
+    wrong += (motion_holds == 0u) << 20;                                  /* V1.55.0: the job held first. */
     wrong += (strcmp(journal, "DEMARRAGE : LE MENU PREND L'ECRAN A 12400 MS, ETAPES FAITES 5 SUR 5") != 0) << 6;
     /* V1.25.1: when each step was first seen done. */
-    wrong += (strcmp(steps_said, "DEMARRAGE : CLE 5500 REGLAGES 5500 WIFI 9000 1080P 9400 PUCE 12400 MS") != 0) << 19;
+    wrong += (strcmp(steps_said, "DEMARRAGE : CLE 5500 REGLAGES 5500 WIFI 0 1080P 9400 PUCE 12400 MS") != 0) << 19;   /* V1.56.0: behind the menu. */
     boot_screen_turn();
     boot_screen_say("PLUS RIEN");
     boot_screen_again();
     wrong += (menus != 1u || wholes != 6u) << 7;                         /* Over: nothing more is drawn. */
     /* The chip switched off in Réglages: not waited for, once the settings are read. */
     again(1, 60000);
-    loop.fast_auto_done = loop.wifi_auto_done = hd_try.boot_done = 1;
+    loop.fast_auto_done = hd_try.boot_done = 1;
     loop.uptime_ms = 7000u;
     boot_screen_turn();
     wrong += (!boot_screen_on || bar != 8u) << 17;                       /* The settings are not read yet. */
@@ -147,13 +158,13 @@ int main(void) {
     wrong += (!boot_screen_on || menus) << 8;
     loop.uptime_ms = BOOT_KEY_WAIT_MS;
     boot_screen_turn();
-    wrong += (boot_screen_on || menus != 1u || deaf || !strstr(journal, "ETAPES FAITES 0 SUR 5")) << 9;
+    wrong += (boot_screen_on || menus != 1u || deaf || !strstr(journal, "ETAPES FAITES 1 SUR 5")) << 9;
     /* A key, and a step that never ends. */
     again(1, 60000);
     loop.fast_auto_done = face.settings_done = 1;
     loop.uptime_ms = BOOT_SCREEN_MOST_MS - 1u;
     boot_screen_turn();
-    wrong += (!boot_screen_on || bar != 7u) << 10;
+    wrong += (!boot_screen_on || bar != 8u) << 10;
     loop.uptime_ms = BOOT_SCREEN_MOST_MS;
     boot_screen_turn();
     wrong += (boot_screen_on || menus != 1u || deaf) << 11;
@@ -177,8 +188,8 @@ FAULTS = [
     ("the menu hears under the logo", "        xo_menu_deaf(1);\n", ""),
     ("the menu deaf for ever", "    xo_menu_deaf(0);                            /* V1.23.9: the menu hears again. */\n", ""),
     ("the logo leaves before the last step", "    if (done < 5u && loop.uptime_ms < BOOT_SCREEN_MOST_MS", "    if (done < 4u && loop.uptime_ms < BOOT_SCREEN_MOST_MS"),
-    ("the 1080p is not waited for", "loop.fast_auto_done + face.settings_done + hd_try.boot_done + loop.wifi_auto_done",
-     "loop.fast_auto_done + face.settings_done + 1u + loop.wifi_auto_done"),
+    ("the 1080p is not waited for", "loop.fast_auto_done + face.settings_done + hd_try.boot_done + 1u",
+     "loop.fast_auto_done + face.settings_done + 1u + 1u"),
     ("the chip is not waited for", "(chip_ui.tried || (face.settings_done && !chip_ui.wanted) ? 1u : 0u)", "1u"),
     ("a chip switched off is waited for", "(chip_ui.tried || (face.settings_done && !chip_ui.wanted) ? 1u : 0u)", "(chip_ui.tried ? 1u : 0u)"),
     ("the logo is not drawn again after the chip", "    if (!boot_screen_on) return;\n    boot_whole = 1;\n", "    if (!boot_screen_on) return;\n"),

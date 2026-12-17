@@ -294,3 +294,29 @@ une image sur le disque dur (corrigé en V1.17.1, pas encore essayée).** Le
 décodage et le dessin y tournent sur un fil du processeur, sans droits :
 leur vitesse n'est connue que par l'essai, comme celle du noyau qui sert
 le lecteur derrière le menu pendant qu'il dessine l'interface.
+
+## Les pistes d'un CD audio (V1.79.0)
+
+Une piste d'un CD audio choisie dans la page du disque est donnée à Pulsar
+comme un fichier : le noyau la lui présente comme le fichier WAV que sa
+copie sur le disque dur donnerait (« Piste 03.wav » : 44 octets d'en-tête,
+puis le son du disque, lu à mesure). « Morceau suivant » et « précédent »
+passent d'une piste de son à l'autre ; les pistes de données sont sautées.
+Pulsar n'a pas eu à changer. Sans Pulsar sur la clé, le lecteur du noyau
+joue la piste, comme avant.
+
+Limites : la musique s'arrête si la page des fichiers quitte le disque ou si
+le disque change ; rien d'un disque n'est gardé dans « Reprendre ».
+
+Sur la console : pas encore essayé.
+
+## Les titres d'un CD audio (V1.80.0)
+
+Quand MusicBrainz connaît le disque ([RESEAU.md](RESEAU.md)), le noyau range
+le titre de la piste, l'artiste et l'album dans l'en-tête du fichier WAV que
+la piste devient (un morceau « LIST INFO » : INAM, IART, IPRD). Pulsar les
+lisait déjà dans les fichiers WAV : il les montre comme pour un fichier de
+musique. Sans titres, l'en-tête est celui d'un WAV simple, comme avant. La
+copie d'une piste sur le disque dur ne change pas.
+
+Sur la console : pas encore essayé.

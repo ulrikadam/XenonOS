@@ -19,6 +19,10 @@ void xo_test_set_hooks(u32 (*r)(u32), void (*w)(u32, u32), void (*d)(u32)) {
 u32 xo_mmio_read32le(u32 address) { return read_hook(address); }
 void xo_mmio_write32le(u32 address, u32 value) { write_hook(address, value); }
 void xo_delay_ms(u32 milliseconds) { delay_hook(milliseconds); }
+/* V1.62.1: the eighths of a millisecond between two readings of the controller's port (kernel/smc.c): counted. */
+static u32 eighths;
+void xo_delay_eighth(void) { eighths++; }
+u32 xo_test_eighths(void) { return eighths; }
 /* Byte-wide registers have their own pair of hooks. The four bytes of a
  * data word are given to the 32-bit hooks first byte lowest, like every
  * other register value of the simulator. */

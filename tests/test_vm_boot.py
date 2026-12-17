@@ -86,7 +86,7 @@ class FormTests(unittest.TestCase):
     def test_once_from_the_menu_when_the_start_is_over(self):
         loop = MAIN[MAIN.index("    u32 guide_before = 1;" + NL + "    for (;;) {"):]
         loop = loop[:loop.index("vm_boot();") + 10]
-        self.assertIn("if (!vm_boot_done && irq_tried && loop.fast_auto_done && loop.wifi_auto_done && !action", loop)
+        self.assertIn("if (!vm_boot_done && irq_tried && loop.fast_auto_done && (loop.wifi_auto_done || boot_screen_on) && !action", loop)   # V1.56.0: under the logo, without the Wi-Fi.
         self.assertEqual(MAIN.count("vm_boot();"), 1)
         # The switch itself still refuses a thread 0 that sleeps, and checks a device after.
         switch = MAIN[MAIN.index("static void vm_switch(void) {"):MAIN.index("static u32 vm_boot_done;")]

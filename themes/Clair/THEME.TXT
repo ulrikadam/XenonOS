@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Clair
+; Un thème clair : la lumière du matin sur des collines de papier.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#E9EEF7
+fond_bas=#E6ECF5
+voile1=#FFFFFF
+voile2=#D6E4FF
+voile3=#FFE2C7
+; Les textes, les cartes, les panneaux.
+texte=#1C2436
+texte_vif=#0A1020
+texte_doux=#5C6884
+sombre=#FFFFFF
+carte=#FFFFFF
+bord=#B9C6DF
+pastille=#D5DEEF
+panneau=#FFFFFF
+accent=#2F6BFF
+accent_clair=#1E4FD0
+carte_choisie=#DCE8FF
+ligne_choisie=#C8DAFF
+; Le relief et le mouvement.
+verre=150
+verre_depoli=oui
+ombre=40
+halo=70
+fond_anime=fixe
+fond_mouvement=non
+animation=douce

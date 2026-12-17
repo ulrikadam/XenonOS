@@ -1,0 +1,10 @@
+/* GB.XOA (from MD.XOA's): C++'s <cstddef>: the C library's <stddef.h>, its types also in std. Written for XenonOS,
+ * GPL-2.0. */
+#ifndef GB_CSTDDEF
+#define GB_CSTDDEF
+#include <stddef.h>
+namespace std {
+using ::size_t;
+using ::ptrdiff_t;
+}  // namespace std
+#endif

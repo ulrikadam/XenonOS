@@ -39,11 +39,15 @@ GROUPS = [("RESEAU", ["ETAT DU RESEAU", "INTERNET AU DEMARRAGE : OUI", "RESEAUX 
           # V1.29.0: Internet au démarrage; V1.35.0: the Wi-Fi module's trial and the sub-menu Son gone;
           # V1.36.0: the network drive's own sub-menu, opened from there.
           ("AFFICHAGE", ["RESOLUTION : 720P", "VEILLE : 5 MIN"]),
-          ("PERSONNALISATION", ["FOND ANIME : LES DEUX", "ANIMATIONS DES PAGES : OUI", "COULEUR DE L'INTERFACE : VIOLET"]),
+          ("PERSONNALISATION", ["FOND ANIME : LES DEUX", "ANIMATIONS DES PAGES : OUI", "COULEUR DE L'INTERFACE : VIOLET",
+                                "THEME : CLASSIQUE",                                # V1.52.0.
+                                "MESURES DANS LA BARRE DU HAUT : OUI", "OUBLIER CE QUI A ETE LANCE"]),      # V1.78.0.
           ("LANGUE ET REGION", ["LANGUE DE L'INTERFACE : FRANCAIS", "FUSEAU HORAIRE : PARIS, BRUXELLES (UTC+1)",
-                                "LANGUE DU CLAVIER : AZERTY FRANCE"]),                   # V1.30.0.
+                                "LANGUE DU CLAVIER : AZERTY FRANCE",                     # V1.30.0.
+                                "LIEU DE LA METEO : AUCUN", "DEGRES : CELSIUS"]),        # V1.78.0.
           ("MANETTE, CLAVIER ET SOURIS", ["ESSAI DE LA MANETTE", "ESSAI DU CLAVIER", "VITESSE DE LA SOURIS : NORMALE",
-                                          "BOUTON PRINCIPAL DE LA SOURIS : GAUCHE"])]
+                                          "BOUTON PRINCIPAL DE LA SOURIS : GAUCHE"]),
+          ("SON", ["SONS DU MENU : DOUX", "SON DU DEMARRAGE : OUI", "TITRES DES CD (INTERNET) : OUI"])]         # V1.78.0: the interface's own sounds.
 
 
 @unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
@@ -96,9 +100,9 @@ class SettingsTests(Base):
         self.assertEqual(names, ["Accueil", "Programmes", "Jeux", "Multim\xe9dia", "Fichiers", "R\xe9glages", "Syst\xe8me"])
         self.assertNotIn("XO_MENU_SECTION_NETWORK", HEADER)
         self.section(5)
-        self.assertEqual(self.rows(), [g for g, _ in GROUPS] + ["AVANCE"])          # V1.35.0: no Workshop, no Son.
-        self.assertEqual([self.lib.xo_menu_entry_label(5, i).decode("latin-1") for i in range(6)],
-                         ["R\xe9seau", "Affichage", "Personnalisation", "Langue et r\xe9gion", "Manette", "Avanc\xe9"])
+        self.assertEqual(self.rows(), [g for g, _ in GROUPS] + ["AVANCE", "EMULATEURS"])    # V1.35.0: no Workshop; V1.72.0; V1.78.0: Son.
+        self.assertEqual([self.lib.xo_menu_entry_label(5, i).decode("latin-1") for i in range(7)],
+                         ["R\xe9seau", "Affichage", "Personnalisation", "Langue et r\xe9gion", "Manette", "Son", "Avanc\xe9"])
 
     def test_each_sub_menu_and_back_to_its_card(self):
         self.section(5)
@@ -108,7 +112,7 @@ class SettingsTests(Base):
                 self.assertEqual(self.lib.xo_menu_screen(), SCREEN("XO_MENU_GROUP"))
                 self.assertEqual(self.lines()[0], name)
                 self.assertEqual(self.rows(), rows)
-                self.assertEqual(self.lines()[-1], "CROIX : CHOISIR   A : OUVRIR   B : RETOUR")
+                self.assertEqual(self.lines()[-1], "CROIX : CHOISIR   A : OUVRIR   LB RB : SOUS-MENU   B : RETOUR")   # V1.78.0.
                 for _ in range(len(rows)):                           # Round, one by one.
                     self.press(DOWN)
                 self.assertTrue(self.lines()[1].startswith("> "))

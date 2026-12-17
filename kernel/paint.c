@@ -1,4 +1,5 @@
 #include "paint.h"
+#include "theme.h"
 
 /* M124 (the user's decision, 5 December 2026, "Oui, écris M124"): the
  * interface's drawing. Integers only (the kernel is built without floating
@@ -9,26 +10,30 @@ u32 xo_paint_word(u32 rgb) {
     return ((rgb & 0xffu) << 24) | ((rgb & 0xff00u) << 8) | ((rgb & 0xff0000u) >> 8);
 }
 
-/* dst blended towards rgb by alpha (0..255), on the image's words. */
-u32 xo_paint_blend(u32 word, u32 rgb, u32 alpha) {
-    if (alpha >= 255u) return xo_paint_word(rgb);
+/* V1.70.0: the two blends on a colour's word already made (`src`), for the loops that lay one colour on many
+ * points: the one reckoning, whoever asks. */
+static inline u32 blend_made(u32 word, u32 src, u32 alpha) {
+    if (alpha >= 255u) return src;
     if (!alpha) return word;
     u32 a = alpha + (alpha >> 7), b = 256u - a;
-    u32 src = xo_paint_word(rgb);
     u32 rb = ((((word >> 8) & 0x00ff00ffu) * b + ((src >> 8) & 0x00ff00ffu) * a) >> 8) & 0x00ff00ffu;
     u32 g = ((((word >> 8) & 0x0000ff00u) * b + ((src >> 8) & 0x0000ff00u) * a) >> 8) & 0x0000ff00u;
     return (rb | g) << 8;
 }
 
-u32 xo_paint_blend_layer(u32 word, u32 rgb, u32 alpha) {
-    u32 src = xo_paint_word(rgb) | 0xffu;
+static inline u32 blend_layer_made(u32 word, u32 src, u32 alpha) {     /* `src`: the colour's word, its weight whole. */
     if (alpha >= 255u) return src;
     if (!alpha) return word;
-    u32 weight = alpha + (alpha >> 7), rest = 256u - weight;           /* As xo_paint_blend, on four bytes. */
+    u32 weight = alpha + (alpha >> 7), rest = 256u - weight;           /* As blend_made, on four bytes. */
     u32 high = ((((word >> 8) & 0x00ff00ffu) * rest + ((src >> 8) & 0x00ff00ffu) * weight) >> 8) & 0x00ff00ffu;
     u32 low = (((word & 0x00ff00ffu) * rest + (src & 0x00ff00ffu) * weight) >> 8) & 0x00ff00ffu;
     return (high << 8) | low;
 }
+
+/* dst blended towards rgb by alpha (0..255), on the image's words. */
+u32 xo_paint_blend(u32 word, u32 rgb, u32 alpha) { return blend_made(word, xo_paint_word(rgb), alpha); }
+
+u32 xo_paint_blend_layer(u32 word, u32 rgb, u32 alpha) { return blend_layer_made(word, xo_paint_word(rgb) | 0xffu, alpha); }
 
 u32 xo_paint_mix(u32 rgb_a, u32 rgb_b, u32 t256) {
     if (t256 > 256u) t256 = 256u;
@@ -138,10 +143,24 @@ static void put(struct xo_canvas *c, int x, int y, u32 rgb, u32 alpha) {
 
 void xo_canvas_layer(struct xo_canvas *c, u32 on) { c->layer = on != 0; }
 
+/* V1.70.0 (measured on the PC, work/mesure_textes.py: emptying the layer was half of a face's drawing, each point
+ * found through its tile's table): a whole row of tiles is its tiles' words one after the other, set in a run.
+ * The same words as before, no other. */
 void xo_canvas_clear_rows(struct xo_canvas *c, u32 y0, u32 y1) {
     if (y1 > c->height) y1 = c->height;
-    for (u32 y = y0; y < y1; ++y)
+    u32 whole = c->width >> 5;                              /* Whole tiles across. */
+    for (u32 y = y0; y < y1;) {
+        if (!(y & 31u) && y + 32u <= y1 && whole) {
+            u32 *p = (u32 *)(c->pixels + (y >> 5) * c->tiles_per_row * 1024u);
+            for (u32 n = whole * 128u; n; --n, p += 8) p[0] = p[1] = p[2] = p[3] = p[4] = p[5] = p[6] = p[7] = 0;
+            for (u32 row = y; row < y + 32u; ++row)         /* What is left of a tile cut by the image's edge. */
+                for (u32 x = whole * 32u; x < c->width; ++x) *at(c, x, row) = 0;
+            y += 32u;
+            continue;
+        }
         for (u32 x = 0; x < c->width; ++x) *at(c, x, y) = 0;
+        y++;
+    }
 }
 
 /* A shape's order: where, how big, its colour. */
@@ -171,12 +190,26 @@ void xo_paint_fill(struct xo_canvas *c, int x, int y, int w, int h, u32 rgb, u32
         return;
     }
     if (!alpha || !clipped(c, &x, &y, &w, &h)) return;
-    u32 word = c->layer ? xo_paint_word(rgb) | 0xffu : xo_paint_word(rgb);
-    for (int py = y; py < y + h; ++py)
-        for (int px = x; px < x + w; ++px) {
-            volatile u32 *p = at(c, (u32)px, (u32)py);
-            *p = alpha >= 255u ? word : c->layer ? xo_paint_blend_layer(*p, rgb, alpha) : xo_paint_blend(*p, rgb, alpha);
+    u32 layer = c->layer, word = layer ? xo_paint_word(rgb) | 0xffu : xo_paint_word(rgb);
+    /* V1.70.0: the colour's word made once, the row's tiles and its table found once a row (the same points, the
+     * same words as at() and the two blends gave). */
+    for (int py = y; py < y + h; ++py) {
+        const unsigned short *place = c->place + (((u32)py & 31u) << 5);
+        volatile u32 *row = c->pixels + ((u32)py >> 5) * c->tiles_per_row * 1024u;
+        if (alpha >= 255u) {
+            for (int px = x; px < x + w; ++px) row[((u32)px >> 5) * 1024u + place[(u32)px & 31u]] = word;
+        } else if (layer) {
+            for (int px = x; px < x + w; ++px) {
+                volatile u32 *p = row + ((u32)px >> 5) * 1024u + place[(u32)px & 31u];
+                *p = blend_layer_made(*p, word, alpha);
+            }
+        } else {
+            for (int px = x; px < x + w; ++px) {
+                volatile u32 *p = row + ((u32)px >> 5) * 1024u + place[(u32)px & 31u];
+                *p = blend_made(*p, word, alpha);
+            }
         }
+    }
 }
 
 static u32 isqrt(u32 v) {
@@ -219,6 +252,117 @@ static u32 round_cover(int px, int py, int x, int y, int w, int h, int r) {
     return disc_cover(px, py, cx * 16, cy * 16, r * 16);
 }
 
+/* ---- V1.69.0: frosted glass ----
+ * The theme's picture as the image shows it (stretched to the image), kept small and blurred: FROST_W x FROST_H
+ * colours, read between four of them. Made on the main thread before a face is drawn; only read while drawing. */
+#define FROST_W 128u
+#define FROST_H 72u
+static struct {
+    u32 on, made, sets;
+    u8 rgb[FROST_W * FROST_H * 3u];                     /* Red, green, blue: three bytes a colour (the reserve). */
+} frost;
+
+static u32 frost_rgb_of(u32 word) { return ((word >> 24) & 0xffu) | ((word >> 8) & 0xff00u) | ((word << 8) & 0xff0000u); }
+
+/* One line of `count` colours, `step` bytes apart: each with its two neighbours. */
+static void frost_blur_line(u8 *line, u32 count, u32 step) {
+    u8 was[FROST_W * 3u];
+    for (u32 i = 0; i < count; ++i)
+        for (u32 k = 0; k < 3u; ++k) was[i * 3u + k] = line[i * step + k];
+    for (u32 i = 0; i < count; ++i) {
+        u32 before = i ? i - 1u : 0u, after = i + 1u < count ? i + 1u : count - 1u;
+        for (u32 k = 0; k < 3u; ++k)
+            line[i * step + k] = (u8)(((u32)was[before * 3u + k] + was[i * 3u + k] + was[after * 3u + k] + 1u) / 3u);
+    }
+}
+
+static void frost_make(const u32 *picture, u32 pw, u32 ph) {
+    for (u32 gy = 0; gy < FROST_H; ++gy)                /* Each cell: 16 points of its part of the picture. */
+        for (u32 gx = 0; gx < FROST_W; ++gx) {
+            u32 r = 0, g = 0, b = 0;
+            for (u32 k = 0; k < 16u; ++k) {
+                u32 sx = ((gx * 4u + (k & 3u)) * pw + pw / 2u) / (FROST_W * 4u), sy = ((gy * 4u + (k >> 2)) * ph + ph / 2u) / (FROST_H * 4u);
+                u32 rgb = frost_rgb_of(picture[(sy < ph ? sy : ph - 1u) * pw + (sx < pw ? sx : pw - 1u)]);
+                r += rgb >> 16;
+                g += (rgb >> 8) & 0xffu;
+                b += rgb & 0xffu;
+            }
+            u8 *cell = frost.rgb + (gy * FROST_W + gx) * 3u;
+            cell[0] = (u8)(r / 16u);
+            cell[1] = (u8)(g / 16u);
+            cell[2] = (u8)(b / 16u);
+        }
+    for (u32 pass = 0; pass < 2u; ++pass) {             /* Blurred: along the rows, down the columns, twice. */
+        for (u32 gy = 0; gy < FROST_H; ++gy) frost_blur_line(frost.rgb + gy * FROST_W * 3u, FROST_W, 3u);
+        for (u32 gx = 0; gx < FROST_W; ++gx) frost_blur_line(frost.rgb + gx * 3u, FROST_H, FROST_W * 3u);
+    }
+}
+
+u32 xo_paint_frost(u32 on) {
+    u32 pw = 0, ph = 0;
+    const u32 *picture = xo_theme_picture_of(&pw, &ph);
+    frost.on = 0;
+    if (!on || !picture || !pw || !ph) return 0;
+    if (!frost.made || frost.sets != xo_theme_sets()) {
+        frost_make(picture, pw, ph);
+        frost.sets = xo_theme_sets();
+        frost.made = 1;
+    }
+    frost.on = 1;
+    return 1;
+}
+
+/* The rounded rectangle as frosted glass: the blurred picture at each point, tinted, laid as much as `alpha` says.
+ * V1.70.2 (the journal of the trial of V1.70.1: a face drawn again took 25 to 38 ms on the console, two images,
+ * where each point of a plate read four colours of the blurred picture and weighed them: a score of products):
+ * along a row the blurred picture goes from one of its columns to the next in a straight line. The two columns'
+ * colours are worked out (between two rows, then tinted) when the row enters a cell, about every ten points, and
+ * each point adds a step to three sums: no product, and nothing read of the image where the plate is whole. Within
+ * a level of colour of the reckoning point by point. */
+static void round_frost(struct xo_canvas *c, int x, int y, int w, int h, int radius, u32 rgb, u32 tint, u32 alpha) {
+    int x0 = x, y0 = y, cw = w, ch = h;
+    if (!clipped(c, &x0, &y0, &cw, &ch)) return;
+    if (alpha > 255u) alpha = 255u;
+    if (tint > 256u) tint = 256u;
+    /* A point's place in the blurred picture: 22 bits under the cell (16 of the step, 6 of a cell's 64ths). */
+    u32 step_x = (((FROST_W - 1u) * 64u) << 16) / (c->width > 1u ? c->width - 1u : 1u);
+    u32 step_y = (((FROST_H - 1u) * 64u) << 16) / (c->height > 1u ? c->height - 1u : 1u);
+    u32 layer = c->layer, keep = 256u - tint;
+    u32 tinted[3] = {((rgb >> 16) & 0xffu) * tint, ((rgb >> 8) & 0xffu) * tint, (rgb & 0xffu) * tint};
+    for (int py = y0; py < y0 + ch; ++py) {
+        u32 fy = ((u32)py * step_y) >> 16, gy = fy >> 6, ty = fy & 63u;
+        if (gy >= FROST_H - 1u) { gy = FROST_H - 2u; ty = 64u; }
+        const u8 *above = frost.rgb + gy * FROST_W * 3u, *below = above + FROST_W * 3u;
+        const unsigned short *place = c->place + (((u32)py & 31u) << 5);
+        volatile u32 *row = c->pixels + ((u32)py >> 5) * c->tiles_per_row * 1024u;
+        int corner_row = py < y + radius || py >= y + h - radius;
+        u32 at_x = (u32)x0 * step_x, cell = 0xffffffffu, sum[3] = {0, 0, 0}, add[3] = {0, 0, 0};
+        for (int px = x0; px < x0 + cw; ++px, at_x += step_x) {
+            if ((at_x >> 22) != cell) {                 /* Another cell: its two columns, here. */
+                cell = at_x >> 22;
+                u32 left = cell < FROST_W - 1u ? cell : FROST_W - 1u, right = left + 1u < FROST_W ? left + 1u : left;
+                u32 into = at_x - (cell << 22);
+                for (u32 k = 0; k < 3u; ++k) {
+                    u32 from = ((((above[left * 3u + k] * (64u - ty) + below[left * 3u + k] * ty) >> 6) * keep) + tinted[k]) >> 8;
+                    u32 to = ((((above[right * 3u + k] * (64u - ty) + below[right * 3u + k] * ty) >> 6) * keep) + tinted[k]) >> 8;
+                    sum[k] = (from << 22) + (to - from) * into;      /* Unsigned: a fall wraps, and comes back right. */
+                    add[k] = (to - from) * step_x;
+                }
+            }
+            u32 word = ((sum[2] >> 22) << 24) | ((sum[1] >> 22) << 16) | ((sum[0] >> 22) << 8);     /* xo_paint_word. */
+            sum[0] += add[0];
+            sum[1] += add[1];
+            sum[2] += add[2];
+            u32 k = corner_row && (px < x + radius || px >= x + w - radius) ? round_cover(px, py, x, y, w, h, radius) : 256u;
+            if (!k) continue;
+            volatile u32 *to = row + ((u32)px >> 5) * 1024u + place[(u32)px & 31u];
+            u32 a = (alpha * k) >> 8;
+            if (a >= 255u) *to = layer ? word | 0xffu : word;
+            else *to = layer ? blend_layer_made(*to, word | 0xffu, a) : blend_made(*to, word, a);
+        }
+    }
+}
+
 void xo_paint_round(struct xo_canvas *c, int x, int y, int w, int h, int radius, u32 rgb, u32 alpha) {
     if (w <= 0 || h <= 0 || !alpha) return;
     if (c->list) {
@@ -228,6 +372,14 @@ void xo_paint_round(struct xo_canvas *c, int x, int y, int w, int h, int radius,
     if (y >= c->clip_y1 || y + h <= c->clip_y0) return;
     if (radius * 2 > w) radius = w / 2;
     if (radius * 2 > h) radius = h / 2;
+    if (rgb & XO_PAINT_FROST) {                         /* V1.69.0. */
+        u32 tint = (rgb >> 25) * 2u;                    /* 0 to 254; in 256ths below. */
+        rgb &= 0xffffffu;
+        if (frost.on) {
+            round_frost(c, x, y, w, h, radius < 0 ? 0 : radius, rgb, tint + (tint >> 6), alpha);
+            return;
+        }
+    }
     if (radius <= 0) {
         xo_paint_fill(c, x, y, w, h, rgb, alpha);
         return;
@@ -261,11 +413,27 @@ void xo_paint_frame(struct xo_canvas *c, int x, int y, int w, int h, int radius,
     int side = radius > thickness ? radius : thickness;
     int py0 = y, py1 = y + h;
     if (!rows_in(c, &py0, &py1)) return;
+    /* V1.70.0: between its corners a frame is four bars, laid in runs: the top and the bottom (its thickness,
+     * between the two sides), the left and the right (its thickness, between the corners' rows); only the
+     * corners' points ask how much of them is covered. The same points, the same words as when every point of
+     * the sides and of the top and bottom rows asked. A frame too narrow for that: as before. */
+    int mid0 = x + side, mid1 = x + w - side;
+    if (mid1 > mid0) {
+        int ya = y + side > py0 ? y + side : py0, yb = y + h - side < py1 ? y + h - side : py1;
+        if (yb > ya) {
+            xo_paint_fill(c, x, ya, thickness, yb - ya, rgb, alpha);
+            xo_paint_fill(c, x + w - thickness, ya, thickness, yb - ya, rgb, alpha);
+        }
+    }
     for (int py = py0; py < py1; ++py) {
         int full = py < y + side || py >= y + h - side;
+        if (mid1 > mid0) {
+            if (!full) continue;                        /* The two bars above. */
+            if (py < y + thickness || py >= y + h - thickness) xo_paint_fill(c, mid0, py, mid1 - mid0, 1, rgb, alpha);
+        }
         for (int px = x; px < x + w; ++px) {
-            if (!full && px == x + side && x + w - side > px) {
-                px = x + w - side - 1;                  /* The inside, skipped. */
+            if ((!full || mid1 > mid0) && px == mid0 && mid1 > px) {
+                px = mid1 - 1;                          /* The inside, skipped (and the run above). */
                 continue;
             }
             u32 outer = round_cover(px, py, x, y, w, h, radius);
@@ -445,11 +613,45 @@ void xo_canvas_band(struct xo_canvas *band, const struct xo_canvas *whole, u32 y
     band->clip_y1 = (int)y1;
 }
 
-void xo_paint_replay(struct xo_canvas *c, const struct xo_paint_list *l) {
-    int bx0 = c->clip_x0, by0 = c->clip_y0, bx1 = c->clip_x1, by1 = c->clip_y1;
-    c->list = 0;
+u32 xo_paint_list_crosses(const struct xo_paint_list *l, int row) {
+    if (!l) return 1;
     for (u32 i = 0; i < l->orders && i < XO_PAINT_ORDERS; ++i) {
         const struct xo_paint_order *o = &l->order[i];
+        int top, bottom;
+        switch (o->kind) {
+        case ORDER_FILL: case ORDER_ROUND: case ORDER_FRAME: case ORDER_MASK: case ORDER_PICTURE:
+            top = o->y;
+            bottom = o->y + o->h;
+            break;
+        case ORDER_DISC:                        /* Its middle and its radius in sixteenths of a point. */
+            top = (o->y - o->r) / 16 - 1;
+            bottom = (o->y + o->r) / 16 + 2;
+            break;
+        case ORDER_TEXT:
+            top = o->y - 1;
+            bottom = o->y + (o->data ? (int)((const struct xo_font *)o->data)->height : 0) + 1;
+            break;
+        case ORDER_ICON:
+            top = o->y;
+            bottom = o->y + (o->data ? (int)((const struct xo_icons *)o->data)->size : 0);
+            break;
+        default: continue;                      /* A clip draws nothing. */
+        }
+        if (row >= top && row < bottom) return 1;
+    }
+    return l->lost != 0u;                       /* An order that did not fit: not known. */
+}
+
+void xo_paint_replay(struct xo_canvas *c, const struct xo_paint_list *l) { xo_paint_replay_timed(c, l, 0, 0); }
+
+/* V1.70.2: the same, and with a clock the time of each order added to its kind's (include/paint.h). */
+void xo_paint_replay_timed(struct xo_canvas *c, const struct xo_paint_list *l, u32 (*clock)(void), u32 *spent) {
+    int bx0 = c->clip_x0, by0 = c->clip_y0, bx1 = c->clip_x1, by1 = c->clip_y1;
+    c->list = 0;
+    if (!spent) clock = 0;
+    for (u32 i = 0; i < l->orders && i < XO_PAINT_ORDERS; ++i) {
+        const struct xo_paint_order *o = &l->order[i];
+        u32 from = clock ? clock() : 0u;
         switch (o->kind) {
         case ORDER_FILL: xo_paint_fill(c, o->x, o->y, o->w, o->h, o->rgb, o->alpha); break;
         case ORDER_ROUND: xo_paint_round(c, o->x, o->y, o->w, o->h, o->r, o->rgb, o->alpha); break;
@@ -480,6 +682,8 @@ void xo_paint_replay(struct xo_canvas *c, const struct xo_paint_list *l) {
             break;
         default: break;
         }
+        if (clock && o->kind <= ORDER_PICTURE)
+            spent[o->kind == ORDER_ROUND && (o->rgb & XO_PAINT_FROST) && frost.on ? XO_PAINT_KIND_GLASS : o->kind] += clock() - from;
     }
     c->clip_x0 = bx0;
     c->clip_y0 = by0;
@@ -525,13 +729,15 @@ void xo_backdrop_prepare(struct xo_backdrop *b, u32 width, u32 height, u32 time_
     if (width > XO_BACKDROP_WIDEST) width = XO_BACKDROP_WIDEST;
     b->width = width;
     b->height = height;
+    if (xo_theme_value_given(XO_THEME_STYLE)) style = xo_theme_value(XO_THEME_STYLE);   /* V1.53.0: the theme's. */
     b->style = style < XO_BACKDROP_STYLES ? style : XO_BACKDROP_BOTH;
     b->time_ms = time_ms;
-    b->top = 0x0b1026u;
-    b->bottom = 0x17143cu;
+    b->top = xo_theme_colour(XO_THEME_TOP);              /* V1.52.0: the theme's (Classique: as before). */
+    b->bottom = xo_theme_colour(XO_THEME_BOTTOM);
     /* Phases advance in 1024ths of a turn: speed in turns a second x 1024. */
     for (u32 k = 0; k < XO_BACKDROP_LAYERS; ++k) {
-        b->tint[k] = b->style == XO_BACKDROP_AURORA ? aurora_tints[k] : tints[k];
+        b->tint[k] = xo_theme_given(XO_THEME_VEIL1 + k) ? xo_theme_colour(XO_THEME_VEIL1 + k)
+                   : b->style == XO_BACKDROP_AURORA ? aurora_tints[k] : tints[k];
         b->alpha[k] = b->style == XO_BACKDROP_AURORA ? 30u - 5u * k : alphas[k];
     }
     static const u32 base[XO_BACKDROP_LAYERS] = {198u, 223u, 252u};          /* Crest, of 360. */
@@ -561,7 +767,15 @@ void xo_backdrop_rows(struct xo_canvas *c, const struct xo_backdrop *b, u32 y0, 
     u32 waves = b->style == XO_BACKDROP_BOTH || b->style == XO_BACKDROP_WAVES;
     u32 aurora = b->style == XO_BACKDROP_AURORA;
     if (y1 > c->height) y1 = c->height;
+    u32 pw = 0, ph = 0;
+    const u32 *picture = xo_theme_picture_of(&pw, &ph);
     for (u32 y = y0; y < y1; ++y) {
+        if (picture) {                  /* V1.52.0: the theme's picture, stretched; no waves over it. */
+            const u32 *row = picture + (b->height ? (y < b->height ? y * (ph < 4096u ? ph : 4096u) / b->height : ph - 1u) : 0u) * pw;
+            for (u32 x = 0, step = c->width ? ((pw << 16) + c->width - 1u) / c->width : 0u, from = 0; x < c->width; ++x, from += step)
+                *at(c, x, y) = row[(from >> 16) < pw ? from >> 16 : pw - 1u];
+            continue;
+        }
         u32 base = xo_paint_mix(b->top, b->bottom, b->height > 1u ? y * 256u / (b->height - 1u) : 0);
         u32 plain = xo_paint_word(base);
         /* Below each crest, a layer's tint: the 8 possible mixtures of this row. */
@@ -617,7 +831,8 @@ void xo_backdrop_lights(struct xo_canvas *c, const struct xo_backdrop *b) {
         int x16 = (int)((r >> 8) % w) * 16 + sine(phase) * 4 * 16 / 16384 * (int)w / 640;
         int r16 = (int)((13u + q % 29u) * h / 360u);         /* 0.8..2.6 mock-up points. */
         u32 glow = 90u + (u32)((sine(phase * 2u + 256u) + 16384) * 90 / 32768);
-        xo_paint_disc(c, x16, y16, r16 < 8 ? 8 : r16, 0xb9b0ffu, glow);
+        u32 veil = XO_THEME_VEIL1 + i % 3u;             /* V1.54.1: the theme's, when it gives them. */
+        xo_paint_disc(c, x16, y16, r16 < 8 ? 8 : r16, xo_theme_given(veil) ? xo_theme_colour(veil) : 0xb9b0ffu, glow);
     }
 }
 

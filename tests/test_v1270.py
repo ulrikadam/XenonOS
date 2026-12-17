@@ -536,6 +536,15 @@ u32 xo_smp_done(u32 thread, u32 *result) {
     return 1;
 }
 u32 xo_smp_wait(u32 thread, u32 *result, u32 ms) { (void)ms; job_turns = 0; return xo_smp_done(thread, result); }
+/* V1.80.0: the tiles (no page of tiles here: the list in rows) and their making. */
+static u32 tiles_given;
+void xo_menu_game_tile(u32 r, const u32 *points) { (void)r; (void)points; ++tiles_given; }
+u32 xo_menu_game_page(u32 *rows, u32 most) { (void)rows; (void)most; return 0; }
+u32 xo_games_cover(const u32 *from, u32 width, u32 height, u32 *out, u32 ow, u32 oh, u32 radius) {
+    (void)width; (void)height; (void)ow; (void)oh; (void)radius;
+    out[0] = from[0] + 2000u;
+    return 1;
+}
 @BLOCK@
 int main(void) {
     srand(1271);

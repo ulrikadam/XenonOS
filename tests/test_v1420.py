@@ -802,7 +802,9 @@ class StackTests(unittest.TestCase):
         symbols = verify((ROOT / "build/xenon.elf").read_bytes())["symbols"]
         self.assertEqual(symbols["__stack_top"] - symbols["__stack_bottom"], 0x10000)
         self.assertLessEqual(symbols["__bss_end"], symbols["__stack_bottom"])
-        self.assertGreaterEqual(0x400000 - symbols["__reserve_start"], 1024 * 1024)      # The reserve: 1 MiB left.
+        # The reserve left: the alarm the user chose the 11 December 2026 (512 KiB, as tests/test_v1235.py), not 1 MiB any
+        # more: V1.74.0 leaves 1 009 KiB.
+        self.assertGreaterEqual(0x400000 - symbols["__reserve_start"], 512 * 1024)
         self.assertIn('symbols["__stack_top"] - symbols["__stack_bottom"] == 0x10000',
                       (ROOT / "scripts/verify_elf.py").read_text(encoding="utf-8"))
         main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")

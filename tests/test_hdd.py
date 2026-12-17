@@ -19,6 +19,7 @@ HDD_OK, ABSENT, TIMEOUT, REFUSED, UNSUPPORTED = range(5)
 DOWN, A, B = 0x0002, 0x1000, 0x2000
 MAIN, FILES = 0, 5
 SECTOR_HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)
+KEPT = []           # kernel/fatx.c keeps the hook of its last mount: never freed (see tests/test_fatx_write.py, Reader).
 READ8_HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)
 WRITE8_HOOK = ctypes.CFUNCTYPE(None, ctypes.c_uint32, ctypes.c_uint32)
 
@@ -55,6 +56,7 @@ class FatxTests(unittest.TestCase):
             ctypes.memmove(out, data, SECTOR)
             return 0
         self.hook = SECTOR_HOOK(read)
+        KEPT.append(self.hook)
         self.fs = ctypes.create_string_buffer(self.lib.xo_test_fat_bytes())
         self.image = image
         code = self.lib.xo_fatx_mount(self.fs, ctypes.cast(self.hook, ctypes.c_void_p), first, image.sectors)

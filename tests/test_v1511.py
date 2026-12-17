@@ -104,11 +104,11 @@ class GridTests(unittest.TestCase):
         return seen
 
     def test_two_rows_of_cards(self):
-        while self.lib.xo_menu_section() != 5:                              # Réglages: six cards, two rows of three.
+        while self.lib.xo_menu_section() != 5:                              # Réglages: V1.78.0: eight cards, four and four.
             self.press(RB)
-        self.assertEqual(self.lib.xo_menu_entries(5), 6)
+        self.assertEqual(self.lib.xo_menu_entries(5), 8)
         self.assertEqual(self.walk([DOWN, DOWN, UP, RIGHT, DOWN, LEFT, LEFT, UP, RIGHT, RIGHT], self.lib.xo_menu_selection),
-                         [3, 0, 3, 4, 1, 0, 5, 2, 3, 4])
+                         [4, 0, 4, 5, 1, 0, 7, 3, 4, 5])
 
     def test_one_row_as_before(self):
         self.assertLessEqual(self.lib.xo_menu_entries(0), 5)               # Accueil: one row.

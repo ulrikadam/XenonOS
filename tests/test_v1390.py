@@ -231,7 +231,8 @@ class SourceTests(unittest.TestCase):
         pages = body[body.index("(keys & (XO_KEY_PREVIOUS | XO_KEY_NEXT)) && nas_here()"):]
         self.assertLess(body.index("&& nas_here()) {"), body.index("(keys & XO_KEY_MARK) &&"))
         self.assertIn("return 20;", pages[:pages.index("(keys & XO_KEY_MARK) &&")])
-        self.assertIn("XO_TEXT_FILES_SEARCH };", MENU_H)                    # Last: the others keep their numbers.
+        self.assertIn("XO_TEXT_FILES_SEARCH,", MENU_H)                      # After the others, which keep their numbers;
+        self.assertIn("XO_TEXT_WEATHER };", MENU_H)                         # V1.78.0: the weather's place after it.
         self.assertEqual(MENU.count("menu.text_for <= XO_TEXT_NAS_PASSWORD"), 2)
 
     def test_cinema_reads_its_own_way_again(self):

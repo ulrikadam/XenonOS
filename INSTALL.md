@@ -35,6 +35,8 @@ needs to be compiled. To build the files yourself instead, see
 | `APP/PULSAR.XOA` | **Pulsar**, the sound player (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV); `LECTEUR.XOA` before V1.22.0 | in `APP` |
 | `APP/CINEMA.XOA` | **Cinéma**, the video player (MP4, MKV, WebM, AVI, MOV, MPG, TS); `VIDEO.XOA` before V1.22.0 | in `APP` |
 | `DEMO.MP4` | A short sample film (a test pattern and a tone, made with FFmpeg) | anywhere on the key |
+| The `APP/Emulator` folder | Since V1.82.1, the six emulators, each in the folder where the kernel looks for it: `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA`, each with a small original demo beside it, and `LISEZMOI.txt`; their sources are in the repository's `emulateurs/` folder | in `APP` (already there) |
+| The `APP/Langues` and `APP/Themes` folders | The interface's 21 languages (one file each) and the fourteen themes (one folder each) | in `APP` (already there) |
 | `APP/BOUSSOLE.XOA` | **Boussole**, the light web browser (text, PNG and JPEG pictures, forms, no scripts); `NAVIGUE.XOA` before V1.22.0; for https sites it wants `CACERT.PEM` beside it (docs/NAVIGATEUR.md) | in `APP` |
 | `APP/CACERT.PEM` | The certificate authorities the browser trusts: Mozilla's list as curl publishes it (3 December 2026, 113 authorities, MPL 2.0) | in `APP`, beside `BOUSSOLE.XOA` |
 | `APP/BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Sample programs (`COMETE` is a small game, `CUBE3D` turns a 3D cube), with what they read: `LISEZMOI.TXT` (Bonjour), `ETOILE.BMP` and `TETE.BMP` (Comète), `LIVRE.TXT` (Chrono) | in `APP` |
@@ -44,10 +46,11 @@ needs to be compiled. To build the files yourself instead, see
 | `xenon-crashtest.elf` | A build that faults on purpose, to test the error screen | **not** for normal use |
 | `INSTALL.txt`, `INSTALLATION.txt`, `GUIDE.txt`, `THIRD_PARTY.txt`, `LICENSE.txt`, `SHA256SUMS.txt` | This guide, the trial notes, the licences, the files' checksums | not needed on the key |
 
-XenonOS never creates a file on the key: it can only rewrite the 512 bytes
-of a `.SAV` file that already exists. That is why the blank files are
-provided. **Never overwrite a `.SAV` file you already have** (your record,
-your settings, your remembered networks).
+Since V1.31.0 XenonOS can write to the key: copy, move, rename, delete,
+and keep games' saved states. But it does not create its own settings
+files: it only rewrites a `.SAV` file that already exists. That is why the
+blank files are provided. **Never overwrite a `.SAV` file you already
+have** (your record, your settings, your remembered networks).
 
 ## Three ways to start it
 
@@ -111,23 +114,32 @@ To go back to XeLL: copy your original `xell-2f.bin` back.
 
 | Button | In the menu |
 | --- | --- |
-| LB / RB | previous / next section (Accueil, Programmes, Multimédia, Fichiers, Réseau, Réglages, Système) |
+| LB / RB | previous / next section (Home, Programs, Games, Multimedia, Files, Settings, System) |
 | D-pad or left stick | previous / next card |
 | A | open |
 | B | back (one press brings you back to the section) |
-| Guide | while a program runs: its panel (resume, keep it open behind the menu, stop it) |
+| Guide | its panel: resume, back home, volume, screen off, quit the program, switch the console off |
 
-The interface is in French. A few places to start:
+The interface is in French until you choose another language in Settings ›
+Language and region (21 others, in `APP\Langues`). A few places to start:
 
-- **Programmes**: the `.XOA` programs found at the root of the key.
-- **Fichiers › Clé USB**: your files; **A** on a picture shows it, on a
+- **Programs**: the `.XOA` programs of the key's `APP` folder (then those at
+  its root), each with its icon and name.
+- **Games**: put your games in `Games\Emulator\<maker>\<console>\`, the
+  console's folder named `NES`, `SNES`, `MASTERSYSTEM`, `MEGADRIVE`, `GB`,
+  `GBC` or `PS1`; A on a game starts it in its emulator. For the
+  PlayStation, put your own console's BIOS beside
+  `APP\Emulator\PS1\PS1.XOA` (for instance `SCPH5502.BIN`): it is not
+  provided.
+- **Files › USB key**: your files; **A** on a picture shows it, on a
   sound opens the sound player, on a text reads it.
-- **Réseau › Réseaux Wi-Fi**: join your WPA2 network with the on-screen
+- **Settings › Network › Wi-Fi networks** (or the Home section's Wi-Fi card): join your WPA2 network with the on-screen
   keyboard (**Y** remembers it for the next start, in `WIFI.SAV`).
-- **Réglages**: animated background, colour, rest, resolution (720p or
-  1080p, kept for the next start; way back: hold **LB + RB + B** for three
-  seconds).
-- **Système › Éteindre**: switch the console off.
+- **Settings**: language, time zone and the weather's place, theme, sound,
+  emulators, resolution (720p or 1080p, kept for the next start; way back:
+  hold **LB + RB + B** for three seconds).
+- **System › Switch off**, or the Guide button's panel: switch the console
+  off.
 
 More details: [README.md](README.md) and the French documentation in
 [`docs/`](docs).
@@ -140,11 +152,11 @@ More details: [README.md](README.md) and the French documentation in
   as those users. Prefer a read-only
   account on the NAS for the console.
 - `WIFI.SAV` keeps your networks' derived keys **unencrypted**: anyone who
-  reads the key can join them. "Oublier" in Réseau clears it.
+  reads the key can join them. Settings › Network › "Forget the Wi-Fi networks" clears it.
 - After the optional backup (Réglages › Avancé › Sauvegarde), `CLES.SAV`
   and `NAND.SAV` hold your console's secrets: **never share or publish
   them**.
 - After writing to the internal hard disk, wait 30 seconds before switching
   the console off.
-- Removing XenonOS: delete `xenon.elf`, `NOYAU.ELF` and the `.XOA` files
+- Removing XenonOS: delete `xenon.elf`, `NOYAU.ELF` and the `APP` folder
   (and put your original `xell-2f.bin` back if you used way 3).

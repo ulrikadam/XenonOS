@@ -35,6 +35,10 @@ struct xo_dvd_toc {
 
 /* Reads the list of tracks. Returns an XO_DVD_* code. */
 u32 xo_dvd_toc(struct xo_dvd_toc *out);
+/* V1.79.0: the same list asked once, without waiting (the menu's notice when a disc is put in): XO_DVD_OK and
+ * the tracks, XO_DVD_NO_DISC, XO_DVD_NOT_READY while the disc spins up (to be asked again later), XO_DVD_REFUSED.
+ * The same packet as xo_dvd_toc (and, the first time, the question "who are you"). */
+u32 xo_dvd_peek(struct xo_dvd_toc *out);
 /* Reads one sector of sound (2352 bytes, 588 stereo frames at 44.1 kHz). */
 u32 xo_dvd_read_audio(u32 sector, u8 *out);
 /* M105: `count` sectors of sound (1 to XO_DVD_RUN) by one READ CD, the same
@@ -42,6 +46,9 @@ u32 xo_dvd_read_audio(u32 sector, u8 *out);
  * retries as xo_dvd_read_many while a disc spins up. Only the copy of a
  * track uses it. */
 u32 xo_dvd_read_audio_many(u32 sector, u32 count, u8 *out);
+/* V1.82.0: `count` whole sectors (1 to XO_DVD_RUN) of any kind, 2352 bytes each (mark, header, sub-header, data,
+ * error codes), by the same READ CD; a drive may refuse it. */
+u32 xo_dvd_read_raw_many(u32 sector, u32 count, u8 *out);
 
 /* Asks the drive who it is. Returns an XO_DVD_* code. */
 u32 xo_dvd_probe(void);

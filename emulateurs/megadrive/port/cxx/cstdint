@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cstdint>: the C library's <stdint.h>. Written for XenonOS, GPL-2.0. */
+#include <stdint.h>

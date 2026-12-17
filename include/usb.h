@@ -22,6 +22,7 @@
 u32 xo_mmio_read32le(u32 bus_address);
 void xo_mmio_write32le(u32 bus_address, u32 value);
 void xo_delay_ms(u32 milliseconds);
+void xo_delay_eighth(void);             /* V1.62.1: an eighth of a millisecond (kernel/smc.c). The kernel's only. */
 /* Address a device must use to reach kernel memory (physical RAM address). */
 u32 xo_bus_address(const void *memory);
 /* Writes the CPU cache lines of this range to RAM and forgets them. Called
@@ -166,6 +167,10 @@ u32 xo_usb_wifi_slow(void);
 /* V1.6.0: called after each command of the key (kernel only), so that the
  * kernel's loop can drain the Wi-Fi meanwhile. 0: none. */
 void xo_usb_storage_on_turn(void (*hook)(void));
+/* V1.56.0 (the user's "Oui, derrière le menu", docs/DEMARRAGE-ANIME.md): while the Wi-Fi waits for its module
+ * at high speed (its answers, its frames), `hook` is called every turn of the wait, never inside itself; it may
+ * read the pads (the slow controller) and draw, never the Wi-Fi or the key. 0: none. The kernel's only. */
+void xo_usb_on_wait(void (*hook)(void));
 
 u32 xo_usb_storage_generation(void);
 u32 xo_usb_storage_blocks(void);

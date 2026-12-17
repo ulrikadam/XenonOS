@@ -1,0 +1,42 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Arc
+; Le bord d'un monde à l'aube : les sections sur son arc, chacune avec sa lumière.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#03040A
+fond_bas=#0A0D1F
+voile1=#8B5CFF
+voile2=#2FD3FF
+voile3=#FF5C8A
+; Les textes, les cartes, les panneaux.
+texte=#EEF0FF
+texte_vif=#FFFFFF
+texte_doux=#9AA3C7
+sombre=#020309
+carte=#12162E
+bord=#343C6A
+pastille=#262C55
+panneau=#0C1024
+accent=#8B5CFF
+accent_clair=#C6B6FF
+carte_choisie=#2E2670
+ligne_choisie=#4A3CC0
+; La couleur de chaque section (absente : l'accent).
+accueil=#9FB4FF
+programmes=#37E6A0
+jeux=#8B5CFF
+multimedia=#FF5C8A
+fichiers=#FFB347
+reglages=#2FD3FF
+systeme=#D9A7FF
+; Le relief et le mouvement.
+verre=150
+verre_depoli=oui
+ombre=110
+halo=150
+grossir=8
+disposition=arc
+fond_anime=fixe
+fond_mouvement=non
+animation=douce
+glissement=fondu

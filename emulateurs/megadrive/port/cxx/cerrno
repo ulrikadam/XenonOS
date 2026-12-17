@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cerrno>: the C library's <errno.h>. Written for XenonOS, GPL-2.0. */
+#include <errno.h>

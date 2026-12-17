@@ -555,7 +555,7 @@ class FormTests(unittest.TestCase):
         back = back[:back.index("\n}\n")]
         self.assertLess(back.index("video_prepare();"), back.index("hd_sound_again();"))
         self.assertIn("if (code == XO_XENOS_OK || code == XO_XENOS_TROUBLE) hd_sound_again();", back)
-        self.assertEqual(MAIN.count("hd_sound_again();"), 3)       # V1.14.0: and the 1080p at power-on.
+        self.assertEqual(MAIN.count("hd_sound_again();"), 4)       # V1.14.0: and the 1080p at power-on; V1.62.0: its way back.
 
     def test_the_journal_lines_fit(self):
         self.assertLess(len("DISQUE : MAC, HFS+ DANS HFS, CARTE APPLE, DEBUT 4294967295"), 100)
@@ -566,7 +566,7 @@ class FormTests(unittest.TestCase):
 
     def test_the_version(self):
         version = (ROOT / "include/version.h").read_text(encoding="utf-8")
-        self.assertIn('#define XO_VERSION "V1.51.1"', version)
+        self.assertIn('#define XO_VERSION "V1.82.1"', version)
         self.assertIn('#define XO_VERSION_MILESTONE "M167"', version)
 
 

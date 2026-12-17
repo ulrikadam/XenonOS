@@ -579,3 +579,55 @@ un HFS Plus dans une carte de partitions Apple (« DISQUE : MAC, HFS+,
 CARTE APPLE, DEBUT 4 », blocs de 4096 octets, nœuds de 8 Ko, 5349
 fichiers, 125 dossiers) ; les noms et les dossiers sont bons, dit
 l'utilisateur.
+
+## Un disque mis dans le lecteur est annoncé (V1.79.0)
+
+Quand le tiroir a bougé (le contrôleur du système le dit), le noyau attend
+trois secondes puis demande au lecteur la liste des pistes du disque : une
+seule demande, sans attendre. Tant que le disque se lance, il redemande
+toutes les 1,5 s, quatorze fois au plus. Un disque déjà là à l'allumage est
+demandé une fois, cinq secondes après l'arrivée du menu.
+
+- Sur le menu principal : une fenêtre, « CD audio » (A : Jouer, B : Fermer)
+  quand le disque a des pistes de son, sinon « CD et DVD » (A : Ouvrir,
+  B : Fermer). A ouvre la page du disque ; pour un CD audio, sa première
+  piste est jouée par Pulsar ([LECTEUR.md](LECTEUR.md)).
+- Ailleurs dans le menu, et pour le disque déjà là à l'allumage : une note
+  en haut de l'écran.
+- Rien n'est demandé pendant qu'un programme est ouvert, pendant un travail
+  du noyau ou quand la page des fichiers est à l'écran ; un tiroir vide
+  n'est pas annoncé.
+
+Le journal dit le genre (« DISQUE : UN CD AUDIO EST DANS LE LECTEUR »),
+jamais ce qu'est le disque. Un film en DVD n'est pas distingué d'un disque
+de données par cette fenêtre : il faudrait lire le disque.
+
+Sur la console : pas encore essayé.
+
+## Tout un CD copié au nom de son album (V1.82.0)
+
+Demandé le 17 décembre 2026 : « si on rip un CD audio il faut créer un
+dossier avec le nom de l'album et le titre des tracks ». Quand MusicBrainz a
+donné les titres du disque (V1.80.0), X sur la page du CD copie tout le CD
+dans `XENONOS/MUSIQUE/<l'album>` (« <l'album> (2) » s'il existe déjà), chaque
+piste sous `01 <son titre>.wav`, son en-tête portant le titre, l'artiste et
+l'album. Les noms sont faits par `xo_disk_title_name` : accents ôtés,
+apostrophes laissées, tout autre signe que les lettres, les chiffres, `-`,
+`_` et les parenthèses devient une espace, 42 caractères au plus. Une piste
+sans titre garde « Piste 02.wav ». Sans titres, comme avant : « CD 01 ».
+
+## Un vrai CD PlayStation (V1.82.0)
+
+Demandé le 17 décembre 2026 : « il faut aussi pouvoir jouer avec un vrai CD
+de PlayStation dans le lecteur ». Le disque est reconnu à son descripteur
+ISO 9660 (`xo_iso_playstation` : son système commence par « PLAYSTATION »).
+A dans la fenêtre du disque inséré le donne à `PS1.XOA` comme une image :
+`xo_disk_image` dit son nombre de secteurs (la fin de sa dernière piste) et
+essaie un READ CD de secteurs entiers (`xo_dvd_read_raw_many`, neuvième
+octet 0xF8 : la marque, les en-têtes, les données, les codes) sur le
+secteur 16 ; si le lecteur le refuse, ce sont ses données seules (READ,
+2 048 octets), sans les films ni les sons en flux. `xo_disk_image_read` lit
+ensuite ce que le jeu demande, 16 secteurs par commande au plus. Pas encore
+essayé sur la console : on ne sait pas encore si son lecteur donne les
+secteurs entiers d'un disque de données.
+

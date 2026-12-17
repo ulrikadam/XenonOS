@@ -229,7 +229,7 @@ class FormTests(unittest.TestCase):
         self.assertEqual(main.count("xo_xenos_trial("), 1)
         prepare = main[main.index("static u32 video_prepare(void) {"):]
         self.assertIn("xo_xenos_trial(", prepare[:prepare.index("\n}\n")])
-        self.assertEqual(main.count("video_prepare();"), 2)
+        self.assertEqual(main.count("video_prepare();"), 3)     # V1.62.0: and a power-on's 1080p with incidents.
         boot = main[main.index("void kernel_main(u32 dtb, u32 entry, u32 pir) {"):]
         self.assertEqual(boot.count("video_prepare();"), 1)
         self.assertLess(boot.index("video_prepare();"), boot.index("    for (;;) {"))
@@ -238,7 +238,7 @@ class FormTests(unittest.TestCase):
     def test_the_gate_only_around_the_trial(self):
         users = {f: len(re.findall(r"xo_smc_bridge_gate\(", t)) for f, t in self.text.items()}
         # M111, M116; V1.11.0: the 1080's survey (its ANA reads only).
-        self.assertEqual({f: n for f, n in users.items() if n and f != "smc.c"}, {"xenos_init.c": 8})   # V1.12.0: the 1080p.
+        self.assertEqual({f: n for f, n in users.items() if n and f != "smc.c"}, {"xenos_init.c": 10})  # V1.12.0: the 1080p; V1.62.0: the late screen's probe.
         trial = self.text["xenos_init.c"]
         trial = trial[trial.index("u32 xo_xenos_trial(u32 pvr, struct xo_xenos_report *out) {"):]
         self.assertLess(trial.index("xo_smc_bridge_gate(1);"), trial.index("xenos_init(VIDEO_MODE_AUTO);"))

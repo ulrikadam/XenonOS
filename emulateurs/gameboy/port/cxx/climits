@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <climits>: the C library's <limits.h>. Written for XenonOS, GPL-2.0. */
+#include <limits.h>

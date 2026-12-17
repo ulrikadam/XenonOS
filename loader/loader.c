@@ -97,11 +97,18 @@ static void screen_read(struct xo_video_snapshot *s) {
 
 static void screen_step(u32 done) {
     if (!screen_on) return;
-    if (xo_boot_screen(&screen, (volatile u32 *)screen.base, done, LOADER_STEPS, done == 0u, "CHARGEMENT")) {
+    if (xo_boot_screen(&screen, (volatile u32 *)screen.base, done, LOADER_STEPS, done == 0u, "")) {
         screen_on = 0;
         return;
     }
     xo_flush_framebuffer(screen.base, screen.bytes);
+    if (done == LOADER_STEPS) {                 /* V1.81.0: the whole filament shown: the kernel goes on from it. */
+        volatile u32 *mark = (volatile u32 *)XO_BOOT_MARK_BASE;
+        mark[1] = screen.width;
+        mark[2] = screen.height;
+        mark[0] = XO_BOOT_MARK_MAGIC;
+        __asm__ volatile("sync" ::: "memory");
+    }
 }
 
 static void screen_start(void) {
@@ -109,6 +116,7 @@ static void screen_start(void) {
     screen_read(&s);
     struct xo_survey *survey = (struct xo_survey *)XO_SURVEY_BASE;
     survey->magic = 0;                          /* V1.11.0: no survey unless one is made now. */
+    *(volatile u32 *)XO_BOOT_MARK_BASE = 0;     /* V1.81.0: nor a mark of the filament. */
     if (xo_video_validate(&s, &screen)) {
         xo_mmio_write32be(0xea00106cu, 0x01000000u);    /* XeLL's "irqs preinit", M117: before the screen. */
         xo_mmio_write32be(0xea001064u, 0x00000010u);

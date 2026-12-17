@@ -48,70 +48,104 @@ def buffer(c, value):
     return (ctypes.c_uint32 * n)(*([value] * n))
 
 
-def model(lib, c, done, steps, label=b"DEMARRAGE"):
-    """The screen expected: the background, the tile, its texts, the label, the bar."""
-    ref = buffer(c, BACKGROUND)
-    x0, y0 = (c.width - SIZE) // 2, (c.height - SIZE) // 2 - c.height // 14
-    for j, row in enumerate(rows()):
-        for i, p in enumerate(row):
-            ref[reference_index(x0 + i, y0 + j, c.pitch)] = make_logo.word(p)
-    bar_x, bar_y = (c.width - BAR_W) // 2, y0 + SIZE + 40
-    for x, y, scale, text, ink, ground in ((x0 + 14, y0 + 12, 3, b"54", LILAC, TILE),
-                                           (x0 + 45, y0 + 177, 3, b"XenonOS", LILAC, TILE),
-                                           ((c.width - 12 * len(label[:32])) // 2, bar_y + BAR_H + 16, 2, label[:32], GREY,
-                                            BACKGROUND)):
-        for k, ch in enumerate(text):
-            lib.xo_video_cell(ctypes.byref(c), ref, x + k * 6 * scale, y, scale, bytes([ch]), ink, ground)
+# V1.81.0: the small loader's screen is the beginning of the kernel's animation: the dark, and xenon's filament, as
+# long as the loading is far. Its model, written apart from kernel/logo.c: the same glows (kernel/bootanim.c's), each
+# point by how many of sixteen samples fall inside, laid over what is there; then the white line.
+GLOWS = [(30, 0x785aff, 12), (22, 0x8266ff, 16), (15, 0x8c96ff, 24), (9, 0xa9b4ff, 36), (5, 0xcfd8ff, 56), (3, 0xe8ecff, 90)]
+
+
+def words(buf, c):
+    import numpy
+    flat = numpy.frombuffer(buf, dtype=numpy.uint32).copy()
+    index = numpy.array([[reference_index(x, y, c.pitch) for x in range(c.width)] for y in range(c.height)])
+    return flat, index
+
+
+def model(c, done, steps, before, whole):
+    """The image expected, from `before` (the words as they were, flat), as a flat array of words."""
+    import numpy
+    flat, index = before.copy(), INDEX(c)
     steps = steps or 1
-    filled = BAR_W * min(done, steps) // steps
-    for y in range(bar_y, bar_y + BAR_H):
-        for x in range(bar_x, bar_x + BAR_W):
-            ref[reference_index(x, y, c.pitch)] = FILL if x < bar_x + filled else TRACK
-    return ref
+    done = min(done, steps)
+    s = lambda v: v * c.height // 720
+    cx, cy, full, most = c.width // 2, c.height // 2, s(520), s(30)
+    w, thick = full * done // steps, (s(2) or 1)
+    if whole:
+        flat[:] = 0
+    else:
+        for y in range(cy - most - 1, cy + most + 1):
+            for x in range(cx - full // 2 - most - 1, cx + full // 2 + most + 1):
+                flat[index[y][x]] = 0
+    if w < 2:
+        return flat
+    x0, x1 = cx - w // 2, cx - w // 2 + w
+    for r_, rgb, alpha in GLOWS:
+        r = s(r_)
+        ys, xs = numpy.mgrid[cy - r:cy + r, x0 - r:x1 + r]
+        inside = numpy.zeros(ys.shape, dtype=numpy.int64)
+        for q in range(16):
+            sx, sy = 8 * xs + 1 + 2 * (q & 3), 8 * ys + 1 + 2 * (q >> 2)
+            ex = numpy.clip(sx, 8 * x0, 8 * x1)
+            inside += ((sx - ex) ** 2 + (sy - 8 * cy) ** 2 <= 64 * r * r)
+        at = numpy.array([[index[y][x] for x in range(x0 - r, x1 + r)] for y in range(cy - r, cy + r)])
+        a_ = alpha * inside // 16
+        a = a_ + (a_ >> 7)
+        b = 256 - a
+        old = flat[at].astype(numpy.int64)
+        blue = (((old >> 24) & 255) * b + (rgb & 255) * a) >> 8
+        green = (((old >> 16) & 255) * b + ((rgb >> 8) & 255) * a) >> 8
+        red = (((old >> 8) & 255) * b + ((rgb >> 16) & 255) * a) >> 8
+        flat[at] = numpy.where(inside > 0, (blue << 24) | (green << 16) | (red << 8), old).astype(numpy.uint32)
+    for y in range(cy - thick // 2, cy - thick // 2 + thick):
+        for x in range(x0, x1):
+            flat[index[y][x]] = 0xffffff00
+    return flat
+
+
+_index = {}
+
+
+def INDEX(c):
+    key = (c.width, c.height, c.pitch)
+    if key not in _index:
+        _index[key] = [[reference_index(x, y, c.pitch) for x in range(c.width)] for y in range(c.height)]
+    return _index[key]
 
 
 def scenario(lib):
+    import numpy
     c = config(1280, 720, 1280)
     buf = buffer(c, GARBAGE)
-    if lib.xo_boot_screen(ctypes.byref(c), buf, 0, 6, 1, b"DEMARRAGE") or list(buf) != list(model(lib, c, 0, 6)):
+    before = numpy.frombuffer(buf, dtype=numpy.uint32).copy()
+    if lib.xo_boot_screen(ctypes.byref(c), buf, 0, 4, 1, b"") or not (numpy.frombuffer(buf, dtype=numpy.uint32) == model(c, 0, 4, before, 1)).all():
         return "the screen as it starts"
-    for done in range(1, 7):                                  # The bar alone, one step at a time.
-        if lib.xo_boot_screen(ctypes.byref(c), buf, done, 6, 0, b"DEMARRAGE") or list(buf) != list(model(lib, c, done, 6)):
+    for done in range(1, 5):                                  # The filament alone, one step at a time.
+        before = numpy.frombuffer(buf, dtype=numpy.uint32).copy()
+        if lib.xo_boot_screen(ctypes.byref(c), buf, done, 4, 0, b"") or not (numpy.frombuffer(buf, dtype=numpy.uint32) == model(c, done, 4, before, 0)).all():
             return "step %d" % done
-    if lib.xo_boot_screen(ctypes.byref(c), buf, 9, 6, 0, b"DEMARRAGE") or list(buf) != list(model(lib, c, 6, 6)):
+    before = numpy.frombuffer(buf, dtype=numpy.uint32).copy()
+    if lib.xo_boot_screen(ctypes.byref(c), buf, 9, 4, 0, b"") or not (numpy.frombuffer(buf, dtype=numpy.uint32) == model(c, 4, 4, before, 0)).all():
         return "a step past the end"
-    if lib.xo_boot_screen(ctypes.byref(c), buf, 0, 0, 1, b"DEMARRAGE") or list(buf) != list(model(lib, c, 0, 1)):
-        return "no step at all"
-    # M123: the loader's word, and one longer than allowed (cut at 32 characters).
-    for label in (b"CHARGEMENT", b"X" * 40):
-        buf = buffer(c, GARBAGE)
-        if lib.xo_boot_screen(ctypes.byref(c), buf, 2, 4, 1, label) or list(buf) != list(model(lib, c, 2, 4, label)):
-            return "the word " + label[:12].decode()
-    small = config(640, 480, 640)
-    buf = buffer(small, GARBAGE)
-    if lib.xo_boot_screen(ctypes.byref(small), buf, 3, 6, 1, b"DEMARRAGE") or list(buf) != list(model(lib, small, 3, 6)):
-        return "a 640 x 480 screen"
-    for width, height, pitch in ((300, 480, 320), (640, 340, 640)):
+    buf = buffer(c, GARBAGE)                                  # Not whole: only the filament's band is touched.
+    lib.xo_boot_screen(ctypes.byref(c), buf, 2, 4, 0, b"CHARGEMENT")
+    flat = numpy.frombuffer(buf, dtype=numpy.uint32)
+    if flat[INDEX(c)[0][0]] != GARBAGE or flat[INDEX(c)[719][1279]] != GARBAGE or flat[INDEX(c)[360][640]] != 0xffffff00:
+        return "the band alone"
+    for width, height, pitch in ((620, 480, 640), (1280, 380, 1280)):
         tiny = config(width, height, pitch)
         buf = buffer(tiny, GARBAGE)
-        if lib.xo_boot_screen(ctypes.byref(tiny), buf, 0, 6, 1, b"DEMARRAGE") != 1 or any(w != GARBAGE for w in buf):
+        if lib.xo_boot_screen(ctypes.byref(tiny), buf, 0, 4, 1, b"") != 1 or any(w != GARBAGE for w in buf):
             return "a %d x %d screen drawn" % (width, height)
     return None
 
 
 FAULTS = [
-    ("a run one pixel short", "u32 n = xo_logo_runs[k] + 1u, index", "u32 n = xo_logo_runs[k], index"),
-    ("rows of another width", "y + at / XO_LOGO_SIZE, c->pitch)", "y + at / (XO_LOGO_SIZE - 1u), c->pitch)"),
-    ("no background", "        xo_video_fill(c, fb, XO_BACKGROUND_NORMAL);\n", ""),
-    ("54 moved", "x + 14u, y + 12u", "x + 15u, y + 12u"),
-    ("another colour for the texts", "#define LILAC 0xffb0b900u", "#define LILAC 0xffb0b800u"),
-    ("the bar past its steps", "    if (done > steps) done = steps;\n", ""),
-    ("the bar from the wrong side", "rect(c, fb, bar_x, bar_y, filled, XO_BOOT_BAR_HEIGHT, FILL);",
-     "rect(c, fb, bar_x + XO_BOOT_BAR_WIDTH - filled, bar_y, filled, XO_BOOT_BAR_HEIGHT, FILL);"),
-    ("a narrow image let in", "c->width < 320u || ", ""),
-    ("the logo lower", "- c->height / 14u;", "- c->height / 15u;"),
-    ("a word past its length", "while (label && label[n] && n < XO_BOOT_LABEL_MOST) n++;",
-     "while (label && label[n] && n < XO_BOOT_LABEL_MOST + 8u) n++;"),
+    ("no dark first", "        xo_video_fill(c, fb, 0);                    /* The dark, everywhere. */\n", ""),
+    ("the band not dark again", "c->pitch)] = 0;\n    }\n    if (w < 2) return 0;", "c->pitch)] |= 0u;\n    }\n    if (w < 2) return 0;"),
+    ("a glow of another colour", "{30, 0x785affu, 12}", "{30, 0x005affu, 12}"),
+    ("the filament past its steps", "    if (done > steps) done = steps;\n", ""),
+    ("the line not white", "c->pitch)] = 0xffffff00u;", "c->pitch)] = 0xfffffe00u;"),
+    ("a narrow image let in", "c->width < 640u || ", ""),
 ]
 
 

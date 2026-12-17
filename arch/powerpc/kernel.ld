@@ -18,6 +18,12 @@ SECTIONS {
         . = ALIGN(128);
         __bss_start = .;
         KEEP(*(.bss.mailbox))
+        /* V1.80.0: the sound's buffer and its table where every kernel heard on the console had them, 0x600 into a
+         * page (kernel/sound.c, tests/test_v1620.py): what comes before them in the BSS no longer moves them. */
+        . = ALIGN(0x1000);
+        . += 0x600;
+        KEEP(*(.bss.sound_buffer))
+        KEEP(*(.bss.sound_table))
         *(.bss .bss.*) *(COMMON)
         . = ALIGN(16);
         __bss_end = .;

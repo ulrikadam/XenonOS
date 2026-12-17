@@ -1,0 +1,14 @@
+/* MD.XOA (after N64.XOA): C++'s new and delete; defined in port/cxx_rt.cpp, on the C library's
+ * memory. Written for XenonOS, GPL-2.0. */
+#ifndef N64_NEW
+#define N64_NEW
+#include <stddef.h>
+inline void *operator new(size_t, void *p) noexcept { return p; }
+inline void *operator new[](size_t, void *p) noexcept { return p; }
+void *operator new(size_t bytes);
+void *operator new[](size_t bytes);
+void operator delete(void *p) noexcept;
+void operator delete[](void *p) noexcept;
+void operator delete(void *p, size_t bytes) noexcept;
+void operator delete[](void *p, size_t bytes) noexcept;
+#endif

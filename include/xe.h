@@ -166,6 +166,8 @@ u32 xo_xe_scene_picture(u32 address, u32 width, u32 height, u32 pitch, u32 smoot
  * weighed by its transparency (libxenon's settings: one, one less the
  * source's transparency, added). */
 u32 xo_xe_scene_blend_over(void);
+/* V1.65.0: the next objects' picture times the four numbers given as their light (0: lit as before). */
+u32 xo_xe_scene_tint(u32 on);
 u32 xo_xe_scene_draw(u32 mesh, const u32 *pose, const u32 *light, u32 picture);
 u32 xo_xe_scene_show(u32 color, struct xo_draw_report *report);
 void xo_xe_scene_end(void);

@@ -51,6 +51,7 @@ class HardDiskFileTests(unittest.TestCase):
                 ctypes.memmove(out + i * SECTOR, image.read(sector - first + i), SECTOR)
             return 0
         self.hook, self.many_hook = test_hdd.SECTOR_HOOK(read), RUN_HOOK(many)
+        test_hdd.KEPT.append((self.hook, self.many_hook))          # Never freed: the kernel keeps them until the next mount.
         self.fs = ctypes.create_string_buffer(self.lib.xo_test_fat_bytes())
         self.assertEqual(self.lib.xo_fatx_mount(self.fs, ctypes.cast(self.hook, ctypes.c_void_p), first, image.sectors), OK)
         if runs: self.lib.xo_fatx_runs(ctypes.cast(self.many_hook, ctypes.c_void_p))
@@ -216,9 +217,11 @@ class WeightTests(unittest.TestCase):
         report = json.loads(out.stdout)
         symbols = report.get("symbols", report)
         reserve = symbols["__image_end"] - symbols["__smp_stacks_end"]
-        self.assertGreater(reserve, 1130 * 1024)       # V1.42.0: the kernel's own stack, from 16 KiB to 64 (1 200 before);
+        self.assertGreater(reserve, 512 * 1024)        # V1.42.0: the kernel's own stack, from 16 KiB to 64 (1 200 before);
         # V1.49.0: the chip for programs, about 11 KiB of code (1 150 before); V1.51.0: the other languages, about
-        # 6 KiB, the code's last page crossed (1 140 before; said to the user).
+        # 6 KiB, the code's last page crossed (1 140 before; said to the user). After V1.51.1, the user's "Oui, à
+        # 512 Ko" (11 December 2026): an alarm, not a wall (kernel.ld stops the build under 64 KiB left); each
+        # version says its growth in docs/VALIDATION.md (1 130 before).
 
 
 if __name__ == "__main__":

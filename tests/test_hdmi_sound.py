@@ -123,8 +123,8 @@ class FormTests(unittest.TestCase):
         self.assertEqual(self.main.count("xo_hdmi_sound_trial("), 1)
         prepare = self.main[self.main.index("static u32 hdmi_prepare(void) {"):]
         self.assertIn("xo_hdmi_sound_trial(", prepare[:prepare.index("\n}\n")])
-        self.assertEqual(self.main.count("hdmi_prepare();"), 2)            # Power-on, hd_sound_again.
-        self.assertEqual(self.main.count("hd_sound_again();"), 3)          # V1.13.0: after a new screen.
+        self.assertEqual(self.main.count("hdmi_prepare();"), 3)            # Power-on, hd_sound_again; V1.62.0: hdmi_late_turn.
+        self.assertEqual(self.main.count("hd_sound_again();"), 4)          # V1.13.0: after a new screen; V1.62.0: the power-on's way back.
         boot = self.main[self.main.index("void kernel_main(u32 dtb, u32 entry, u32 pir) {"):]
         self.assertEqual(boot.count("hdmi_prepare();"), 1)
         self.assertNotIn("static void hdmi_sound_trial(", self.main)

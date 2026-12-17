@@ -36,13 +36,32 @@ static u32 word(const u8 *bytes) {
     return bytes[0] | ((u32)bytes[1] << 8) | ((u32)bytes[2] << 16) | ((u32)bytes[3] << 24);
 }
 
+#ifndef XO_IN_LOADER                   /* The kernel's only; the loader stays as it is (M118). */
+/* V1.63.1 (the journal of 15 December 2026, 19 h: 1 916 messages in 2.1 s; their answers came after 1 or 2
+ * eighths of a millisecond for a quarter of them, 5 to 7 for the others: 1.2 s in all; the rest is not the
+ * answers'). A message is sent once the controller says it is ready for one, and this was looked at once a
+ * millisecond: now that the answer is taken sooner, the controller may still be at the one before. Looked at
+ * every eighth of a millisecond here too, a hundred milliseconds at most as before; the journal says how many
+ * eighths were waited (xo_smc_send_waited). */
+static u32 send_waited;
+u32 xo_smc_send_waited(void) { return send_waited; }
+#endif
+
 /* Returns 0 when the message was handed to the controller, 1 when the
  * controller never became ready (nothing is written in that case). */
 static u32 send(const u8 message[16]) {
+#ifndef XO_IN_LOADER
+    for (u32 eighths = 0; !(xo_mmio_read32le(SMC_STATUS) & SMC_READY); ++eighths) {
+        if (eighths >= 800u) return 1;
+        xo_delay_eighth();
+        send_waited++;
+    }
+#else
     for (u32 ms = 0; !(xo_mmio_read32le(SMC_STATUS) & SMC_READY); ++ms) {
         if (ms >= 100u) return 1;
         xo_delay_ms(1);
     }
+#endif
     xo_mmio_write32le(SMC_STATUS, SMC_READY);
     for (u32 i = 0; i < 16u; i += 4u) xo_mmio_write32le(SMC_DATA, word(message + i));
     xo_mmio_write32le(SMC_STATUS, 0);
@@ -135,6 +154,29 @@ u32 xo_smc_event(struct xo_smc_event *out) {
 
 u32 xo_smc_events_lost(void) { return event_lost; }
 
+#ifndef XO_IN_LOADER                   /* The kernel's only; the loader stays as it is (M118). */
+/* V1.62.0 (lot 6; the journal of 15 December 2026: 3 103 messages for the screen's EDID at power-on, 3.7 s, a
+ * little over a millisecond each): the answer was looked for once, then once after each wait of a millisecond,
+ * so no message took less than one. libxenon waits for none (xenon_smc_receive_response reads the port again
+ * at once, until the answer is there): here too now, ASK_SOON readings of the port before the first wait; then
+ * as before, the hundred waits of a millisecond. Readings of the port's state only: no message new, none
+ * changed.
+ *
+ * V1.62.1 (the journal of the trial of V1.62.0, 15 December 2026, 18 h 12: 1 816 messages in 2.8 s, 1.56 ms
+ * each, and 13 in 21 ms; not one wait of a millisecond): asked without a pause, the controller itself answers
+ * more slowly than when it was looked at once a millisecond (3 089 messages in 3.5 s then: under a millisecond
+ * each). So the port is read again every eighth of a millisecond (xo_delay_eighth, on the time base: nothing
+ * of the controller is touched meanwhile), eight of them counted as one of the hundred milliseconds as before.
+ * The journal says after how many eighths the answers came (xo_smc_ask_spread: 0 to 8, then later), to set
+ * this right from what the console says. */
+#define ASK_EIGHTHS 8u
+static u32 ask_waited, ask_after[ASK_EIGHTHS + 2u];
+u32 xo_smc_ask_waited(void) { return ask_waited; }
+void xo_smc_ask_spread(u32 out[ASK_EIGHTHS + 2u]) {
+    for (u32 i = 0; i < ASK_EIGHTHS + 2u; ++i) out[i] = ask_after[i];
+}
+#endif
+
 /* Sends a message and waits for the answer that starts with the same
  * number. 0: answered; 1: the controller is not ready; 2: no answer. */
 static u32 ask_message(const u8 query[16], u8 message[16]) {
@@ -142,13 +184,27 @@ static u32 ask_message(const u8 query[16], u8 message[16]) {
      * they are kept for whoever listens. */
     for (u32 i = 0; i < 8u && receive(message); ++i) keep(message);
     if (send(query)) return 1;
+#ifndef XO_IN_LOADER
+    u32 eighths = 0;
+#endif
     for (u32 ms = 0, others = 0; ms < 100u && others < 16u;) {
         if (!receive(message)) {
+#ifndef XO_IN_LOADER
+            xo_delay_eighth();                  /* V1.62.1: an eighth of a millisecond, then read again. */
+            if (++eighths % ASK_EIGHTHS) continue;
+            ask_waited++;
+#else
             xo_delay_ms(1);
+#endif
             ms++;
             continue;
         }
-        if (message[0] == query[0]) return 0;
+        if (message[0] == query[0]) {
+#ifndef XO_IN_LOADER
+            ask_after[eighths <= ASK_EIGHTHS ? eighths : ASK_EIGHTHS + 1u]++;
+#endif
+            return 0;
+        }
         keep(message);
         others++;
     }

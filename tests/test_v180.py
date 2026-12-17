@@ -43,7 +43,7 @@ SECTOR = 2048
 class Many(ctypes.Structure):
     """struct xo_disk_many of include/disk.h."""
     _fields_ = [(name, ctypes.c_uint32) for name in ("total", "index", "done", "renamed", "written", "stopped", "code")] \
-        + [("made", ctypes.c_char * 8)]
+        + [("made", ctypes.c_char * 43)]          # V1.82.0: the album's name (XO_DISK_COPY_NAME).
 
 
 def copy_many(bench, stop_at=None):
@@ -503,7 +503,8 @@ class ChipFormTests(unittest.TestCase):
                    xe.index("/* ---- V1.49.0 (the user's \"A, par la puce\"")]      # V1.49.0: test_v1490.py.
         self.assertNotRegex(added, r"xo_mmio_|rput|put_word")
         self.assertEqual(sorted(set(re.findall(r"\bXe_\w+(?=\()", added))),
-                         ["Xe_GetFramebufferSurface", "Xe_SetBlendOp", "Xe_SetDestBlend", "Xe_SetSrcBlend"])
+                         ["Xe_GetFramebufferSurface", "Xe_InstantiateShader", "Xe_LoadShaderFromMemory",   # V1.65.0: the
+                          "Xe_SetBlendOp", "Xe_SetDestBlend", "Xe_SetSrcBlend"])                            # second pixel program.
 
 
 if __name__ == "__main__":

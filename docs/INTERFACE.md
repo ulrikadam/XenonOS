@@ -348,7 +348,8 @@ avec des bords lissés.
 - **Les lettres** : la police **Aileron** (domaine public,
   [THIRD_PARTY.md](../THIRD_PARTY.md)), préparée sur le PC par
   `scripts/make_ui_assets.py` à trois tailles (titres, texte, petit
-  texte), chaque lettre avec sa propre largeur (V1.0.0 a retiré les deux
+  texte ; V1.76.0 : une quatrième, grande et fine, pour le nom des sections
+  de la disposition « arc »), chaque lettre avec sa propre largeur (V1.0.0 a retiré les deux
   tailles « à cases » de M124 : plus rien n'est dessiné dans les cases de
   l'écran de texte). La copie d'Aileron de Pillow n'a pas de lettres
   accentuées : le script les compose (la lettre simple et un accent dessiné

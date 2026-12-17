@@ -1,0 +1,40 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Évolution douce
+; De larges lumières violettes, bleues et roses, comme de la soie.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#0A0B24
+fond_bas=#17143C
+voile1=#6E5AFF
+voile2=#36B8FF
+voile3=#A078FF
+; Les textes, les cartes, les panneaux.
+texte=#EEF0FF
+texte_vif=#FFFFFF
+texte_doux=#9AA0CC
+sombre=#070818
+carte=#171A44
+bord=#3A3F86
+pastille=#2E3270
+panneau=#101233
+accent=#8F7BFF
+accent_clair=#C2B8FF
+carte_choisie=#3A3390
+ligne_choisie=#5548C8
+; La couleur de chaque section (absente : l'accent).
+accueil=#8F7BFF
+programmes=#4FC3F7
+jeux=#FF9F43
+multimedia=#3FCF8E
+fichiers=#F7C948
+reglages=#4F8BFF
+systeme=#FF6FAE
+; Le relief et le mouvement.
+verre=140
+verre_depoli=oui
+ombre=140
+halo=70
+pastilles=oui
+fond_anime=fixe
+fond_mouvement=lent
+animation=douce

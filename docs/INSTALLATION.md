@@ -34,6 +34,8 @@ n'est à compiler. Pour fabriquer les fichiers soi-même, voir
 | Le dossier `APP` | Depuis V1.22.0, tous les programmes, avec les fichiers que chacun lit à côté de lui ; l'onglet **Programmes** les trouve tout seul, avec leur icône | copiez le dossier entier à la racine de la clé |
 | `APP/PULSAR.XOA` | **Pulsar**, le lecteur de sons (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV) ; `LECTEUR.XOA` avant V1.22.0 | dans `APP` |
 | `APP/CINEMA.XOA` | **Cinéma**, le lecteur vidéo (MP4, MKV, WebM, AVI, MOV, MPG, TS) ; `VIDEO.XOA` avant V1.22.0 | dans `APP` |
+| Le dossier `APP/Emulator` | Depuis V1.82.1, les six émulateurs, chacun dans le dossier où le noyau le cherche : `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA`, avec une petite démo originale à côté de chacun et `LISEZMOI.txt` ; leurs sources sont dans le dossier `emulateurs/` du dépôt | dans `APP` (il y est déjà) |
+| Les dossiers `APP/Langues` et `APP/Themes` | Les 21 langues de l'interface (un fichier chacune) et les quatorze thèmes (un dossier chacun) | dans `APP` (ils y sont déjà) |
 | `APP/BOUSSOLE.XOA` | **Boussole**, le navigateur léger (texte, images PNG et JPEG, formulaires, sans scripts) ; `NAVIGUE.XOA` avant V1.22.0 ; pour les sites https il veut `CACERT.PEM` à côté de lui (docs/NAVIGATEUR.md) | dans `APP` |
 | `APP/CACERT.PEM` | Les autorités de certification que le navigateur croit : la liste de Mozilla publiée par curl (3 décembre 2026, 113 autorités, MPL 2.0) | dans `APP`, à côté de `BOUSSOLE.XOA` |
 | `APP/BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Programmes d'exemple (`COMETE` est un petit jeu, `CUBE3D` fait tourner un cube en 3D), avec ce qu'ils lisent : `LISEZMOI.TXT` (Bonjour), `ETOILE.BMP` et `TETE.BMP` (Comète), `LIVRE.TXT` (Chrono) | dans `APP` |
@@ -44,10 +46,12 @@ n'est à compiler. Pour fabriquer les fichiers soi-même, voir
 | `xenon-crashtest.elf` | Une version qui fait une faute exprès, pour essayer l'écran d'erreur | **pas** pour l'usage normal |
 | `INSTALL.txt`, `INSTALLATION.txt`, `GUIDE.txt`, `THIRD_PARTY.txt`, `LICENSE.txt`, `SHA256SUMS.txt` | Ce guide, les notes d'essai, les licences, les empreintes des fichiers | inutiles sur la clé |
 
-XenonOS ne crée jamais de fichier sur la clé : il ne peut que réécrire les
-512 octets d'un fichier `.SAV` qui existe déjà. C'est pour cela que les
-fichiers vides sont fournis. **N'écrasez jamais un `.SAV` que vous avez
-déjà** (votre record, vos réglages, vos réseaux retenus).
+Depuis la V1.31.0, XenonOS sait écrire sur la clé : copier, déplacer,
+renommer, effacer, et garder les parties des jeux. Mais il ne crée pas ses
+fichiers de réglages : il ne fait que réécrire un fichier `.SAV` qui existe
+déjà. C'est pour cela que les fichiers vides sont fournis. **N'écrasez
+jamais un `.SAV` que vous avez déjà** (votre record, vos réglages, vos
+réseaux retenus).
 
 Depuis V1.22.0, un programme du dossier `APP` cherche sa sauvegarde à côté
 de lui, puis à la racine de la clé : laissez vos `.SAV` à la racine, où
@@ -117,25 +121,32 @@ Pour revenir à XeLL : recopiez votre `xell-2f.bin` original.
 
 | Bouton | Dans le menu |
 | --- | --- |
-| LB / RB | section précédente / suivante (Accueil, Programmes, Multimédia, Fichiers, Réseau, Réglages, Système) |
+| LB / RB | section précédente / suivante (Accueil, Programmes, Jeux, Multimédia, Fichiers, Réglages, Système) |
 | Croix ou stick gauche | carte précédente / suivante |
 | A | ouvrir |
 | B | revenir (un appui ramène à la section) |
-| Guide | pendant un programme : son panneau (reprendre, le garder ouvert derrière le menu, l'arrêter) |
+| Guide | son panneau : reprendre, revenir à l'accueil, volume, éteindre l'écran, quitter le programme, éteindre la console |
 
 Pour commencer :
 
 - **Programmes** : les programmes `.XOA` du dossier `APP` de la clé (puis ceux
   de sa racine), chacun avec son icône et son nom.
+- **Jeux** : rangez vos jeux dans `Games\Emulator\<marque>\<console>\`, le
+  dossier de la console nommé `NES`, `SNES`, `MASTERSYSTEM`, `MEGADRIVE`, `GB`,
+  `GBC` ou `PS1` ; A sur un jeu le lance dans son émulateur. Pour la
+  PlayStation, posez le BIOS de votre console à côté de
+  `APP\Emulator\PS1\PS1.XOA` (par exemple `SCPH5502.BIN`) : il n'est pas
+  fourni ([JEUX.md](JEUX.md), [EMULATEURS.md](EMULATEURS.md)).
 - **Fichiers › Clé USB** : vos fichiers ; **A** sur une image la montre,
   sur un son ouvre le lecteur, sur un texte le lit.
-- **Réseau › Réseaux Wi-Fi** : rejoindre votre réseau WPA2 avec le clavier
+- **Réglages › Réseau › Réseaux Wi-Fi** (ou la carte Wi-Fi de l'Accueil) : rejoindre votre réseau WPA2 avec le clavier
   de l'écran (**Y** le retient pour le prochain démarrage, dans
   `WIFI.SAV`).
-- **Réglages** : fond animé, couleur, veille, résolution (720p ou 1080p,
-  gardée pour le prochain démarrage ; secours : **LB + RB + B** tenus trois
-  secondes).
-- **Système › Éteindre** : éteindre la console.
+- **Réglages** : la langue, le fuseau et le lieu de la météo, le thème, le
+  son, les émulateurs, la résolution (720p ou 1080p, gardée pour le
+  prochain démarrage ; secours : **LB + RB + B** tenus trois secondes).
+- **Système › Éteindre**, ou le panneau du bouton Guide : éteindre la
+  console.
 
 Plus de détails : [README.fr.md](../README.fr.md) et les autres documents
 de ce dossier.
@@ -147,12 +158,12 @@ de ce dossier.
   de passe (NTOWFv2, pas le mot de passe lui-même) **sans chiffrement** :
   qui lit la clé peut ouvrir ces partages avec ces comptes. Préférez un compte du NAS en lecture seule.
 - `WIFI.SAV` garde les clés dérivées de vos réseaux **sans chiffrement** :
-  qui lit la clé USB peut les rejoindre. « Oublier » dans Réseau l'efface.
+  qui lit la clé USB peut les rejoindre. Réglages › Réseau › « Oublier les réseaux Wi-Fi » l'efface.
 - Après la sauvegarde facultative (Réglages › Avancé › Sauvegarde),
   `CLES.SAV` et `NAND.SAV` contiennent les secrets de votre console : **ne
   les partagez et ne les publiez jamais**.
 - Après une écriture sur le disque dur interne, attendez 30 secondes avant
   d'éteindre la console.
-- Retirer XenonOS : effacez `xenon.elf`, `NOYAU.ELF` et les fichiers `.XOA`
+- Retirer XenonOS : effacez `xenon.elf`, `NOYAU.ELF` et le dossier `APP`
   (et remettez votre `xell-2f.bin` original si vous avez suivi la
   façon 3).

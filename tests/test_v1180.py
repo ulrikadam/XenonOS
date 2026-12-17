@@ -189,7 +189,9 @@ class FormTests(unittest.TestCase):
         for name in ("pause", "next", "previous", "mouse"):                   # V1.34.0: the mouse of the top bar.
             self.assertEqual(small[ICON[name]], 255, name)
             self.assertNotEqual(tiny[ICON[name]], 255, name)
-        self.assertEqual(ICONS[-4:], ["pause", "next", "previous", "mouse"])   # Added last: the others keep their numbers.
+        at = ICONS.index("pause")                                              # Added after the others, which keep their numbers;
+        self.assertEqual(ICONS[at:], ["pause", "next", "previous", "mouse",    # V1.78.0: the sky's, for the weather, after them.
+                                      "sun", "partly", "cloud", "rain", "snow", "storm", "fog"])
 
     def test_the_launcher_of_m34_is_gone(self):
         for rel in ("kernel/launcher.c", "kernel/skin.c", "include/launcher.h", "include/skin.h", "tests/test_launcher.py",

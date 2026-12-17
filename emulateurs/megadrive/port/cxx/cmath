@@ -1,0 +1,2 @@
+/* MD.XOA: C++'s <cmath>: the C library's <math.h>. Written for XenonOS, GPL-2.0. */
+#include <math.h>

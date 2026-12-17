@@ -1,7 +1,7 @@
 @nom=English
 ; XenonOS - the interface in English (docs/LANGUES.md).
 ; Each line: the French text as the interface draws it, "=", its translation. "#" stands for a number,
-; "*" at the end of a French text for what follows it (a name). Latin-1, one text a line.
+; "*" in a French text: a hole for a name, kept as it is (a number with its unit there is said in the language). Latin-1, one text a line.
 ;
 ; ---- The sections and their cards ----
 Accueil=Home
@@ -55,6 +55,7 @@ page # sur #=page # of #
 # jeu sur #=# game of #
 # jeux sur #=# games of #
 # sur #=# of #
+« * » : # sur #="*": # of #
 Éléments # à #=Items # to #
 la suite plus bas=more below
 Rien ici=Nothing here
@@ -135,12 +136,13 @@ Taille : # Mo=Size: # MB
 Taille : # Go=Size: # GB
 Taille : # o=Size: # B
 XenonOS ne sait pas encore lire ce genre de fichier.=XenonOS cannot read this kind of file yet.
-Lancer *=Launch *
-Un programme XenonOS de *=A XenonOS program of *
+Lancer * ?=Launch *?
+Un programme XenonOS de *.=A XenonOS program of *.
 S'il demande tous les droits, tu seras prévenu ensuite.=If it asks for all rights, you will be told next.
 Ne lance que ceux dont tu connais l'origine.=Only launch those whose origin you know.
 Dossier introuvable=Folder not found
 Ni sur la clé USB : *=Nor on the USB key: *
+Le dossier XENONOS/* n'existe pas encore sur le disque dur.=The folder XENONOS/* does not exist on the hard disk yet.
 Pour le créer : Fichiers, Disque dur, Y à la racine (le dossier XENONOS), puis X dans XENONOS (ses quatre dossiers).=To create it: Files, Hard disk, Y at the root (the XENONOS folder), then X in XENONOS (its four folders).
 Effacer, déplacer, renommer=Delete, move, rename
 Nouveau dossier=New folder
@@ -215,6 +217,9 @@ L'allure de l'interface.=The look of the interface.
 Fond animé=Animated background
 Animations des pages=Page animations
 Couleur de l'interface=Interface color
+Thème=Theme
+Classique=Classic
+Autres thèmes : leurs dossiers dans APP\Themes, sur la clé.=Other themes: their folders in APP\Themes, on the key.
 La langue, l'heure du pays, le clavier. Gauche et droite : changer.=The language, the local time, the keyboard. Left and right: change.
 Langue de l'interface=Interface language
 Autres langues : leurs fichiers dans APP\Langues, sur la clé.=Other languages: their files in APP\Langues, on the key.
@@ -361,3 +366,78 @@ Aucun réseau entendu=No network heard
 Essai sans mot de passe=Trying without a password
 Se connecter=Connect
 Retour au menu=Back to the menu
+Partie en cours=Game in progress
+Reprendre là où vous en étiez.=Pick up where you left off.
+Aucune partie pour l'instant.=No game yet.
+Choisissez un jeu dans l'onglet Jeux.=Choose a game in the Games tab.
+Jeux · dernier joué=Games · last played
+Branchée=Plugged in
+Absente=Missing
+Ses fichiers=Its files
+sur la clé=on the key
+Les réseaux=The networks
+La console=The console
+Bonjour=Hello
+Bonsoir=Good evening
+; ---- V1.72.0 : Réglages > Émulateurs ----
+Émulateurs=Emulators
+Les réglages de chaque console : ses touches, son image.=The settings of each console: its buttons, its picture.
+Modifié=Changed
+Touches=Buttons
+Taille de l'image=Picture size
+Lissage de l'image=Picture smoothing
+Remettre les réglages d'origine=Restore the original settings
+Comme l'émulateur=As the emulator
+Points entiers=Whole pixels
+Écran 4:3=4:3 screen
+Plein écran=Full screen
+Les réglages de cette console. Gauche et droite : changer.=This console's settings. Left and right: change.
+D'origine=Original
+Choisies=Chosen
+Ouvrir ou changer=Open or change
+Pour chaque touche de la console, celle de la manette. Gauche et droite : changer.=For each button of the console, the controller's. Left and right: change.
+Changer=Change
+Stick gauche (clic)=Left stick (click)
+Stick droit (clic)=Right stick (click)
+C haut=C up
+Bouton #=Button #
+; ---- V1.75.0 : l'arc, ce que montre chaque section ----
+L'essentiel, à portée de main.=The essentials, close at hand.
+Les programmes de la clé.=The programs on the key.
+Vos consoles et vos parties.=Your consoles and your games.
+Musique, films et images.=Music, films and pictures.
+La clé, le disque, le réseau.=The key, the disk, the network.
+L'écran, le son, le réseau, les thèmes.=Screen, sound, network, themes.
+La console et son état.=The console and its state.
+; ---- V1.77.0 : « Reprendre », un film ----
+Film=Film
+; ---- V1.78.0 : le son, les petites options, la météo, le panneau du guide ----
+Sous-menu=Sub-menu
+Son=Sound
+Les sons de l'interface. Gauche et droite : changer.=The interface's sounds. Left and right: change.
+Sons du menu=Menu sounds
+Son du démarrage=Start-up sound
+Doux=Soft
+Forts=Loud
+Mesures dans la barre du haut=Measures in the top bar
+Oublier « Reprendre »=Forget « Resume »
+Lieu de la météo=Weather location
+Température en=Temperature in
+En cours=Now open
+Température=Temperature
+Météo : pas de réponse=Weather: no answer
+Météo : lieu introuvable=Weather: place not found
+Météo : Internet est fermé=Weather: the Internet is closed
+Recherche du lieu...=Looking for the place...
+« Reprendre » est vide=« Resume » is empty
+Liste non effacée : erreur de la clé=List not erased: key error
+Météo : données d'Open-Meteo (open-meteo.com, CC BY 4.0). Seul le lieu lui est envoyé.=Weather: data by Open-Meteo (open-meteo.com, CC BY 4.0). Only the place is sent to it.
+; ---- V1.79.0 : un disque mis dans le lecteur ----
+Un disque est dans le lecteur.=A disc is in the drive.
+; ---- V1.80.0 : les titres des CD audio ----
+Titres des CD (Internet)=CD titles (Internet)
+Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui est envoyé.=CD titles: MusicBrainz (musicbrainz.org). Only the disc's identifier is sent to it.
+Titres : MusicBrainz=Titles: MusicBrainz
+Disque PlayStation illisible.=PlayStation disc unreadable.
+Absent de la clé : PS1.XOA=Not on the key: PS1.XOA
+Disque PlayStation=PlayStation disc

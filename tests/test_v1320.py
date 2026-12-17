@@ -381,7 +381,8 @@ class FormTests(unittest.TestCase):
                     self.assertNotIn(word, line, (name, line))
 
     def test_favourites_written_by_the_key_s_writer_only(self):
-        self.assertEqual(MAIN.count("xo_disk_key_replace("), 2)              # The favourites, a game's files.
+        self.assertEqual(MAIN.count("xo_disk_key_replace("), 4)              # V1.78.0: and what was played last forgotten.
+        self.assertNotEqual(MAIN.count("xo_disk_key_replace("), 3)              # The favourites, a game's files (V1.54.0: the last game).
         self.assertIn('xo_disk_key_replace("Games", FAVORITES_FILE, text, bytes', MAIN)
 
 

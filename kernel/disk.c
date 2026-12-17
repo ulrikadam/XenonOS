@@ -122,6 +122,70 @@ u32 xo_disk_disc_tried(void) {
     return was;
 }
 
+/* V1.80.0: the tracks' titles, given by kernel/main.c once MusicBrainz said them; none for another disc. */
+#define TRACK_NAME_BYTES 48u
+static char track_name[XO_DVD_TRACKS][TRACK_NAME_BYTES];
+
+void xo_disk_track_names(const char *names, u32 stride, u32 count) {
+    for (u32 t = 0; t < XO_DVD_TRACKS; ++t) {
+        u32 n = 0;
+        for (; names && t < count && n + 1u < TRACK_NAME_BYTES && n < stride && names[t * stride + n]; ++n) {
+            u8 c = (u8)names[t * stride + n];
+            track_name[t][n] = (char)(c < 0x20u || c == 0x7fu ? ' ' : c);
+        }
+        track_name[t][n] = 0;
+    }
+}
+
+/* V1.82.0: the album's name, given with the titles. */
+static char album_name[TRACK_NAME_BYTES];
+
+void xo_disk_album(const char *album) {
+    u32 n = 0;
+    for (; album && n + 1u < TRACK_NAME_BYTES && album[n]; ++n) {
+        u8 c = (u8)album[n];
+        album_name[n] = (char)(c < 0x20u || c == 0x7fu ? ' ' : c);
+    }
+    album_name[n] = 0;
+}
+
+/* Latin-1's letters with an accent, from 0xC0, as letters without (two for Æ, ß, æ). */
+static const char *const plain_letters[64] = {
+    "A", "A", "A", "A", "A", "A", "AE", "C", "E", "E", "E", "E", "I", "I", "I", "I",
+    "D", "N", "O", "O", "O", "O", "O", "x", "O", "U", "U", "U", "U", "Y", "T", "ss",
+    "a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+    "d", "n", "o", "o", "o", "o", "o", "-", "o", "u", "u", "u", "u", "y", "t", "y"};
+
+void xo_disk_title_name(const char *title, char *out, u32 room) {
+    u32 k = 0;
+    if (!out || !room) return;
+    for (u32 i = 0; title && title[i] && k + 1u < room; ++i) {
+        u32 c = (u8)title[i];
+        char one[2] = {(char)c, 0};
+        const char *as = one;
+        if (c >= 0xc0u) as = plain_letters[c - 0xc0u];
+        else if (c == '\'' || c == '`' || c == 0xb4u) continue;           /* "Don't": "Dont". */
+        else if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+                   || c == '_' || c == '(' || c == ')'))
+            as = " ";                           /* What neither disk takes ('.' too: the extension stays one). */
+        for (u32 j = 0; as[j] && k + 1u < room; ++j) {
+            if (as[j] == ' ' && (!k || out[k - 1u] == ' ')) continue;     /* No space first, none twice. */
+            out[k++] = as[j];
+        }
+    }
+    while (k && out[k - 1u] == ' ') --k;
+    out[k] = 0;
+}
+
+const char *xo_disk_album_folder(void) {
+    static char folder[XO_DISK_COPY_NAME];
+    xo_disk_title_name(album_name, folder, sizeof(folder));
+    return folder;
+}
+
+static xo_disk_head_maker copy_heads;
+void xo_disk_copy_heads(xo_disk_head_maker make) { copy_heads = make; }
+
 /* An audio CD shown as a folder: one entry a track, named by its number.
  * `cluster` is the track number; the size is that of its sound. */
 static u32 tracks(struct xo_fat *fs, u32 directory, u32 skip, struct xo_fat_entry *out, u32 max,
@@ -141,6 +205,18 @@ static u32 tracks(struct xo_fat *fs, u32 directory, u32 skip, struct xo_fat_entr
         for (u32 i = 0; i < sizeof(name); ++i) entry->name[i] = name[i];
         entry->name[6] = (char)('0' + (t + 1u) / 10u);
         entry->name[7] = (char)('0' + (t + 1u) % 10u);
+        if (track_name[t][0]) {                 /* V1.80.0: "01 Its title.cda". */
+            u32 n = 0;
+            entry->name[n++] = (char)('0' + (t + 1u) / 10u);
+            entry->name[n++] = (char)('0' + (t + 1u) % 10u);
+            entry->name[n++] = ' ';
+            for (u32 k = 0; track_name[t][k] && n + 5u < sizeof(entry->name); ++k) entry->name[n++] = track_name[t][k];
+            entry->name[n++] = '.';
+            entry->name[n++] = 'c';
+            entry->name[n++] = 'd';
+            entry->name[n++] = 'a';
+            entry->name[n] = 0;
+        }
         entry->directory = 0;
         entry->size = (toc.start[t + 1u] - toc.start[t]) * XO_DVD_AUDIO_BYTES;
         entry->cluster = t + 1u;
@@ -231,6 +307,8 @@ static u32 mount_disc(void) {
             other.file = no_file;
             other.mounted = 1;
             audio = 1;
+            xo_disk_track_names(0, 0, 0);       /* V1.80.0: another disc, perhaps: no titles until said again. */
+            xo_disk_album(0);
             return 0;
         }
     }
@@ -777,17 +855,22 @@ static u32 take_sound(u32 sector, u32 count, u8 *out, u32 *stop) {
     return code ? XO_DISK_COPY_DISC_ERROR : 0;
 }
 
+/* V1.80.0: the head before the sound: the caller's (with the titles), else the plain WAV's. */
+static const u8 *track_head;
+static u32 track_head_bytes = XO_DISK_WAV_HEADER;
+
 static u32 fill_track(u32 done, u8 *out, u32 want, u32 *stop) {
     u32 at = 0;
     while (at < want) {
         u32 position = done + at;
-        if (position < XO_DISK_WAV_HEADER) {
+        if (position < track_head_bytes) {
             u8 head[XO_DISK_WAV_HEADER];
-            wav_header(head, track_sectors * XO_DVD_AUDIO_BYTES);
-            for (; at < want && done + at < XO_DISK_WAV_HEADER; ++at) out[at] = head[done + at];
+            if (!track_head) wav_header(head, track_sectors * XO_DVD_AUDIO_BYTES);
+            const u8 *from = track_head ? track_head : head;
+            for (; at < want && done + at < track_head_bytes; ++at) out[at] = from[done + at];
             continue;
         }
-        u32 sound = position - XO_DISK_WAV_HEADER, sector = sound / XO_DVD_AUDIO_BYTES;
+        u32 sound = position - track_head_bytes, sector = sound / XO_DVD_AUDIO_BYTES;
         u32 within = sound % XO_DVD_AUDIO_BYTES;
         if (sector >= track_sectors) return XO_DISK_COPY_DISC_ERROR;
         if (!within && want - at >= XO_DVD_AUDIO_BYTES) {           /* Whole sectors, straight in. */
@@ -814,6 +897,91 @@ static u32 fill_track(u32 done, u8 *out, u32 want, u32 *stop) {
     return 0;
 }
 
+/* V1.79.0: a sound track as its WAV, for a program's document (include/disk.h). */
+/* ---- V1.82.0 (the user's "il faut aussi pouvoir jouer avec un vrai CD de PlayStation dans le lecteur"): the disc
+ * mounted, when it is a PlayStation's, read by its sectors for the emulator, as an image of it is. */
+u32 xo_disk_playstation(void) {
+    u32 problem = 0;
+    return source == XO_DISK_DISC && !audio && !udf_state && !hfs_state && xo_disk_current(&problem)
+           && xo_iso_playstation();
+}
+
+u32 xo_disk_image(u32 *each) {
+    static struct xo_dvd_toc table;
+    static u8 probe[XO_DVD_AUDIO_BYTES];
+    u32 sectors = 0, whole = 1;
+    if (!each) return 0;
+    *each = 0;
+    if (!xo_disk_playstation()) return 0;
+    if (!xo_dvd_toc(&table) && table.tracks && table.tracks <= XO_DVD_TRACKS) sectors = table.start[table.tracks];
+    if (changed_under() || !sectors) return 0;
+    if (xo_dvd_read_raw_many(16, 1, probe) || changed_under()) whole = 0;
+    for (u32 i = 1; whole && i < 11u; ++i) whole = probe[i] == 0xffu;   /* The mark: 00, ten FF, 00; mode 2. */
+    if (whole) whole = !probe[0] && !probe[11] && probe[15] == 2u;
+    *each = whole ? XO_DVD_AUDIO_BYTES : XO_ISO_SECTOR_BYTES;
+    return sectors;
+}
+
+u32 xo_disk_image_read(u32 first, u32 count, u32 each, u8 *out) {
+    if (!out || (each != XO_DVD_AUDIO_BYTES && each != XO_ISO_SECTOR_BYTES)) return XO_DISK_COPY_REFUSED;
+    while (count) {
+        u32 n = count > XO_DVD_RUN ? XO_DVD_RUN : count;
+        u32 code = each == XO_DVD_AUDIO_BYTES ? xo_dvd_read_raw_many(first, n, out) : xo_dvd_read_many(first, n, out);
+        if (changed_under()) return XO_DISK_DISC_CHANGED;     /* Another disc meanwhile. */
+        if (code == XO_DVD_STOPPED) return XO_DISK_DISC_STOPPED;
+        if (code) return XO_DISK_COPY_DISC_ERROR;
+        first += n;
+        count -= n;
+        out += n * each;
+    }
+    return 0;
+}
+
+u32 xo_disk_track_size(u32 track) {
+    u32 problem = 0;
+    if (source != XO_DISK_DISC || !audio || !xo_disk_current(&problem) || !track || track > toc.tracks
+        || toc.data[track - 1u])
+        return 0;
+    u32 sectors = toc.start[track] - toc.start[track - 1u];
+    if (!sectors || sectors > (0xffffffffu - XO_DISK_WAV_HEADER) / XO_DVD_AUDIO_BYTES) return 0;
+    return XO_DISK_WAV_HEADER + sectors * XO_DVD_AUDIO_BYTES;
+}
+
+u32 xo_disk_track_read(u32 track, u32 offset, u8 *out, u32 bytes) {
+    u32 size = xo_disk_track_size(track), stop = 0;
+    if (!size || !out || offset > size || bytes > size - offset) return XO_DISK_COPY_REFUSED;
+    if (!copy_run || track_first != toc.start[track - 1u] || track_sectors != toc.start[track] - toc.start[track - 1u]) {
+        copy_run = XO_DVD_RUN;                  /* Another track: by runs again, nothing kept of the one before. */
+        carry_held = 0;
+    }
+    track_first = toc.start[track - 1u];
+    track_sectors = toc.start[track] - track_first;
+    track_head = 0;
+    track_head_bytes = XO_DISK_WAV_HEADER;
+    u32 code = fill_track(offset, out, bytes, &stop);
+    return code ? code : stop ? XO_DISK_DISC_STOPPED : 0;
+}
+
+u32 xo_disk_track_read_with(u32 track, const u8 *head, u32 head_bytes, u32 offset, u8 *out, u32 bytes) {
+    u32 plain = xo_disk_track_size(track), stop = 0;
+    if (!head || head_bytes < 12u || head_bytes > 4096u) return xo_disk_track_read(track, offset, out, bytes);
+    if (!plain || !out) return XO_DISK_COPY_REFUSED;
+    u32 size = plain - XO_DISK_WAV_HEADER + head_bytes;
+    if (offset > size || bytes > size - offset) return XO_DISK_COPY_REFUSED;
+    if (!copy_run || track_first != toc.start[track - 1u] || track_sectors != toc.start[track] - toc.start[track - 1u]) {
+        copy_run = XO_DVD_RUN;
+        carry_held = 0;
+    }
+    track_first = toc.start[track - 1u];
+    track_sectors = toc.start[track] - track_first;
+    track_head = head;
+    track_head_bytes = head_bytes;
+    u32 code = fill_track(offset, out, bytes, &stop);
+    track_head = 0;
+    track_head_bytes = XO_DISK_WAV_HEADER;
+    return code ? code : stop ? XO_DISK_DISC_STOPPED : 0;
+}
+
 u32 xo_disk_copy_track(u32 track, const char *path, u32 stamp, xo_disk_tick tick, u32 *written, u32 *stopped) {
     u32 problem = 0;
     if (written) *written = 0;
@@ -827,10 +995,19 @@ u32 xo_disk_copy_track(u32 track, const char *path, u32 stamp, xo_disk_tick tick
         return XO_DISK_COPY_REFUSED;
     track_first = toc.start[track - 1u];
     track_sectors = toc.start[track] - track_first;
-    if (!track_sectors || track_sectors > (0xffffffffu - XO_DISK_WAV_HEADER) / XO_DVD_AUDIO_BYTES)
+    if (!track_sectors || track_sectors > (0xffffffffu - 4096u) / XO_DVD_AUDIO_BYTES)
         return XO_DISK_COPY_REFUSED;
-    return copy_core(path, XO_DISK_WAV_HEADER + track_sectors * XO_DVD_AUDIO_BYTES, fill_track, stamp, tick, written,
-                     stopped);
+    const u8 *head = 0;                         /* V1.82.0: its titles in its head, when they are known. */
+    u32 head_bytes = copy_heads ? copy_heads(track, &head) : 0;
+    if (head && head_bytes >= 12u && head_bytes <= 4096u) {
+        track_head = head;
+        track_head_bytes = head_bytes;
+    }
+    u32 code = copy_core(path, track_head_bytes + track_sectors * XO_DVD_AUDIO_BYTES, fill_track, stamp, tick, written,
+                         stopped);
+    track_head = 0;
+    track_head_bytes = XO_DISK_WAV_HEADER;
+    return code;
 }
 
 u32 xo_disk_copy_run(void) { return copy_run; }
@@ -841,17 +1018,32 @@ void xo_disk_copy_target(const struct xo_fat_entry *file, char *out) {
     if (!file) return;
     if (source == XO_DISK_DISC && audio) {
         static const char wav[] = "Piste 00.wav";
+        u32 t = file->cluster;
+        char title[XO_DISK_COPY_NAME - 7u];     /* "01 " and ".wav" around it. */
+        xo_disk_title_name(t && t <= XO_DVD_TRACKS ? track_name[t - 1u] : 0, title, sizeof(title));
+        if (title[0]) {                         /* V1.82.0: "01 Its title.wav". */
+            u32 n = 0;
+            out[n++] = (char)('0' + t / 10u % 10u);
+            out[n++] = (char)('0' + t % 10u);
+            out[n++] = ' ';
+            for (u32 k = 0; title[k]; ++k) out[n++] = title[k];
+            for (u32 k = 0; k < 5u; ++k) out[n++] = ".wav"[k];
+            return;
+        }
         for (u32 i = 0; i < sizeof(wav); ++i) out[i] = wav[i];
-        out[6] = (char)('0' + file->cluster / 10u % 10u);
-        out[7] = (char)('0' + file->cluster % 10u);
+        out[6] = (char)('0' + t / 10u % 10u);
+        out[7] = (char)('0' + t % 10u);
         return;
     }
     xo_disk_copy_name(file->name, out);
 }
 
 u32 xo_disk_copy_size(const struct xo_fat_entry *file) {
+    const u8 *head = 0;
     if (!file) return 0;
-    return source == XO_DISK_DISC && audio ? XO_DISK_WAV_HEADER + file->size : file->size;
+    if (!(source == XO_DISK_DISC && audio)) return file->size;
+    u32 head_bytes = copy_heads ? copy_heads(file->cluster, &head) : 0;
+    return (head && head_bytes >= 12u && head_bytes <= 4096u ? head_bytes : XO_DISK_WAV_HEADER) + file->size;
 }
 
 /* ---- Deleting and moving inside XENONOS (M97, step 5's second part):
@@ -982,13 +1174,34 @@ static void numbered(const char *name, u32 k, char *out) {
     out[o] = 0;
 }
 
+/* V1.82.0: "name", then "name (2)" to "name (99)": a folder's, the end of `name` given up to keep 42 characters. */
+static void folder_numbered(const char *name, u32 k, char *out) {
+    u32 n = 0, o = 0;
+    while (name[n] && n + 1u < XO_DISK_COPY_NAME) ++n;
+    if (k > 1u) {
+        u32 tag = k >= 10u ? 5u : 4u;
+        if (n + tag > XO_DISK_COPY_NAME - 1u) n = XO_DISK_COPY_NAME - 1u - tag;
+        while (n && name[n - 1u] == ' ') --n;
+    }
+    for (u32 i = 0; i < n; ++i) out[o++] = name[i];
+    if (k > 1u) {
+        out[o++] = ' ';
+        out[o++] = '(';
+        if (k >= 10u) out[o++] = (char)('0' + k / 10u);
+        out[o++] = (char)('0' + k % 10u);
+        out[o++] = ')';
+    }
+    out[o] = 0;
+}
+
 /* V1.8.0 (the user's request: several files at once, a whole CD, and a
  * name already taken no longer stops a copy): the files of `list` one
  * after the other, each by xo_disk_copy (or xo_disk_copy_track), into
  * XENONOS/`folder` ("": XENONOS itself; 0: each file into its kind's
  * folder). A name taken becomes "name (2)", up to (99): nothing is ever
  * replaced. `rip`: a new folder "CD 01" to "CD 99" is made first inside
- * `folder` (0: MUSIQUE), and every track goes there. B stops the file under
+ * `folder` (0: MUSIQUE), and every track goes there; V1.82.0: when the
+ * album is known, the folder is its name ("Album (2)" to "(99)" when taken). B stops the file under
  * way (everything it took is given back) and the rest; the first problem
  * stops too. What was copied stays. */
 u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *folder, u32 rip, u32 stamp,
@@ -1005,8 +1218,18 @@ u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *fo
         b = join(base, b, sizeof(base), folder ? folder : "MUSIQUE");
         if (folder && !folder[0]) b = join(base, 0, sizeof(base), "XENONOS");
         u32 code = XO_FATXW_EXISTS;
+        const char *album = xo_disk_album_folder();
         for (u32 k = 1; k <= 99u && code == XO_FATXW_EXISTS; ++k) {
-            char cd[6] = {'C', 'D', ' ', (char)('0' + k / 10u), (char)('0' + k % 10u), 0};
+            char cd[XO_DISK_COPY_NAME];                 /* Filled by hand: the kernel has no memset. */
+            if (album[0]) folder_numbered(album, k, cd);
+            else {
+                cd[0] = 'C';
+                cd[1] = 'D';
+                cd[2] = ' ';
+                cd[3] = (char)('0' + k / 10u);
+                cd[4] = (char)('0' + k % 10u);
+                cd[5] = 0;
+            }
             u32 written = 0, p = join(path, 0, sizeof(path), base);
             p = join(path, p, sizeof(path), "/");
             join(path, p, sizeof(path), cd);

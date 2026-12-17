@@ -403,7 +403,7 @@ class FormTests(unittest.TestCase):
         self.assertIn("return here;", folder)
         for name in ("api_file_read", "api_image_load"):
             body = self.between("static u32 %s(" % name, "\n}")
-            self.assertIn("files_here(serving) ? xo_disk_current(&problem) : 0;", body)
+            self.assertIn("struct xo_fat *fs = program_files(serving, &problem);", body)
             self.assertIn("opened[serving].directory, name, &file)", body)
 
     def test_every_sample_program_is_built_without_rights(self):

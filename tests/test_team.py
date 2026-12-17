@@ -461,7 +461,7 @@ class FormTests(unittest.TestCase):
         self.assertEqual(self.main.count("vm_boot();"), 1)
         loop = self.main[self.main.index("    u32 guide_before = 1;\n    for (;;) {"):]
         loop = loop[:loop.index("vm_boot();")]
-        self.assertIn("if (!vm_boot_done && irq_tried && loop.fast_auto_done && loop.wifi_auto_done && !action\n"
+        self.assertIn("if (!vm_boot_done && irq_tried && loop.fast_auto_done && (loop.wifi_auto_done || boot_screen_on) && !action\n"   # V1.56.0.
                       "            && xo_menu_screen() == XO_MENU_MAIN && (loop.uptime_ms >= 8000u || boot_screen_on)) {", loop)
 
     def test_a_program_with_all_rights_is_given_no_task(self):

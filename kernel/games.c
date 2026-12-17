@@ -1,4 +1,5 @@
 #include "games.h"
+#include "pad.h"
 #include "picture.h"
 
 /* See include/games.h. Pure: the key through `struct xo_fat`, memory it is given; every file untrusted. */
@@ -41,7 +42,9 @@ static const struct xo_console_kind kinds[] = {
     {"MEGADRIVE", "Mega Drive", {".md", ".gen", ".smd", ".bin"}, "MD.XOA"},  /* V1.49.2. */
     {"SATURN", "Saturn", {".cue", ".chd", ".iso", 0}, 0},
     {"DREAMCAST", "Dreamcast", {".gdi", ".cdi", ".chd", 0}, 0},
-    {"PS1", "PlayStation", {".cue", ".chd", ".pbp", ".iso"}, 0},
+    /* V1.73.0, the user's "dans l'onglet Jeux il n'y a pas PlayStation": PS1.XOA, and the disc images it reads (a
+     * .cue names other files, which a program cannot open; .chd and .pbp are packed). */
+    {"PS1", "PlayStation", {".bin", ".img", ".iso", 0}, "PS1.XOA"},
     {"PS2", "PlayStation 2", {".iso", ".chd", 0, 0}, 0},
     {"XBOX ORIGINAL", "Xbox", {".iso", ".xiso", 0, 0}, 0},
     {"XBOX360", "Xbox 360", {".iso", ".xex", 0, 0}, 0},
@@ -517,6 +520,60 @@ u32 xo_games_scale(const u32 *from, u32 width, u32 height, u32 *out, u32 out_w, 
     return 1;
 }
 
+u32 xo_games_cover(const u32 *from, u32 width, u32 height, u32 *out, u32 out_w, u32 out_h, u32 radius) {
+    if (!from || !out || !width || !height || !out_w || !out_h || width > 4096u || height > 4096u || out_w > 1024u
+        || out_h > 1024u || width * height > (4u << 20))
+        return 0;
+    /* The part of it kept: as wide as the tile's shape allows, in its middle. */
+    u32 left = 0, top = 0, w = width, h = height;
+    if (width * out_h > height * out_w) {
+        w = height * out_w / out_h;
+        left = (width - w) / 2u;
+    } else {
+        h = width * out_h / out_w;
+        top = (height - h) / 2u;
+    }
+    if (!w) w = 1;
+    if (!h) h = 1;
+    for (u32 y = 0; y < out_h; ++y) {
+        u32 y0 = y * h / out_h, y1 = (y + 1u) * h / out_h;
+        if (y1 <= y0) y1 = y0 + 1u;
+        for (u32 x = 0; x < out_w; ++x) {
+            u32 x0 = x * w / out_w, x1 = (x + 1u) * w / out_w;
+            if (x1 <= x0) x1 = x0 + 1u;
+            u32 r = 0, g = 0, b = 0, n = (x1 - x0) * (y1 - y0);
+            for (u32 sy = y0; sy < y1; ++sy) {
+                const u32 *row = from + (top + sy) * width + left;
+                for (u32 sx = x0; sx < x1; ++sx) {
+                    r += row[sx] >> 16 & 0xffu;
+                    g += row[sx] >> 8 & 0xffu;
+                    b += row[sx] & 0xffu;
+                }
+            }
+            out[y * out_w + x] = (r + n / 2u) / n << 16 | (g + n / 2u) / n << 8 | (b + n / 2u) / n;
+        }
+    }
+    /* The corners rounded as the drawn pictures' (kernel/art.c): sixteen samples a point. */
+    u32 rr = radius;
+    if (2u * rr > out_w) rr = out_w / 2u;
+    if (2u * rr > out_h) rr = out_h / 2u;
+    for (u32 row = 0; row < rr; ++row) {
+        for (u32 col = 0; col < rr; ++col) {
+            u32 in = 0;
+            for (u32 q = 0; q < 16u; ++q) {
+                int dx = (int)(rr - col) * 8 - 1 - 2 * (int)(q & 3u), dy = (int)(rr - row) * 8 - 1 - 2 * (int)(q >> 2);
+                if (dx * dx + dy * dy <= 64 * (int)(rr * rr)) in++;
+            }
+            u32 clear = (255u - in * 255u / 16u) << 24;
+            out[row * out_w + col] |= clear;
+            out[row * out_w + (out_w - 1u - col)] |= clear;
+            out[(out_h - 1u - row) * out_w + col] |= clear;
+            out[(out_h - 1u - row) * out_w + (out_w - 1u - col)] |= clear;
+        }
+    }
+    return 1;
+}
+
 u32 xo_games_scale_clear(const u32 *from, u32 width, u32 height, u32 *out, u32 out_w, u32 out_h) {
     if (!from || !out || !width || !height || !out_w || !out_h || width > 4096u || height > 4096u || out_w > 4096u
         || out_h > 4096u || width * height > (4u << 20)) return 0;
@@ -727,6 +784,147 @@ u32 xo_favorites_write(const struct xo_favorite *list, u32 count, u8 *out, u32 r
     return n <= room ? n : 0u;
 }
 
+/* ---- V1.77.0: what was played last (include/games.h) ---- */
+static u32 number_read(const u8 *t, u32 length, u32 *value) {
+    u32 v = 0;
+    if (!length || length > 10u) return 0;
+    for (u32 i = 0; i < length; ++i) {
+        if (t[i] < '0' || t[i] > '9' || v > 429496729u || (v == 429496729u && t[i] > '5')) return 0;
+        v = v * 10u + (u32)(t[i] - '0');
+    }
+    *value = v;
+    return 1;
+}
+
+u32 xo_recents_read(const u8 *text, u32 bytes, struct xo_recent *out, u32 most) {
+    u32 count = 0, at = 0;
+    if (!text || !out) return 0;
+    while (at < bytes && count < most) {
+        u32 end = at, bars = 0, bar[4];
+        while (end < bytes && text[end] != '\n') ++end;
+        u32 stop = end > at && text[end - 1u] == '\r' ? end - 1u : end;
+        for (u32 i = at; i < stop; ++i)
+            if (text[i] == '|') {
+                if (bars < 4u) bar[bars] = i;
+                bars++;
+            }
+        struct xo_recent *r = &out[count];
+        u32 kind = stop > at + 1u && text[at + 1u] == '|' ? text[at] : 0u;
+        if (kind == 'J' && bars == 3u && field_good(text + bar[0] + 1u, bar[1] - bar[0] - 1u, XO_FAVORITE_PLACE, 0)
+            && field_good(text + bar[1] + 1u, bar[2] - bar[1] - 1u, XO_FAT_NAME_BYTES, 0)
+            && field_good(text + bar[2] + 1u, stop - bar[2] - 1u, XO_GAMES_LABEL, 1)) {
+            r->kind = XO_RECENT_GAME;
+            r->source = r->size = 0;
+            field_copy(r->place, text + bar[0] + 1u, bar[1] - bar[0] - 1u);
+            field_copy(r->file, text + bar[1] + 1u, bar[2] - bar[1] - 1u);
+            field_copy(r->label, text + bar[2] + 1u, stop - bar[2] - 1u);
+            count++;
+        } else if ((kind == 'F' || kind == 'M') && bars == 4u && number_read(text + bar[0] + 1u, bar[1] - bar[0] - 1u, &r->source)
+                   && r->source <= 3u && r->source != 1u && number_read(text + bar[1] + 1u, bar[2] - bar[1] - 1u, &r->size)
+                   && field_good(text + bar[2] + 1u, bar[3] - bar[2] - 1u, XO_FAVORITE_PLACE, 1)
+                   && field_good(text + bar[3] + 1u, stop - bar[3] - 1u, XO_FAT_NAME_BYTES, 0)) {
+            r->kind = kind == 'F' ? XO_RECENT_FILM : XO_RECENT_MUSIC;
+            field_copy(r->place, text + bar[2] + 1u, bar[3] - bar[2] - 1u);
+            field_copy(r->file, text + bar[3] + 1u, stop - bar[3] - 1u);
+            r->label[0] = 0;
+            count++;
+        }
+        at = end + 1u;
+    }
+    return count;
+}
+
+static u32 number_put(u8 *out, u32 n, u32 room, u32 value) {
+    char digits[11];
+    u32 d = 0;
+    do {
+        digits[d++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value);
+    while (d) {
+        if (n >= room) return room + 1u;
+        out[n++] = (u8)digits[--d];
+    }
+    return n;
+}
+
+u32 xo_recents_write(const struct xo_recent *list, u32 count, u8 *out, u32 room) {
+    u32 n = 0;
+    if (!out || (!list && count)) return 0;
+    for (u32 k = 0; k < count && n <= room; ++k) {
+        const struct xo_recent *r = &list[k];
+        if (r->kind == XO_RECENT_GAME) {
+            n = field_put(out, n, room, "J|");
+            n = field_put(out, n, room, r->place);
+            n = field_put(out, n, room, "|");
+            n = field_put(out, n, room, r->file);
+            n = field_put(out, n, room, "|");
+            n = field_put(out, n, room, r->label);
+        } else if (r->kind == XO_RECENT_FILM || r->kind == XO_RECENT_MUSIC) {
+            n = field_put(out, n, room, r->kind == XO_RECENT_FILM ? "F|" : "M|");
+            if (n <= room) n = number_put(out, n, room, r->source);
+            n = field_put(out, n, room, "|");
+            if (n <= room) n = number_put(out, n, room, r->size);
+            n = field_put(out, n, room, "|");
+            n = field_put(out, n, room, r->place);
+            n = field_put(out, n, room, "|");
+            n = field_put(out, n, room, r->file);
+        } else {
+            continue;
+        }
+        n = field_put(out, n, room, "\r\n");
+    }
+    return n <= room ? n : 0u;
+}
+
+static u32 text_same(const char *a, const char *b) {
+    u32 i = 0;
+    while (a[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
+}
+
+u32 xo_recents_note(struct xo_recent *list, u32 count, u32 most, const struct xo_recent *fresh) {
+    u32 at = 0;
+    if (!list || !fresh || !most) return 0xffffffffu;
+    if (count > most) count = most;
+    while (at < count && !(list[at].kind == fresh->kind && list[at].source == fresh->source && text_same(list[at].place, fresh->place)
+                           && text_same(list[at].file, fresh->file)))
+        at++;
+    if (!at && count) {                                 /* The head already; a film's size may have been unknown. */
+        list[0].size = fresh->size;
+        return 0xffffffffu;
+    }
+    if (at == count) {
+        if (count < most) count++;
+        else at = most - 1u;                            /* Full: the last one leaves. */
+    }
+    for (u32 k = at; k > 0; --k)
+        for (u32 i = 0; i < sizeof(struct xo_recent); ++i) ((u8 *)&list[k])[i] = ((const u8 *)&list[k - 1u])[i];
+    for (u32 i = 0; i < sizeof(struct xo_recent); ++i) ((u8 *)&list[0])[i] = ((const u8 *)fresh)[i];
+    return count;
+}
+
+u32 xo_film_part(const u8 *save, u32 bytes, const char *name, u32 size) {
+    u32 sum = 2166136261u;
+    if (!save || !name || bytes < 8u) return 0;
+    for (u32 i = 0; name[i]; ++i) {                     /* FNV-1a, the case aside: the player's own sum. */
+        u32 c = (u8)name[i];
+        if (c >= 'a' && c <= 'z') c -= 32u;
+        sum = (sum ^ c) * 16777619u;
+    }
+#define WORD(at) (((u32)save[at] << 24) | ((u32)save[(at) + 1u] << 16) | ((u32)save[(at) + 2u] << 8) | save[(at) + 3u])
+    u32 films = WORD(4u);
+    if (WORD(0u) != 0x58565231u || films > 30u) return 0;
+    for (u32 k = 0; k < films && 8u + (k + 1u) * 16u <= bytes; ++k) {
+        u32 at = 8u + k * 16u, left = WORD(at + 8u), length = WORD(at + 12u);
+        if (WORD(at) != sum || WORD(at + 4u) != size) continue;
+        if (!length || left >= length || length > 4000000u) return 0;          /* Forty-six days: not a film. */
+        return left * 1000u / length;
+    }
+#undef WORD
+    return 0;
+}
+
 void xo_games_save_name(const char *file, const char *ending, char *out, u32 room) {
     u32 n = 0, dot = 0, length = 0, e = 0;
     if (!out || !room) return;
@@ -755,4 +953,133 @@ void xo_games_save_name(const char *file, const char *ending, char *out, u32 roo
     }
     for (u32 i = 0; i < e && n + 1u < room; ++i) out[n++] = ending[i];
     out[n] = 0;
+}
+
+/* ---- V1.72.0: Réglages › Émulateurs (include/games.h) ---- */
+static const char *const source_text[XO_PADKEY_SOURCES] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "BACK", "START",
+                                                        "STICK GAUCHE", "STICK DROIT"};
+static const char *const source_label[XO_PADKEY_SOURCES] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start",
+                                                         "Stick gauche (clic)", "Stick droit (clic)"};
+static const unsigned short source_bit[XO_PADKEY_SOURCES] = {XO_PAD_A, XO_PAD_B, XO_PAD_X, XO_PAD_Y, XO_PAD_LB, XO_PAD_RB, 0, 0,
+                                               XO_PAD_BACK, XO_PAD_START, XO_PAD_LS, XO_PAD_RS};
+
+/* Each emulator's own way, read in its sources (XNES 1.3 and XSNES 0.10's main.c `buttons`; N64.XOA's plugins.c
+ * `getKeys`; GB.XOA, SMS.XOA and MD.XOA's main.c). An emulator that changes its way changes its lines here. The
+ * order of the consoles is REGLAGES.SAV's: a new console at the end. */
+static const struct xo_emu_console emus[] = {
+    {"NES", 4, {{"A", "A", XO_PADKEY_A, XO_PADKEY_A, 0}, {"B", "B", XO_PADKEY_B, XO_PADKEY_B, XO_PAD_X},
+                {"SELECT", "Select", XO_PADKEY_BACK, XO_PADKEY_BACK, 0}, {"START", "Start", XO_PADKEY_START, XO_PADKEY_START, 0}}},
+    /* XSNES reads X for B, A for A, Y for Y and B for X; asked for at first: as the console's own pad is laid. */
+    {"SNES", 8, {{"B", "B", XO_PADKEY_X, XO_PADKEY_A, 0}, {"A", "A", XO_PADKEY_A, XO_PADKEY_B, 0}, {"Y", "Y", XO_PADKEY_Y, XO_PADKEY_X, 0},
+                 {"X", "X", XO_PADKEY_B, XO_PADKEY_Y, 0}, {"L", "L", XO_PADKEY_LB, XO_PADKEY_LB, 0}, {"R", "R", XO_PADKEY_RB, XO_PADKEY_RB, 0},
+                 {"SELECT", "Select", XO_PADKEY_BACK, XO_PADKEY_BACK, 0}, {"START", "Start", XO_PADKEY_START, XO_PADKEY_START, 0}}},
+    {"N64", 7, {{"A", "A", XO_PADKEY_A, XO_PADKEY_A, 0}, {"B", "B", XO_PADKEY_B, XO_PADKEY_B, XO_PAD_X}, {"Z", "Z", XO_PADKEY_LT, XO_PADKEY_LT, 0},
+                {"L", "L", XO_PADKEY_LB, XO_PADKEY_LB, 0}, {"R", "R", XO_PADKEY_RB, XO_PADKEY_RB, XO_EMU_ALSO_RT},
+                {"START", "Start", XO_PADKEY_START, XO_PADKEY_START, 0}, {"C HAUT", "C haut", XO_PADKEY_Y, XO_PADKEY_Y, 0}}},
+    {"GB", 4, {{"A", "A", XO_PADKEY_B, XO_PADKEY_B, XO_PAD_Y}, {"B", "B", XO_PADKEY_A, XO_PADKEY_A, XO_PAD_X},
+               {"SELECT", "Select", XO_PADKEY_BACK, XO_PADKEY_BACK, 0}, {"START", "Start", XO_PADKEY_START, XO_PADKEY_START, 0}}},
+    {"GBC", 4, {{"A", "A", XO_PADKEY_B, XO_PADKEY_B, XO_PAD_Y}, {"B", "B", XO_PADKEY_A, XO_PADKEY_A, XO_PAD_X},
+                {"SELECT", "Select", XO_PADKEY_BACK, XO_PADKEY_BACK, 0}, {"START", "Start", XO_PADKEY_START, XO_PADKEY_START, 0}}},
+    {"MASTERSYSTEM", 3, {{"BOUTON 1", "Bouton 1", XO_PADKEY_A, XO_PADKEY_A, XO_PAD_X}, {"BOUTON 2", "Bouton 2", XO_PADKEY_B, XO_PADKEY_B, XO_PAD_Y},
+                         {"PAUSE", "Pause", XO_PADKEY_START, XO_PADKEY_START, 0}}},
+    {"MEGADRIVE", 8, {{"A", "A", XO_PADKEY_X, XO_PADKEY_X, 0}, {"B", "B", XO_PADKEY_A, XO_PADKEY_A, 0}, {"C", "C", XO_PADKEY_B, XO_PADKEY_B, 0},
+                      {"X", "X", XO_PADKEY_LB, XO_PADKEY_LB, XO_EMU_ALSO_LT}, {"Y", "Y", XO_PADKEY_Y, XO_PADKEY_Y, 0},
+                      {"Z", "Z", XO_PADKEY_RB, XO_PADKEY_RB, XO_EMU_ALSO_RT}, {"START", "Start", XO_PADKEY_START, XO_PADKEY_START, 0},
+                      {"MODE", "Mode", XO_PADKEY_BACK, XO_PADKEY_BACK, 0}}},
+};
+#define EMUS (sizeof(emus) / sizeof(emus[0]))
+
+u32 xo_emu_count(void) { return EMUS; }
+const struct xo_emu_console *xo_emu_console(u32 index) { return index < EMUS ? &emus[index] : 0; }
+const struct xo_console_kind *xo_emu_kind(u32 index) { return index < EMUS ? xo_games_kind(emus[index].folder) : 0; }
+
+u32 xo_emu_of(const struct xo_console_kind *kind) {
+    for (u32 i = 0; kind && i < EMUS; ++i)
+        if (same_any_case(kind->folder, emus[i].folder)) return i + 1u;
+    return 0;
+}
+
+const char *xo_emu_source_text(u32 source) { return source < XO_PADKEY_SOURCES ? source_text[source] : "?"; }
+const char *xo_emu_source_label(u32 source) { return source < XO_PADKEY_SOURCES ? source_label[source] : "?"; }
+
+void xo_emu_usual(u32 index, struct xo_emu_settings *s) {
+    s->image = XO_EMU_IMAGE_OWN;
+    s->smooth = XO_EMU_SMOOTH_OWN;
+    for (u32 i = 0; i < XO_EMU_KEYS; ++i) s->key[i] = index < EMUS && i < emus[index].keys ? emus[index].key[i].usual : 0u;
+}
+
+u32 xo_emu_plain(u32 index, const struct xo_emu_settings *s) {
+    for (u32 i = 0; index < EMUS && i < emus[index].keys; ++i)
+        if (s->key[i] != emus[index].key[i].native) return 0;
+    return 1;
+}
+
+u32 xo_emu_changed(u32 index, const struct xo_emu_settings *s) {
+    if (s->image != XO_EMU_IMAGE_OWN || s->smooth != XO_EMU_SMOOTH_OWN) return 1;
+    for (u32 i = 0; index < EMUS && i < emus[index].keys; ++i)
+        if (s->key[i] != emus[index].key[i].usual) return 1;
+    return 0;
+}
+
+static u32 held(const struct xo_pad_state *pad, u32 source) {
+    if (source == XO_PADKEY_LT) return pad->lt > XO_EMU_TRIGGER;
+    if (source == XO_PADKEY_RT) return pad->rt > XO_EMU_TRIGGER;
+    return source < XO_PADKEY_SOURCES && (pad->buttons & source_bit[source]) != 0u;
+}
+
+void xo_emu_pad(u32 index, const struct xo_emu_settings *s, struct xo_pad_state *pad) {
+    if (index >= EMUS || !s || !pad || xo_emu_plain(index, s)) return;
+    const struct xo_emu_console *c = &emus[index];
+    u32 taken = 0, left = 0, right = 0, buttons = 0, lt = 0, rt = 0;
+    for (u32 i = 0; i < c->keys; ++i) {                 /* Every key a button reads or was given: no longer its own. */
+        u32 native = c->key[i].native, chosen = s->key[i] < XO_PADKEY_SOURCES ? s->key[i] : native;
+        taken |= source_bit[native] | (c->key[i].also & 0xffffu) | source_bit[chosen];
+        left |= native == XO_PADKEY_LT || chosen == XO_PADKEY_LT || (c->key[i].also & XO_EMU_ALSO_LT);
+        right |= native == XO_PADKEY_RT || chosen == XO_PADKEY_RT || (c->key[i].also & XO_EMU_ALSO_RT);
+        if (!held(pad, chosen)) continue;
+        if (native == XO_PADKEY_LT) lt = 255u;
+        else if (native == XO_PADKEY_RT) rt = 255u;
+        else buttons |= source_bit[native];
+    }
+    pad->buttons = (pad->buttons & ~taken) | buttons;
+    if (left) pad->lt = lt;
+    if (right) pad->rt = rt;
+}
+
+void xo_emu_picture(const struct xo_emu_settings *s, u32 width, u32 height, u32 screen_width, u32 screen_height,
+                    u32 *shown_width, u32 *shown_height, u32 *sharp) {
+    if (!s || !width || !height || !screen_width || !screen_height) return;
+    if (s->image == XO_EMU_IMAGE_WHOLE) {
+        u32 across = screen_width / width, down = screen_height / height, times = across < down ? across : down;
+        if (!times) times = 1;
+        *shown_width = width * times;
+        *shown_height = height * times;
+        if (s->smooth == XO_EMU_SMOOTH_OWN) *sharp = 1;             /* Whole points are shown as they are. */
+    } else if (s->image == XO_EMU_IMAGE_4_3) {
+        *shown_height = screen_height;
+        *shown_width = screen_height * 4u / 3u;
+    } else if (s->image == XO_EMU_IMAGE_FULL) {
+        *shown_width = screen_width;
+        *shown_height = screen_height;
+    }
+    if (*shown_width > screen_width) *shown_width = screen_width;
+    if (*shown_height > screen_height) *shown_height = screen_height;
+    if (s->smooth == XO_EMU_SMOOTH_NO) *sharp = 1;
+    if (s->smooth == XO_EMU_SMOOTH_YES) *sharp = 0;
+}
+
+void xo_emu_pack(const struct xo_emu_settings *s, u8 *out) {
+    out[0] = (u8)(0x80u | (s->image & 3u) | ((s->smooth & 3u) << 2));      /* 0x80: these bytes were written. */
+    for (u32 i = 0; i < 4u; ++i) out[1u + i] = (u8)((s->key[2u * i] & 15u) | ((s->key[2u * i + 1u] & 15u) << 4));
+}
+
+void xo_emu_unpack(u32 index, const u8 *in, struct xo_emu_settings *s) {
+    xo_emu_usual(index, s);
+    if (index >= EMUS || !(in[0] & 0x80u)) return;
+    if ((in[0] & 3u) < XO_EMU_IMAGES) s->image = in[0] & 3u;
+    if (((in[0] >> 2) & 3u) < XO_EMU_SMOOTHS) s->smooth = (in[0] >> 2) & 3u;
+    for (u32 i = 0; i < emus[index].keys; ++i) {
+        u32 key = (in[1u + i / 2u] >> (4u * (i & 1u))) & 15u;
+        if (key < XO_PADKEY_SOURCES) s->key[i] = (u8)key;
+    }
 }

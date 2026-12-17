@@ -731,6 +731,10 @@ static u8 content[1000];
 u32 xo_disk_source(void) { return source; }
 u32 xo_usb_storage_generation(void) { return generation; }
 u32 xo_disk_mounts(void) { return mount_count; }
+#define DOCUMENT_TRACK 9u                       /* V1.79.0: a track of an audio disc (never one here). */
+#define DOCUMENT_DISC 10u                       /* V1.82.0: a PlayStation disc in the drive (never one here). */
+static u32 disc_piece(u32 o, u8 *out, u32 b) { (void)o; (void)out; (void)b; return 1; }
+static u32 track_piece(u32 o, u8 *out, u32 b) { (void)o; (void)out; (void)b; return 1; }       /* V1.80.0. */
 struct xo_fat *xo_disk_current(u32 *problem) { *problem = 0; return mounted ? &volume : 0; }
 /* V1.17.1: the key as itself, and the hard disk mounted apart; which one was read. */
 static struct xo_fat key_volume, hard_volume;

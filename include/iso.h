@@ -20,6 +20,8 @@ typedef u32 (*xo_iso_run)(u32 sector, u32 count, u8 *out);
 u32 xo_iso_mount(struct xo_fat *volume, xo_iso_read read);
 /* After a mount: whole sectors of a file read by runs (M98); 0 to stop. */
 void xo_iso_fast(xo_iso_run run);
+/* V1.82.0: the volume mounted last is a PlayStation's disc (its primary descriptor's system: "PLAYSTATION"). */
+u32 xo_iso_playstation(void);
 u32 xo_iso_sectors(void);               /* Size of the mounted disc. */
 u32 xo_iso_wide(void);                  /* 1 when its names are Joliet. */
 

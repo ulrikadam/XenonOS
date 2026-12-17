@@ -330,7 +330,16 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   each rule taken out in a process of its own. What the program sends is its own: the kernel adds nothing
   about the user. `net_random` hashes a pool stirred by frames and
   turns, never the pool itself. Nothing about the user is ever sent by
-  the kernel. gnudb's CDDB
+  the kernel, with one exception he asked for (V1.78.0, "la météo avec une
+  option de localisation dans Réglages"): the place he types in Réglages ›
+  Langue et région goes to Open-Meteo (its name once, then its coordinates
+  to four decimals about twice an hour; nothing without a place, with the
+  Internet closed or while a program runs). The journal never says the
+  place, the text screen says "CHOISI", `xo_menu_private` covers its
+  typing, a press sent by the PC is refused. And (V1.80.0, his "on peut
+  ajouter la détection du CD audio ?") an audio CD's identifier and table
+  of tracks go to MusicBrainz, once a disc, unless Réglages › Son says no.
+  gnudb's CDDB
   commands require an e-mail address in "hello": the user's decision
   (M105), never in the code, the docs or a test. Anything more needs its
   own announced step. Remote trials never press Y, A or START on the "RESEAU"
@@ -1122,6 +1131,266 @@ crashes (not sending a crash over the network, not a program log). Rules:
   (`GBC`, `.gbc` and `.gb`) games to one emulator, GB.XOA (the port of
   Gambatte, libretro's version, written apart, on the user's "Oui, fais-la"
   of 11 December 2026). test_v1260.py's unknown console is "Lynx" now.
+- V1.52.0 (M184, the user's "dissocier les thèmes du noyau pour en créer
+  autant que l'on veut", then "Oui, commence", 12 December 2026,
+  docs/THEMES.md): a theme is a folder APP\Themes\<name>\ on the key,
+  THEME.TXT (colours by name) and FOND.JPG/PNG, never code. Classique
+  stays built in (kernel/theme.c's table: the colours of before; a test
+  checks them one by one) and is the fallback. shell.c's colours come from
+  `xo_theme_colour`; never write a colour of the interface as a literal
+  again, add a key to theme.c instead. REGLAGES.SAV version 9 (31 bytes)
+  keeps the theme's folder at bytes 19 to 30. The journal says a theme's
+  number, never its name. V1.53.0 ("écris-les", the drafts A and D):
+  the relief keys (halo, grossir, ombre, verre, pastilles, titres,
+  fond_anime) are values of theme.c; one `plate` draws the cards and the
+  tiles; Classique's values draw exactly as before. V1.54.0 (the drafts B
+  and C): `disposition` lays Accueil out (home_vitrine, home_tiles in
+  shell.c); the last game played is kept in Games\DERNIER.TXT by
+  xo_disk_key_replace (the third writer of main.c), only when it changes;
+  the card "Reprendre" exists only with a layout and a last game.
+  V1.54.1: a card grows 12 points at most, its halo 9 (halo_of), so
+  nothing reaches its neighbours. Look at the themes in 1280x720
+  (work/apercu_themes.py): the console's image stays 1280x720 and the
+  chip enlarges it in 1080p (hd_boot); APERCU_1080=1 draws a 1920x1080
+  canvas the console never uses (corrected 12 December 2026).
+- V1.55.0 (M187, the user's "au démarrage on n'exploite pas le plein
+  potentiel", then "Oui, étape 1", docs/DEMARRAGE-ANIME.md): a helper
+  thread (5, 4, 3 or 2, never 1) draws the start-up screen about thirty
+  times a second (kernel/bootanim.c, boot_motion_job); thread 0 only
+  gives it the steps and the words, and holds it (boot_motion_hold)
+  before anything else writes the image or the screen's settings: the
+  1080p, the chip's start, the menu, a fault (xo_crash_main). Any new
+  writer of the image under the logo must hold it first. kernel/logo.c
+  stays as the loader has it (8dbc7e5a); bootanim.c is the kernel's only.
+  V1.56.0 (the user's "Oui, derrière le menu"): the logo no longer waits
+  for the Wi-Fi; the power-on's reconnection runs once the menu is there,
+  and while the module is waited for at high speed kernel/usb.c calls
+  wifi_menu_turn (xo_usb_on_wait): clock, player 1's pad, the menu's moves,
+  ui_draw; never the Wi-Fi, the key, the network, step() or publish(); an
+  action waits in loop.action. Set only around that one call.
+  V1.57.0: the screen's EDID read for the HDMI sound is kept
+  (kernel/xenos_init.c, sound_edid, after LIBXENON-END: libxenon's text is
+  hashed by a test and never edited) and given again around the power-on's
+  1080p only (xo_xenos_edid_again).
+  V1.59.0: REGLAGES.SAV version 10 (38 bytes) keeps at bytes 31 to 37 the
+  access point that gave an address (flag, then its 6 bytes), written
+  quietly (settings_write(1)) only when it changes; xo_wifi_prefer tries it
+  first at power-on. Never put it in the journal. V1.60.0: version 11
+  (39 bytes), its channel at byte 38, listened to alone first.
+  V1.63.0 (the menu by the chip, step 1 of 5, docs/THEMES.md): when the
+  section or the page changes, kernel/main.c's `slide` draws the new face
+  once at rest (xo_shell_face with motion 0, then xo_shell_settle) on the
+  other of two layers (chip_ui.layer / chip_ui.old, swapped), and
+  chip_ui_show lays the face's two bands (cut at row 136 or 74 of 720,
+  where xo_paint_list_crosses says nothing is drawn) moved by a pose
+  (pose[3] = 2 * points / width). Checked at power-on (chip_slide_check);
+  no new function of kernel/xe_draw.c. The reckoning between its two marks
+  is compiled by tests/test_v1630.py. Theme key "glissement".
+  V1.72.0: Réglages › Émulateurs (kernel/games.c `emus`, kernel/menu.c
+  XO_MENU_EMUS / EMU / EMU_KEYS, kernel/main.c emu_keys and api_film_show):
+  each console's keys and picture, done by the kernel, no emulator built
+  again. The table holds each emulator's own way of reading the pad, read in
+  its sources: an emulator that changes it changes its lines there. The
+  consoles' order is REGLAGES.SAV's (version 12): new ones at the end. A new
+  text drawn goes into every file of langues/ (tests/test_v1510.py).
+  V1.73.0: the PlayStation's line of `kinds[]` names PS1.XOA (written apart
+  from this repository, work/ps1) and the disc images it reads (.bin, .img,
+  .iso; never .cue: a program cannot open the files it names). No BIOS and no
+  game is ever part of this repository or of anything published: the BIOS is
+  the user's own file beside the program. Its keys are not in `emus[]` yet.
+  V1.74.0: the interface "Arc" (the user's choice of the draft
+  outputs/interface-arc, 16 December 2026), first step: the theme's layout
+  "arc" (kernel/shell.c arc_face: every section a disc on an arc that turns,
+  drawn by the processor; ARC_APEX and ARC_RADIUS are the edge the theme's
+  picture shows) and the theme Arc. kernel/menu.c is not changed. The next
+  steps (the row "Reprendre", the world's light in the section's colour,
+  the arc by the chip, the launch, the guide's panel, the boot, the weather)
+  are each a version of their own, said to the user first.
+  V1.75.0: the arc by the chip (kernel/main.c `arc`, arc_turn,
+  chip_arc_light_draw, chip_arc_discs_draw; kernel/shell.c xo_shell_arc,
+  xo_shell_arc_place, xo_shell_arc_disc, xo_shell_arc_light): the world's
+  light a white picture tinted by the chosen section's colour, the discs
+  pictures of their own laid and turned by the chip, the faces cross-faded
+  ("glissement=fondu", at the page's cut). The sums are the shell's, tried on
+  the PC; the chip's part is not. Without the chip the face draws its discs.
+  V1.76.0: the home of the draft. The section's name in `xo_font_display`
+  (scripts/make_ui_assets.py, `glyphs_thin`: the font's one weight made
+  lighter; the three other sizes must stay as they are to the byte). The
+  cards are pictures drawn by `kernel/art.c` (twelve motifs in shapes, whole
+  numbers of 32 bits only: the kernel has no wider number and no floating
+  point; no file, no one's artwork), one row of five that slides
+  (`xo_menu_grid` gives one row in this layout). The pictures are kept in
+  5 MiB the kernel lends (`xo_shell_art_room`); a face makes one at most
+  (`art_of`), the first face of all every one it shows, and one is made
+  ahead at an image where nothing moves (`xo_shell_art_ahead`, a free place
+  only). A picture laid on the face being drawn is never given away: a
+  band's helper may still read it. The games played last: five kept in
+  `Games\DERNIER.TXT` (kernel/main.c `recent_games`, `last_played`), a card
+  each at the head of the arc's Accueil (`xo_menu_set_recent`); the other
+  layouts keep their one card. Never write a game's name in the journal.
+  V1.81.0 (the user's "il faut aussi changer l'écran de démarrage du
+  chargeur"): the small loader changed on purpose for the first time since
+  M141: its screen (kernel/logo.c) is the kernel's animation's beginning,
+  the filament as long as the loading is far; whole, the loader writes
+  XO_BOOT_MARK_BASE (include/logo.h) and the kernel's animation goes on from
+  XO_BOOT_MARK_MS. The loader is now `dce3d08f` (tests/test_v1421.py keeps
+  it): change it again only when the user asks for it, and copy it to the
+  key apart and last (work/copie_cle_chargeur.py, the old one kept on the
+  PC). The power-off's farewell is kernel/bootanim.c
+  `xo_boot_anim_farewell`, drawn by kernel/main.c `ui_farewell` after the
+  fade, 3 s at most.
+  V1.80.0: (1) an audio CD's titles come from MusicBrainz in plain HTTP
+  (kernel/cdinfo.c: the disc's identifier as MusicBrainz computes it, the
+  request, the answer read, the WAV head with a LIST INFO chunk that Pulsar
+  reads; kernel/main.c `cd_turn` as owner 10, one lookup a disc, never a
+  wait). What is sent is the disc's identifier and its table of tracks, and
+  "XenonOS/<version>": never a contact, never anything of the user; nothing
+  when Réglages › Son says no. The journal never names an album or a title.
+  The block from the comment "V1.80.0 (the user's \"comme on a le https" to
+  the end of the real `track_piece` is compiled as it stands by
+  tests/test_v1800.py; keep it whole. (2) The games' tiles: every picture
+  decoded by `game_picture_job` also gives its tile (kernel/games.c
+  `xo_games_cover`), kept in `gpic` (GAME_TILES) and given by row
+  (kernel/menu.c `xo_menu_game_tile`, include/view.h `tile`); the memory is
+  given back with the pictures' (`xo_menu_game_tile(0xffffffff, 0)` first).
+  (3) arch/powerpc/kernel.ld puts the sound's buffer and table 0x600 into a
+  page, their own sections (kernel/sound.c): every kernel heard on the
+  console had them there; tests/test_v1620.py and test_v1800.py keep it.
+  V1.79.0: (1) a sound track of an audio disc is a program's document:
+  `document.source == DOCUMENT_TRACK` (no file's source), the track's
+  number in `document.cluster`, read by kernel/disk.c `xo_disk_track_read`
+  as the WAV its copy would be; kernel/main.c `open_track`, `document_track`,
+  `track_next` live after `recents_forget` on purpose: several tests take
+  pieces of kernel/main.c as they stand (api_doc_read, api_doc_next, the
+  part around run_program, the weather's turn), and their benches define
+  DOCUMENT_TRACK and the two stand-ins they need. (2) A disc put in the
+  drive: `disc_watch` asks the drive with kernel/dvd.c `xo_dvd_peek` (READ
+  TOC once, never a wait, never while a program is open or the browser is
+  on the screen), then kernel/menu.c `xo_menu_disc` (the question, on the
+  main menu only) or a note. The journal says the kind of disc, never what
+  it is.
+  V1.78.0: (1) Réglages' sub-menus have tabs in the layout "arc"
+  (kernel/menu.c XO_MENU_GROUP: `xo_view_tab`; LB and RB go round the
+  sub-menus in every layout, never from the network drive's page);
+  kernel/shell.c `arc_heading`, `tabs_column`, `arc_panel` (the guide's
+  panel as a sheet at the right). (2) The interface's sounds are made by
+  kernel/chime.c from notes, whole numbers only: no recording, nobody's
+  jingle, never a console's sounds; kernel/main.c `chime_turn` feeds the
+  sound driver when it has room, `menu_sound` answers what the menu saw
+  pressed, never while a program is open. (3) The weather: kernel/weather.c
+  is words only (the two requests, the two answers; pure, no network);
+  kernel/main.c `weather_turn` leads one lookup at a time through the
+  programs' connections as owner 9, never waiting. Its journal lines are
+  constants: never the place, never a number. Open-Meteo's data is CC BY
+  4.0: the line that says so on the settings' page stays, in every
+  language. (4) REGLAGES.SAV is version 13 (SETTINGS_NEW); the status
+  given to the interface ends with `bare`, `sky`, `fahrenheit`, `outside`
+  (tests/test_interface.py's Status follows). tests/test_v1780.py compiles
+  the weather's turn as it stands in kernel/main.c: the block from
+  `weather_fail` to the comment before `recents_forget` must stay whole.
+  V1.77.0: four more parts of the draft. (1) The start-up's animation is
+  XenonOS's own (kernel/bootanim.c: a filament, xenon's lines, the name;
+  made apart in memory lent for the start-up and copied tile by tile);
+  kernel/logo.c stays the loader's screen, untouched (the loader's hash
+  must not change). (2) What was played last is of every kind:
+  kernel/games.c `xo_recents_*`, the key's APP\DERNIERS.TXT; a film's or a
+  sound's folders come from `xo_files_path` and it is found again by
+  `xo_files_open_file`; how far a film was left is read from the film
+  player's own save (`xo_film_part`, CINEMA.SAV: read only, never written
+  by the kernel). Nothing from a disc is kept. (3) In the layout "arc" a
+  console's games are tiles (kernel/menu.c `list_grid`, `game_rows`,
+  `tabs_count`; include/view.h `grid`, `tab`; kernel/shell.c `grid_page`):
+  twelve a page, the tabs left of the first column. The other layouts keep
+  their fourteen rows. (4) The launch (kernel/main.c `launch_show`,
+  `chip_launch_draw`, code F8; kernel/shell.c `xo_shell_launch_from`,
+  `xo_shell_launching`): only when the chip draws the interface in this
+  layout with movement on; `run_program` keeps its name and its body
+  (tests take that part of the file as it stands), `launch_show` is its
+  first statement and `launch_end()` follows each of its four calls.
+  V1.71.0: thirteen themes in themes/, each with a FOND.JPG drawn from
+  nothing by work/fonds_themes.py and a THEME.TXT written by
+  work/themes_ecrits.py (change the tables there, not the files; Horizon is
+  the user's own choice: leave it). No picture taken from anywhere, nothing
+  that copies a console's dashboard. tests/test_v1710.py keeps every theme
+  read whole, its picture read by the kernel's decoder, and its texts'
+  contrast (4.5 at least). A folder's name: eight signs at most.
+  V1.70.2: frosted glass without a product for each point (round_frost: three
+  sums stepped along a row); the face's bands are given to the helpers before
+  the background's (chip_ui_bands); the journal's "FACE : EFFACER ..." lines.
+  V1.70.0: kernel/paint.c draws the same words faster (a row of tiles emptied
+  in a run, a plate's word made once, a frame as four bars): any change
+  there must keep tests/test_v1700.py's point-by-point reckoning true.
+  Measure before moving drawing to the chip: work/mesure_textes.py,
+  work/mesure_ordres.py (letters are 3 to 7 % of a face).
+  V1.70.1: the journal says what a face drawn again costs ("FACE
+  REDESSINEE", "FOND SEUL", tenths of a millisecond: redrawn_count,
+  redrawn_log); "DESSIN n MS" is the mean of every image and compares nothing.
+  Tests: the menu keeps its caller's pointers (logos, pictures, a search's
+  room); a module that gives it some takes them back, and faces that open
+  every page start from tests/test_v1630.py's bare_menu.
+  V1.69.0: frosted glass ("verre_depoli=oui" and a picture): kernel/paint.c
+  keeps the picture small and blurred (xo_paint_frost, made on the main
+  thread before a face; XO_PAINT_GLASS(tint) in xo_paint_round's colour),
+  kernel/shell.c's glass() for the cards, the tiles and a page's panel.
+  V1.67.0: a page's chosen row apart the same way (list_rows / row_draw,
+  xo_shell_page_rest: the list's sum but for the chosen row, taken again
+  only when the menu's sum changed).
+  V1.66.0 (step 4): the chosen card apart. kernel/shell.c draws a
+  section's face with its chosen card as any other (xo_shell_apart) and
+  that card alone on a layer (xo_shell_chosen, card_place); kernel/main.c's
+  `focus` lays it (chip_focus_draw) and, when the selection alone changed
+  (early in ui_draw: focus.due), draws only that card (focus_draw) while
+  the chip shrinks the one before and grows the new one (focus_numbers,
+  compiled by tests/test_v1660.py). The face is drawn again only if
+  something of it stirs (`stirring`), the status changed or it was asked.
+  Never apart during a slide, on a page, with the home in tiles or
+  vitrine, or with a breathing halo.
+  V1.65.0 (step 3): a second pixel shader, shader_tint_ps in
+  kernel/xe_draw.c (the example's with its last instruction changed, three
+  words: output = texture point * constant 0, the object's "light"),
+  loaded on demand by xo_xe_scene_tint, checked at power-on
+  (chip_tint_check). Slides fade with it (slide_weights); theme word
+  "glissement=fondu". Its fields are read in tests/test_v1650.py.
+  V1.64.0 (step 2): a theme's picture is the chip's own ground
+  (chip_ui.scene, made the image's size once by scene_fill; ground_turn
+  each image; chip_ground_draw in both compositions: scale and place by
+  the pose, the half picture then carries the lights alone, `bare`),
+  checked at power-on (chip_scene_check). Its motion between two marks is
+  compiled by tests/test_v1640.py. Theme key "fond_mouvement"; theme
+  Horizon (its picture made by work/fond_horizon.py). The journal says
+  where the worst wait of a slide went (GLISSEMENTS : LE PIRE).
+  V1.63.1: the mouse's pointer is the chip's own object (chip_ui.arrow, a
+  32-point tile drawn once by xo_shell_pointer, laid by arrow_pose:
+  pose[3] right, pose[7] down), checked at power-on (chip_arrow_check);
+  the face is then drawn without it (`drawn` in ui_draw). While a slide
+  runs the face is drawn again only if the menu's sum changed. The
+  journal's lines hold 100 signs (XO_NETLOG_WIDTH): keep new ones short.
+  kernel/smc.c's send waits by eighths of a millisecond too.
+  PC tests and hooks (found 15 December 2026): several kernel files hold
+  ONE hook for the whole process (kernel/fatx.c's reader, the shim's MMIO
+  hooks of xo_test_set_hooks). A ctypes callback is freed with the Python
+  object that holds it: a test object used after a later, collected one
+  made the kernel call freed memory (tests/test_fatx_write.py's Reader:
+  now and then an access violation, and the modules after it in its
+  process reported "lost"). Keep such hooks for good (a module-level list,
+  or one hook that dispatches), and mount again before reading. A suite
+  that reports modules lost: read build/test-results.txt for "Windows
+  fatal exception" before running it again.
+  V1.62.0 (lot 6, screen and sound): kernel/smc.c asked for the controller's
+  answer at once, as libxenon; on the console that made the controller
+  itself slower (1.56 ms a message instead of under 1 ms). V1.62.1: its
+  port is read again every eighth of a millisecond (xo_delay_eighth, the
+  time base), never without a pause; the journal says after how many
+  eighths the answers came. The screen's EDID for the HDMI sound is read in one
+  pass (edid_one_pass, after LIBXENON-END: the messages of libxenon's
+  second pass), each byte with a budget (EDID_BYTE_MOST messages; the
+  layer's messages_stop), the DDC lock released after a cut. An HDMI cable
+  without an EDID is "blind": hdmi_late_turn (main loop, never with a
+  program open) probes two bytes now and then and prepares the sound again.
+  A power-on's 1080p with incidents goes back to the 720p at once. All of
+  it under `#ifndef XO_IN_LOADER`. kernel/sound.c's start is left as
+  libxenon's: test_v1620 fails if the sound's table lands where no kernel
+  was heard (try the sound on the console first, then widen it).
 - V1.51.0 (M183, the user's "Oui, commence" for the interface in other
   languages, 11 December 2026, docs/LANGUES.md): every text DRAWN goes
   through `xo_lang` (kernel/lang.c): view.c's copies (not the keys' words),
@@ -1134,7 +1403,18 @@ crashes (not sending a crash over the network, not a program log). Rules:
   REGLAGES.SAV version 8 keeps the language by two capitals. The kernel
   never sets `xo_lang_missed` (the tests' only). `SMALL`/`LITTLE` in
   kernel/main.c build rare functions with `minsize`: the reserve's floor is
-  1 130 KiB since V1.51.0.
+  1 130 KiB since V1.51.0, and 512 KiB since the user's "Oui, à 512 Ko"
+  (11 December 2026, after V1.51.1): an alarm, not a wall (kernel.ld
+  refuses the build under 64 KiB left). Say each version's growth in
+  docs/VALIDATION.md. Big new things go to programs or to files on the key
+  (languages, themes); the kernel's fixed buffers may move to the heap.
+  V1.51.2 (the user's "Oui, ajoute-les", 11 December 2026): the French
+  texts stay the keys (no "texte1" identifiers: decided with the user);
+  English (EN.TXT) is read behind any other language (`xo_lang_set_back`,
+  forgotten by each `xo_lang_set`), and a key may hold one `*` anywhere, a
+  hole kept as it is (a name), said in the language only when it begins
+  with a number ("12 Ko"). A sentence glued around a name gets one such
+  line, never two pieces.
 - V1.50.0 (M182, the user's "améliore l'affichage des fiches ROM et pour les
   favoris aussi, et affiche de quelle console elles viennent", 11 December
   2026): `xo_menu_game_card_facts` (the card's facts as a view's rows, its

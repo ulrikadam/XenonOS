@@ -70,7 +70,9 @@ class InkTests(unittest.TestCase):
 
     def test_every_letter_is_the_scripts(self):
         for name, size, cell_w, cell_h in make_ui_assets.FONTS:
-            width, height, _, advances, drawn = make_ui_assets.glyphs(size, cell_w, cell_h)
+            # V1.76.0: the large light letters are drawn their own way (make_ui_assets.glyphs_thin).
+            width, height, _, advances, drawn = (make_ui_assets.glyphs_thin(size, make_ui_assets.THIN[name]) if name in make_ui_assets.THIN
+                                                 else make_ui_assets.glyphs(size, cell_w, cell_h))
             ink, box, offset = numbers("u8", "glyphs_" + name), numbers("u8", "box_" + name), numbers("u32", "offset_" + name)
             slot = numbers("u8", "slot_" + name)
             self.assertEqual(numbers("u8", "advance_" + name), list(advances))
@@ -92,8 +94,9 @@ class InkTests(unittest.TestCase):
         out = subprocess.run([sys.executable, str(ROOT / "scripts/verify_elf.py"), str(elf)], capture_output=True, text=True)
         report = json.loads(out.stdout)
         symbols = report.get("symbols", report)
-        self.assertGreater(symbols["__image_end"] - symbols["__smp_stacks_end"], 1130 * 1024)      # V1.42.0: the stack, 16 KiB to 64;
-        # V1.49.0: the chip for programs (1 150 before); V1.51.0: the other languages (1 140 before).
+        self.assertGreater(symbols["__image_end"] - symbols["__smp_stacks_end"], 512 * 1024)       # V1.42.0: the stack, 16 KiB to 64;
+        # V1.49.0: the chip for programs (1 150 before); V1.51.0: the other languages (1 140 before); after V1.51.1,
+        # the user's "Oui, à 512 Ko": an alarm, kernel.ld's 64 KiB the wall (1 130 before).
 
 
 class BandTests(unittest.TestCase):

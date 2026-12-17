@@ -44,7 +44,9 @@ class Status(ctypes.Structure):
                 ("wifi", ctypes.c_uint32), ("degrees", ctypes.c_uint32), ("load", ctypes.c_uint32),
                 ("memory", ctypes.c_uint32), ("rest", ctypes.c_uint32), ("notice", ctypes.c_char * 80),
                 ("pointer", ctypes.c_uint32), ("pointer_x", ctypes.c_uint32), ("pointer_y", ctypes.c_uint32),   # V1.14.0.
-                ("keyboard", ctypes.c_uint32), ("mouse", ctypes.c_uint32), ("pads", ctypes.c_uint32)]           # V1.34.0.
+                ("keyboard", ctypes.c_uint32), ("mouse", ctypes.c_uint32), ("pads", ctypes.c_uint32),           # V1.34.0.
+                ("bare", ctypes.c_uint32), ("sky", ctypes.c_uint32), ("fahrenheit", ctypes.c_uint32),           # V1.78.0.
+                ("outside", ctypes.c_int)]
 
 
 class ViewRow(ctypes.Structure):
@@ -605,7 +607,7 @@ class FormTests(unittest.TestCase):
     def test_a_helper_draws_its_rows_only(self):
         job = self.body("static u32 ui_band_job(void *argument) {")
         self.assertEqual(re.findall(r"\bxo_\w+\(", job),                # V1.8.0: a layer emptied, the lights.
-                         ["xo_canvas_clear_rows(", "xo_backdrop_rows(", "xo_backdrop_lights(", "xo_paint_replay("])
+                         ["xo_canvas_clear_rows(", "xo_backdrop_rows(", "xo_backdrop_lights(", "xo_paint_replay_timed("])   # V1.70.2: timed.
         draw = self.body("static u32 bands_run(struct ui_band *set, u32 count) {")       # V1.8.0: shared.
         self.assertIn("launched[k] = xo_smp_run(ui_band_job, &set[k]);", draw)
         self.assertIn("if (launched[k] && !xo_smp_wait(launched[k], &result, 200u)) {", draw)
@@ -652,25 +654,25 @@ class FormTests(unittest.TestCase):
         self.assertIn("u32 used = memory_used_mb();", self.body("static void system_page(void) {"))
 
     def test_the_settings_version_2_and_1(self):
-        save = self.body("static void settings_save(void) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 8u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),", save)   # V1.51.0.
+        save = self.body("static void settings_write(u32 quiet) {")
+        self.assertIn("{'X', 'O', 'U', 'I', 14u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),", save)   # V1.51.0 (V1.52.0: 9).
         self.assertIn("(u8)xo_menu_accent(), (u8)xo_menu_rest(), (u8)chip_ui.wanted,\n", save)
         self.assertIn("(u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),\n", save)
-        self.assertIn('xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_BYTES, xo_disk_write)', save)
+        self.assertIn('xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write)', save)
         load = self.body("static void settings_load(void) {")
         self.assertIn("if (ours && (data[4] == 1u || (data[4] == 2u && length >= 9u) || (data[4] == 3u && length >= 10u)\n"
                       "                 || (data[4] == 4u && length >= 11u) || (data[4] == 5u && length >= 12u)\n"
                       "                 || (data[4] == 6u && length >= 13u) || (data[4] == 7u && length >= 17u)\n"
-                      "                 || (data[4] == 8u && length >= SETTINGS_BYTES))) {", load)
+                      "                 || (data[4] == 8u && length >= 19u) || (data[4] == 9u && length >= 31u)", load)
         # V1.29.0: Internet at power-on, yes unless the file says otherwise (versions 1 to 5 say nothing).
         self.assertIn("xo_menu_set_net_boot(data[4] >= 6u ? data[12] != 0 : 1u);", load)
-        self.assertIn("#define SETTINGS_BYTES 19u", self.main)                 # V1.51.0: version 8.
+        self.assertIn("#define SETTINGS_OLD 39u", self.main)                   # V1.72.0: version 12, the emulators after.                 # V1.51.0: version 8; V1.52.0: 9.
         self.assertIn("if (data[4] >= 2u) xo_menu_set_look(data[7], data[8]);", load)
         self.assertIn("if (data[4] >= 3u) chip_ui.wanted = data[9] != 0;", load)
         self.assertIn("if (data[4] >= 4u) devices_wanted_set(data[10] != 0);", load)
 
     def test_the_settings_only_rewritten_in_place(self):
-        self.assertEqual(re.findall(r'xo_save_\w+\(fs, 0, "([A-Z.]+)"', self.body("static void settings_save(void) {")),
+        self.assertEqual(re.findall(r'xo_save_\w+\(fs, 0, "([A-Z.]+)"', self.body("static void settings_write(u32 quiet) {")),
                          ["REGLAGES.SAV"])
         self.assertEqual(re.findall(r'xo_save_\w+\(fs, 0, "([A-Z.]+)"', self.body("static void settings_load(void) {")),
                          ["REGLAGES.SAV"])

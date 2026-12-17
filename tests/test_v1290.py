@@ -168,7 +168,7 @@ class FormTests(unittest.TestCase):
         self.assertLess(turn.index("if (!xo_menu_net_boot()) {"), turn.index("xo_inet_open(&inet);"))
         self.assertIn("xo_menu_set_net_boot(data[4] >= 6u ? data[12] != 0 : 1u);", MAIN)      # Yes at first.
         menu = (ROOT / "kernel/menu.c").read_text(encoding="utf-8")
-        self.assertIn("} menu = {.motion = 1, .net_boot = 1, .mouse_speed = 1};", menu)
+        self.assertIn("} menu = {.motion = 1, .net_boot = 1, .mouse_speed = 1, .sounds = 1, .boot_sound = 1, .cd_titles = 1};", menu)
         self.assertIn('{"INTERNET AU DEMARRAGE", "Internet au d\\xe9marrage", XO_ICON_GLOBE, DO_NET_BOOT},', menu)
 
     def test_never_from_the_pc(self):

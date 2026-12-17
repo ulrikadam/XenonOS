@@ -124,6 +124,39 @@ u32 xo_disk_copy(const struct xo_fat_entry *file, const char *path, u32 stamp, x
  * file to `path`: 44.1 kHz, 16 bits, stereo, the sound as the disc holds
  * it. The same writer, gate and stop as xo_disk_copy. */
 u32 xo_disk_copy_track(u32 track, const char *path, u32 stamp, xo_disk_tick tick, u32 *written, u32 *stopped);
+/* V1.79.0 (the user's "quand un CD audio est dans le lecteur ce n'est pas Pulsar qui lit la musique"): a sound
+ * track of the audio disc the browser shows, read as the WAV file its copy would be (XO_DISK_WAV_HEADER bytes,
+ * then its sound), for a program's document. Its size (0: no such track, or the disc is not the one mounted any
+ * more); a piece of it: 0 when read, else an XO_DISK_* code. Nothing is written anywhere. */
+u32 xo_disk_track_size(u32 track);
+u32 xo_disk_track_read(u32 track, u32 offset, u8 *out, u32 bytes);
+/* V1.80.0: the same with a head of the caller's (a WAV head that carries the titles: include/cdinfo.h): `head_bytes`
+ * bytes of it, then the track's sound. */
+u32 xo_disk_track_read_with(u32 track, const u8 *head, u32 head_bytes, u32 offset, u8 *out, u32 bytes);
+/* V1.80.0: the audio CD's rows named by their titles ("01 Title.cda"), the table's tracks in order, `stride` bytes
+ * each ("" or a data track: its number only); forgotten when another disc is mounted. */
+void xo_disk_track_names(const char *names, u32 stride, u32 count);
+/* V1.82.0 (the user's "il faut aussi pouvoir jouer avec un vrai CD de PlayStation dans le lecteur"): the disc
+ * shown is a PlayStation's (ISO 9660, its system "PLAYSTATION"). xo_disk_image: its sectors (the end of its last
+ * track; 0: not one, or no table) and how each is read, *each 2352 when the drive gives whole sectors (mark,
+ * headers, data: what the films and sounds need), else 2048 (the data alone). xo_disk_image_read: `count`
+ * sectors from `first`, `each` bytes each; 0 when read, else an XO_DISK_* code. Nothing is written anywhere. */
+u32 xo_disk_playstation(void);
+u32 xo_disk_image(u32 *each);
+u32 xo_disk_image_read(u32 first, u32 count, u32 each, u8 *out);
+/* V1.82.0 (the user's "si on rip un CD audio il faut créer un dossier avec le nom de l'album et le titre des
+ * tracks"): the album's name, given with the titles (Latin-1; 0 or "": none); forgotten with them. A whole CD
+ * copied then goes into a folder of that name ("Album (2)" when it is taken), each track as "01 Its title.wav".
+ * xo_disk_album_folder: the folder's name as it will be made ("": none known, "CD 01" as before). */
+void xo_disk_album(const char *album);
+const char *xo_disk_album_folder(void);
+/* A title as a file's or folder's name: accented letters without their accent, the signs neither disk takes
+ * left out, at most `room` - 1 bytes; "" when nothing is left. */
+void xo_disk_title_name(const char *title, char *out, u32 room);
+/* V1.82.0: the head a track copied as WAV gets, its titles in it (kernel/main.c, include/cdinfo.h): its bytes,
+ * *head set; 0 for the plain head of XO_DISK_WAV_HEADER bytes. */
+typedef u32 (*xo_disk_head_maker)(u32 track, const u8 **head);
+void xo_disk_copy_heads(xo_disk_head_maker make);
 
 /* Deleting a file or an empty folder, and moving a file to another folder,
  * inside XENONOS (M97, the writer's own of M96): an XO_FATXW_* code and the
@@ -152,7 +185,7 @@ u32 xo_disk_new_folder(const char *path, u32 stamp, u32 *written);
 #define XO_DISK_MANY_PATH 160u
 struct xo_disk_many {
     u32 total, index, done, renamed, written, stopped, code;
-    char made[8];                       /* The CD's new folder, "CD 01". */
+    char made[XO_DISK_COPY_NAME];       /* The CD's new folder: "CD 01", or its album's name (V1.82.0). */
 };
 u32 xo_disk_copy_many(const struct xo_fat_entry *list, u32 count, const char *folder, u32 rip, u32 stamp,
                       xo_disk_tick tick, struct xo_disk_many *r);

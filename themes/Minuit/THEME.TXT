@@ -1,0 +1,31 @@
+; Un thème de XenonOS (docs/THEMES.md) : une couleur par ligne, « clé=#RRVVBB ».
+; Une couleur absente reste celle de Classique. FOND.JPG dans ce dossier : l'image du fond.
+nom=Minuit
+; Presque rien : la courbe d'un monde dans le noir, un fil de lumière bleue.
+; Le fond sous l'image (quand elle ne peut pas être lue) et les lumières.
+fond_haut=#020308
+fond_bas=#05070F
+voile1=#3F8CFF
+voile2=#BFE0FF
+voile3=#1B3FA0
+; Les textes, les cartes, les panneaux.
+texte=#E8EEFA
+texte_vif=#FFFFFF
+texte_doux=#7F8CA8
+sombre=#010206
+carte=#0A0E1A
+bord=#1E2A44
+pastille=#182238
+panneau=#070A14
+accent=#5AA2FF
+accent_clair=#BFDCFF
+carte_choisie=#12284E
+ligne_choisie=#1B3F80
+; Le relief et le mouvement.
+verre=185
+verre_depoli=oui
+ombre=60
+halo=110
+fond_anime=fixe
+fond_mouvement=lent
+animation=douce

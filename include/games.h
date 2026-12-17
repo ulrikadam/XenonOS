@@ -88,6 +88,9 @@ u32 xo_games_scale(const u32 *from, u32 width, u32 height, u32 *out, u32 out_w, 
 /* V1.33.0: the same for a logo whose points say how transparent they are (their top byte, xo_png_transparency):
  * each colour weighed by how much of it shows, the transparency averaged too. */
 u32 xo_games_scale_clear(const u32 *from, u32 width, u32 height, u32 *out, u32 out_w, u32 out_h);
+/* V1.80.0: a picture made to fill out_w x out_h, what is past its sides cut off evenly (a tile's), each point
+ * the mean of those it covers, its corners rounded by `radius` (their transparency in the top byte). 1 when made. */
+u32 xo_games_cover(const u32 *from, u32 width, u32 height, u32 *out, u32 out_w, u32 out_h, u32 radius);
 
 /* A text cut into lines of `width` characters at most, at spaces where it can: each line's start and
  * length; `most` lines at most (the last ending "..." when the text goes on). Their number. */
@@ -121,9 +124,96 @@ u32 xo_favorites_read(const u8 *text, u32 bytes, struct xo_favorite *out, u32 mo
 /* The list as the file holds it, into `out` (`room` bytes): its length, 0 when it does not fit. */
 u32 xo_favorites_write(const struct xo_favorite *list, u32 count, u8 *out, u32 room);
 
+/* ---- V1.77.0 (the draft "Arc", its row "Reprendre": "les films et la musique", after the games of V1.76.0) ----
+ * What was played last, the latest first, of every kind: a game (its console's place and its file, as a favourite),
+ * a film or a sound (the volume it is on, its folders from that volume's top, its file, its size). Kept in the
+ * key's APP\DERNIERS.TXT, a line each:
+ *     J|place|file|label
+ *     F|source|size|folders|file          (a film; "M": a sound; `source`: 0 the key, 2 the hard disk, 3 the network)
+ * A line that says anything else is passed over. The folders are separated by '/'; "" is the volume's top. */
+enum { XO_RECENT_GAME = 1, XO_RECENT_FILM, XO_RECENT_MUSIC };
+struct xo_recent {
+    u32 kind, source, size;
+    char place[XO_FAVORITE_PLACE];
+    char file[XO_FAT_NAME_BYTES];
+    char label[XO_GAMES_LABEL];
+};
+u32 xo_recents_read(const u8 *text, u32 bytes, struct xo_recent *out, u32 most);
+/* The list as the file holds it, into `out` (`room` bytes): its length, 0 when it does not fit. */
+u32 xo_recents_write(const struct xo_recent *list, u32 count, u8 *out, u32 room);
+/* `fresh` goes to the head of the list (`count` of `most`): the same thing already there moves up, the last one
+ * leaves when the list is full. The new count; 0xffffffff when it was the head already (nothing to write). */
+u32 xo_recents_note(struct xo_recent *list, u32 count, u32 most, const struct xo_recent *fresh);
+/* How far a film was left, from the film player's own save (apps/video/reprise.c: "XVR1", how many, then for each
+ * film a sum of its name, its size, the second it was left at and its length in seconds, as the console writes
+ * them: the high byte first): thousandths of the film; 0 when it is not there or its length is not known. */
+u32 xo_film_part(const u8 *save, u32 bytes, const char *name, u32 size);
+
 /* V1.32.0: the name of a game's file of the key's writer (its state, its battery memory): the game's file name
  * without its extension, every sign the key's writer does not write made '_', 48 characters at most, nothing
  * ending with a space or a dot, then `ending` (".sta"). "jeu" for a name left empty. */
 void xo_games_save_name(const char *file, const char *ending, char *out, u32 room);
+
+/* ---- V1.72.0 (the user's "pour tous les émulateurs, dans le menu Réglages, ajouter une section pour les émulateurs
+ * avec divers réglages et surtout le mapping des touches", 16 December 2026): Réglages › Émulateurs ----
+ * For each console that has an emulator: which key of the pad is each of the console's buttons, how large its
+ * picture is shown, smoothed or not. The kernel does it all between the pad and the emulator, and between the
+ * emulator and the screen: no emulator has to know, none is built again.
+ *
+ * The keys. An emulator reads the pad's own keys and gives each a button of its console, its own way: that way
+ * is written here for each console (`native`, and `also` when it reads other keys for the same button), from the
+ * emulators' sources. When the keys asked for are the emulator's own, the pad is given untouched. Otherwise every
+ * key of the pad an emulator's button reads, or that was chosen for one, is taken out of the pad's state, and
+ * each button whose chosen key is held is given as its native key: the emulator sees the pad the user means.
+ * The cross, the sticks and the guide button are never changed. `usual` is what XenonOS asks for at first: the
+ * emulator's own way but for the Super Nintendo, whose four buttons are laid as on its own pad (B below, A on the
+ * right, Y on the left, X above).
+ *
+ * The picture: as the emulator asks, in whole points (the largest whole number of times that fits), as a 4:3
+ * screen as high as the image, or the whole image; smoothed as the emulator asks, never, or always. */
+enum { XO_PADKEY_A, XO_PADKEY_B, XO_PADKEY_X, XO_PADKEY_Y, XO_PADKEY_LB, XO_PADKEY_RB, XO_PADKEY_LT, XO_PADKEY_RT, XO_PADKEY_BACK, XO_PADKEY_START,
+       XO_PADKEY_LS, XO_PADKEY_RS, XO_PADKEY_SOURCES };
+#define XO_EMU_KEYS 8u                          /* A console's buttons, at most (the cross apart). */
+#define XO_EMU_MOST 8u                          /* Consoles with settings, at most. */
+#define XO_EMU_ALSO_LT 0x10000u                 /* In `also`, beside the pad's bits: the left trigger, the right one. */
+#define XO_EMU_ALSO_RT 0x20000u
+#define XO_EMU_TRIGGER 100u                     /* A trigger held: beyond this (0 to 255). */
+enum { XO_EMU_IMAGE_OWN, XO_EMU_IMAGE_WHOLE, XO_EMU_IMAGE_4_3, XO_EMU_IMAGE_FULL, XO_EMU_IMAGES };
+enum { XO_EMU_SMOOTH_OWN, XO_EMU_SMOOTH_NO, XO_EMU_SMOOTH_YES, XO_EMU_SMOOTHS };
+struct xo_emu_key {
+    const char *text, *label;                   /* The console's button: on the text screen, drawn (Latin-1). */
+    u8 native, usual;                           /* XO_PADKEY_*: the key its emulator reads for it; the one asked at first. */
+    u32 also;                                   /* The other keys its emulator reads for it too (XO_PAD_*, XO_EMU_ALSO_*). */
+};
+struct xo_emu_console {
+    const char *folder;                         /* Its kind's folder, as kinds[] of kernel/games.c says it. */
+    u8 keys;
+    struct xo_emu_key key[XO_EMU_KEYS];
+};
+struct xo_emu_settings {
+    u8 image, smooth;                           /* XO_EMU_IMAGE_*, XO_EMU_SMOOTH_*. */
+    u8 key[XO_EMU_KEYS];                        /* For each of the console's buttons, the pad's key: XO_PADKEY_*. */
+};
+struct xo_pad_state;
+u32 xo_emu_count(void);
+const struct xo_emu_console *xo_emu_console(u32 index);
+const struct xo_console_kind *xo_emu_kind(u32 index);              /* Its name, as the interface says it. */
+u32 xo_emu_of(const struct xo_console_kind *kind);                  /* Its number + 1; 0: a console without settings. */
+const char *xo_emu_source_text(u32 source);                         /* "A", "LB", "LT", "BACK"...: both screens' way. */
+const char *xo_emu_source_label(u32 source);
+void xo_emu_usual(u32 index, struct xo_emu_settings *s);            /* As at first. */
+u32 xo_emu_plain(u32 index, const struct xo_emu_settings *s);       /* 1: the keys are the emulator's own. */
+u32 xo_emu_changed(u32 index, const struct xo_emu_settings *s);     /* 1: something differs from the first settings. */
+/* The pad as the console's emulator must see it (untouched when the keys are its own). */
+void xo_emu_pad(u32 index, const struct xo_emu_settings *s, struct xo_pad_state *pad);
+/* A picture `width` x `height` asked to be shown `*shown_width` x `*shown_height` (`*sharp`: not smoothed) on an
+ * image `screen_width` x `screen_height`: how it is shown instead, never larger than the image. */
+void xo_emu_picture(const struct xo_emu_settings *s, u32 width, u32 height, u32 screen_width, u32 screen_height,
+                    u32 *shown_width, u32 *shown_height, u32 *sharp);
+/* REGLAGES.SAV: XO_EMU_SAVED bytes a console, in the consoles' order (never changed: new ones at the end). Bytes
+ * all zero (an older file), or a number out of its range: the first settings, for that part. */
+#define XO_EMU_SAVED 5u
+void xo_emu_pack(const struct xo_emu_settings *s, u8 *out);
+void xo_emu_unpack(u32 index, const u8 *in, struct xo_emu_settings *s);
 
 #endif

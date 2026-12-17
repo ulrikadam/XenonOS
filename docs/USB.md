@@ -230,7 +230,9 @@ passage dans ce cas ; M43B le fait, en s'y prenant ainsi :
    contrôleur ordinaire y réapparaissent, et il retrouve le récepteur des
    manettes et le module wifi **comme s'ils venaient d'être branchés** ;
 4. deux secondes et demie plus tard, le wifi est reconnecté comme au
-   démarrage, avec le réseau retenu sur la clé.
+   démarrage, avec le réseau retenu sur la clé. Depuis la V1.58.0, au
+   démarrage, l'attente s'arrête dès que les appareils notés avant le
+   passage (hub, récepteur, souris) sont tous revenus, 2,5 s au plus.
 
 La manette et le wifi s'interrompent donc quelques secondes. Si le
 passage échoue, tout revient de même au contrôleur ordinaire, clé

@@ -67,6 +67,12 @@ chaîne audio (écran sans haut-parleur, audio HDMI non activé). Si elle est
 - L'écriture qui lance la lecture reprend telle quelle une ligne de libxenon
   dont la logique n'est pas évidente (elle relit le registre de la table) :
   elle est conservée parce que c'est le code de référence qui fonctionne.
+  La valeur écrite contient donc l'adresse de la table. Les onze noyaux
+  essayés sur la console de la V1.49.0 à la V1.61.0 rangeaient la table à
+  onze adresses (0x270600 à 0x282600) et le son a toujours marché : ces
+  bits-là ne comptent pas. Depuis V1.62.0, un essai (`tests/test_v1620.py`)
+  échoue si un noyau la range ailleurs : il faut alors écouter le son sur
+  la console avant d'élargir la règle.
 - Une seule voix, onde carrée uniquement, pour les notes (`sound_note`).
   Depuis V1.15.0, un programme donne aussi son propre son (`sound_pcm`) :
   [LECTEUR.XOA](LECTEUR.md) lit ainsi les MP3, FLAC, Ogg Vorbis et AIFF, et
@@ -101,3 +107,22 @@ seconde. La clé USB est lue à vitesse réduite (docs/USB.md) ; si elle ne
 suit pas, le son hache. Le journal compte ces retards (« SON : RETARDS »).
 Deux sons d'exemple sont fournis pour le savoir : `GAMME.WAV` (léger,
 43 Ko par seconde) et `GAMME44.WAV` (qualité CD).
+
+## Les sons de l'interface (V1.78.0)
+
+Le menu a ses propres sons, fabriqués par le noyau (`kernel/chime.c`) : rien
+n'est enregistré, rien n'est repris d'une console. Chaque son est une courte
+liste de notes ; une note est une sinusoïde et son octave, qui monte en
+3 ms et descend lentement. Cinq sons : la croix (une note brève), LB et RB
+(deux notes qui montent), A, B, et l'accord du démarrage (trois secondes,
+joué une fois quand le menu prend l'écran).
+
+Le noyau demande le son bloc par bloc (512 échantillons, 48 kHz, les deux
+voies pareilles) et donne chaque bloc au pilote quand il a de la place :
+jamais d'attente. Un nouveau son prend la place du précédent. Aucun son du
+menu pendant qu'un programme est ouvert : le son est alors le sien.
+
+Réglages › **Son** : « Sons du menu » (Non, Doux, Forts) et « Son du
+démarrage » (Oui, Non), gardés avec les autres réglages.
+
+Sur la console : pas encore entendus.
