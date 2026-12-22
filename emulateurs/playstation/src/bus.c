@@ -7,7 +7,7 @@
  *
  * The ports (0x1F801000): the memory's settings, the pads (0x40), the serial port (0x50), the interrupts (0x70,
  * 0x74), the transfers (0x80), the timers (0x100), the disc drive (0x800), the picture's chip (0x810), the film
- * decoder (0x820, to come), the sound chip (0xC00, spu.c).
+ * decoder (0x820, mdec.c), the sound chip (0xC00, spu.c).
  *
  * While the status register's "isolate cache" bit is set (the BIOS does it to empty the cache), writes never
  * reach the memory: the processor core leaves them out (cpu.c). */
@@ -35,6 +35,7 @@ static u32 kept(struct ps1 *p, u32 a, u32 bytes) {
 
 static u32 port_read(struct ps1 *p, u32 a, u32 bytes) {
     u32 shift = (a & 3u) * 8u, reg = a & ~3u, v;
+    p->cpu.io_seen = 1;                         /* A loop that reads a port is never one that only waits (cpu.c). */
     if (a >= 0x1f801800u && a < 0x1f801804u) return ps1_cdrom_read(p, a);
     if (a >= 0x1f801c00u) {
         v = ps1_spu_read(p, a & ~1u);
@@ -54,8 +55,8 @@ static u32 port_read(struct ps1 *p, u32 a, u32 bytes) {
     case 0x1f801060u: return p->ram_size >> shift;
     case 0x1f801810u: return ps1_gpu_read(p) >> shift;
     case 0x1f801814u: return ps1_gpu_status(p) >> shift;
-    case 0x1f801820u: return 0;
-    case 0x1f801824u: return p->mdec_status >> shift;
+    case 0x1f801820u: return ps1_mdec_read(p) >> shift;
+    case 0x1f801824u: return ps1_mdec_status(p) >> shift;
     case 0x1f801054u: return 0x05u >> shift;            /* The serial port: ready, nothing received. */
     default: break;
     }
@@ -103,10 +104,8 @@ static void port_write(struct ps1 *p, u32 a, u32 value, u32 bytes) {
     case 0x1f801060u: p->ram_size = value; return;
     case 0x1f801810u: ps1_gpu_gp0(p, value); return;
     case 0x1f801814u: ps1_gpu_gp1(p, value); return;
-    case 0x1f801820u: return;
-    case 0x1f801824u:
-        if (value & 0x80000000u) p->mdec_status = 0x80040000u;
-        return;
+    case 0x1f801820u: ps1_mdec_write(p, value << shift); return;
+    case 0x1f801824u: ps1_mdec_control(p, value << shift); return;
     default: break;
     }
     if (a >= 0x1f801024u && !(a >= 0x1f801050u && a < 0x1f801060u)) {
@@ -160,24 +159,30 @@ u32 ps1_read32(struct ps1 *p, u32 address) {
 
 void ps1_write8(struct ps1 *p, u32 address, u32 value) {
     u32 a = address & window[address >> 29];
-    if (a < 0x00800000u) p->ram[a & (PS1_RAM_BYTES - 1u)] = (u8)value;
-    else if (a >= 0x1f800000u && a < 0x1f800000u + PS1_SCRATCH_BYTES) p->scratch[a - 0x1f800000u] = (u8)value;
+    if (a < 0x00800000u) {
+        p->ram[a & (PS1_RAM_BYTES - 1u)] = (u8)value;
+        PS1_WROTE(p, a);
+    } else if (a >= 0x1f800000u && a < 0x1f800000u + PS1_SCRATCH_BYTES) p->scratch[a - 0x1f800000u] = (u8)value;
     else if (a >= 0x1f801000u && a < 0x1f802000u) port_write(p, a, value & 0xffu, 1);
     else if (a >= 0x1f802000u && a < 0x1f803000u) expansion2_write(p, a, value);
 }
 
 void ps1_write16(struct ps1 *p, u32 address, u32 value) {
     u32 a = address & window[address >> 29];
-    if (a < 0x00800000u) put16(p->ram + (a & (PS1_RAM_BYTES - 2u)), (u16)value);
-    else if (a >= 0x1f800000u && a < 0x1f800000u + PS1_SCRATCH_BYTES) put16(p->scratch + ((a - 0x1f800000u) & ~1u), (u16)value);
+    if (a < 0x00800000u) {
+        put16(p->ram + (a & (PS1_RAM_BYTES - 2u)), (u16)value);
+        PS1_WROTE(p, a);
+    } else if (a >= 0x1f800000u && a < 0x1f800000u + PS1_SCRATCH_BYTES) put16(p->scratch + ((a - 0x1f800000u) & ~1u), (u16)value);
     else if (a >= 0x1f801000u && a < 0x1f802000u) port_write(p, a, value & 0xffffu, 2);
     else if (a >= 0x1f802000u && a < 0x1f803000u) expansion2_write(p, a, value);
 }
 
 void ps1_write32(struct ps1 *p, u32 address, u32 value) {
     u32 a = address & window[address >> 29];
-    if (a < 0x00800000u) put32(p->ram + (a & (PS1_RAM_BYTES - 4u)), value);
-    else if (a >= 0x1f800000u && a < 0x1f800000u + PS1_SCRATCH_BYTES) put32(p->scratch + ((a - 0x1f800000u) & ~3u), value);
+    if (a < 0x00800000u) {
+        put32(p->ram + (a & (PS1_RAM_BYTES - 4u)), value);
+        PS1_WROTE(p, a);
+    } else if (a >= 0x1f800000u && a < 0x1f800000u + PS1_SCRATCH_BYTES) put32(p->scratch + ((a - 0x1f800000u) & ~3u), value);
     else if (a >= 0x1f801000u && a < 0x1f802000u) port_write(p, a, value, 4);
     else if (a >= 0x1f802000u && a < 0x1f803000u) expansion2_write(p, a, value);
     else if (address == 0xfffe0130u) p->cache_control = value;

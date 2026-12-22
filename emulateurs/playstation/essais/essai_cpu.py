@@ -112,11 +112,9 @@ def header(pieces, symbols, want):
     print("ecrit : port/PS1/essai_mips.h")
 
 
-def main():
-    lib = banc.core()
-    pieces, symbols = trials()
-    ok = True
-    want = {
+def expectations(symbols):
+    """What a PlayStation leaves in the registers after each trial (also essai_rec.py's)."""
+    return {
         "t_arith": dict(v0=0x12345668, v1=0x12345688, a0=0x12345670, a1=0xfffffff8, a2=0xedcba988, a3=7, t2=1, t3=0,
                         t4=0x23456780, t5=0x0fffffff, t6=0xffffffff, s0=0x468acf00, s1=0xffffffff, s2=0x07ffffff, s3=1, t8=1,
                         k0=0x5608, k1=0x1234a987),
@@ -129,6 +127,13 @@ def main():
         "t_trap": dict(v0=1, v1=2, t2=0, a0=0x30, a2=0x20, a3=0x24, t5=0x10, t6=0x80080001, t7=0x14, s0=0x10, s1=0x28,
                        s2=0x2000002c, s3=0x80000030, s4=11),
     }
+
+
+def main():
+    lib = banc.core()
+    pieces, symbols = trials()
+    ok = True
+    want = expectations(symbols)
     for name, expected in want.items():
         begin(lib, pieces, symbols, name)
         stopped = lib.m_run(20000)

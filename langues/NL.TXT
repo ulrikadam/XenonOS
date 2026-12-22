@@ -441,3 +441,6 @@ Titres : MusicBrainz=Titels: MusicBrainz
 Disque PlayStation illisible.=PlayStation-schijf onleesbaar.
 Absent de la clé : PS1.XOA=Niet op de stick: PS1.XOA
 Disque PlayStation=PlayStation-schijf
+; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
+Une partie de ce jeu est gardée sur la clé.=Er staat een opgeslagen spel van deze game op de stick.
+Nouvelle partie : la carte mémoire reste comme elle est.=Nieuw spel: de geheugenkaart blijft zoals ze is.

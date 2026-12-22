@@ -73,12 +73,15 @@ static u32 program_panel(u32 p, u32 helper) { if (p != PROGRAM || helper != 3u) 
 static u32 quit_confirmed(u32 p, u32 helper) { (void)p; (void)helper; return 1; }     /* V1.27.0: "Oui". */
 static void serve_behind(void) {}                  /* No other program here (tests/test_kept.py). */
 static void wifi_retry_in_program(void) {}         /* V1.46.0: the Wi-Fi joined again for a program: not here. */
+static void ahead_turn(void) {}                    /* V1.82.4: the disc read ahead: not here. */
+static void film_pending_show(void) {}             /* V1.82.8: a picture kept for the blank: not here. */
+static u32 film_pending_due(void) { return 1; }    /* V1.83.1: nor its blank. */
 static void g3d_let_go(void) {}                    /* V1.23.0: no 3D here (tests/test_kept.py). */
 #define CALL_FILM_SHOW 999u                        /* V1.25.0: never asked here (tests/test_v1250.py). */
 static u32 game_keeps(u32 p) { (void)p; return 0; }      /* V1.32.0: no game here (tests/test_v1320.py). */
 #define XO_ORDER_QUIT 5u
 static void xo_netlog_line(const char *line) { (void)line; }
-static struct { u32 on; } film;
+static struct { u32 on, pending; } film;
 static void film_let_go(void) {}
 static void xo_smp_ask_stop(u32 p, u32 stop) {
     if (p != PROGRAM) exit(7);

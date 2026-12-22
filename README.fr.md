@@ -7,13 +7,13 @@ disque dur interne, les CD, les DVD et les dossiers partagés d'un NAS. Il joue
 la musique, les films, les CD audio et les DVD vidéo, se connecte au Wi-Fi,
 donne la météo, et range vos jeux par console pour les lancer dans ses
 **six émulateurs** (NES, Super Nintendo, Master System, Mega Drive, Game Boy
-et Game Boy Color, PlayStation en cours). Ni Linux, ni code ou kit de
-Microsoft, ni libxenon lié.
+et Game Boy Color, PlayStation), plus les premiers pas de la GameCube et de
+la Xbox. Ni Linux, ni code ou kit de Microsoft, ni libxenon lié.
 
 *English version: [README.md](README.md). L'interface et la documentation
 détaillée de [`docs/`](docs) sont en français.*
 
-> **État : projet de loisir, V1.82.1 (17 décembre 2026).** Il tourne sur les
+> **État : projet de loisir, V1.84.0 (19 décembre 2026).** Il tourne sur les
 > Xbox 360 S de l'auteur (cartes « Trinity » et « Corona ») ; les autres
 > modèles ne sont pas essayés. Il ne remplace pas le système de la console,
 > il ne lance pas les jeux Xbox 360 et ne contient aucune faille : la console
@@ -81,14 +81,15 @@ avant Arc (une adresse à l'écran est masquée) :
   clé et dans un dossier du disque dur.
 - **Jeux** : un onglet qui range les jeux de la clé par console, avec les
   favoris, les parties gardées et les images des jeux. **Six émulateurs sont
-  livrés**, et un vrai CD PlayStation mis dans le lecteur se lance aussi.
+  livrés**, dont la PlayStation à pleine vitesse, et les premiers pas de la
+  GameCube et de la Xbox ; un CD PlayStation gravé se lance aussi.
 - **Réseau** : câble et Wi-Fi interne (WPA2), TCP avec accusés sélectifs,
   https, un navigateur léger (**Boussole**).
 - **Programmes** : six fils matériels, des programmes sans droits isolés dans
   leur mémoire, et la puce graphique pour eux. Un **kit de développement** les
   construit sans construire XenonOS.
 - **Sûreté** : la NAND, les eFuses et les micrologiciels ne sont jamais
-  écrits. 2 735 essais sur PC, puis chaque version essayée sur la console.
+  écrits. 2 812 essais sur PC, puis chaque version essayée sur la console.
 
 ## Ce qui marche
 
@@ -108,7 +109,7 @@ marcher sur la console. Ce qui a été observé, version par version :
 | Son | Analogique et HDMI à 48 kHz. **Pulsar** joue MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV et les CD audio, avec la pochette et les morceaux du dossier à la suite, et continue derrière le menu ([LECTEUR.md](docs/LECTEUR.md)) |
 | Vidéo | **Cinéma** lit MP4, MKV, WebM, AVI, MOV, MPG et TS grâce à FFmpeg, avec le décodage réparti sur plusieurs fils et l'image montrée par la puce. **Le 720p H.264 passe à pleine vitesse.** Il reprend un film là où on l'a laissé. Les DVD vidéo non protégés se lisent, sur un disque ou copiés dans un dossier (le film principal, ses morceaux à la suite) ; un DVD protégé (CSS) est reconnu et refusé, exprès ([LECTEUR-VIDEO.md](docs/LECTEUR-VIDEO.md)) |
 | Web | **Boussole** montre le texte, les liens, les images et les formulaires des pages web en http et https (BearSSL, certificats vérifiés) ; ni feuilles de style ni scripts ; *PC seulement* pour l'instant ([NAVIGATEUR.md](docs/NAVIGATEUR.md)) |
-| Jeux | L'onglet Jeux range ce que vous mettez dans le dossier `Games` de la clé : consoles, puis jeux par pages, avec une recherche, des favoris, les images des jeux sur leurs tuiles et une fiche par jeu (sa console, ses renseignements, son résumé). Il lance l'émulateur de la console, lui donne le jeu (aussi dans un `.zip`) et garde la partie en quittant. Réglages › Émulateurs règle les touches, la taille et le lissage de l'image de chaque console (*pas encore essayé sur la console*). **Un vrai CD PlayStation** mis dans le lecteur est donné à l'émulateur PlayStation (*pas encore essayé sur la console*) ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
+| Jeux | L'onglet Jeux range ce que vous mettez dans le dossier `Games` de la clé : consoles, puis jeux par pages, avec une recherche, des favoris, les images des jeux sur leurs tuiles et une fiche par jeu (sa console, ses renseignements, son résumé). Il lance l'émulateur de la console, lui donne le jeu (aussi dans un `.zip`) et garde la partie en quittant. Réglages › Émulateurs règle les touches, la taille et le lissage de l'image de chaque console (*pas encore essayé sur la console*). **Un CD PlayStation** mis dans le lecteur est donné à l'émulateur PlayStation : un CD gravé se lit et se joue ; un original n'est pas vu par le lecteur de la console ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
 | Réseau | Le câble et le module Wi-Fi interne de la console (WPA2-Personnel, réseaux retenus rejoints au démarrage, à la haute vitesse de l'USB). TCP avec accusés sélectifs (RFC 2018), pour se remettre vite d'un paquet perdu. Un journal et des commandes à distance pour un PC du même réseau ([RESEAU.md](docs/RESEAU.md), [WIFI.md](docs/WIFI.md)) |
 | Robustesse | Un chien de garde du fil principal, qui écrit au journal où il s'est arrêté. Les fautes des fils d'aide et les erreurs de l'USB rapide sont écrites. La console sait se relever seule d'un appareil mal reconnu, d'une clé qui ne répond plus, d'un contrôleur USB arrêté, d'un câble ou d'un Wi-Fi perdu (sur la console, rien de cassé en marche normale, mais ces reprises n'ont pas encore eu à servir) |
 | Processeur et mémoire | Six fils matériels avec un répartiteur de tâches, interruptions, traduction d'adresses. Les programmes tournent sans droits sur un autre fil, ne voient que leur mémoire, et chaque demande est vérifiée ([COEURS.md](docs/COEURS.md), [PROTECTION.md](docs/PROTECTION.md)) |
@@ -129,9 +130,10 @@ avec leurs sources, et **dans l'archive USB** de chaque version, rangés dans
 `APP\Emulator\<console>\`. Ce sont des programmes XenonOS ordinaires (`.XOA`).
 Les sources refont, octet pour octet, les programmes essayés sur la console.
 Tous montrent l'image par la puce, jouent le son de la console, lisent
-jusqu'à quatre manettes, tiennent la vitesse de la console (50 Hz pour un jeu
-européen) et gardent la partie en quittant, sauf la PlayStation, encore en
-cours.
+jusqu'à quatre manettes (une seule pour la PlayStation), tiennent la vitesse de
+la console (50 Hz pour un jeu
+européen) et gardent la partie en quittant. La GameCube et la Xbox n'en sont
+qu'à leurs premiers pas.
 
 | Console | Programme | Cœur et licence | Jeux de la collection de l'auteur qui jouent sur PC | Sur la console |
 | --- | --- | --- | --- | --- |
@@ -140,7 +142,9 @@ cours.
 | Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX, GPL-2.0 ou ultérieure et BSD-3 | 256 sur 273 | marche très bien, 300 images sur 300 à 60 Hz |
 | Mega Drive | MD.XOA | module Mega Drive de Mednafen 1.32.1, ymfm, CrabEmu ; GPL-2.0 ou ultérieure et BSD-3 | 455 sur 561, aucun plantage | marche très bien, toutes les images montrées à 50 Hz |
 | Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 sur 963, aucun plantage | marche très bien, toutes les images montrées |
-| PlayStation | PS1.XOA | écrit pour XenonOS, GPL-2.0 | 2 sur 2 essayés, avec le son | **en cours** : un jeu se joue jusqu'à la course, à 44 % de la vitesse ; le son *pas encore essayé* |
+| PlayStation | PS1.XOA | écrit pour XenonOS, GPL-2.0 | 2 sur 2 essayés, avec le son et les films | **un jeu de course à pleine vitesse**, films compris (19 décembre 2026) ; carte mémoire et partie gardée ; un CD gravé dans le lecteur se joue |
+| GameCube | GC.XOA | écrit pour XenonOS, GPL-2.0 | programmes d'essai faits ici | **premiers pas** : sa démonstration tourne juste ; pas encore de jeu (ni dessin 3D, ni son) |
+| Xbox | XBOX.XOA | écrit pour XenonOS, GPL-2.0 | programmes d'essai faits ici | **premiers pas** : son programme d'essai tourne juste ; pas encore de jeu (ni dessin 3D, ni son) |
 | Nintendo 64 | N64.XOA | mupen64-360 | essai partiel | pleine vitesse, mais formes en morceaux ; **mis de côté et pas publié** (la licence d'une partie de son dessin n'est écrite nulle part) |
 | Game Boy Advance | à venir | VBA Next, GPL-2.0 | — | — |
 
@@ -159,7 +163,7 @@ Le dossier `APP` de l'archive USB de la page des versions contient :
 | **Pulsar** (`PULSAR.XOA`) | Lecteur de sons : MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV, CD audio ; pochette, dossier à la suite, continue derrière le menu |
 | **Cinéma** (`CINEMA.XOA`) | Lecteur vidéo et DVD vidéo (FFmpeg), reprise là où on s'est arrêté |
 | **Boussole** (`BOUSSOLE.XOA`) | Navigateur web en http et https, texte, liens, images et formulaires (*PC seulement*) |
-| **Les six émulateurs** (`APP\Emulator\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA et PS1.XOA, chacun avec une petite démo originale |
+| **Les émulateurs** (`APP\Emulator\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA et PS1.XOA, ainsi que GC.XOA et XBOX.XOA, encore à leurs premiers pas ; de petites démos originales à côté de la plupart |
 | Comète (`COMETE.XOA`) | Un petit jeu original et une mesure de la vitesse de dessin ; garde le meilleur score |
 | Cube 3D (`CUBE3D.XOA`) | Un cube dessiné par la puce graphique (services 3D), tourné au stick |
 | Puce (`PUCE.XOA`) | Le même cube, mais par ses propres programmes de dessin (services `chip_*`) |
@@ -177,7 +181,7 @@ gammes en WAV, MP3, AAC, FLAC et Ogg, un texte et un petit film).
 1. Il faut une Xbox 360 qui sait déjà démarrer XeLL (par exemple
    ABadAvatar / BadUpdate → FreeMyXe → XeLL sur le tableau de bord 17559, ou
    une console modifiée par le matériel).
-2. Du fichier `XenonOS-v1.82.1-USB.zip` de la page des versions, copiez
+2. Du fichier `XenonOS-v1.84.0-USB.zip` de la page des versions, copiez
    `xenon.elf` et le dossier `APP` à la racine d'une clé USB en FAT32, avec
    les fichiers `.SAV` vides que votre clé n'a pas encore. N'écrasez jamais
    un `.SAV` que vous avez déjà.
@@ -201,9 +205,11 @@ APP\                         les programmes (.XOA), montrés dans la section Pro
 APP\Langues\                 les langues de l'interface, un fichier chacune (EN.TXT, ES.TXT, DE.TXT…)
 APP\Themes\                  les thèmes, un dossier chacun (THEME.TXT et son image)
 APP\Emulator\<console>\      les émulateurs : NES\XNES.XOA, SNES\XSNES.XOA, Mastersystem\SMS.XOA,
-                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA (et votre BIOS)
+                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA (et votre BIOS),
+                             Gamecube\GC.XOA, XBOX Original\XBOX.XOA
 Games\Emulator\<marque>\<console>\   vos jeux (fichiers ou .zip), avec logo.png et images si vous en avez ;
-                             le dossier de la console s'appelle NES, SNES, MASTERSYSTEM, MEGADRIVE, GB, GBC ou PS1
+                             le dossier de la console s'appelle NES, SNES, MASTERSYSTEM, MEGADRIVE, GB, GBC, PS1,
+                             GAMECUBE ou XBOX ORIGINAL
 Games\Emulator\…\Saves\      les parties gardées, écrites par XenonOS
 Games\HomeBrew\              les jeux écrits pour XenonOS (.XOA)
 Games\FAVORIS.TXT            vos favoris, écrit par XenonOS
@@ -235,7 +241,7 @@ Les notes d'essai pas à pas de chaque version :
 ## Écrire vos programmes
 
 Un programme `.XOA` est du C ordinaire qui reçoit du noyau une table de
-services. Les services ont 18 versions :
+services. Les services ont 20 versions :
 
 | Versions | Services |
 | --- | --- |
@@ -250,11 +256,13 @@ services. Les services ont 18 versions :
 | 16 | parties de jeux gardées |
 | 17 | documents de plus de 4 Go |
 | 18 | puce graphique pour les programmes, `chip_*` |
+| 19 | image d'un émulateur montrée sans attendre l'écran (`XO_FILM_NOW`) |
+| 20 | parties gardées jusqu'à 8 Mo |
 
 Le détail est dans [docs/PROGRAMMES.md](docs/PROGRAMMES.md) et
 [`include/xo_app.h`](include/xo_app.h).
 
-Le kit de développement (`XenonOS-SDK-v1.82.1.zip` sur la page des versions,
+Le kit de développement (`XenonOS-SDK-v1.84.0.zip` sur la page des versions,
 ou [`sdk/`](sdk/)) construit un programme sans construire XenonOS :
 - sous Windows, Linux ou macOS, avec Python 3.8 ou plus récent ;
 - il va chercher son compilateur (Zig 0.14.1) et vérifie son SHA-256 ;
@@ -322,7 +330,7 @@ Les mêmes fichiers C sont compilés pour un PC et confrontés à des simulateur
 écrits en Python : contrôleurs USB, clés, manettes, module Wi-Fi et point
 d'accès WPA2, contrôleurs du son et du réseau, images de disques et du disque
 dur, un lecteur de CD et de DVD, un NAS. Ils sont aussi comparés mot pour mot
-au code même de libxenon : **2 735 essais**. Des règles sont retirées une à
+au code même de libxenon : **2 812 essais**. Des règles sont retirées une à
 une exprès, et chacune doit être remarquée.
 
 Cela vérifie la logique, pas le matériel : chaque version est ensuite essayée
@@ -335,7 +343,10 @@ Les émulateurs sont essayés de la même façon, avant toute copie sur la clé 
 - puis sur tous les jeux de la collection de l'auteur, sans jamais écrire
   leurs noms ;
 - l'émulateur PlayStation a en plus ses propres essais du processeur, du
-  moteur de géométrie et de la puce de l'image.
+  moteur de géométrie, de la puce de l'image et du décodeur des films ;
+- ceux de la GameCube et de la Xbox comparent leur processeur à son manuel
+  (GameCube) ou au processeur du PC (Xbox), et démarrent des programmes et des
+  disques faits pour l'essai.
 
 ## Limites connues
 
@@ -354,9 +365,11 @@ Les émulateurs sont essayés de la même façon, avant toute copie sur la clé 
   son Opus et WMA n'est pas joué. Les DVD protégés (CSS) sont refusés, exprès.
 - **Web** : le navigateur n'a ni feuilles de style ni scripts, et n'a pas
   encore été essayé sur la console.
-- **Émulateurs** : la PlayStation tourne à 44 % de la vitesse (il lui faut un
-  recompilateur), sans films ni cartes mémoire ; la Super Nintendo laisse peu
-  de marge ; la Nintendo 64 est mise de côté.
+- **Émulateurs** : la PlayStation n'a été essayée qu'avec deux jeux, sans les
+  pistes audio d'un CD ni la seconde carte mémoire ; la GameCube et la Xbox ne
+  font encore tourner aucun jeu (ni dessin 3D, ni son, un processeur bien trop
+  lent) ; la Super Nintendo laisse peu de marge ; la Nintendo 64 est mise de
+  côté.
 - **Langues** : les 21 autres langues de l'interface ont été écrites par un
   assistant d'IA et pas encore relues par des personnes qui les parlent ; les
   programmes et les émulateurs restent en français.
@@ -409,6 +422,7 @@ Le détail, jalon par jalon : [docs/JALONS.md](docs/JALONS.md).
 | V1.79.0 et V1.80.x | Les CD audio par Pulsar, un disque annoncé par une fenêtre, les titres des CD (MusicBrainz), les images des jeux sur leurs tuiles |
 | V1.81.0 | L'écran du petit chargeur et l'extinction animés |
 | V1.82.0 et V1.82.1 | Tout un CD copié au nom de son album et de ses titres ; un vrai CD PlayStation lancé dans PS1.XOA ; un programme lit toujours ses fichiers sur sa clé ; **les émulateurs dans ce dépôt et dans l'archive USB** |
+| V1.82.2 à V1.84.0 | Le lecteur interrogé pour les CD PlayStation (un CD gravé se joue ; un original n'est pas vu par le lecteur de la console) et le disque lu d'avance ; **l'émulateur PlayStation à pleine vitesse** (son processeur traduit en code de la console, l'image montrée sans attendre l'écran), avec sa carte mémoire, sa partie gardée et ses films ; les premiers pas de la GameCube et de la Xbox |
 
 ## Comment il est fait
 
@@ -452,7 +466,12 @@ console sans y avoir été vu.
 - Des spécifications publiques, dont l'USB (OHCI, EHCI, stockage de masse,
   HID), FAT, ISO 9660, UDF, HFS Plus, ATA, MMC (READ CD), IEEE 802.11, TCP
   (dont la RFC 2018), et `MS-SMB2` et `MS-NLMP` publiées par Microsoft pour
-  le lecteur réseau.
+  le lecteur réseau. Pour les émulateurs écrits ici : la description de la
+  PlayStation [psx-spx](https://psx-spx.consoledev.net) ; pour la GameCube, le
+  manuel public du PowerPC 750CL d'IBM, YAGCD et [WiiBrew](https://wiibrew.org) ;
+  pour la Xbox, les manuels d'Intel et les pages de
+  [xboxdevwiki](https://xboxdevwiki.net) sur son noyau, les XBE, XDVDFS et
+  l'EEPROM.
 
 Licences et détails : [THIRD_PARTY.md](THIRD_PARTY.md).
 
@@ -462,7 +481,7 @@ GPL-2.0, voir [LICENSE](LICENSE). Les émulateurs aussi ; les fichiers repris
 d'autres projets gardent leur licence et leurs auteurs.
 
 Xbox et Xbox 360 sont des marques de Microsoft. Nintendo, NES, Super
-Nintendo, Nintendo 64, Game Boy, Sega, Master System, Mega Drive, Sony,
+Nintendo, Nintendo 64, GameCube, Game Boy, Sega, Master System, Mega Drive, Sony,
 PlayStation et les autres noms et logos qui apparaissent appartiennent à
 leurs propriétaires. Ce projet n'est ni affilié à Microsoft ni à aucun
 d'eux, ni approuvé par eux.

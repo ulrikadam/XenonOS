@@ -46,7 +46,7 @@ class KindTests(unittest.TestCase):
         for folder, emulator in ((b"NES", b"XNES.XOA"), (b"Snes", b"XSNES.XOA"), (b"N64", b"N64.XOA"), (b"Mastersystem", b"SMS.XOA"),
                                  (b"Megadrive", b"MD.XOA"), (b"gb", b"GB.XOA"), (b"gbc", b"GB.XOA")):
             self.assertEqual(self.kind(folder).emulator, emulator)
-        for folder in (b"Gamecube", b"Wii", b"Saturn", b"Dreamcast", b"PS2", b"XBOX360"):
+        for folder in (b"Wii", b"Saturn", b"Dreamcast", b"PS2", b"XBOX360"):  # The GameCube: GC.XOA since V1.84.0 (test_v1840.py).
             self.assertIsNone(self.kind(folder).emulator, folder)
         self.assertEqual([e for e in self.kind(b"PS2").extension if e], [b".iso", b".chd"])
 

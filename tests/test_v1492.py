@@ -44,7 +44,7 @@ class KindTests(unittest.TestCase):
         self.assertEqual(self.kind(b"Snes").emulator, b"XSNES.XOA")
         self.assertEqual(self.kind(b"N64").emulator, b"N64.XOA")
         self.assertEqual(self.kind(b"Mastersystem").emulator, b"SMS.XOA")
-        for folder in (b"Gamecube", b"Wii", b"Saturn", b"Dreamcast", b"PS2", b"XBOX360"):   # PlayStation: PS1.XOA since V1.73.0 (test_v1730.py).
+        for folder in (b"Wii", b"Saturn", b"Dreamcast", b"PS2", b"XBOX360"):   # PlayStation: PS1.XOA since V1.73.0 (test_v1730.py).  # The GameCube: GC.XOA since V1.84.0 (test_v1840.py).
             self.assertIsNone(self.kind(folder).emulator, folder)
 
     def test_its_games(self):

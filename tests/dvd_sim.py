@@ -187,6 +187,15 @@ class Drive:
         self.audio_block = None             # Bytes offered at a time (None: everything at once).
         self.audio_bad = set()              # Sectors of sound that cannot be read.
         self.raw_refused = False            # V1.82.0: refuses whole sectors of data (READ CD, its byte 9 0xF8).
+        # V1.82.3: the questions that change nothing (TEST UNIT READY, GET EVENT STATUS NOTIFICATION, GET
+        # CONFIGURATION, MODE SENSE page 2A, READ DISC INFORMATION, MECHANISM STATUS, READ TOC format 2), answered
+        # as the public standard (MMC) has it; never seen on the console yet.
+        self.quiz_refused = None            # A sense tuple for all of them (the console's drive: 05/81/00?).
+        self.sees_black = False             # A disc on the tray it cannot read: its events say one is there.
+        self.revision = b"0225"
+        # V1.82.4: whole sectors of a data disc that take time to come (sector_ms each, as the sound does) and are
+        # offered in blocks (raw_block bytes at a time; None: all at once), as the console's drive may.
+        self.raw_block = None
         self.blocks = None
         self.status, self.error, self.sense = 0x40, 0, (0, 0, 0)
         self.incoming, self.outgoing = None, b""
@@ -251,7 +260,8 @@ class Drive:
             # Observed on a Trinity: the plain question is an illegal request.
             # Assumed from libxenon: with 0xc0 in the last byte it is answered.
             if self.mute or (self.picky and packet[5] != 0xc0): return self.refuse(5, 0x24)
-            self.give((b"\x05\x80\x00\x32\x1f\x00\x00\x00" + self.model.ljust(24)[:24] + b"1.00").ljust(36, b"\0"))
+            self.give((b"\x05\x80\x00\x32\x1f\x00\x00\x00" + self.model.ljust(24)[:24]
+                       + self.revision[:4].ljust(4)).ljust(36, b"\0"))
         elif code == 0x28:
             sector, count = struct.unpack(">I", packet[2:6])[0], struct.unpack(">H", packet[7:9])[0]
             if self.disc is None: return self.refuse(2, 0x3a)
@@ -267,6 +277,8 @@ class Drive:
             self.give(data)
             self.reading = True
             if self.sector_ms: self.free_at = max(self.free_at, self.sim.time + self.pace())
+        elif code in (0x00, 0x4a, 0x46, 0x5a, 0x51, 0xbd) or (code == 0x43 and (packet[2] & 15) == 2):
+            return self.quiz(packet)
         elif code == 0x43:
             if self.disc is None: return self.refuse(2, 0x3a)
             if self.no_toc: return self.refuse(5, 0x20)
@@ -293,9 +305,16 @@ class Drive:
             sector, count = struct.unpack(">I", packet[2:6])[0], int.from_bytes(packet[6:9], "big")
             if not isinstance(self.disc, AudioDisc):     # V1.82.0: whole sectors of a data disc.
                 if packet[9] != 0xf8 or self.raw_refused or not count: return self.refuse(5, 0x64 if packet[9] != 0xf8 else 0x24)
+                if self.attention:                                      # V1.82.4: the disc changed meanwhile.
+                    self.attention = False
+                    return self.refuse(6, 0x28)
                 raws = [self.disc.raw(sector + i) for i in range(count)]
                 if any(r is None for r in raws): return self.refuse(5, 0x21)
                 self.give(b"".join(raws))
+                if self.sector_ms: self.free_at = max(self.free_at, self.sim.time + count * self.pace())
+                if self.raw_block:
+                    self.blocks = self.raw_block
+                    self.offer()
                 return
             if not count or packet[9] != 0x10: return self.refuse(5, 0x21)
             if count > 1 and self.attention:                            # M105: a run meets a changed disc.
@@ -311,6 +330,46 @@ class Drive:
                 self.offer()
         else:
             self.refuse(5, 0x20)
+
+    def quiz(self, packet):
+        """V1.82.3: a question that changes nothing."""
+        code = packet[0]
+        if self.quiz_refused: return self.refuse(*self.quiz_refused)
+        room = (packet[8] << 8 | packet[9]) if code == 0xbd else (packet[7] << 8 | packet[8])
+        cd = self.disc is not None
+        if code == 0x00:
+            if not cd: return self.refuse(2, 0x3a)
+            self.status, self.error, self.outgoing = 0x40, 0, b""
+            return
+        if code == 0x4a:
+            data = bytes([0, 6, 0x04, 0x54, 0x00, 2 if cd or self.sees_black else 0, 0, 0])
+        elif code == 0x46:
+            profile = 0x0008 if cd else 0
+            profiles = struct.pack(">HBBHBBHBB", 0x0000, 0x03, 8, 0x0010, 0, 0, 0x0008, 1 if cd else 0, 0)
+            data = struct.pack(">IHH", 4 + len(profiles), 0, profile) + profiles
+        elif code == 0x5a:
+            page = bytes([0x2a, 0x12, 0x3b, 0x00, 0x71, 0x63, 0x29, 0x03, 0x1b, 0x90, 0x01, 0x00, 0x00, 0x00, 0x0b,
+                          0x10, 0, 0, 0, 0])
+            data = struct.pack(">HBBHH", 6 + len(page), 0, 0, 0, 0) + page
+        elif code == 0x51:
+            if not cd: return self.refuse(2, 0x3a)
+            kind = 0x00 if isinstance(self.disc, AudioDisc) else 0x20
+            data = bytes([0, 32, 0x0e, 1, 1, 1, 1, 0x20, kind]) + bytes(25)
+        elif code == 0xbd:
+            data = bytes([0, 0x00, 0, 0, 0, 0, 0, 0])
+        else:                               # READ TOC, format 2: A0, A1, A2, then the tracks.
+            if not cd: return self.refuse(2, 0x3a)
+            kind = 0x00 if isinstance(self.disc, AudioDisc) else 0x20
+            tracks = len(self.disc.kinds) if isinstance(self.disc, AudioDisc) else 1
+            entries = bytes([1, 0x14, 0, 0xa0, 0, 0, 0, 0, 1, kind, 0])
+            entries += bytes([1, 0x14, 0, 0xa1, 0, 0, 0, 0, tracks, 0, 0])
+            entries += bytes([1, 0x14, 0, 0xa2, 0, 0, 0, 0, 10, 0, 0])
+            for number in range(1, tracks + 1):
+                entries += bytes([1, 0x14, 0, number, 0, 0, 0, 0, 0, 2, 0])
+            data = struct.pack(">HBB", len(entries) + 2, 1, 1) + entries
+        data = data[:room]
+        self.give(data.ljust(-(-len(data) // 4) * 4, b"\0"))
+        self.registers[4], self.registers[5] = len(data) & 0xff, len(data) >> 8
 
     def pace(self):
         return self.fast_sector_ms if self.fast else self.sector_ms

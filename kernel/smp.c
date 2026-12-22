@@ -59,8 +59,12 @@ u32 xo_smp_rest_main_until(u32 (*events)(void), u32 seen, u32 (*now)(void), u32 
     return moved;
 }
 
+/* V1.82.5 (the user's "La vitesse d'abord", 18 December 2026): a thread that waits always leaves its core to the
+ * other thread, whether thread 0's own rest (xo_smp_rest_set) is on or not; it was off since the page that set it
+ * went (V1.35.0), and a program's task with nothing to do then waited turning as fast as it could on the core of
+ * the program's own thread (the PlayStation's emulator computes there), taking that core from it. M35's hints only:
+ * no thread ever sleeps here. */
 void xo_smp_pause(void) {
-    if (!resting) return;
     low();
     pause();
     normal();
@@ -190,13 +194,9 @@ void xo_smp_step(u32 thread) {
     slot->beats++;
     u32 wanted = slot->wanted;
     if (wanted == slot->done) {
-        /* Nothing asked: rest, sleep if that is allowed, and look again. */
-        if (resting) {
-            low();
-            pause();
-        } else {
-            normal();
-        }
+        /* Nothing asked: rest (V1.82.5: always, xo_smp_pause says why), sleep if that is allowed, and look again. */
+        low();
+        pause();
         if (thread == 1u) {
             xo_smp_guard watch = guard;
             if (watch) watch();

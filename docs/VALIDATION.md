@@ -150,6 +150,715 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.84.0 (les premiers pas de la GameCube et de la Xbox, les films de la PlayStation) : tests PC
+
+**La demande** (18 décembre 2026, avant de copier V1.83.1 : « avant de copier, continue le
+travail sur l'émulateur PS1 (la vidéo, etc.) et commence l'émulateur Xbox 1re génération et
+GameCube »).
+
+**Ce qui est fait** :
+
+- **Le noyau** (`kernel/games.c`) : les dossiers `GAMECUBE` (`.iso`, `.gcm`, `.dol`, `.rvz`) et
+  `XBOX ORIGINAL` (`.iso`, `.xiso`) de l'onglet Jeux ont maintenant leur émulateur, `GC.XOA` et
+  `XBOX.XOA`, cherchés comme les autres (à côté des jeux, puis dans `APP\Emulator\<console>`,
+  `APP\Emulator`, `APP`). Le correctif de V1.83.1 y est. Noyau `a369a327`, réserve 721 Kio.
+- **PS1.XOA `a84e6b0e`** : le décodeur des films de la PlayStation (MDEC, `src/mdec.c`), écrit
+  d'après la description publique de la puce (psx-spx) : ses deux ports, ses trois commandes,
+  les quatre profondeurs, les transferts 0 et 1 par blocs (dans les deux ordres, avec drapeaux
+  et interruption) ; son état est gardé avec la partie (version 2 : **une partie gardée par une
+  version d'avant est refusée**, le jeu repart de zéro et la carte reste).
+- **GC.XOA `4c588ebd`** (GameCube, écrit de zéro, `emulateurs/gamecube`) : le processeur Gekko
+  interprété, la mémoire et les appareils (temps, interruptions, vidéo et son par DMA, ARAM,
+  lecteur, manettes, EXI, commandes graphiques reçues et comptées, sans dessin), le démarrage
+  d'un disque par son propre apploader ou d'un `.dol`, sans IPL. Les images compressées
+  (`.rvz`, `.wia`, `.gcz`, `.ciso`) sont reconnues et refusées avec leur message.
+- **XBOX.XOA `c22ab4fa`** (Xbox, écrit de zéro, `emulateurs/xbox`) : le processeur Pentium III
+  interprété (entiers, x87, MMX, SSE), la mémoire par sa table des pages, les chargeurs XBE et
+  XISO, 234 des 337 fonctions du noyau de la Xbox réécrites (fils, attentes, minuteries,
+  fichiers, mémoire, temps), l'image montrée en 4:3. Le texte DbgPrint ne va au journal que
+  pour les programmes d'essai faits ici ; celui d'un autre programme est seulement compté.
+
+Chaque émulateur a été écrit en parties, puis assemblé et relu par deux relecteurs : PS1.XOA,
+7 remarques, toutes vraies, toutes corrigées ; GC.XOA, 11, toutes vraies, 10 corrigées (la
+onzième, l'heure locale de la GameCube, demande que le noyau donne le fuseau aux programmes) ;
+XBOX.XOA, 8, toutes vraies, toutes corrigées.
+
+**Vérifié sur PC** :
+
+- **Le noyau** : 2 812 tests, tous bons (7 sautés), dont `tests/test_v1840.py` (les deux
+  lignes de la table, les autres consoles inchangées).
+- **PS1.XOA** : `essai_mdec.py` (89 contrôles contre un modèle de la puce et le calcul exact :
+  écart de la transformée 0,60 au plus ; 30 000 pas hostiles ; deux parties gardées en plein
+  travail et reprises par une machine vidée ; banc construit avec le détecteur de
+  comportements indéfinis) ; un jeu de l'auteur montre ses quatre films (1 895 images décodées
+  en 10 000, 2 351 952 blocs, couleurs et ordre des blocs justes, vus en images) ; l'autre n'a
+  pas de film. Les essais d'avant passent tous (processeur, puce de l'image, géométrie, carte,
+  traducteur contre l'interprète sur 2 300 images du jeu, film compris, dessin pendant l'image
+  suivante, reprise en plein film). 0,24 µs par bloc sur le PC : environ 4 µs estimées sur la
+  console, soit environ 9 % du temps pendant un film.
+- **GC.XOA** : le processeur contre des valeurs calculées d'après la documentation (37 essais,
+  environ 83 000 cas), les appareils (266 contrôles), le démarrage (107), une mire en C
+  démarrée en `.dol` puis par un disque fait ici (à 1 près sur toute l'image), le simulateur
+  du kit (démonstration, mire, disque, deux images compressées refusées). Vitesse sur le PC :
+  340 à 400 millions d'instructions par seconde ; **environ 20 millions estimés sur la console**
+  (4 % d'une GameCube).
+- **XBOX.XOA** : 87 966 cas du processeur comparés au processeur du PC puis refaits par toute
+  la machine, le noyau réécrit (125 contrôles dans 8 programmes), la mémoire (41 910), les
+  chargeurs (16 888, dont 2 000 XBE et 2 000 XISO abîmés), un programme XBE dans le simulateur
+  (image juste point par point), le détecteur de comportements indéfinis. Vitesse sur le PC :
+  190 à 300 millions d'instructions par seconde ; **environ 11 à 18 millions estimés sur la
+  console** (1,5 à 2,4 % d'une Xbox).
+- **Depuis le dépôt** (`emulateurs/playstation`, `gamecube`, `xbox`), comme d'un clone : les
+  essais passent de nouveau, et les trois programmes en sortent identiques à l'octet.
+
+Ni GC.XOA ni XBOX.XOA ne font encore tourner de jeu (pas de dessin 3D, pas de son des jeux,
+processeurs interprétés environ 25 à 60 fois trop lents) : leur essai sur la console se fait avec
+des programmes faits ici.
+
+**Copiés sur la clé le 19 décembre 2026 à 10 h 42** (`work/copie_cle_v1840.py`, après son « Oui ») :
+`NOYAU.ELF` `a369a327` et `APP\PS1.XOA` `a84e6b0e` (sauvegarde de `46bd3f5c` et `7873cc16` dans
+`work/sauvegardes-cle/avant-v1840`) ; nouveaux : `APP\Emulator\Gamecube\GC.XOA` et `DEMO.DOL`,
+`APP\Emulator\XBOX Original\XBOX.XOA` et `ESSAI.ISO`, et des programmes d'essai faits ici (pas des
+jeux) dans les dossiers GameCube (`DEMO.DOL`, `MIRE.DOL`, `DISQUE-ESSAI.ISO`) et Xbox
+(`ESSAI-XBE.ISO`, `VITESSE.ISO`) de la clé, vides jusque-là. Relus deux fois, les autres programmes
+et les `.SAV` inchangés.
+
+**Essayés sur la console** (19 décembre 2026, 12 h 59 – 13 h 03) :
+
+- **PS1.XOA, le jeu de course depuis la clé : 99 à 101 % de la vitesse** dans 28 relevés sur 31
+  (95 et 98 % dans un menu, 85 % pendant un chargement) ; en course, 16 à 18 ms de calcul par
+  image, et le son envoyé en 0,2 ms (15 à 16 ms avec V1.83.0) : **le correctif de V1.83.1 est
+  confirmé**. Au journal : 7 475 images gardées, 7 268 montrées, 207 sautées, 14 en retard,
+  47 ms au plus.
+- **Les films** : à pleine vitesse (99–100 %), 4,1 à 5,3 µs par bloc (4 µs estimées), 0,8 à
+  2,2 ms par image.
+- La partie gardée la veille est refusée, comme prévu ; la carte mémoire est retrouvée, et le
+  jeu y a écrit lui-même (gardée en 391 ms). En quittant, la nouvelle partie est gardée :
+  2 364 071 octets (64 %), rangés en 5,7 s (fichier nouveau).
+- **GC.XOA**, lancé directement avec `DEMO.DOL` : la démonstration tourne juste, 278 images dans
+  les 5 premières secondes (92 %, la mesure des deux façons de faire l'image comprise) ; l'image
+  640 × 480 faite en 11,5 ms par un seul fil, en 5,2 ms avec trois fils d'aide (gardés) ; la
+  vitesse du processeur n'est pas encore mesurée (la démonstration ne calcule presque rien).
+- **XBOX.XOA**, lancé directement avec `ESSAI.ISO` : les 64 Mio d'un coup prêtés, les lignes du
+  programme d'essai identiques à celles du PC (somme du fichier lu comprise : le sens des octets
+  du PowerPC est juste), 0 faute, l'image montrée, fin propre ; sa préparation (5,67 millions
+  d'instructions) faite en 360 ms au plus, soit au moins 15,7 millions d'instructions par
+  seconde, dans la fourchette estimée.
+- Vu aussi : à l'ouverture de l'onglet Jeux, le menu s'arrête 2,5 s, le temps de compter les
+  jeux de toutes les consoles (déjà là avant V1.84.0).
+
+**Pas encore vu** : la netteté de l'image (à lui demander), GameCube et Xbox lancés depuis Jeux,
+la mire, le disque d'essai et la mesure de vitesse (`VITESSE.ISO`).
+
+## V1.83.1 (l'image gardée attend le balayage sans faire attendre le programme) : tests PC
+
+**Le constat** (18 décembre 2026, l'essai de V1.83.0 sur la console) : la course de la
+PlayStation est retombée à 60 %, le son du programme attendant 15 à 16 ms par image (1,2 ms
+avec V1.82.7). Avec V1.82.8, le fil 0 attendait le balayage de l'écran d'un seul tenant
+(`present_wait` dans `film_pending_show`), et la demande suivante du programme, son son,
+attendait le fil 0 : deux balayages par image, comme avant V1.82.7.
+
+**Ce qui est fait** : l'image gardée (`XO_FILM_NOW`) est toujours montrée au balayage, mais
+le fil 0 le cherche entre les demandes du programme, sans attendre (`film_pending_due`) :
+tant qu'il n'est pas venu, la boucle du programme (`attend_program`) ne fait que répondre
+au programme (son son, son disque) et regarder de nouveau ; l'image est dessinée dès qu'il
+est là, avant le tour du noyau. Pendant une attente demandée par le programme (`sleep_ms`,
+l'allure du jeu), l'image est aussi montrée à son balayage. Au plus 40 ms sans balayage :
+l'image est montrée quand même et comptée en retard (trois fois de suite : l'attente
+s'arrête, comme celle de `present_wait`). L'image n'est gardée que pour un programme sur
+son propre fil. À la fin du jeu, le journal dit : « VIDEO PAR LA PUCE : n GARDEES,
+n MONTREES, n SAUTEES, n EN RETARD, AU PLUS n MS ».
+
+**Vérifié sur PC** : `tests/test_v1831.py` compile pour le PC la vraie boucle du programme,
+`film_pending_due` et `api_sleep_ms`, face à un écran qui balaie toutes les 16,7 ms et à un
+programme qui donne son image, puis son son 0,5 ms après, puis calcule 18 ms : le son reçoit
+sa réponse en 26 µs au plus, et les 40 images sont toutes montrées dans un balayage, aucune
+sautée. Les fautes sont vues : l'attente d'un seul tenant de V1.82.8 fait attendre le son
+15 ms (la console : 15,4 à 16 ms), l'image dessinée sans attendre tombe 39 fois sur 40 hors
+du balayage, l'image jamais dessinée bloque. Noyau `f506a49c`, réserve 721 Kio, 2 808 tests,
+tous bons (7 sautés). PS1.XOA inchangé (`7873cc16`).
+
+**Vérifié sur la console** avec V1.84.0, qui le contient (19 décembre 2026) : la course à 99–100 %,
+le son envoyé en 0,2 ms. La netteté de l'image reste à demander. Pas copiée seule.
+
+## V1.83.0 (carte mémoire et reprise de PS1.XOA) et PS1.XOA `7873cc16` : tests PC
+
+**La demande** (18 décembre 2026, avant de copier V1.82.8 : « avant il faut créer le
+système de carte mémoire et le système de reprise comme pour NES et SNES »).
+
+**Ce qui est fait, dans PS1.XOA** :
+
+- **La carte mémoire** (`src/sio.c`) : une carte dans la première prise, choisie par
+  0x81 comme sur la vraie machine ; lecture (« R »), écriture (« W »), sa sorte (« S »),
+  le contrôle de chaque secteur, un secteur hors de la carte, une écriture laissée à
+  moitié (rien d'écrit) ; une carte neuve est formatée comme le fait la machine. Elle
+  est la « mémoire de cartouche » du jeu : 128 Kio, `<le jeu>.srm` dans le dossier
+  `Saves` à côté du jeu (la même forme que la carte des autres émulateurs). Gardée
+  2 s après la dernière écriture du jeu (sa sauvegarde finie), et à la fin du jeu.
+- **La partie gardée** (`src/state.c`) : toute la machine (son état, sa mémoire, celle
+  de l'image et celle du son), compressée (1 à 2 Mio), gardée quand on quitte le jeu
+  (bouton Guide › Quitter, ou Back + LB + RB puis A), reprise au lancement suivant
+  (« Jouer » ; « Nouvelle partie » repart de zéro, la carte restant comme elle est).
+  Refusée si elle est abîmée, coupée, d'une autre version ou d'un autre disque.
+
+**Ce qui est fait, dans le noyau V1.83.0** :
+
+- les services de version 20 : une partie gardée jusqu'à 8 Mio (1 Mio avant) ;
+- **le CD PlayStation dans le lecteur** a lui aussi sa carte et sa partie : rangées
+  dans le dossier `Saves` du premier dossier PlayStation de la clé, au nom du numéro
+  du disque (lu dans son `SYSTEM.CNF` : `SLES_123.45` donne `SLES-12345`) ; quand une
+  partie est gardée, la question « A : Reprendre, X : Nouvelle partie, B : Annuler »
+  vient avant le lancement, comme sur la fiche d'un jeu. Rien n'est gardé sans dossier
+  PlayStation sur la clé ni numéro sur le disque. Le journal ne dit jamais le numéro ;
+- un texte dessiné par le programme (`gfx_present`, la question pour quitter) efface
+  l'image gardée de V1.82.8 : elle ne le recouvre plus au balayage suivant ;
+- les deux phrases nouvelles traduites dans les 21 langues.
+
+**Vérifié sur PC** :
+
+- `essais/essai_carte.py` (PS1.XOA) : formatage, lecture, écriture, contrôle faux,
+  secteur 0x400, sa sorte, commande inconnue, écriture à moitié, seconde prise vide,
+  manette inchangée ; la compression refait 100 morceaux de toutes sortes, et 3 000
+  compressions abîmées sont refusées ou refaites sans jamais écrire au-delà de leur place ;
+- `essais/essai_reprise.py` (avec un jeu de l'utilisateur, jamais publié) : une course
+  gardée à l'image 1 500 (1 441 105 octets, 39 %), reprise dans une autre machine vidée,
+  va jusqu'à l'image 1 800 **exactement** comme l'originale (mémoire, image, son,
+  bloc-notes, processeur, cycles, secteurs lus), dessin au fil de l'eau comme dessin
+  pendant l'image suivante ; parties abîmées, coupées, d'un autre disque, d'une autre
+  version, vides : refusées, la machine intacte ;
+- noyau : 2 799 tests, tous bons (7 sautés), dont `tests/test_v1830.py` (numéros de
+  disques, la question, l'ordre des choses dans `disc_game_play`). Noyau `46bd3f5c`,
+  réserve 725 Kio. PS1.XOA `7873cc16` (111 024 octets), le même construit depuis le dépôt.
+
+**Copiés sur la clé** le 18 décembre 2026 à 21 h 45 (avant : noyau `fb8ed3b3`,
+PS1.XOA `3ce95593`, sauvegardés), relus deux fois, les autres programmes et les
+sauvegardes inchangés. Le noyau copié contient V1.82.8.
+
+**Essayés sur la console** (18 décembre 2026, de 22 h 20 à 22 h 26, le jeu de course lancé
+depuis Jeux, sur la clé) :
+
+- la carte mémoire : neuve au premier lancement, formatée et rangée sur la clé (131 072
+  octets en 606 ms), retrouvée au lancement suivant (« CARTE MEMOIRE 1 : CELLE DU JEU ») ;
+  aucune sauvegarde n'a été faite dans le jeu pendant l'essai : l'écriture d'un jeu dans sa
+  carte n'est pas encore vue sur la console ;
+- la partie gardée en quittant (Guide › Quitter) : 2 297 098 octets (62 % de la machine),
+  pliée en 118 ms, rangée en 5,9 s la première fois (fichier nouveau) et en 2,1 s la
+  seconde (fichier déjà là) ; **reprise** au lancement suivant (« LA PARTIE GARDEE EST
+  REPRISE », « PS1 : PARTIE REPRISE »), la course continuant où elle était. La première
+  ligne après la reprise compte 1 438 392 formes : le compteur gardé dans la partie
+  (le journal seulement) ;
+- **la course est retombée à 59–61 %** (99–100 % avec V1.82.7), le son attendant 15,4 à
+  16 ms par image : l'attente du balayage de V1.82.8, corrigée dans V1.83.1 ;
+- pas essayés : le CD dans le lecteur ; l'image, sans avis de l'utilisateur.
+
+## V1.82.8 (l'image gardée et montrée au balayage, sans faire attendre) : tests PC
+
+**La demande** (18 décembre 2026, après la course à pleine vitesse : « oui,
+quelques problèmes d'affichage mais je ne sais pas l'expliquer ») : avec
+V1.82.7 l'image était écrite dans celle que l'écran montrait, n'importe quand
+pendant son balayage : une ligne où deux images se rencontrent pouvait se
+voir.
+
+**Ce qui est fait** : une image demandée sans attendre (`XO_FILM_NOW`) est
+gardée ; entre deux demandes du programme, le fil 0 attend le balayage
+suivant et la dessine alors, comme toutes les autres (`film_pending_show`),
+pendant que le programme calcule l'image suivante. Une image plus récente,
+arrivée avant le balayage, prend sa place. Le programme ne doit pas toucher
+à son image jusqu'à son `film_show` suivant (PS1.XOA en a deux, tour à tour).
+Une demande du programme qui arrive pendant cette attente attend sa fin,
+comme toutes ses demandes après une image le faisaient avant V1.82.7 ; pour
+un émulateur, qui calcule sans rien demander, c'est rare. Abandonnée quand
+le programme rend l'écran ou se termine. PS1.XOA ne change pas.
+
+**Vérifié sur PC** : 2 790 tests, tous bons (7 sautés), dont
+`tests/test_v1828.py`. Noyau `9db64692`, réserve 729 Kio. Pas encore copiée.
+
+## V1.82.7 (l'image d'un émulateur montrée sans attendre l'écran) et PS1.XOA `3ce95593` : tests PC
+
+**Ce que la course avec Y a montré** (18 décembre 2026, 16 h 46, « IMAGE
+DESSINEE PAR 2 FILS DE L'AUTRE COEUR PENDANT L'IMAGE SUIVANTE ») : le
+dessin sur l'autre cœur marche (traduit toujours 12,4 ms, pas ralenti ;
+attente des fils 0,0 ms), mais la course restait à 60 % : donner le son
+prenait 15,7 ms par image (0,8 ms en mode normal). La cause : après une
+image montrée, la demande suivante du programme attend que le noyau l'ait
+écrite, au prochain balayage de l'écran (`present_wait`). L'écran en fait
+un toutes les 16,7 ms ; une image calculée en 17 à 22 ms en coûte donc deux,
+33 ms : 30 images par seconde pour un jeu qui en veut 50, les 60 %. En mode
+normal la même attente se cachait entre deux images (environ 7,5 ms).
+
+**Noyau V1.82.7** (`fb8ed3b3`) : `film_show` reçoit `shown_width | XO_FILM_NOW`
+(services version 19) : l'image est montrée tout de suite, sans attendre le
+balayage, et la demande suivante n'attend plus. Seulement pour qui le
+demande : un film de Cinéma, les autres émulateurs, le menu attendent le
+balayage comme avant. Une ligne où deux images se rencontrent peut se voir
+(comme « sans synchro verticale » sur un PC). Le simulateur du kit accepte
+l'option. Un noyau plus ancien la refuse : un programme ne la met que si
+`version` vaut 19 ou plus.
+
+**PS1.XOA `3ce95593`** : l'image montrée sans attendre l'écran (LB tenu au
+lancement : au balayage, comme avant) ; le dessin pendant le calcul de
+l'image suivante, sur l'autre cœur, devient le mode par défaut (Y tenu au
+lancement : à la fin de l'image, comme avant). Le journal le dit au
+lancement (« PS1 : IMAGE MONTREE SANS ATTENDRE L'ECRAN »). Attendu sur la
+console : en mode Y, environ 17 ms par image au lieu de 33 : la course à
+pleine vitesse ; à vérifier.
+
+**Vérifié sur PC** : 2 784 tests, tous bons (7 sautés), dont
+`tests/test_v1827.py` ; les essais qui fixaient la version 18 des services
+et l'ancienne attente, mis à jour. Réserve 729 Kio. PS1.XOA reconstruit
+depuis le dépôt : le même `3ce95593`. Le simulateur du kit ne sait plus
+construire PS1.XOA pour le PC depuis le traducteur (il y manque le modèle du
+PowerPC, `src/ppc_sim.c`) : à reprendre. Copiés sur la clé le 18 décembre
+2026 à 18 h 20 (avant : noyau `45dd7f10`, PS1.XOA `12e14e22`, sauvegardés),
+relus deux fois.
+
+**Essayés sur la console** (18 décembre 2026, de 19 h 22 à 19 h 25, la course
+lancée sans bouton tenu ; le journal : « IMAGE MONTREE SANS ATTENDRE L'ECRAN »,
+« IMAGE DESSINEE PAR 2 FILS DE L'AUTRE COEUR PENDANT L'IMAGE SUIVANTE ») :
+**la course à 99 et 100 %** sur ses 22 tranches de 5 s (59 à 72 % le matin),
+249 images calculées sur 250 et 220 à 245 montrées par tranche ; par image :
+calcul 18,0 ms, traduit 12,4 ms, son de la console 3,1 ms, puces 2,7 ms,
+attente des fils du dessin 0,1 ms, montrer 0,8 ms, donner le son 1,2 ms.
+
+## V1.82.6 (la question des droits vue avant d'être attendue) : tests PC
+
+**La demande** (18 décembre 2026) : un programme posé sur la clé ne voulait pas
+démarrer, « regarde pour le réparer ». C'est un programme de diagnostic du
+lecteur, fait ailleurs, qui demande tous les droits.
+Ce qu'il envoie au lecteur a été relu : les registres du lecteur seulement
+(0xEA001200), INQUIRY, GET CONFIGURATION, READ TOC, READ du secteur 16, READ CD
+du secteur 16, REQUEST SENSE : des commandes de lecture que le noyau envoie
+déjà.
+
+**La cause** (le journal du 18 décembre : la question à 14 h 28 min 46 s, le
+programme lancé à 14 h 29 min 31 s, de nouveau la question à 14 h 29 min 43 s,
+puis plus rien) : lancé depuis l'Arc, mouvements en service, un programme
+reste derrière l'image de son lancement jusqu'à ce qu'il soit devant ; la
+question « CE PROGRAMME DEMANDE TOUS LES DROITS » était écrite sous cette
+image, et dessinée comme la page du menu (la page n'était celle du programme
+qu'après). Le noyau attendait A ou B sans que rien ne se voie. Le correctif
+joint à l'archive du programme décrivait la même cause.
+
+**Ce qui est fait** (`all_rights_accepted`) : l'image du lancement s'en va
+d'abord (`launch_end`), puis la page devient celle du programme, puis la
+question est écrite et montrée ; ensuite seulement le noyau attend un appui
+nouveau sur A ou B, comme avant. Sans mouvements (Réglages › Personnalisation),
+la question se voyait déjà.
+
+**Vérifié sur PC** : 2 780 tests, tous bons (7 sautés) ; `tests/test_v1826.py`
+(l'ordre : l'image partie, la page du programme, la question, puis
+l'attente). Noyau `45dd7f10`, réserve 729 Kio. Copiée sur la clé le
+18 décembre 2026 à 15 h 15, le noyau seul (avant : `8e113571`, sauvegardé),
+relue deux fois ; pas encore essayée.
+
+## V1.82.5 (les fils qui attendent se reposent) et PS1.XOA `12e14e22` (les attentes sautées) : tests PC
+
+**La demande** (18 décembre 2026, « La vitesse d'abord ») : la course à 59–71 %,
+chaque image prenant 21 à 25 ms au lieu de 20 : traduit 12,4 ms, dessin de fin
+d'image 4 à 7 ms, son de la console 3,2 ms, puces 2,7 ms.
+
+**Mesuré d'abord sur PC** (`essais/essai_course.py`, la course, images 5 000 à
+5 500) : 24 % des instructions du jeu sont une boucle de cinq qui relit un mot
+de la mémoire jusqu'à ce qu'une interruption le change ; environ 5 % une
+seconde (une fonction appelée qui lit un compteur).
+
+**PS1.XOA `12e14e22`** :
+
+- `src/cpu.c` (`ps1_spin_loop`, `ps1_spin`) : une boucle qui ne fait qu'attendre
+  n'est plus tournée jusqu'au prochain événement. Elle tient dans une page,
+  en seize instructions au plus : des lectures et des calculs qui ne lèvent
+  pas d'exception, aucune écriture, aucun autre saut, et chaque registre
+  qu'elle lit est soit un qu'elle n'écrit jamais, soit un qu'elle a écrit
+  avant dans le même tour. Chaque tour laisse alors le processeur comme le
+  précédent tant que la mémoire ne change pas, et seuls les puces et les
+  interruptions la changent, à la fin de la tranche. À son deuxième tour de
+  suite sans lecture d'un port ni interruption demandée, les cycles jusqu'à
+  la fin de la tranche passent d'un coup. Le traducteur (`src/rec.c`,
+  `h_spin`) fait les mêmes contrôles aux mêmes endroits : les deux restent
+  identiques au cycle près.
+- Le journal : « , SAUTE n % » à la fin de la ligne « PS1 PARTS », la part
+  des cycles sautés.
+- RB tenu au lancement : les attentes tournées comme avant (pour comparer).
+- Y tenu au lancement (le dessin pendant l'image suivante) : la tâche que le
+  noyau donne sur le cœur du processeur est gardée sans rien faire ; les deux
+  autres, sur l'autre cœur, dessinent pendant qu'il calcule.
+
+**Vérifié sur PC** : la course (images 5 000 à 5 500, sur le modèle du
+PowerPC) : 3 505 385 instructions PowerPC par image avant, 2 571 954 avec les
+attentes sautées (−26,6 %), 77 sauts par image, 24,1 % des cycles sautés.
+Traduit et interprété restent identiques (image, mémoire, cycles) : 6 000
+images du premier jeu, 1 500 du second ; essais du processeur, 2 000
+programmes au hasard, géométrie, dessin, codage : bons. Reconstruit depuis
+le dépôt : le même `12e14e22` (102 832 octets).
+
+**Noyau V1.82.5** (`8e113571`) : un fil qui attend se repose toujours (les indices
+de M35 : priorité basse, quelques cycles laissés à l'autre fil du même cœur),
+que le repos du fil 0 soit en service ou non. Ce repos se réglait depuis une
+page retirée en V1.35.0, et restait coupé : les tâches d'un programme sans
+travail attendaient en tournant à plein régime, alors que le noyau donne la
+deuxième tâche d'un programme sur le cœur de son propre fil (l'émulateur
+PlayStation calcule sur ce fil). Le repos du fil 0 (le menu) ne change pas.
+Pas de nouvelle commande, rien d'autre ; `tests/test_v1825.py`. Réserve
+729 Kio. Le gain du repos ne se mesure que sur la console. Copiés sur la
+clé le 18 décembre 2026 à 15 h 03 (avant : noyau `9f50169d`, PS1.XOA
+`fce6fddb`, sauvegardés), relus deux fois.
+
+**Mesure refaite sur PC** (le même jour) : la comparaison de 3 505 385 et
+2 571 954 instructions PowerPC partait du démarrage avec et sans saut ; les
+menus ne durent alors plus tout à fait pareil, et l'image 5 000 n'est plus le
+même moment du jeu. Refaite depuis le même instant (la course atteinte sans
+saut, puis les images 5 000 à 5 500 avec et sans, par l'interprète) : 340 963
+instructions du jeu par image sans saut, 258 819 avec (−24,1 %), la petite
+boucle de 23,9 % à 0,2 %, 24,1 % des cycles sautés. Une boucle d'attente plus
+grande (deux mots surveillés, deux sorties, environ 3,5 % des instructions)
+n'est pas reconnue : la règle ne prend qu'un seul bloc.
+
+**Essai sur la console** (18 décembre 2026) : l'écoute du journal s'était
+arrêtée avec la session ; relancée à 16 h 10, elle n'a reçu que les deux
+dernières minutes (un passage à 60 %, puis une attente sans rien dessiner à
+100 %) : « SAUTE 0 % » partout, sans que l'on sache quel moment du jeu c'était
+ni si RB était tenu au lancement. À refaire.
+
+**Essai refait** (18 décembre 2026, de 16 h 26 à 16 h 31, la course en mode
+normal, sans RB) : rien n'a changé pendant la course : 59 à 68 %, traduit
+12,2 à 12,6 ms, son de la console 3,0 à 3,5 ms, puces 2,3 à 3,0 ms, dessin de
+fin d'image 3,9 à 7,6 ms, comme le matin. « SAUTE » : 13 à 57 % dans les
+menus et les chargements, 0 % pendant toute la course : la petite boucle
+d'attente n'y a pas tourné. Sur PC, depuis le même instant, le traducteur
+saute bien (78,4 % des cycles des images 5 200 à 5 300, un passage
+d'attente) ; la course telle qu'on la joue n'attend sans doute presque jamais
+(le trajet d'essai sur PC, accélérer tout droit, attendait 24 %). Le repos
+des fils ne change rien de visible. Y (le dessin sur l'autre cœur) et le
+programme de diagnostic pas essayés. Une course de plus à 16 h 42, pour Y : « IMAGE DESSINEE PAR 4
+FILS », Y n'a pas été pris au lancement ; course 59 à 72 %, traduit 11,2 à
+12,7 ms, dessin 3,7 à 7,5 ms, « SAUTE » 0 à 10 %.
+
+## V1.82.4 (le disque PlayStation lu d'avance, MusicBrainz) : tests PC
+
+**La demande** (18 décembre 2026, « les 2 ») : la lecture d'avance du disque
+pour l'émulateur PlayStation (un jeu joué depuis un CD gravé attendait le
+lecteur tous les 32 secteurs, jusqu'à 0,3 s), et la correction des réponses
+de MusicBrainz (« non comprise » trois fois le même jour).
+
+**Pourquoi dans le noyau** : les tâches d'un programme n'ont le droit
+d'appeler aucun service, et le programme attend la réponse de chaque
+lecture : seul le noyau peut lire le disque pendant que l'émulateur
+calcule (ils tournent sur deux cœurs différents).
+
+**Ce qui est fait** :
+
+- `kernel/dvd.c` : la même commande READ CD de secteurs entiers, mais
+  « sans attente » (`xo_dvd_whole_begin`, `_step`, `_settle`) : envoyée,
+  puis ses blocs pris au fil des tours du noyau, sans jamais l'arrêter ;
+  toute autre commande la laisse d'abord finir (10 s au plus). Pas de
+  commande nouvelle, pas de registre nouveau.
+- `kernel/disk.c` : deux fenêtres de 64 secteurs entiers (295 Kio) :
+  celle que l'émulateur vient de lire, et la suivante, remplie pendant
+  qu'il calcule, 16 secteurs à la fois (`xo_disk_ahead_*`). Rien n'est lu
+  d'avance tant que deux lectures ne se sont pas suivies (un film, un son,
+  un fichier lu dans l'ordre) : après un saut vers un autre fichier, le
+  saut suivant n'attend jamais une lecture devenue inutile (le lecteur ne
+  sait pas s'arrêter au milieu d'une). Une lecture refusée : lu comme
+  avant. Un disque changé : refusé, comme avant.
+- `kernel/main.c` : la mémoire prise quand le disque est donné à
+  PS1.XOA (secteurs entiers seulement), rendue avec le document ; un tour
+  de lecture d'avance à chaque tour du noyau pendant le jeu ; une ligne
+  au journal toutes les 10 s : « DISQUE PS1 : DEMANDES n, PRETES n
+  (servies tout de suite), ATTENDUES n EN n MS, AU PLUS n, SAUTS n,
+  ENNUIS n ».
+- MusicBrainz : aucune réponse, une réponse coupée ou un ennui de sa
+  passerelle (500, 502, 504) : redemandé dans 3 s comme « occupé » ; tout
+  autre état dit avec son numéro et sa taille ; le tiroir qui bouge
+  arrête une question pas encore répondue (le même disque remis est
+  redemandé), les titres trouvés restent.
+
+**Vérifié sur PC** : 2 772 tests, tous bons (7 sautés) ; 18 nouveaux
+(`tests/test_v1824.py`), contre le lecteur simulé dont chaque secteur
+entier met 1 ms à venir : ce qui est lu est bien le disque ; dans l'ordre,
+32 secteurs à la fois comme PS1.XOA, chaque lecture vient tout de suite
+(aucune commande, aucune attente pendant la demande) une fois les deux
+premières faites ; les blocs offerts par morceaux ; un saut ; la fin du
+disque ; une lecture refusée puis rendue ; un disque changé ; l'arrêt qui
+laisse finir le lecteur ; une autre commande qui attend la fin de la
+lecture en cours ; MusicBrainz (pas de réponse, 502, 418, le tiroir).
+Noyau `9f50169d`, réserve 729 Kio. Copiée sur la clé le 18 décembre 2026
+à 14 h 09, le noyau seul (avant : `113a4ef8`, sauvegardé ; PS1.XOA
+`fce6fddb` laissé tel quel), relue deux fois.
+
+**Essayée sur la console** (18 décembre 2026, de 14 h 12 à 14 h 15) : le CD
+audio : « MUSICBRAINZ OCCUPE, REDEMANDE DANS 3 S », puis les titres trouvés
+5 s plus tard (14 pistes). Le jeu du CD gravé : « LE DISQUE EST LU
+D'AVANCE » ; par tranches de 10 s, pendant le film du début, 25 lectures
+dont 24 prêtes tout de suite ; ailleurs surtout des sauts (1 à 6 par
+tranche), chacun attendu 25 à 65 ms ; aucun ennui. Les à-coups des images
+restent pourtant, aux mêmes endroits et de la même taille que le matin
+(jusqu'à 0,3 s, la partie « puces » montant à 5 à 7 ms par image dans ces
+tranches) : ils ne viennent donc pas du disque. Ce passage est le film du
+début, que l'émulateur ne décode pas encore (le décodeur de films MDEC de
+la PlayStation n'est pas écrit : `src/dma.c`, canal 1).
+
+## V1.82.3 (le lecteur interrogé) : tests PC
+
+**La demande** (18 décembre 2026, après la recherche : rien de publié ne
+montre un lecteur de Xbox 360 lisant un disque PlayStation, l'émulateur
+PCSXR 360 ne lit pas le lecteur non plus) : « on ne peut pas modifier le
+firmware du lecteur d'origine, mais on ne peut pas créer un petit programme
+pour forcer des lectures ou des demandes au lecteur pour l'interroger ? et
+aussi est-ce que l'on gère bien toutes les vitesses du lecteur ? »
+
+**Les vitesses** : ce lecteur refuse la commande de la norme (SET CD SPEED,
+refus 05/81/00 le 4 décembre) ; il choisit sa vitesse lui-même. Il refuse
+aussi celle de la rotation et du tiroir (START STOP UNIT, 05/81/00 le 5
+décembre). Ni l'une ni l'autre n'est redemandée.
+
+**Ce qui est fait** : un programme n'atteint pas le lecteur ; c'est donc le
+noyau qui l'interroge (`xo_dvd_quiz` dans `kernel/dvd.c`, `disc_quiz` dans
+`kernel/main.c`), une fois les 60 s d'attente après le tiroir finies, par des
+questions de la norme qui ne changent rien : prêt ou non, les événements du
+support (un disque est-il sur le plateau, même illisible), le profil
+actuel et ceux qu'il connaît, ses capacités et ses vitesses (page 2A),
+l'état du disque, sa table complète (son genre : 20 pour un CD-ROM XA, celui
+d'une PlayStation), l'état de la mécanique, puis deux lectures forcées du
+secteur 16. Neuf lignes au journal, en codes, jamais le contenu du disque.
+L'identité du lecteur dit aussi la version de son logiciel interne. Ce que
+le lecteur refuse est dit avec ses codes.
+
+**Vérifié sur PC** : 2 754 tests, tous bons (7 sautés) ; 10 nouveaux
+(`tests/test_v1823.py`) : le lecteur simulé répond à ces questions comme la
+norme le prévoit, pour un disque de données, un CD audio, un plateau vide,
+un disque présent mais illisible, et un lecteur qui refuse tout (05/81/00) ;
+aucune commande de tiroir, de vitesse ou d'écriture ne part ; les lignes du
+journal, construites par le code du noyau tel quel, font 100 signes au
+plus. Noyau `113a4ef8`, réserve 737 Kio. Copiée sur la clé le 18 décembre 2026
+à 13 h 07 (avec PS1.XOA `fce6fddb` ; avant : `4340bca8` et `1b6ac2cd`,
+sauvegardés), relue deux fois.
+
+**Essayée sur la console** (18 décembre 2026, de 13 h 11 à 13 h 17, quatre disques
+mis l'un après l'autre) :
+
+| Disque | 3 s après la fermeture du tiroir | Ensuite |
+|---|---|---|
+| CD PlayStation original (noir) | pas de disque (2/3A/00) | pareil 39 fois en 60 s |
+| CD audio, 14 pistes | devient prêt (2/04/01) | la liste à 6 s |
+| CD PlayStation gravé | devient prêt (2/04/01) | la liste à 6 s, 1 piste de données ; le jeu lancé |
+| Disque GameCube | devient prêt (2/04/01) | table illisible (3/57/00) à 4 s |
+
+Les questions : le lecteur (son logiciel interne en version 0225) refuse
+avec 05/81/00, le refus propre à Microsoft, les événements (4A), le profil
+(46), l'état du disque (51) et la mécanique (BD) ; la page des capacités et
+des vitesses (5A, page 2A) avec 05/24/00 (champ invalide). Il répond à
+« prêt ? » (00) et à la table complète (43, format 2) : 17 entrées, genre
+00 pour le CD audio ; 4 entrées, genre 20 (CD-ROM XA) pour le CD gravé. Le
+secteur 16 : lu des deux façons sur le CD gravé ; sur le CD audio, ses
+données refusées (05/64/00, normal pour du son) et le secteur entier lu ;
+rien sur les deux autres. Une cinquième fermeture du tiroir (13 h 16) a
+donné les mêmes réponses que l'original.
+
+**Ce que cela dit** : le lecteur ne détecte même pas qu'un disque est posé
+quand c'est l'original noir, alors qu'il voit un disque GameCube qu'il ne
+sait pas lire : il s'arrête à la toute première étape. Sa vitesse ne peut
+être ni lue ni réglée, et les commandes qui pourraient changer sa conduite
+sont refusées : aucun moyen logiciel. Restent une copie gravée (elle se
+lit et se joue), l'image du disque sur la clé, ou un lecteur CD branché en
+USB (XenonOS ne les connaît pas encore). À part : MusicBrainz a répondu
+« non comprise » trois fois pour le CD audio ; essayé depuis le PC à 13 h
+18, MusicBrainz répondait « occupé » (503) à tout le monde. Le noyau lit
+503 comme « occupé » : la console a donc reçu autre chose (une réponse
+vide ?), et il redemande encore après le retrait du CD : à reprendre.
+
+## V1.82.2 (essai du lecteur : le vrai CD PlayStation qui n'est pas vu) : tests PC
+
+**Sur la console, le 17 décembre 2026 à 20 h 54** (V1.82.1, `203fda04`) :
+le noyau démarre (menu à 6,6 s), voit le CD audio du lecteur et ses titres ;
+un jeu de Jeux donné à PS1.XOA trouve son BIOS sur la clé malgré le CD dans
+le lecteur (la correction de V1.82.1 marche dans ce cas ; pas encore essayé :
+le CD ouvert ou copié d'abord). Le son de PS1.XOA sort (environ 26 000
+trames par seconde sur 44 100) mais **haché** (son avis) : le jeu tourne à
+56–60 % de la vitesse d'une PlayStation dans ses menus. Mesuré sur le PC,
+le son ne prend que 4 à 6 % du temps d'une image : les trous viennent du
+processeur imité (voir [EMULATEURS.md](EMULATEURS.md)).
+
+Puis **un CD PlayStation original** (noir) mis deux fois : le lecteur répond
+« pas prêt, pas de disque » (clé 2, code 58, soit `0x3A`), 24 s puis 9 s
+après la fermeture du tiroir, et le noyau ne lit rien ; un CD audio est vu en
+6 s dans le même lecteur. Aucune cause sûre.
+
+**Ce qui change** (« Essai du lecteur », son choix) : après un mouvement du
+tiroir, le menu redemande au lecteur ce qu'il contient pendant **60 s**
+(toutes les 1,5 s) tant qu'il dit « pas de disque » ou « pas prêt » (avant :
+21 s pour « pas prêt », arrêt au premier « pas de disque »), et le journal dit
+**chaque nouvelle réponse** avec les secondes écoulées : « LECTEUR, TIROIR +
+n S : CLE k, CODE c, PRECISION q », « LISTE DE n PISTES, DONNEES d »,
+« TOUJOURS PAREIL, QUESTIONS n, FIN » ou « QUESTIONS ARRETEES (MENU
+OCCUPE) ». Les codes sont ceux de REQUEST SENSE qui suivait déjà chaque
+question (`xo_dvd_peek_sense`) : **aucune commande nouvelle** n'est envoyée.
+Le lecteur n'est pas prié de faire tourner le disque : il a refusé START STOP
+UNIT en V1.8.0, et cette commande reste interdite sans un nouveau oui
+(AGENTS.md). Le rapport du lecteur dit aussi la précision de son refus
+(« LECTEUR : REFUS, PRECISION n »). Le disque présent au démarrage garde la
+règle d'avant.
+
+**Vérifié sur le PC** : 2 744 tests, tous bons (7 sautés comme avant) ;
+9 nouveaux (`tests/test_v1822.py`) : la raison gardée contre le lecteur
+simulé (pas de disque, autre refus, une liste, rien d'envoyé de plus), la
+fonction du noyau construite telle quelle (le disque jamais vu, un disque
+lent, un CD audio, les questions arrêtées, un tiroir resté ouvert, des lignes
+de 100 signes au plus). Noyau `4340bca8`, réserve 743 Kio. Copiée sur la clé le 17 décembre 2026 à
+21 h 12 (avant : `203fda04`, sauvegardé), relue deux fois.
+
+**Essayée le 17 décembre 2026 à 21 h 21** (le CD PlayStation original, le
+menu principal laissé une minute) :
+
+```text
+LECTEUR, TIROIR + 3 S : CLE 2, CODE 58, PRECISION 0
+LECTEUR, TIROIR + 60 S : TOUJOURS PAREIL, QUESTIONS 39, FIN
+```
+
+Le lecteur dit « pas de disque » (`0x3A`, précision 0) dès 3 s après la
+fermeture du tiroir, 39 fois en une minute, sans jamais passer par « pas
+encore prêt » (ce qu'il dit d'un CD audio qui se lance) : **il ne détecte
+pas ce disque**. Il dit la même chose tiroir ouvert (pas `3A/02`). Rien
+n'y peut côté noyau sans toucher au lecteur, ce qui est exclu ; un jeu
+original se joue en image faite sur un PC (`.bin`).
+
+### PS1.XOA `9a89257d` : le son étiré (« Étirer le son »)
+
+Le noyau ne change pas. PS1.XOA coupe le son de la machine en morceaux de
+80 ms qui se chevauchent de 8 ms, pose chacun là où il prolonge le mieux le
+précédent (cherché sur 23 ms), et les met bout à bout au rythme de la
+console, mesuré toutes les demi-secondes (`port/PS1/stretch.c`, méthode du
+recouvrement avec recherche, écrite sans code repris). Au-dessus de 97 % de
+la vitesse réelle, le son passe tel quel ; sous 93 %, il est étiré. Le
+journal dit « SON n ETIRE A v % ».
+
+**Sur PC**, avec le jeu de l'auteur (console imitée, la file du noyau de
+1/3 s) : à 59 %, 102,6 s de silence en 4 743 trous avant, 36,6 s en 11
+après (les silences du jeu, ralentis) ; à 44 %, 171,1 s en 4 786 trous
+avant, 49,0 s en 17 après ; à pleine vitesse, le son entendu est le même
+qu'avant, à l'octet. Avec une note pure de 440 Hz : 440,0 Hz entendus à 59
+et à 44 %, la durée allongée comme prévu, aucune trame muette, même quand
+la vitesse change. Reconstruit depuis le dépôt : le même `9a89257d`
+(74 160 octets). Copié sur la clé le 17 décembre 2026 à 21 h 35 (avant :
+`b4003625`, sauvegardé), relu deux fois ; pas encore essayé.
+
+### PS1.XOA `fce6fddb` : le dessin de fin d'image de nouveau, et le temps par partie
+
+**Sur la console, le 18 décembre 2026 à 12 h 28** (`1b6ac2cd`) : « IMAGE
+DESSINEE PAR 3 FILS PENDANT L'IMAGE SUIVANTE », les fils n'attendent plus
+(« FILS 3 ATTENTE 0 »), mais le calcul ralentit : 15 ms par image dans les
+menus au lieu de 6,5 à 9 (vitesse 99–104 %), 26 à 31 ms en course au lieu
+de 20 à 23 (62–73 % au lieu de 66–79 %). Même dans un menu sans rien à
+dessiner : la cause n'est pas le dessin lui-même. Probable : un fil d'aide qui
+a fini attend activement d'être repris, à côté du processeur imité sur le
+même cœur, jusqu'à la fin de l'image suivante ; pas mesuré. (L'écoute du
+journal s'était arrêtée la veille à 22 h 48 : relancée à 12 h 28.)
+
+**Ce qui change** : par défaut, l'image est de nouveau dessinée à sa fin par
+les trois fils d'aide et le fil principal ; Y tenu au lancement : le dessin
+pendant l'image suivante, pour comparer. Le cœur compte, avec l'horloge du
+programme (`ps1_clock`, aucune sur PC), le temps du code traduit, de
+l'interprète, de la traduction, des puces mises à jour entre deux tranches,
+de la puce du son et du moteur de géométrie (`ps1_spent`) ; le journal en dit
+toutes les 5 s la moyenne par image, avec l'envoi du son : « PS1 PARTS /100 MS
+: TRAD …, INTERP …, COMPIL …, PUCES …, SPU …, GTE …, SON … ».
+
+**Vérifié sur PC** : les essais du processeur, de la géométrie, de l'image,
+du codage, du son étiré, du traducteur (2 000 programmes, 600 images), des fils
+et du dessin différé : bons. Reconstruit depuis le dépôt : le même `fce6fddb`
+(98 736 octets). Copié le 18 décembre 2026 à 13 h 07 avec le noyau V1.82.3.
+
+**Essayé le 18 décembre 2026** avec un jeu lancé depuis un CD gravé mis dans
+le lecteur de la console (75 s, par tranches de 5 s ; temps par image) :
+démarrage 93 à 99 % ; chargements 66 et 79 % (compilation 1,3 à 2,1 ms,
+interprété 2,7 à 4,2 ms, puces 2,2 à 3,4 ms) ; écran fixe 99 à 100 % (calcul
+6,6 ms, dont traduit 4,9 ms) ; une séquence avec très peu de formes (un
+film, sans doute) 80 à 100 % (calcul 11 à 18 ms, dont traduit 9 à 11 ms),
+avec des à-coups jusqu'à 0,3 s dans les tranches où les puces montent à
+5,8 et 6,9 ms par image, le son alors étiré jusqu'à 55 %. Les à-coups
+viennent très probablement du disque : PS1.XOA lit 32 secteurs d'un coup
+et attend le lecteur. La course depuis la clé n'a pas été refaite.
+
+**La course, depuis la clé** (18 décembre 2026, de 13 h 36 à 13 h 40, un jeu
+européen : 50 images par seconde, 20 ms chacune) : menus et écrans fixes
+96 à 104 % ; la course 59 à 71 %, chaque image prenant 21 à 25 ms : traduit
+12,3 à 12,6 ms, dessin de fin d'image (4 fils) 4 à 7 ms, son de la console
+(SPU) 3,0 à 3,4 ms, puces 2,2 à 3,0 ms, interprété 0,8 ms, son étiré
+0,7 à 0,9 ms, montrer 0,8 ms. Ensuite une minute et demie sans rien à
+dessiner (une pause, sans doute) : 100 %, mais le traduit prend encore
+13,5 ms par image : le jeu attend en tournant à vide, et chaque tour de
+cette attente se paie. Pistes : sauter ces attentes à vide, faire le
+dessin pendant le calcul sans partager le cœur de l'émulateur, alléger le
+son de la console.
+
+### PS1.XOA `1b6ac2cd` : chaque image dessinée pendant le calcul de la suivante
+
+**Sur la console, le 17 décembre 2026 à 22 h 42** (`1e60d481`, « c'est mieux ») :
+« PS1 : PROCESSEUR TRADUIT », aucune erreur ; les menus à 98–103 % de la
+vitesse (6,5 à 9 ms de calcul par image, contre 25 à 28), la course à 66–79 %
+(20 à 23 ms, dont 4 à 6 ms à attendre le dessin de fin d'image, « FILS 4 EN
+400–650 ») ; le son toujours étiré en course (59–78 %). Le code traduit :
+70 000 blocs en 2 min, une fois tout laissé (24 Mio pleins). Sur le PC, le
+moteur de géométrie, les commandes de l'image, les transferts et le lecteur
+ne pèsent presque rien ; un dessin en cours d'image (envoi ou copie dans la
+mémoire de l'image) n'arrive qu'une image sur cent.
+
+**Ce qui change** : à la fin d'une image, ses mots de dessin sont donnés aux
+trois fils d'aide, qui la dessinent pendant que le processeur calcule la
+suivante (dans une seconde file) ; ils sont attendus avant tout autre dessin,
+avant que la mémoire de l'image soit lue ou écrite, et à la fin de l'image
+suivante, qui montre alors celle d'avant : une image de décalage (20 ms). La
+puce de l'image (`src/gpu.c`, flush) prévient désormais l'hôte avant chaque
+accès à sa mémoire même sans rien en attente : sans cela, un envoi d'image
+fait alors que la file était vide passait avant le dessin de l'image
+précédente (trouvé sur le second jeu). Le journal dit « FILS 3 ATTENTE n »
+(le temps passé à attendre les fils).
+
+**Vérifié sur PC** (`essais/essai_suivante.py`, le banc en ordre 3 : les mots
+d'une image dessinés seulement au dessin suivant) : deux jeux de l'auteur,
+6 000 et 2 000 images, la mémoire et les cycles pareils après chaque image,
+la mémoire de l'image pareille une fois tout dessiné ; les essais des fils
+(ordres 0, 1, 2), du processeur, du traducteur (programmes au hasard, 600
+images) toujours bons. Reconstruit depuis le dépôt : le même `1b6ac2cd`
+(98 736 octets). Copié sur la clé le 17 décembre 2026 à 22 h 57 (avant :
+`1e60d481`, sauvegardé), relu deux fois ; essayé le 18 décembre (ci-dessus).
+
+### PS1.XOA `1e60d481` : le processeur traduit (« travaille un maximum pour que l'émulateur tourne à 100 % »)
+
+Le son étiré a été essayé le 17 décembre 2026 à 21 h 39 : continu (environ
+220 000 trames toutes les 5 s), mais le jeu reste à 41–60 % de la vitesse
+(« bof »). La cause : le processeur interprété, quelque 300 cycles de la
+console par instruction de la PlayStation (25 à 31 ms de calcul par image
+pour 20).
+
+**Ce qui est fait** : `src/rec.c` traduit chaque bloc du jeu (jusqu'à un saut et
+son instruction suivante, 48 au plus) en instructions PowerPC de la console,
+une fois, puis le relance directement, de bloc en bloc par une table des
+adresses. Il fait exactement ce que fait l'interprète, cycle pour cycle :
+deux cycles par instruction, un bloc lancé seulement s'il tient avant la fin
+de la tranche, les puces atteintes avec les cycles qu'elles verraient, la main
+rendue après une instruction qui déclenche une interruption, avance la fin de
+la tranche ou réécrit du code traduit ; le retard des chargements suivi d'un
+bloc à l'autre ; ce qui lèverait une exception, le coprocesseur 0 et les
+appels du BIOS laissés à l'interprète. Treize registres de la PlayStation
+restent dans ceux de la console. Une écriture (du jeu, de l'interprète ou d'un
+transfert) sur un mot de code traduit fait jeter la traduction de sa page.
+Les chemins rares (bloc-notes, puces, exceptions, sorties) sont communs à tous
+les blocs : environ 108 mots de code par bloc. PS1.XOA prend 24 Mio pour lui
+(16, 12 ou 8 sinon), l'interprète seul si X est tenu au lancement ; le journal ajoute toutes les 5 s une ligne « PS1 TRADUIT :
+BLOCS …, CODE … KO, VIDAGES …, INTERPRETEES …, ENTREES …, REECRITS … ».
+
+**Vérifié sur PC** (`essais/essai_codage.py`, `essais/essai_rec.py`) : les 79
+instructions PowerPC écrites ont le même codage que celui de l'assembleur
+LLVM ; le code traduit, lancé par un modèle du processeur de la console
+(`src/ppc_sim.c`, qui vérifie aussi les registres qu'un appel doit garder),
+donne la même machine que l'interprète pour les essais du processeur, 5 000
+programmes tirés au hasard (exceptions, interruptions, code réécrit en marche,
+moteur de géométrie) et le jeu de l'auteur, image, mémoire et cycles
+identiques sur 6 000 images jusqu'en course. Environ 3,1 millions instructions
+PowerPC par image. Reconstruit depuis le dépôt : le même `1e60d481`
+(94 640 octets). Copié sur la clé le 17 décembre 2026 à 22 h 38 (avant :
+`9a89257d`, sauvegardé), relu deux fois ; essayé à 22 h 42 (ci-dessus).
+
 ## V1.82.1 (correction de M211 : le BIOS de PS1.XOA introuvable) : tests PC
 
 **Sur la console, le 17 décembre 2026** (journal, 14:55) : un CD audio ouvert

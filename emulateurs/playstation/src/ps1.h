@@ -4,8 +4,9 @@
  * This file: the machine as the pieces see it. The processor (cpu.c: a MIPS R3000A, interpreted), its geometry
  * engine (gte.c), its memory and the ports of its devices (bus.c), the interrupts' clock, the scanlines and the
  * three timers (machine.c), the transfers (dma.c), the picture's chip (gpu.c), the disc drive (cdrom.c), the pads
- * (sio.c). The PlayStation is little-endian and the Xbox 360 is not: every word of the machine's memory is kept as
- * its bytes, low byte first, and read through the helpers below. The picture's memory is the host's own words.
+ * (sio.c), the film decoder (mdec.c). The PlayStation is little-endian and the Xbox 360 is not: every word of the
+ * machine's memory is kept as its bytes, low byte first, and read through the helpers below. The picture's memory is
+ * the host's own words.
  *
  * No game and no BIOS is part of this program: the BIOS is the user's own file, read from the key. */
 #ifndef PS1_H
@@ -26,6 +27,8 @@ typedef long long s64;
 #define PS1_IO_BYTES 0x2000u            /* 0x1F801000 to 0x1F802FFF. */
 #define PS1_VRAM_WORDS (1024u * 512u)   /* The picture's memory: 1024 by 512 points of 16 bits. */
 #define PS1_SOUND_BYTES 0x80000u        /* The sound chip's memory: 512 KiB. */
+#define PS1_CARD_BYTES 0x20000u         /* A memory card: 1024 sectors of 128 bytes (16 blocks of 8 KiB). */
+#define PS1_CARD_SECTOR 128u
 
 /* A word of the machine at p, low byte first, whatever the processor this runs on. */
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
@@ -65,6 +68,16 @@ struct ps1_cpu {
     u32 cycles;                         /* Run so far, two for an instruction. */
     u32 end;                            /* Where this run stops; a device brings it nearer when the schedule changes. */
     u32 stopped;                        /* A test's end (a write to the POST port), or 0. */
+    /* The translated processor (rec.c, 17 December 2026): a device brought the run's end to now (ps1_soon), and
+     * what the translated code reads after reaching a device: it must give the hand back after this instruction
+     * (an interrupt asked and let through, the run's end reached, a test's end, its own code written over). */
+    u32 soon, rec_exit;
+    /* The user's "La vitesse d'abord" (18 December 2026): a loop that waits without changing anything is not turned
+     * until the next event (cpu.c, ps1_spin_loop and ps1_spin): the branch of the last such turn, a port read since
+     * (it may change something), the run's real end while the translated processor lets cpu.c run one instruction
+     * (`stepping`), and what was skipped: turns, and cycles (for the journal). */
+    u32 spin_b, io_seen, stepping, step_end;
+    u32 spins, spun;
 };
 
 struct ps1_timer {
@@ -165,10 +178,20 @@ struct ps1_cdrom {
 struct ps1_sio {
     u32 mode, ctrl, baud, stat;
     u32 rx, rx_ready;
-    u32 step, device;                   /* Where the exchange is; with what (1: a pad). */
+    u32 step, device;                   /* Where the exchange is; with what (1: a pad, 2: a memory card). */
     u32 ack_wait;
     u32 buttons[2];                     /* Each pad's sixteen buttons, 1 when held. */
     u32 plugged[2];
+    /* The memory cards (sio.c; the user's "il faut créer le système de carte mémoire", 18 December 2026): each
+     * socket's PS1_CARD_BYTES, the caller's (0: no card there); the flag a card answers first (bit 3: not written to
+     * since the machine started); the exchange's command ('R', 'W' or 'S'), its sector, the byte that came before,
+     * the checksum so far; a sector being written, kept until the exchange's end says it came whole; the sectors
+     * written since the start (the port keeps a card written to). */
+    u8 *card[2];
+    u32 card_flag[2];
+    u32 command, sector, previous, sum;
+    u8 incoming[PS1_CARD_SECTOR];
+    u32 written;
 };
 
 #define PS1_VOICES 24u
@@ -207,6 +230,40 @@ struct ps1_spu {
     u32 made, taken;                    /* Frames made and taken since the start (ps1_spu_take). */
 };
 
+/* The film decoder (mdec.c; 18 December 2026, the user's "continue le travail sur l'émulateur PS1 (la vidéo etc)"):
+ * all it holds, kept with the machine (state.c), no pointer. */
+#define PS1_MDEC_IN 32u                         /* Its FIFO in, words (a power of two). */
+#define PS1_MDEC_OUT 1024u                      /* Decoded words waiting (a power of two; 4 macroblocks of 24 bits). */
+struct ps1_mdec {
+    u32 control;                        /* Bits 30 and 29 as last written: transfers 0 (in) and 1 (out) let run. */
+    u32 command;                        /* The last command's word. */
+    u32 remaining;                      /* Its parameter words not yet taken by the decoder. */
+    u32 count;                          /* The status' bits 15-0: set by a command, one less a parameter word. */
+    u32 in[PS1_MDEC_IN], in_head, in_count;     /* Words come, not yet taken. */
+    u32 table_at;                       /* Commands 2 and 3: the table's next byte or halfword. */
+    u8 quant[128];                      /* The luminance's quantisation table, then the colour's (in zigzag order). */
+    s16 scale[64];                      /* The scale table's values, their upper 13 bits (each / 8, rounded down). */
+    u32 fast;                           /* That table is the standard one: the transform's shorter sums (mdec.c). */
+    /* The macroblock being decoded: its next block (the status' numbers: 4 Cr, 5 Cb, 0-3 Y1-Y4; in monochrome 4);
+     * in a block: the place of its last value (zigzag order), its scale, its first halfword come; its values at
+     * v + 8 u (v the frequency across, u down), and for each column v a bit for each row with a value. */
+    u32 block, k, q_scale, inside;
+    s16 coef[64];
+    u8 rows[8];
+    s16 cr[64];                         /* Cr transformed, until Cb comes; then what each of their 64 points adds to */
+    s16 add_r[64], add_g[64], add_b[64];        /* red, green and blue. */
+    /* Decoded words, macroblock after macroblock, each in the order of its rows of points (the one being made written
+     * after them); each one's depth; the words taken from the first. */
+    u32 out[PS1_MDEC_OUT], out_head, out_count;
+    u8 kinds[256];
+    u32 kind_head, kind_count, taken;
+    /* Transfers 0 and 1 under way: on, words left, where they are; where the last transfer in started, its words (the
+     * trials' way to find a film's data); blocks decoded since the start (the trials, the journal). */
+    u32 dma_on[2], dma_left[2], dma_at[2];
+    u32 in_from, in_words;
+    u32 blocks;
+};
+
 struct ps1 {
     struct ps1_cpu cpu;
     u8 *ram, *bios;                     /* PS1_RAM_BYTES, PS1_BIOS_BYTES: the caller's. */
@@ -230,7 +287,12 @@ struct ps1 {
     struct ps1_disc disc;
     struct ps1_sio sio;
     struct ps1_spu spu;
-    u32 mdec_status;
+    struct ps1_mdec mdec;
+    /* rec.c: the processor translated to the host's (0: interpreted, cpu.c); the main memory's words that are
+     * translated code (a byte each), for the transfers that write the memory (PS1_WROTE). */
+    struct ps1_rec *rec;
+    u8 *code_words;
+    u32 spin_off;                       /* 1: every loop turned, as before (the trials compare both). */
 };
 
 /* machine.c: the whole machine. */
@@ -243,7 +305,7 @@ void ps1_run(struct ps1 *p, u32 cycles);
 /* Brings the devices up to the processor's cycles. */
 void ps1_sync(struct ps1 *p);
 /* A device's schedule changed: the processor's run ends after this instruction, and the schedule is read again. */
-static inline void ps1_soon(struct ps1 *p) { p->cpu.end = p->cpu.cycles; }
+static inline void ps1_soon(struct ps1 *p) { p->cpu.end = p->cpu.cycles; p->cpu.soon = 1; }
 /* A device asks for an interrupt. */
 void ps1_interrupt(struct ps1 *p, u32 line);
 void ps1_interrupt_lines(struct ps1 *p);
@@ -253,6 +315,33 @@ void ps1_timer_write(struct ps1 *p, u32 address, u32 value);
 void ps1_tty(struct ps1 *p, u32 character);
 /* A program put straight in memory (a PS-EXE file, 2048 bytes of header then its code). Returns 1 when taken. */
 u32 ps1_load_exe(struct ps1 *p, const u8 *file, u32 bytes);
+
+/* rec.c: the processor translated to the host's own (the console's PowerPC; on the PC, a model of it, ppc_sim.c),
+ * doing exactly what cpu.c does, cycle for cycle. `memory`: what it may use (its code, the table of its blocks),
+ * 4 MiB at least, 128-byte aligned. Returns 1 when it is ready; ps1_run_frame and ps1_run then use it. */
+struct ps1_rec;
+u32 ps1_rec_start(struct ps1 *p, u8 *memory, u32 bytes);
+void ps1_rec_run(struct ps1 *p, u32 cycles);
+/* A word of the main memory written by something else than the processor (a transfer): its translated code goes. */
+void ps1_rec_written(struct ps1 *p, u32 address);
+#define PS1_WROTE(p, address) \
+    do { if ((p)->code_words && (p)->code_words[((address) & (PS1_RAM_BYTES - 1u)) >> 2]) ps1_rec_written((p), (address)); } while (0)
+/* What it did, for the journal: blocks translated, words of code made, times all was let go, instructions run
+ * by the interpreter instead (cpu.c), entries into the translated code, pages whose code was written over. */
+void ps1_rec_counts(const struct ps1 *p, u32 out[6]);
+/* Every translation forgotten (a machine taken up from a state: its memory is another one). */
+void ps1_rec_forget(struct ps1 *p);
+
+/* For the program's measures (PS1.XOA, on the console): its clock (0: none, as in the trials on the PC), and what
+ * was spent where, in its ticks: the translated code, the interpreter, translating, the devices brought up to date
+ * between two runs of the processor, the sound chip (within those, or within the processor's runs), the geometry
+ * engine (within the translated code), the film decoder (within the processor's runs: its ports, its transfers). */
+enum { PS1_SPENT_REC, PS1_SPENT_INTERP, PS1_SPENT_COMPILE, PS1_SPENT_DEVICES, PS1_SPENT_SOUND, PS1_SPENT_GTE, PS1_SPENT_MDEC,
+       PS1_SPENT_N };
+extern u32 (*ps1_clock)(void);
+extern u32 ps1_spent[PS1_SPENT_N];
+#define PS1_TIMED(k, stmt) \
+    do { if (ps1_clock) { u32 spent_from_ = ps1_clock(); stmt; ps1_spent[k] += ps1_clock() - spent_from_; } else { stmt; } } while (0)
 
 /* bus.c: the machine's memory and ports. `address` is the processor's. */
 void ps1_bus_start(struct ps1 *p, u8 *ram, u8 *bios);
@@ -269,6 +358,11 @@ void ps1_cpu_reset(struct ps1 *p);
 void ps1_cpu_run(struct ps1 *p, u32 cycles);
 /* A program put straight in memory: where it starts, its global pointer, its stack. */
 void ps1_cpu_start_at(struct ps1 *p, u32 pc, u32 gp, u32 sp);
+/* Whether the instructions from `t` to the branch `b` (back to t) and its slot only wait (cpu.c explains); and, at
+ * the end of one of their turns (the branch taken, its slot run, at `now` cycles), the cycles where the processor
+ * goes on: `limit` when the turn may be the last until the next event, else `now`. */
+u32 ps1_spin_loop(const struct ps1 *p, u32 b, u32 t);
+u32 ps1_spin(struct ps1 *p, u32 b, u32 now, u32 limit);
 
 /* gte.c: the geometry engine (coprocessor 2). */
 void ps1_gte_start(void);
@@ -282,6 +376,20 @@ void ps1_gte_set_control(struct ps1_cpu *c, u32 reg, u32 value);
 void ps1_dma_reset(struct ps1 *p);
 u32 ps1_dma_read(struct ps1 *p, u32 address);
 void ps1_dma_write(struct ps1 *p, u32 address, u32 value, u32 mask);
+/* A transfer's words all moved: its control and count as the chip leaves them, its interrupt's flag. */
+void ps1_dma_end(struct ps1 *p, u32 n);
+
+/* mdec.c: the film decoder. */
+void ps1_mdec_reset(struct ps1 *p);
+u32 ps1_mdec_read(struct ps1 *p);                       /* 0x1F801820 read: a decoded word (0 when none). */
+void ps1_mdec_write(struct ps1 *p, u32 word);           /* 0x1F801820 written: a command or a parameter. */
+u32 ps1_mdec_status(const struct ps1 *p);               /* 0x1F801824 read. */
+void ps1_mdec_control(struct ps1 *p, u32 value);        /* 0x1F801824 written. */
+void ps1_mdec_dma(struct ps1 *p, u32 n);                /* Transfer 0 (in) or 1 (out) started (dma.c). */
+/* Its address (`reg` 0) or count (`reg` 4) written while it is under way (dma.c): by blocks, it goes on from them. */
+void ps1_mdec_dma_set(struct ps1 *p, u32 n, u32 reg);
+/* For the trials: the inverse transform alone, with the scale table given: 64 values (across + 8 down), 64 points. */
+void ps1_mdec_idct(const struct ps1 *p, const s32 *in, s32 *out);
 
 /* gpu.c */
 void ps1_gpu_reset(struct ps1 *p);
@@ -315,10 +423,29 @@ u32 ps1_cdrom_data(struct ps1 *p);              /* A byte of the sector being ta
 
 /* sio.c: the pads' port. */
 void ps1_sio_reset(struct ps1 *p);
+/* A card as the machine's own formatting leaves it: no file on it. */
+void ps1_card_format(u8 *card);
 u32 ps1_sio_read(struct ps1 *p, u32 address);
 void ps1_sio_write(struct ps1 *p, u32 address, u32 value);
 void ps1_sio_advance(struct ps1 *p, u32 cycles);
 u32 ps1_sio_next(const struct ps1 *p);
+
+/* state.c: the whole machine kept, to be taken up later where it was (the user's "le système de reprise comme pour
+ * NES et SNES", 18 December 2026): its state, its main memory, its picture's and its sound's, packed. What is kept
+ * must be whole: the picture's words kept for later drawn first (ps1_gpu_flush, and their drawing waited for). The
+ * memory cards are not in it: they are kept apart, as a cartridge's battery memory. `table`: PS1_STATE_TABLE words
+ * of the caller's, for the packing. The bytes written in `out`, or 0 when they do not fit in `room`. */
+#define PS1_STATE_TABLE 65536u
+u32 ps1_state_save(const struct ps1 *p, u8 *out, u32 room, u32 *table);
+/* Taken up from `in` (`bytes`): 1; or 0 when it is not a state of this machine, of this version and of this disc,
+ * whole (then the machine's memories may be written over in part: the caller starts it again, ps1_reset). What the
+ * caller gave the machine stays as it is (its memories, the disc, the pads, the cards, the recompiler, the picture's
+ * queue); every translation is forgotten. */
+u32 ps1_state_load(struct ps1 *p, const u8 *in, u32 bytes);
+/* The packing alone (for the trials): `n` bytes of `in` into `out`; the bytes written, or 0 when over `room`. */
+u32 ps1_pack(const u8 *in, u32 n, u8 *out, u32 room, u32 *table);
+/* And back: the bytes made (at most `room`), or 0xFFFFFFFF when `in` is not a packing. */
+u32 ps1_unpack(const u8 *in, u32 n, u8 *out, u32 room);
 
 /* The pad's buttons, in its own order (bit n of ps1.sio.buttons[]). */
 enum { PS1_PAD_SELECT = 0, PS1_PAD_L3, PS1_PAD_R3, PS1_PAD_START, PS1_PAD_UP, PS1_PAD_RIGHT, PS1_PAD_DOWN, PS1_PAD_LEFT,

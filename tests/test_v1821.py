@@ -89,7 +89,7 @@ class FormTests(unittest.TestCase):
 
     def test_the_version(self):
         version = (ROOT / "include/version.h").read_text(encoding="utf-8")
-        self.assertIn('#define XO_VERSION "V1.82.1"', version)
+        self.assertIn('#define XO_VERSION "V1.8', version)
 
 
 if __name__ == "__main__":

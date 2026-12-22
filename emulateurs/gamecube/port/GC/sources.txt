@@ -1,0 +1,10 @@
+# GC.XOA: the machine's own files, kept beside the program (emulateurs/gamecube/src); written by essais/construire.py.
+inclure ../../src
+noyau ../../src/boot.c
+noyau ../../src/gekko.c
+noyau ../../src/hw.c
+noyau ../../src/hw_dsp.c
+noyau ../../src/hw_gx.c
+noyau ../../src/hw_io.c
+noyau ../../src/mem.c
+noyau ../../src/vi.c

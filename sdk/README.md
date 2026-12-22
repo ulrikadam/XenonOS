@@ -51,8 +51,8 @@ No Xbox SDK, no libxenon, no C library: a program only talks to the kernel.
 
 ## 2. Install the kit
 
-1. Unzip `XenonOS-SDK-v1.82.1.zip` anywhere. Open a terminal in the folder
-   `XenonOS-SDK-v1.82.1` (on Windows: in the Explorer, *File › Open Windows
+1. Unzip `XenonOS-SDK-v1.84.0.zip` anywhere. Open a terminal in the folder
+   `XenonOS-SDK-v1.84.0` (on Windows: in the Explorer, *File › Open Windows
    PowerShell*, or type `powershell` in the address bar).
 2. Fetch the compiler:
 
@@ -726,7 +726,7 @@ itself.
 Since XenonOS V1.32.0, for an emulator started by the section Jeux (and no
 other program): `game_store(XO_GAME_STATE or XO_GAME_BATTERY, data, bytes)`
 keeps the whole machine's state, or the cartridge's battery memory (1 MiB at
-most), on the key beside the game; `game_fetch(kind, out, room)` gives it
+most; 8 MiB since version 20), on the key beside the game; `game_fetch(kind, out, room)` gives it
 back (0: nothing, or the user asked for a new game). When the user stops the
 game from the guide button, `orders()` gives `XO_ORDER_QUIT`: keep the state,
 then end within 15 s.
@@ -759,6 +759,9 @@ from that offset as `doc_read` does. `doc_name` then says 0xffffffff, and
 | 15 | `film_show` | V1.25.0 |
 | 16 | `game_store`, `game_fetch` | V1.32.0 |
 | 17 | `doc_size_far`, `doc_read_far` | V1.40.0 |
+| 18 | `chip_start`, `chip_shader`, `chip_run`, `chip_end` | V1.49.0 |
+| 19 | no new service: `XO_FILM_NOW` for `film_show` | V1.82.7 |
+| 20 | no new service: a state of 8 MiB at most for `game_store` | V1.83.0 |
 
 `include/xo_app.h` describes each one in its comments: it is the reference.
 

@@ -588,8 +588,11 @@ static u32 reads_dirty(const struct ps1_gpu *g, u32 page, u32 clut) {
     return depth < 2u && crosses(g, cx, cy, cx + (depth ? 255 : 15), cy);
 }
 
+/* What is kept, drawn now; the host is asked even with nothing kept here: it may still hold words handed over
+ * earlier and not yet drawn (PS1.XOA draws a picture while the next is computed), which must be drawn before the
+ * picture's memory is read or written here. */
 static void flush(struct ps1_gpu *g) {
-    if (g->queued && g->flush) g->flush(g->host);
+    if (g->flush) g->flush(g->host);
     g->queued = 0;
     g->dirty = 0;
 }

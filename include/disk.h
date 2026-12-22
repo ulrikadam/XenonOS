@@ -144,6 +144,26 @@ void xo_disk_track_names(const char *names, u32 stride, u32 count);
 u32 xo_disk_playstation(void);
 u32 xo_disk_image(u32 *each);
 u32 xo_disk_image_read(u32 first, u32 count, u32 each, u8 *out);
+/* V1.82.4 (the user's "les 2", 18 December 2026; a game played from a CD-R waited for the drive at every 32
+ * sectors, up to 0.3 s): its whole sectors read ahead while the emulator computes. _start: two windows of them in
+ * `memory` (`bytes`, at least 2 * XO_DVD_RUN sectors of 2352 bytes; kept until _stop), for a disc of `sectors`,
+ * `now_ms` the kernel's clock; 0 when it cannot. xo_disk_image_read then copies what it is asked for from a window, waits for it when it is on
+ * its way, else aims a window there (a jump). _turn, between the kernel's other work: the next sectors asked of the
+ * drive, a run of XO_DVD_RUN at a time, never waiting (xo_dvd_whole_*). _stop: the drive let finish, the memory no
+ * longer used. _counts: what happened since it was last asked, for the journal; set back to 0. */
+struct xo_disk_ahead {
+    u32 asked;              /* Reads asked for. */
+    u32 ready;              /* Copied at once: every sector already there. */
+    u32 waited, waited_ms;  /* The others, and how long they waited for the drive (1 ms pauses). */
+    u32 longest_ms;         /* The longest of those waits. */
+    u32 jumps;              /* Asked where no window was: a window aimed there. */
+    u32 runs;               /* READ CD sent ahead. */
+    u32 troubles;           /* Runs that failed: read as before instead. */
+};
+u32 xo_disk_ahead_start(u8 *memory, u32 bytes, u32 sectors, u32 now_ms);
+void xo_disk_ahead_turn(u32 now_ms);
+void xo_disk_ahead_stop(void);
+void xo_disk_ahead_counts(struct xo_disk_ahead *out);
 /* V1.82.0 (the user's "si on rip un CD audio il faut créer un dossier avec le nom de l'album et le titre des
  * tracks"): the album's name, given with the titles (Latin-1; 0 or "": none); forgotten with them. A whole CD
  * copied then goes into a folder of that name ("Album (2)" when it is taken), each track as "01 Its title.wav".

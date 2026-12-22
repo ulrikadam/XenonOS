@@ -207,7 +207,21 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   declined by the user on 6 December 2026: never send it without a new yes.
 - Disc drive (`kernel/dvd.c`): read only. The only packets are INQUIRY
   (12), REQUEST SENSE (03), READ (28), READ TOC (43), READ CD (BE) and,
-  since M99, SET CD SPEED (BB). Never send a packet that writes, changes
+  since M99, SET CD SPEED (BB); since V1.82.3 (the user's decision, 18
+  December 2026), questions that change nothing, asked once after the
+  tray moved (`xo_dvd_quiz`, `disc_quiz` in `kernel/main.c`): TEST UNIT
+  READY (00), GET EVENT STATUS NOTIFICATION (4A, polled, the media's),
+  GET CONFIGURATION (46), MODE SENSE (10) (5A, page 2A, present values),
+  READ DISC INFORMATION (51), READ TOC format 2 (43), MECHANISM STATUS
+  (BD), their answers to the journal as codes. Since V1.82.4 (the user's
+  "les 2", 18 December 2026) the same READ CD of whole sectors may be
+  taken without waiting (`xo_dvd_whole_*`), only for the PlayStation
+  disc read ahead while its game runs (`xo_disk_ahead_*` in
+  `kernel/disk.c`, turned by `ahead_turn` in `attend_program`): one run
+  of 16 sectors at a time, its blocks taken as `blocks()` takes them,
+  any other command first lets it end (`packet()` settles it, 10 s at
+  most), nothing read ahead until two reads came in a row; no new packet,
+  no new register. Never send a packet that writes, changes
   any other drive setting or carries a drive key; no game discs. The one
   setting (M99, the user's decision, 4 December 2026): SET CD SPEED with
   the read speed 0xFFFF and the write speed 0xFFFF, no data, volatile,
@@ -235,7 +249,12 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
   (`xo_dvd_waits`: waits, states read, 1 ms pauses), timing only. Since
   M128 it also counts the packets the drive took (`xo_dvd_packets`) and
   reads its state once on request (`xo_dvd_status`, as every wait does):
-  no new packet, no new register. Remote
+  no new packet, no new register. Since V1.82.2 (the user's "Essai du
+  lecteur") the menu's watch asks again for 60 s after the tray moved
+  while the drive says "no disc" or "not ready", and the journal says
+  each new answer: `xo_dvd_peek_sense` keeps the REQUEST SENSE that
+  already followed a peek, no packet of its own (`disc_heard` in
+  `kernel/main.c` calls nothing of the drive's). Remote
   trials never press X on the disc's page. Since M100 the driver calls the
   kernel's hook (`xo_dvd_on_idle` <- `disc_idle` in `kernel/main.c`) about
   every 20 ms while it waits: one `step()` with `loop.working` set, so the

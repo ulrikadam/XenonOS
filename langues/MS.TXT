@@ -441,3 +441,6 @@ Titres : MusicBrainz=Tajuk: MusicBrainz
 Disque PlayStation illisible.=Cakera PlayStation tidak boleh dibaca.
 Absent de la clé : PS1.XOA=Tiada dalam pemacu USB: PS1.XOA
 Disque PlayStation=Cakera PlayStation
+; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
+Une partie de ce jeu est gardée sur la clé.=Ada permainan tersimpan bagi permainan ini dalam pemacu USB.
+Nouvelle partie : la carte mémoire reste comme elle est.=Permainan baharu: kad memori kekal seperti asal.

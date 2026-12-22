@@ -9,7 +9,10 @@
  *
  * Read only, by construction: the only packets ever sent are INQUIRY (12),
  * REQUEST SENSE (03), READ (28), READ TOC (43) and READ CD (BE; since M105
- * up to XO_DVD_RUN sectors of sound by one, for a track's copy). Since M98
+ * up to XO_DVD_RUN sectors of sound by one, for a track's copy); since
+ * V1.82.3, questions that change nothing (xo_dvd_quiz): TEST UNIT READY (00),
+ * GET EVENT STATUS NOTIFICATION (4A), GET CONFIGURATION (46), MODE SENSE
+ * (5A), READ DISC INFORMATION (51), MECHANISM STATUS (BD). Since M98
  * a READ may ask for up to XO_DVD_RUN sectors, as libxenon's does. Since
  * M99 (the user's decision) one setting, the read speed: SET CD SPEED (BB),
  * from the measure of the disc only. Since M100 the kernel lives while the
@@ -40,6 +43,14 @@ static xo_dvd_idle idle;                    /* M100: the kernel's turn while it 
 static u32 halted;                          /* M100: B asked to stop the call under way. */
 static u32 changes;                         /* M100: "the disc changed", seen. */
 static u32 packets;                         /* M128: packets the drive took, since power-on. */
+/* V1.82.4: the READ CD of whole sectors taken without waiting (xo_dvd_whole_*): while `on`, the drive owes it its
+ * blocks; nothing else is sent before it has ended. */
+#define WHOLE_MOST_MS 10000u
+static struct {
+    u32 on, count, bytes, got, since, outcome;
+    u8 *out;
+} later;
+static u32 whole_settle(u32 *waited);
 
 /* What a wait that came to nothing means: the time ran out, or B (M100). */
 static u32 failed(void) { return halted ? XO_DVD_STOPPED : XO_DVD_TIMEOUT; }
@@ -86,6 +97,7 @@ u32 xo_dvd_changes(void) { return changes; }
 
 /* Sends one 12-byte packet. Returns 0 when the drive took it. */
 static u32 packet(const u8 command[12]) {
+    if (later.on) (void)whole_settle(0);    /* V1.82.4: a read without waiting ends first. */
     if (wait(BUSY, 0, 1000)) return failed();
     xo_mmio_write8(DEVICE, 0);
     xo_mmio_write8(FEATURES, 0);            /* Data by the register, not by DMA. */
@@ -203,6 +215,11 @@ u32 xo_dvd_probe(void) {
     }
     last.model[24] = 0;
     for (u32 i = 24; i && last.model[i - 1u] == ' '; --i) last.model[i - 1u] = 0;
+    for (u32 i = 0; i < 4u; ++i) {              /* V1.82.3: the firmware's revision. */
+        u8 ch = data[32u + i];
+        last.revision[i] = (ch >= 0x20u && ch <= 0x7eu) ? (char)ch : ' ';
+    }
+    last.revision[4] = 0;
     return last.outcome = XO_DVD_OK;
 }
 
@@ -354,10 +371,17 @@ u32 xo_dvd_toc(struct xo_dvd_toc *out) {
     return last.outcome = XO_DVD_NOT_READY;
 }
 
+/* V1.82.2: why the last peek had no list (REQUEST SENSE's answer, as sense() gives it); 0xffffffff when the drive
+ * was not asked (a list came, or the packet itself was not taken). Kept for the journal only. */
+static u32 peek_said = 0xffffffffu;
+
+u32 xo_dvd_peek_sense(void) { return peek_said; }
+
 /* V1.79.0: xo_dvd_toc's packet once, nothing waited for. A disc that changed is counted as there. */
 u32 xo_dvd_peek(struct xo_dvd_toc *out) {
     static const u8 command[12] = {0x43, 0, 0, 0, 0, 0, 0, 0x03, 0x24};
     static u8 data[804];
+    peek_said = 0xffffffffu;
     if (!out) return XO_DVD_REFUSED;
     out->tracks = 0;
     if (!last.present && xo_dvd_probe()) return XO_DVD_REFUSED;
@@ -379,6 +403,7 @@ u32 xo_dvd_peek(struct xo_dvd_toc *out) {
         return XO_DVD_REFUSED;
     }
     u32 said = sense(), key = said >> 16, reason = (said >> 8) & 0xffu;
+    peek_said = said;
     if (key == 6u) ++changes;
     if (key == 2u && reason == 0x3au) return XO_DVD_NO_DISC;
     return (key == 2u && reason == 0x04u) || key == 6u ? XO_DVD_NOT_READY : XO_DVD_REFUSED;
@@ -484,4 +509,193 @@ u32 xo_dvd_read_audio_many(u32 sector, u32 count, u8 *out) { return read_cd_many
  * image keeps them (the PlayStation's films and sounds are in sectors whose data is not 2048 bytes). */
 u32 xo_dvd_read_raw_many(u32 sector, u32 count, u8 *out) { return read_cd_many(sector, count, out, 0xf8); }
 
+/* ---- V1.82.4: the same READ CD of whole sectors, taken without waiting (include/dvd.h). Its blocks are taken as
+ * blocks() takes them: each as long as the drive says, a block that cannot be meant taken and dropped (the drive
+ * is never left with data waiting) and the read refused; a failure seen at once, and why asked. ---- */
+static void whole_end(u32 code, u32 ask) {
+    later.on = 0;                               /* First: sense() sends a packet. */
+    if (code == XO_DVD_REFUSED && ask) {
+        last.error = xo_mmio_read8(ERROR);
+        last.sense = sense();
+        if ((last.sense >> 16) == 6u) ++changes;    /* The disc changed (M100): the disc's reader sees it. */
+    }
+    if (code == XO_DVD_OK) last.reads += later.count;
+    later.outcome = last.outcome = code;
+}
+
+/* One look at the drive: a block taken if it offers one; never a wait. */
+static void whole_poll(void) {
+    u32 status = xo_mmio_read8(STATUS);
+    ++states;
+    if (status & BUSY) return;
+    if (status & FAILED) {
+        whole_end(XO_DVD_REFUSED, 1);
+        return;
+    }
+    if (!(status & REQUEST)) return;            /* Between two blocks, or not begun yet. */
+    u32 left = later.bytes - later.got, offered = xo_mmio_read8(MIDDLE) | (xo_mmio_read8(HIGH) << 8);
+    if (!offered) offered = left;               /* Not said: what is left. */
+    if ((offered & 3u) || offered > left) {
+        for (u32 i = 0; i < offered; i += 4u) (void)xo_mmio_read32be(DATA);
+        whole_end(XO_DVD_REFUSED, 0);
+        return;
+    }
+    u8 *out = later.out + later.got;
+    for (u32 i = 0; i < offered; i += 4u) {
+        u32 word = xo_mmio_read32be(DATA);
+        out[i] = (u8)(word >> 24);
+        out[i + 1u] = (u8)(word >> 16);
+        out[i + 2u] = (u8)(word >> 8);
+        out[i + 3u] = (u8)word;
+    }
+    later.got += offered;
+    if (later.got < later.bytes) return;
+    whole_end((xo_mmio_read8(STATUS) & FAILED) ? XO_DVD_REFUSED : XO_DVD_OK, 1);    /* As read_cd_many, at its end. */
+}
+
+static u32 whole_settle(u32 *waited) {
+    u32 ms = 0;
+    while (later.on) {
+        for (u32 spins = 0; later.on && spins < 2000u; ++spins) whole_poll();
+        if (!later.on) break;
+        if (ms >= WHOLE_MOST_MS) {
+            whole_end(XO_DVD_TIMEOUT, 0);
+            break;
+        }
+        xo_delay_ms(1);
+        ++ms;
+        ++pauses;
+    }
+    if (waited) *waited = ms;
+    return later.outcome;
+}
+
+u32 xo_dvd_whole_begin(u32 sector, u32 count, u8 *out, u32 now_ms) {
+    u8 command[12] = {0xbe, 0, (u8)(sector >> 24), (u8)(sector >> 16), (u8)(sector >> 8), (u8)sector,
+                      0, 0, (u8)count, 0xf8, 0, 0};
+    if (!out || count - 1u >= XO_DVD_RUN) return last.outcome = XO_DVD_REFUSED;    /* 1 to XO_DVD_RUN, else nothing sent. */
+    if (later.on) (void)whole_settle(0);
+    halted = 0;
+    if (!last.present && xo_dvd_probe()) return last.outcome;
+    u32 code = packet(command);
+    if (code) return last.outcome = code;
+    last.commands++;
+    ++waits;
+    later.on = 1;
+    later.out = out;
+    later.count = count;
+    later.bytes = count * XO_DVD_AUDIO_BYTES;
+    later.got = 0;
+    later.since = now_ms;
+    later.outcome = XO_DVD_PENDING;
+    return XO_DVD_OK;
+}
+
+u32 xo_dvd_whole_step(u32 now_ms, u32 *got) {
+    if (later.on) {
+        whole_poll();
+        if (later.on && now_ms - later.since >= WHOLE_MOST_MS) whole_end(XO_DVD_TIMEOUT, 0);
+    }
+    if (got) *got = later.got;
+    return later.on ? XO_DVD_PENDING : later.outcome;
+}
+
+u32 xo_dvd_whole_settle(u32 *waited) { return whole_settle(waited); }
+
 const struct xo_dvd_report *xo_dvd_report(void) { return &last; }
+
+/* V1.82.3: one question that changes nothing; its answer, up to `room` bytes (a multiple of 4; 0: none), in
+ * `out`, its length in *got. XO_DVD_OK, or why not: *said the refusal's sense (0xffffffff: the drive said
+ * nothing). */
+static u32 question(const u8 command[12], u8 *out, u32 room, u32 *got, u32 *said) {
+    u32 code, taken;
+    *said = 0xffffffffu;
+    *got = 0;
+    code = packet(command);
+    if (code) return code;
+    if (!room) {
+        if (wait(BUSY | READY | REQUEST, READY, 5000)) return failed();
+        if (xo_mmio_read8(STATUS) & FAILED) {
+            last.error = xo_mmio_read8(ERROR);
+            *said = sense();
+            return XO_DVD_REFUSED;
+        }
+        *said = 0;
+        return XO_DVD_OK;
+    }
+    taken = answer_some(out, room);
+    if (!taken) {
+        *said = sense();
+        return XO_DVD_REFUSED;
+    }
+    *got = taken;
+    *said = 0;
+    return XO_DVD_OK;
+}
+
+static u32 be16(const u8 *b) { return ((u32)b[0] << 8) | b[1]; }
+
+u32 xo_dvd_quiz(struct xo_dvd_quiz *q) {
+    static const u8 ready[12] = {0x00};
+    static const u8 events[12] = {0x4a, 0x01, 0, 0, 0x10, 0, 0, 0x00, 0x08};     /* Polled, the media, 8 bytes. */
+    static const u8 config[12] = {0x46, 0x00, 0, 0, 0, 0, 0, 0x00, 0x40};        /* Every feature from 0. */
+    static const u8 caps[12] = {0x5a, 0x08, 0x2a, 0, 0, 0, 0, 0x00, 0x40};       /* Page 2A, now, no blocks. */
+    static const u8 info[12] = {0x51, 0, 0, 0, 0, 0, 0, 0x00, 0x24};
+    static const u8 full[12] = {0x43, 0x02, 0x02, 0, 0, 0, 0x01, 0x01, 0x00};    /* As minutes, format 2. */
+    static const u8 mech[12] = {0xbd, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x08};
+    static u8 buffer[2352];
+    u32 got;
+    if (!q) return XO_DVD_REFUSED;
+    for (u32 i = 0; i < sizeof(*q); ++i) ((u8 *)q)[i] = 0;
+    halted = 0;
+    if (!last.present && xo_dvd_probe()) return last.outcome;
+    for (u32 i = 0; i < 5u; ++i) q->revision[i] = last.revision[i];
+    q->ready = question(ready, buffer, 0, &got, &q->ready_sense);
+    q->events = question(events, buffer, 8, &got, &q->events_sense);
+    if (q->events == XO_DVD_OK && got >= 6u) {
+        q->media_event = buffer[4] & 15u;
+        q->media_status = buffer[5];
+    }
+    q->config = question(config, buffer, 64, &got, &q->config_sense);
+    if (q->config == XO_DVD_OK && got >= 8u) {
+        q->profile = be16(buffer + 6);
+        if (got >= 12u && !buffer[8] && !buffer[9])                     /* Feature 0: the profiles it knows. */
+            for (u32 at = 12; at + 4u <= 12u + buffer[11] && at + 4u <= got && q->profiles_n < 8u; at += 4u)
+                q->profiles[q->profiles_n++] = be16(buffer + at);
+    }
+    q->caps = question(caps, buffer, 64, &got, &q->caps_sense);
+    if (q->caps == XO_DVD_OK && got >= 8u) {
+        u32 at = 8u + be16(buffer + 6);                                 /* After the blocks' descriptors (none). */
+        if (at + 16u <= got && (buffer[at] & 0x3fu) == 0x2au) {
+            q->caps_bytes = ((u32)buffer[at + 2] << 24) | ((u32)buffer[at + 3] << 16) | ((u32)buffer[at + 4] << 8)
+                          | buffer[at + 5];
+            q->max_kbs = be16(buffer + at + 8);
+            q->now_kbs = be16(buffer + at + 14);
+        }
+    }
+    q->info = question(info, buffer, 36, &got, &q->info_sense);
+    if (q->info == XO_DVD_OK && got >= 9u) {
+        q->disc_status = buffer[2];
+        q->sessions = buffer[4];
+        q->disc_kind = buffer[8];
+    }
+    q->full = question(full, buffer, 256, &got, &q->full_sense);
+    if (q->full == XO_DVD_OK && got >= 4u) {
+        u32 listed = be16(buffer) + 2u;
+        if (listed > got) listed = got;
+        q->full_kind = 0xffffffffu;
+        for (u32 at = 4; at + 11u <= listed; at += 11u) {
+            q->points++;
+            if (buffer[at + 3] == 0xa0u) q->full_kind = buffer[at + 9];      /* A0's PSEC: the disc's kind. */
+        }
+    }
+    q->mech = question(mech, buffer, 8, &got, &q->mech_sense);
+    if (q->mech == XO_DVD_OK && got >= 2u) q->mech_state = buffer[1];
+    q->data16 = xo_dvd_read(16, buffer);                                /* Read anyway: the drive says why not. */
+    q->data16_sense = q->data16 == XO_DVD_OK ? 0u : q->data16 == XO_DVD_TIMEOUT || q->data16 == XO_DVD_STOPPED
+                    ? 0xffffffffu : last.sense;
+    q->raw16 = xo_dvd_read_raw_many(16, 1, buffer);
+    q->raw16_sense = q->raw16 == XO_DVD_OK ? 0u : q->raw16 == XO_DVD_TIMEOUT || q->raw16 == XO_DVD_STOPPED
+                   ? 0xffffffffu : last.sense;
+    return XO_DVD_OK;
+}

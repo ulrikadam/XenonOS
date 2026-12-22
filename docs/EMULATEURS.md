@@ -1,6 +1,6 @@
 # Les émulateurs de XenonOS
 
-État au 17 décembre 2026 (noyau V1.82.1).
+État au 19 décembre 2026 (noyau V1.84.0).
 
 XenonOS **ne contient ni jeu, ni ROM, ni BIOS**. Le noyau range les jeux que
 vous mettez sur votre clé USB et les donne à un programme émulateur. Chaque
@@ -37,10 +37,11 @@ noms des jeux ne sont jamais écrits.
 5. Le bouton Guide ouvre le panneau du programme : le garder derrière le
    menu, ou l'arrêter (l'émulateur garde alors la partie).
 
-Tous les émulateurs ci-dessous montrent l'image par la puce graphique, sans
+Tous les émulateurs ci-dessous, sauf la GameCube et la Xbox (leurs premiers
+pas), montrent l'image par la puce graphique, sans
 lissage, agrandie du plus grand nombre entier qui tient dans l'écran (×3 en
 720p) ; jouent le son à 48 000 trames par seconde (`sound_pcm`) ; lisent les
-manettes 1 à 4 ; tiennent la vitesse de la console émulée ; et écrivent une
+manettes 1 à 4 (la PlayStation : la manette 1) ; tiennent la vitesse de la console émulée ; et écrivent une
 ligne de mesure toutes les 5 s dans le journal (`… 5S : …`). Un jeu européen
 tourne à 50 images par seconde quand son en-tête ou son nom de fichier le dit
 (`(E)`, `(Europe)`, `(F)`, `(G)`…).
@@ -60,16 +61,21 @@ son nom, les extensions de ses jeux et son émulateur. Une console sans
 | `MEGADRIVE` | Mega Drive | `.md`, `.gen`, `.smd`, `.bin` | `MD.XOA` | V1.49.2 |
 | `GB` | Game Boy | `.gb` | `GB.XOA` | V1.49.3 |
 | `GBC` | Game Boy Color | `.gbc`, `.gb` | `GB.XOA` | V1.49.3 |
-| `GAMECUBE`, `WII`, `WIIU` | GameCube, Wii, Wii U | `.iso`, `.gcm`, `.rvz`, `.wbfs`, `.wud`, `.wux`, `.rpx` | aucun | — |
+| `GAMECUBE` | GameCube | `.iso`, `.gcm`, `.dol`, `.rvz` | `GC.XOA` | V1.84.0 |
+| `WII`, `WIIU` | Wii, Wii U | `.iso`, `.wbfs`, `.rvz`, `.wud`, `.wux`, `.rpx` | aucun | — |
 | `SATURN`, `DREAMCAST` | Saturn, Dreamcast | `.cue`, `.chd`, `.iso`, `.gdi`, `.cdi` | aucun | — |
 | `PS1` | PlayStation | `.bin`, `.img`, `.iso` | `PS1.XOA` | V1.73.0 |
 | `PS2` | PlayStation 2 | `.iso`, `.chd` | aucun | — |
-| `XBOX ORIGINAL`, `XBOX360` | Xbox, Xbox 360 | `.iso`, `.xiso`, `.xex` | aucun | — |
+| `XBOX ORIGINAL` | Xbox | `.iso`, `.xiso` | `XBOX.XOA` | V1.84.0 |
+| `XBOX360` | Xbox 360 | `.iso`, `.xex` | aucun | — |
 
 Les noms de dossiers sont comparés sans tenir compte des majuscules. Une ligne
 de cette table est un changement du noyau, fait seulement quand l'émulateur
 existe et a été essayé. La PlayStation fait exception (V1.73.0, à la demande
-de l'utilisateur) : son émulateur est encore lent et sans son.
+de l'utilisateur) : son émulateur était alors lent et sans son ; il joue
+maintenant un jeu à pleine vitesse, avec le son et les films. La GameCube
+et la Xbox aussi (V1.84.0, « commence l'émulateur xbox 1gen et game cube »,
+18 décembre 2026) : leurs émulateurs n'en sont qu'aux premiers pas (plus bas).
 
 ## Vue d'ensemble
 
@@ -81,7 +87,9 @@ de l'utilisateur) : son émulateur est encore lent et sans son.
 | Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX (libretro) | GPL-2.0 ou ultérieure, BSD-3 | 256 sur 273 | marche très bien, 300 images sur 300 à 60 Hz |
 | Mega Drive | MD.XOA | module Mega Drive de Mednafen 1.32.1, ymfm, CrabEmu | GPL-2.0 ou ultérieure, BSD-3 | 455 sur 561 | marche très bien, 249 images sur 249 à 50 Hz |
 | Game Boy, Game Boy Color | GB.XOA | Gambatte (version libretro) | GPL-2.0 | 846 sur 963 | marche très bien, toutes les images montrées |
-| PlayStation | PS1.XOA | écrit pour XenonOS | GPL-2.0 | 2 sur 2 essayés | en cours : un jeu se joue, à 44 % de la vitesse |
+| PlayStation | PS1.XOA | écrit pour XenonOS | GPL-2.0 | 2 sur 2 essayés | en cours : un jeu se joue à 99–100 % de la vitesse, films compris (19 décembre 2026) |
+| GameCube | GC.XOA | écrit pour XenonOS | GPL-2.0 | programmes d'essai faits ici seulement | premiers pas : sa démonstration tourne juste ; pas encore de jeu |
+| Xbox | XBOX.XOA | écrit pour XenonOS | GPL-2.0 | programmes d'essai faits ici seulement | premiers pas : son programme d'essai tourne juste ; pas encore de jeu |
 | Game Boy Advance | à venir | VBA Next (proposé) | GPL-2.0 | — | — |
 | Game & Watch | à venir | gw-libretro (proposé) | zlib | — | — |
 
@@ -365,20 +373,134 @@ pour le Japon, ou `BIOS.BIN`) ; celui de la région du disque est pris d'abord.
 | --- | --- |
 | Jeux | l'image d'un disque : `.bin` ou `.img` (secteurs entiers de 2 352 octets), `.iso` (leurs 2 048 octets de données) |
 | Pas encore lus | `.cue` (il nomme d'autres fichiers, qu'un programme ne peut pas ouvrir), `.chd`, `.pbp`, les disques à plusieurs fichiers |
-| Écrit | processeur, moteur de géométrie, puce de l'image (dessinée par quatre fils), minuteries, transferts, lecteur de disque, manette numérique, le son (24 voix, enveloppes, écho, son XA du disque) |
-| Manque | la vitesse (un recompilateur MIPS vers PowerPC), les films, les cartes mémoire, les pistes audio du disque, les manettes analogiques |
-| Vrai disque | depuis V1.82.0, un CD PlayStation mis dans le lecteur de la console lui est donné (A dans la fenêtre du disque) ; pas encore essayé sur la console |
+| Écrit | processeur, moteur de géométrie, puce de l'image (dessinée par des fils d'aide), minuteries, transferts, lecteur de disque, manette numérique, le son (24 voix, enveloppes, écho, son XA du disque), étiré au rythme d'une console lente |
+| Processeur | traduit en code de la console (`src/rec.c`, depuis `1e60d481`), exactement comme l'interprète ; X tenu au lancement : interprété ; depuis `12e14e22`, une boucle qui ne fait qu'attendre est sautée jusqu'au prochain événement (RB tenu au lancement : tournée comme avant) |
+| Image | depuis `3ce95593`, dessinée pendant le calcul de la suivante par les deux fils de l'autre cœur, et montrée au balayage suivant de l'écran sans faire attendre l'émulateur (noyau V1.83.1 ; V1.82.7 l'écrivait tout de suite, V1.82.8 et V1.83.0 faisaient attendre son son) ; Y tenu au lancement : à la fin de chaque image par quatre fils, comme avant ; LB tenu : montrée au balayage, comme avant |
+| Carte et partie | depuis V1.83.0 et `7873cc16` : une carte mémoire (128 Kio, `<le jeu>.srm` dans `Saves`, gardée 2 s après la dernière écriture du jeu et en quittant), toute la partie gardée en quittant et reprise au lancement suivant ; le CD dans le lecteur aussi, au nom de son numéro (*pas encore essayé sur la console*) |
+| Films | depuis `a84e6b0e` (19 décembre 2026), le décodeur des films (MDEC, `src/mdec.c`) : sur la console, à pleine vitesse (plus bas) |
+| Manque | la seconde carte mémoire, les pistes audio du disque, les manettes analogiques (la course, elle, tourne à 99–100 % avec le noyau V1.84.0 et `a84e6b0e`, essayée le 19 décembre 2026) |
+| Vrai disque | depuis V1.82.0, un CD PlayStation mis dans le lecteur de la console lui est donné (A dans la fenêtre du disque) ; un CD gravé se lit et se joue (essayé le 18 décembre 2026, avec des à-coups pendant les lectures du disque) ; un original noir n'est pas détecté par le lecteur de la console (« pas de disque » dès 3 s, alors qu'un disque GameCube est vu, et ses commandes de réglage sont refusées, V1.82.2 et V1.82.3) : son image faite sur un PC se joue ; depuis V1.82.4, le disque est lu d'avance pendant le jeu (deux fenêtres de 64 secteurs, après deux lectures à la suite) : essayé le 18 décembre 2026, les lectures dans l'ordre sont prêtes à temps ; les à-coups qui restent ne viennent pas du disque |
 | Manette | croix ou stick gauche ; A = croix, B = rond, X = carré, Y = triangle ; LB, RB = L1, R1 ; gâchettes = L2, R2 ; Back = Select |
 
 **Sur le PC** : les BIOS de l'utilisateur démarrent (logo, menu), et un disque
 d'essai fabriqué sur place est lu, chargé et lancé par trois BIOS sur quatre.
 **Sur la console** (16 décembre 2026, BIOS seul, sans disque) : il tourne, à
 75 % de la vitesse réelle sur le logo et 45 à 50 % dans le menu du BIOS. La
-boucle du processeur a été réécrite depuis ; pas encore mesurée de nouveau.
+boucle du processeur a été réécrite depuis, puis traduite (plus bas).
 **Sur la console** (17 décembre 2026) : un jeu de l'auteur va jusqu'à la
 course et se joue, à 44 % de la vitesse réelle (38 ms de calcul par image
-pour 20). Le son (PS1.XOA `b4003625`) est copié, pas encore essayé sur la
-console.
+pour 20). Le son (PS1.XOA `b4003625`), essayé le même soir : il sort, mais
+**haché** : à 56–60 % de la vitesse (les menus du jeu), l'émulateur ne fait
+qu'environ 26 000 des 44 100 trames de son d'une seconde, et le reste
+s'entend comme des trous. Mesuré sur le PC avec le même jeu, le son ne prend
+que 4 à 6 % du temps d'une image (le dessin 35 à 45 %, le processeur imité
+50 à 60 %) : le mettre sur un autre fil ne suffirait pas. Le remède est la
+vitesse du processeur imité (le traducteur, ci-dessous). En attendant (« Étirer le
+son », son choix), PS1.XOA `9a89257d` **étire le son** au rythme de la
+console (`port/PS1/stretch.c`) : des morceaux de 80 ms posés bout à bout,
+chacun là où il prolonge le mieux le précédent, à la même hauteur. Sur PC
+(`essais/essai_etirer.py` avec un jeu, un essai privé, `essais/essai_etirement.py` avec une
+note pure) : à 59 %, 102,6 s de silence en 4 743 trous avant, 36,6 s après,
+soit les silences du jeu lui-même ralentis ; à 44 %, 171 s en 4 786 trous
+avant, 49 s après ; une note de 440 Hz ressort à 440 Hz ; à pleine vitesse,
+le son est le même qu'avant, à l'octet. Essayé sur la console : continu, « bof »
+tant que le jeu reste lent.
+
+**Le processeur traduit** (« travaille un maximum pour que l'émulateur tourne
+à 100 % », 17 décembre 2026) : PS1.XOA `1e60d481` traduit le code MIPS du jeu en
+instructions PowerPC de la console (`src/rec.c`), un bloc à la fois, gardé et
+relancé directement ; il fait exactement ce que fait l'interprète, cycle pour
+cycle. Vérifié sur PC : le codage de ses instructions contre l'assembleur
+LLVM, puis, par un modèle du processeur de la console (`src/ppc_sim.c`), les
+essais du processeur, 5 000 programmes tirés au hasard et un jeu comparé image
+par image sur 6 000 images, jusqu'en course : identiques. Environ 3,1 millions
+d'instructions PowerPC par image de jeu, contre quelque 300 cycles de la console
+par instruction interprétée. Essayé sur la console le 17 décembre 2026 : les menus
+à 98–103 %, la course à 66–79 % (20 à 23 ms de calcul par image, dont 4 à 6 ms
+à attendre le dessin de fin d'image). D'où **le dessin pendant l'image
+suivante** (`1b6ac2cd`) : les trois fils d'aide dessinent une image pendant que le
+processeur calcule la suivante ; elle est montrée une image plus tard. Vérifié
+sur PC (`essais/essai_suivante.py`, un essai privé : il demande un jeu) : la machine identique après chaque image
+sur deux jeux. Essayé sur la console le 18 décembre 2026 : plus lent (menus 15 ms
+de calcul par image au lieu de 7, course 62–73 %). PS1.XOA `fce6fddb` revient au
+dessin de fin d'image (Y tenu au lancement : l'autre) et dit dans le journal où va
+le calcul d'une image (« PS1 PARTS /100 MS »). Essayé sur la console le 18 décembre 2026 :
+CD gravé 93–100 %, course 59–71 %.
+PS1.XOA `12e14e22` saute les attentes du jeu (sur un trajet d'essai sur PC, 24,1 % d'instructions
+traduites en moins par image) et, avec Y, dessine sur l'autre cœur seulement ; le
+noyau V1.82.5 fait reposer les fils qui attendent. Essayés sur la console le 18 décembre
+2026 : la course inchangée (59–68 %), les attentes sautées surtout dans les menus et les
+chargements (13 à 57 % des cycles), rien de visible du repos des fils.
+
+**L'image sans attendre l'écran** (18 décembre 2026) : avec le noyau V1.82.7 et PS1.XOA
+`3ce95593`, la course tourne à 99–100 % sur la console, mais l'image est abîmée (montrée en plein
+balayage). Le noyau V1.82.8 la montre au balayage suivant ; essayé avec V1.83.0 : la course
+retombe à 60 %, le noyau faisant attendre le son du jeu pendant qu'il guettait le balayage.
+V1.83.1 le guette entre deux demandes du programme, sans le faire attendre (essai PC :
+`tests/test_v1831.py`). Essayé sur la console avec V1.84.0 le 19 décembre 2026 : **la course à
+99–100 %**, 16 à 18 ms de calcul par image, le son envoyé en 0,2 ms.
+
+**Les films** (« continue le travail sur l'émulateur PS1 (la vidéo, etc.) », 18 décembre
+2026) : PS1.XOA `a84e6b0e` a le décodeur des films de la PlayStation (MDEC), écrit d'après la
+description publique de la puce (psx-spx) : ses ports, ses trois commandes, les quatre
+profondeurs, les transferts 0 et 1 par blocs avec leurs drapeaux et leur interruption. Deux
+choix mesurés : la première passe de la transformée garde 3 bits de plus que la description
+(0,60 d'écart au plus avec le calcul exact, au lieu de 1,37), et la table d'échelle habituelle
+est calculée en 22 multiplications au lieu de 64, au point près. Relu par deux relecteurs :
+7 remarques, toutes vraies, toutes corrigées. Sur PC (`essais/essai_mdec.py`, 89 contrôles
+contre un modèle de la puce, 30 000 pas hostiles, banc construit avec le détecteur de
+comportements indéfinis) : un jeu de l'auteur montre ses quatre films (1 895 images décodées en
+10 000, couleurs et blocs justes) ; l'autre n'a pas de film. 0,24 µs par bloc sur le PC, soit
+environ 4 µs estimées sur la console (environ 9 % du temps pour un film). L'état du décodeur
+est gardé avec la partie : une partie gardée par une version d'avant est refusée (le jeu
+repart de zéro, la carte reste). Essayé sur la console le 19 décembre 2026 : les films à pleine
+vitesse, 4,1 à 5,3 µs par bloc.
+
+## GameCube : GC.XOA (premiers pas)
+
+Écrit de zéro pour XenonOS (GPL-2.0) à partir du 18 décembre 2026 ; sources :
+[`emulateurs/gamecube`](../emulateurs/gamecube/LISEZMOI.md). **Aucun IPL, aucun jeu n'est
+fourni ni demandé** : il démarre sans l'IPL, comme le ferait le démarrage de la console.
+
+| | |
+| --- | --- |
+| Jeux | une image de disque entière (`.iso`, `.gcm`), ou un programme `.dol` ; les images compressées (`.rvz`, `.wia`, `.gcz`, `.ciso`) sont reconnues et refusées avec leur message |
+| Écrit | le processeur Gekko interprété (entiers, virgule, paires, quantifiés, exceptions, traduction des adresses), la mémoire et le tuyau d'écriture, le temps, les interruptions, la vidéo (VI, l'image du XFB en couleurs), le son par DMA (AI), l'ARAM, une interface du DSP qui répond au démarrage, le lecteur (DI) sur l'image donnée, les manettes (SI), l'EXI (SRAM, horloge), les commandes graphiques reçues et comptées ; le démarrage d'un disque par son propre apploader, ou d'un `.dol` |
+| Manque | le dessin des commandes graphiques (un jeu montre un écran uni), le son des jeux par le DSP, les cartes mémoire, la police de l'IPL, les images compressées, la vitesse (un traducteur, comme pour PS1.XOA) |
+
+**Sur PC** (19 décembre 2026) : tous les essais passent, avec des programmes et un disque faits
+ici (le processeur contre des valeurs calculées d'après la documentation, environ 83 000 cas ;
+266 contrôles des appareils ; 107 du démarrage ; une mire en C démarrée en `.dol` et par un
+disque, à 1 près sur toute l'image ; le simulateur du kit). Relu par deux relecteurs : 11
+remarques, toutes vraies, 10 corrigées (la onzième, l'heure locale, demande un service du
+noyau). Vitesse sur le PC : 340 à 400 millions d'instructions par seconde ; sur la console,
+**estimée** à environ 20 millions (4 % d'une GameCube) : un jeu ne tournera pas avant un
+traducteur. GC.XOA `4c588ebd`. **Sur la console** (19 décembre 2026) : la démonstration tourne
+juste, l'image faite en 5,2 ms avec trois fils d'aide (11,5 ms seule) ; la vitesse du processeur
+n'est pas encore mesurée.
+
+## Xbox : XBOX.XOA (premiers pas)
+
+Écrit de zéro pour XenonOS (GPL-2.0) à partir du 18 décembre 2026 ; sources :
+[`emulateurs/xbox`](../emulateurs/xbox/LISEZMOI.md). **Aucun BIOS, aucun noyau Xbox, aucun jeu
+n'est fourni ni demandé** : le noyau de la Xbox est réécrit (HLE).
+
+| | |
+| --- | --- |
+| Jeux | une image XISO (`.iso`, `.xiso`), ou l'image d'un disque entier (la partie XISO y est cherchée) ; le programme `default.xbe` qu'elle contient |
+| Écrit | le processeur Pentium III interprété (entiers, x87, MMX, SSE), comparé au processeur du PC ; la mémoire par sa table des pages ; les chargeurs XBE et XISO ; 234 des 337 fonctions du noyau de la Xbox (fils, attentes, minuteries, fichiers du disque, mémoire, temps, chaînes, SHA-1, RC4) ; l'image que le programme désigne, montrée en 4:3 |
+| Manque | la puce graphique (NV2A), le son, l'USB, le réseau, le disque dur de la Xbox, les interruptions (un jeu qui attend le retour d'image restera bloqué), 103 fonctions du noyau, la vitesse (un traducteur x86 vers PowerPC) |
+
+**Sur PC** (19 décembre 2026) : tous les essais passent (87 966 cas du processeur, comparés au
+processeur du PC puis refaits par toute la machine ; 125 contrôles du noyau dans 8 programmes ;
+les chargeurs sur 2 000 XBE et 2 000 XISO abîmés ; le détecteur de comportements indéfinis).
+Relu par deux relecteurs : 8 remarques, toutes vraies, toutes corrigées. Vitesse sur le PC :
+190 à 300 millions d'instructions par seconde ; sur la console, **estimée** à environ 11 à
+18 millions (1,5 à 2,4 % d'une Xbox). XBOX.XOA `c22ab4fa`. **Sur la console** (19 décembre 2026) :
+son programme d'essai tourne juste, à l'identique du PC ; une première mesure, au moins 15,7
+millions d'instructions par seconde.
+Le texte que les programmes d'essai faits ici écrivent (DbgPrint) va au journal ; celui d'un
+autre programme est seulement compté.
 
 ## À venir
 

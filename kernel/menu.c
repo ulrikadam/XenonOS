@@ -242,6 +242,7 @@ static struct {
      * weather's place as it was found ("": none) and its degrees; the buttons the last input saw pressed. */
     u32 sounds, boot_sound, bare_bar, fahrenheit, pressed_last;
     u32 disc_audio;                             /* V1.79.0: the disc just put in has sound tracks. */
+    u32 resume_answered;                        /* V1.83.0: the PlayStation disc's question answered (A or X). */
     char disc_album[48], disc_artist[48];       /* V1.80.0: as MusicBrainz said them ("": not yet). */
     u32 cd_titles;                              /* V1.80.0: Réglages › Son: ask MusicBrainz. */
     char weather_place[32];
@@ -1393,6 +1394,18 @@ static void show(u32 screen) {
         xo_view_key(XO_BUTTON_A, menu.disc_audio ? "Jouer" : "Ouvrir");
         xo_view_key(XO_BUTTON_B, "Fermer");
         break;
+    case XO_MENU_ASK_RESUME:                            /* V1.83.0: the PlayStation disc's game is kept. */
+        title("DISQUE PLAYSTATION");
+        xo_console_puts("UNE PARTIE DE CE JEU EST GARDEE SUR LA CLE.\n");
+        xo_console_puts("NOUVELLE PARTIE : LA CARTE MEMOIRE RESTE COMME ELLE EST.\n");
+        hint("A : REPRENDRE     X : NOUVELLE PARTIE     B : ANNULER");
+        xo_view_begin(XO_VIEW_DIALOG, XO_ICON_DISC, "Disque PlayStation");
+        xo_view_line("Une partie de ce jeu est gard\xe9" "e sur la cl\xe9.", XO_TONE_NORMAL);
+        xo_view_line("Nouvelle partie : la carte m\xe9moire reste comme elle est.", XO_TONE_DIM);
+        xo_view_key(XO_BUTTON_A, "Reprendre");
+        xo_view_key(XO_BUTTON_X, "Nouvelle partie");
+        xo_view_key(XO_BUTTON_B, "Annuler");
+        break;
     default:
         title("ETEINDRE LA CONSOLE");
         xo_console_puts("LA CONSOLE VA S'ETEINDRE.\n");
@@ -2218,6 +2231,18 @@ u32 xo_menu_disc(u32 audio) {
     return 1;
 }
 
+/* V1.83.0: the PlayStation disc's question (include/menu.h). */
+void xo_menu_ask_resume(void) {
+    menu.resume_answered = 0;
+    show(XO_MENU_ASK_RESUME);
+}
+
+u32 xo_menu_resume_answered(void) {
+    u32 was = menu.resume_answered;
+    menu.resume_answered = 0;
+    return was;
+}
+
 /* V1.80.0: the album and its artist in the window (include/menu.h). */
 u32 xo_menu_disc_titles(const char *album, const char *artist) {
     u32 n = 0, k = 0;
@@ -2783,6 +2808,13 @@ u32 xo_menu_input(const struct xo_pad_state *pad) {
              * its game played; the caller says it when it cannot be. */
             if (!menu.disc_audio && xo_files_disc_game()) return XO_ACTION_DISC_GAME;
             return XO_ACTION_NONE;
+        } else if ((pressed & (XO_PAD_A | XO_PAD_X)) && menu.screen == XO_MENU_ASK_RESUME) {
+            /* V1.83.0: the PlayStation disc's game taken up (A) or new (X), as a game's card asks; then its page,
+             * where A had left it. */
+            menu.fresh = !(pressed & XO_PAD_A);
+            menu.resume_answered = 1;
+            menu.screen = XO_MENU_FILES;
+            return XO_ACTION_DISC_GAME;
         } else if ((pressed & XO_PAD_A) && menu.screen == XO_MENU_ASK_SCAN) {
             /* The caller draws the result page; B then comes back here. */
             menu.screen = XO_MENU_WIFI_LIST;

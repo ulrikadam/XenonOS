@@ -153,6 +153,11 @@ u32 xo_film_part(const u8 *save, u32 bytes, const char *name, u32 size);
  * without its extension, every sign the key's writer does not write made '_', 48 characters at most, nothing
  * ending with a space or a dot, then `ending` (".sta"). "jeu" for a name left empty. */
 void xo_games_save_name(const char *file, const char *ending, char *out, u32 room);
+/* V1.83.0: a PlayStation disc's own number, from its SYSTEM.CNF (`text`, `length` bytes): the file its BOOT line
+ * starts ("BOOT = cdrom:\SLES_123.45;1"), written "SLES-12345" (the number every copy of that game shares), or for
+ * another name its letters, digits, '-' and '_' (a dot made '-'). Its length, 0 when there is none (no BOOT line, a
+ * name of another sign, or longer than 32). `room`: 33 at least. */
+u32 xo_games_disc_number(const char *text, u32 length, char *out, u32 room);
 
 /* ---- V1.72.0 (the user's "pour tous les émulateurs, dans le menu Réglages, ajouter une section pour les émulateurs
  * avec divers réglages et surtout le mapping des touches", 16 December 2026): Réglages › Émulateurs ----

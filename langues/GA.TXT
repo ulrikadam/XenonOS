@@ -441,3 +441,6 @@ Titres : MusicBrainz=Teidil: MusicBrainz
 Disque PlayStation illisible.=Ní féidir an diosca PlayStation a léamh.
 Absent de la clé : PS1.XOA=Níl sé ar an méaróg: PS1.XOA
 Disque PlayStation=Diosca PlayStation
+; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
+Une partie de ce jeu est gardée sur la clé.=Tá cluiche ar siúl coinnithe ar an méaróg.
+Nouvelle partie : la carte mémoire reste comme elle est.=Cluiche nua: fanann an cárta cuimhne mar atá sé.

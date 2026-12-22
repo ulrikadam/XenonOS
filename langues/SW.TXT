@@ -441,3 +441,6 @@ Titres : MusicBrainz=Majina: MusicBrainz
 Disque PlayStation illisible.=Diski ya PlayStation haisomeki.
 Absent de la clé : PS1.XOA=Haipo kwenye hifadhi ya USB: PS1.XOA
 Disque PlayStation=Diski ya PlayStation
+; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
+Une partie de ce jeu est gardée sur la clé.=Mchezo uliohifadhiwa wa mchezo huu upo kwenye hifadhi ya USB.
+Nouvelle partie : la carte mémoire reste comme elle est.=Mchezo mpya: kadi ya kumbukumbu inabaki kama ilivyo.

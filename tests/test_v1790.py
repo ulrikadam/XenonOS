@@ -265,7 +265,8 @@ class SourceTests(unittest.TestCase):
         self.assertIn("if (programs_open() || loop.app_running || loop.working || ui.resting || xo_menu_screen() == XO_MENU_FILES) {",
                       watch)                                                        # Never while something may use the drive.
         self.assertLess(watch.index("xo_menu_screen() == XO_MENU_FILES"), watch.index("xo_dvd_peek(&toc)"))
-        self.assertIn("if (code == XO_DVD_NOT_READY && ++disc_seen.tries < DISC_SEEN_TRIES) {", watch)   # A disc that spins up: later.
+        # A disc that spins up: later (V1.82.2: after the tray moved, disc_heard says until when, tests/test_v1822.py).
+        self.assertIn("if (disc_seen.from_boot ? code == XO_DVD_NOT_READY && disc_seen.tries < DISC_SEEN_TRIES", watch)
         self.assertIn("if (code != XO_DVD_OK) return;", watch)                      # No disc: nothing said.
         self.assertIn("if (disc_seen.from_boot || !xo_menu_disc(audio))", watch)    # There at power-on, or not on the main menu: a note.
         self.assertEqual(watch.count("xo_netlog_line("), 1)                         # The kind, never what the disc is.

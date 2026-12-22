@@ -1,0 +1,10 @@
+# XBOX.XOA: the machine's own files, kept beside the program (emulateurs/xbox/src), built with every warning.
+inclure ../../src
+noyau ../../src/x86.c
+noyau ../../src/x87.c
+noyau ../../src/sse.c
+noyau ../../src/mem.c
+noyau ../../src/xbe.c
+noyau ../../src/xiso.c
+noyau ../../src/kernel.c
+noyau ../../src/kthread.c

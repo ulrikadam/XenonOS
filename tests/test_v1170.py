@@ -744,7 +744,7 @@ class FormTests(unittest.TestCase):
 
     def test_version_12(self):
         header = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
-        self.assertRegex(header, r"#define XO_API_VERSION 1[2-9]u")              # 12, or later (V1.20.0: 13).
+        self.assertRegex(header, r"#define XO_API_VERSION (1[2-9]|[2-9][0-9])u")              # 12, or later (V1.20.0: 13).
         self.assertTrue(header.index("u32 (*sound_waiting)(void);") < header.index("u32 (*orders)(void);")
                         < header.index("u32 (*doc_next)(int step, char *name, u32 capacity, u32 *where);"))
         self.assertIn("xo_user_waiting, xo_user_orders, xo_user_doc_next", header)     # V1.21.0: more after.

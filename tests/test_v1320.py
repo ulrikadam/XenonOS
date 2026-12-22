@@ -345,8 +345,9 @@ class FormTests(unittest.TestCase):
 
     def test_a_game_s_files_for_its_emulator_only(self):
         here = function(MAIN, "static u32 game_files_here(u32 kind) {")
+        # V1.83.0: the key's generation when the game was given (saves_key): the PlayStation disc's game too.
         for rule in ("document.game", "document.program == program", "document.saves", "kind <= XO_GAME_BATTERY",
-                     "document.source == XO_DISK_KEY", "document.generation == xo_usb_storage_generation()"):
+                     "document.saves_key == xo_usb_storage_generation()"):
             self.assertIn(rule, here)
         store = function(MAIN, "static u32 api_game_store(u32 kind, u32 data, u32 bytes) {")
         self.assertIn("if (!game_files_here(kind) || !data || !bytes || bytes > XO_GAME_STORE_MOST) return 1;", store)

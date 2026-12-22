@@ -322,7 +322,7 @@ static void s_gfx_end(void) {
 static u32 s_film_show(const u32 *picture, u32 w, u32 h, u32 pitch, u32 shown_w, u32 shown_h) {
     turn();
     u32 sharp = shown_w & XO_FILM_SHARP;
-    shown_w &= ~XO_FILM_SHARP;
+    shown_w &= ~(XO_FILM_SHARP | XO_FILM_NOW);          /* V1.82.7: shown at once; here every picture is. */
     if (!picture || w < 16u || h < 16u || w > 1920u || h > 1088u || pitch < w || pitch % 32u || !shown_w || !shown_h
         || shown_w > width || shown_h > height || ((size_t)picture & 4095u))
         return 0;

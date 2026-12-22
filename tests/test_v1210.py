@@ -605,7 +605,7 @@ class KernelFormTests(unittest.TestCase):
     HEADER = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
 
     def test_version_14(self):
-        self.assertTrue("#define XO_API_VERSION 18u" in self.HEADER)     # V1.40.0: 17, a document past 4 GiB; V1.49.0: 18.
+        self.assertTrue("#define XO_API_VERSION 20u" in self.HEADER)     # V1.40.0: 17, a document past 4 GiB; V1.49.0: 18.
         names = ["net_open", "net_state", "net_send", "net_receive", "net_close", "net_random", "clock_utc"]
         at = [self.HEADER.index("(*%s)(" % n) for n in names]
         self.assertEqual(at, sorted(at))

@@ -54,8 +54,8 @@ noyau.
 
 ## 2. Installer le kit
 
-1. Décompressez `XenonOS-SDK-v1.82.1.zip` où vous voulez. Ouvrez un
-   terminal dans le dossier `XenonOS-SDK-v1.82.1` (sous Windows : dans
+1. Décompressez `XenonOS-SDK-v1.84.0.zip` où vous voulez. Ouvrez un
+   terminal dans le dossier `XenonOS-SDK-v1.84.0` (sous Windows : dans
    l'Explorateur, *Fichier › Ouvrir Windows PowerShell*, ou tapez
    `powershell` dans la barre d'adresse).
 2. Récupérez le compilateur :
@@ -757,7 +757,7 @@ puce ne peut pas servir : dessinez alors avec `gfx_blit`. La toile de libxo
 Depuis XenonOS V1.32.0, pour un émulateur lancé par la section Jeux (et
 aucun autre programme) : `game_store(XO_GAME_STATE ou XO_GAME_BATTERY,
 données, octets)` garde l'état de toute la machine, ou la mémoire à pile de
-la cartouche (1 Mio au plus), sur la clé à côté du jeu ;
+la cartouche (1 Mio au plus ; 8 Mio depuis la version 20), sur la clé à côté du jeu ;
 `game_fetch(genre, out, place)` le rend (0 : rien, ou l'utilisateur a
 demandé une nouvelle partie). Quand l'utilisateur arrête le jeu par le
 bouton guide, `orders()` donne `XO_ORDER_QUIT` : gardez l'état, puis
@@ -791,6 +791,9 @@ sa taille et écrit le mot haut ; `doc_read_far(bas, haut, out, octets)` lit
 | 15 | `film_show` | V1.25.0 |
 | 16 | `game_store`, `game_fetch` | V1.32.0 |
 | 17 | `doc_size_far`, `doc_read_far` | V1.40.0 |
+| 18 | `chip_start`, `chip_shader`, `chip_run`, `chip_end` | V1.49.0 |
+| 19 | aucun service nouveau : `XO_FILM_NOW` pour `film_show` | V1.82.7 |
+| 20 | aucun service nouveau : une partie de 8 Mio au plus pour `game_store` | V1.83.0 |
 
 `include/xo_app.h` décrit chacun dans ses commentaires (en anglais) : c'est
 la référence.

@@ -16,7 +16,8 @@ enum { XO_MENU_MAIN, XO_MENU_PAD, XO_MENU_INFO, XO_MENU_ASK_FAULT, XO_MENU_ASK_O
        XO_MENU_PLATFORM,                                             /* V1.32.0 */
        XO_MENU_ASK_TEXT,                                             /* V1.34.0 */
        XO_MENU_EMUS, XO_MENU_EMU, XO_MENU_EMU_KEYS,                  /* V1.72.0: Réglages › Émulateurs. */
-       XO_MENU_ASK_DISC };                                           /* V1.79.0: a disc was put in the drive. */
+       XO_MENU_ASK_DISC,                                             /* V1.79.0: a disc was put in the drive. */
+       XO_MENU_ASK_RESUME };                                         /* V1.83.0: the PlayStation disc's game kept. */
 enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_ACTION_SOUND,
        XO_ACTION_PICTURE, XO_ACTION_WIFI, XO_ACTION_WIFI_SCAN, XO_ACTION_WIFI_JOIN,
        XO_ACTION_WIFI_CONNECT, XO_ACTION_WIFI_REMEMBER, XO_ACTION_WIFI_FORGET, XO_ACTION_CORES,
@@ -283,6 +284,11 @@ u32 xo_menu_text_for(void);             /* What the keyboard on the screen is as
  * drive (`audio`: it has sound tracks). On the main menu, the question "A : play (or open), B : close" is
  * shown (A on an audio disc gives XO_ACTION_TRACK, its first track chosen): 1. Anywhere else nothing changes: 0, and the caller says it with a note. */
 u32 xo_menu_disc(u32 audio);
+/* V1.83.0: the PlayStation disc in the drive has a game kept: "A : Reprendre, X : Nouvelle partie, B : Annuler", as a
+ * game's card asks; A or X gives XO_ACTION_DISC_GAME again, xo_menu_game_fresh saying which. Whether it was answered
+ * since it was asked (said once). */
+void xo_menu_ask_resume(void);
+u32 xo_menu_resume_answered(void);
 /* V1.80.0: the album and its artist, as MusicBrainz said them, in the window when it is shown (1). */
 u32 xo_menu_disc_titles(const char *album, const char *artist);
 /* V1.80.0: Réglages › Son › Titres des CD (Internet): 1 yes (the default), 0 no. The caller keeps it. */

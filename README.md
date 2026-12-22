@@ -6,13 +6,14 @@ assembly, started by XeLL. It has its own interface, **Arc**, in 720p or
 hard disk, CDs, DVDs and the shared folders of a NAS. It plays music, films,
 audio CDs and video DVDs, joins Wi-Fi networks, shows the weather, and sorts
 your games by console to start them in its **six emulators** (NES, Super
-Nintendo, Master System, Mega Drive, Game Boy and Game Boy Color, PlayStation
-in progress). No Linux, no Microsoft code or SDK, no libxenon linked in.
+Nintendo, Master System, Mega Drive, Game Boy and Game Boy Color, PlayStation),
+plus the first steps of the GameCube and the Xbox. No Linux, no Microsoft code
+or SDK, no libxenon linked in.
 
 *Version française : [README.fr.md](README.fr.md). The interface and the
 detailed documentation in [`docs/`](docs) are in French.*
 
-> **Status: hobby project, V1.82.1 (17 December 2026).** It runs on the
+> **Status: hobby project, V1.84.0 (19 December 2026).** It runs on the
 > author's Xbox 360 S consoles ("Trinity" and "Corona" boards); other models
 > are untested. It does not replace the console's own system, it cannot run
 > Xbox 360 games, and it contains no exploit: the console must already be
@@ -79,13 +80,14 @@ Photos of the author's console with an older version, V1.36.0, before Arc
   the hard disk.
 - **Games**: a section that sorts the key's games by console, with
   favourites, saved games and the games' pictures. **Six emulators are
-  included**, and a real PlayStation CD put in the drive starts too.
+  included**, the PlayStation at full speed among them, and the first steps of
+  the GameCube and the Xbox; a burned PlayStation CD starts too.
 - **Network**: cable and internal Wi-Fi (WPA2), TCP with selective
   acknowledgements, https, a light browser (**Boussole**).
 - **Programs**: six hardware threads, unprivileged programs isolated in
   their memory, and the graphics chip for them. A **developer kit** builds
   them without building XenonOS.
-- **Safety**: NAND, eFuses and firmware are never written. 2,735 tests on a
+- **Safety**: NAND, eFuses and firmware are never written. 2,812 tests on a
   PC, then every version is tried on the console.
 
 ## What works
@@ -106,7 +108,7 @@ on the console. What was observed, version by version:
 | Sound | Analog and HDMI at 48 kHz. **Pulsar** plays MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV and audio CDs, with the cover and the folder's tracks in a row, and keeps playing behind the menu ([LECTEUR.md](docs/LECTEUR.md)) |
 | Video | **Cinéma** reads MP4, MKV, WebM, AVI, MOV, MPG and TS through FFmpeg, decoding on several threads and showing the picture through the chip. **720p H.264 plays at full speed.** It resumes a film where it was left. Unprotected video DVDs play, on a disc or copied to a folder (the main film, its parts in a row); a protected DVD (CSS) is recognised and refused, on purpose ([LECTEUR-VIDEO.md](docs/LECTEUR-VIDEO.md)) |
 | Web | **Boussole** shows the text, links, pictures and forms of web pages over http and https (BearSSL, certificates checked); no style sheets, no scripts; *PC only* for now ([NAVIGATEUR.md](docs/NAVIGATEUR.md)) |
-| Games | The Games section sorts what you put in the key's `Games` folder: consoles, then games in pages, with a search, favourites, the games' pictures on their tiles and a card per game (its console, its details, its summary). It starts the console's emulator, hands it the game (also inside a `.zip`) and keeps the game's state when quitting. Settings › Emulators sets the buttons, size and smoothing of each console's picture (*not yet tried on the console*). **A real PlayStation CD** put in the drive is handed to the PlayStation emulator (*not yet tried on the console*) ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
+| Games | The Games section sorts what you put in the key's `Games` folder: consoles, then games in pages, with a search, favourites, the games' pictures on their tiles and a card per game (its console, its details, its summary). It starts the console's emulator, hands it the game (also inside a `.zip`) and keeps the game's state when quitting. Settings › Emulators sets the buttons, size and smoothing of each console's picture (*not yet tried on the console*). **A PlayStation CD** put in the drive is handed to the PlayStation emulator: a burned CD reads and plays; an original is not seen by the console's drive ([JEUX.md](docs/JEUX.md), [EMULATEURS.md](docs/EMULATEURS.md)) |
 | Network | Cable and the console's internal Wi-Fi module (WPA2-Personal, remembered networks joined at start-up, at USB high speed). TCP with selective acknowledgements (RFC 2018), to recover quickly from a lost packet. A log and remote commands for a PC on the same network ([RESEAU.md](docs/RESEAU.md), [WIFI.md](docs/WIFI.md)) |
 | Robustness | A watchdog on the main thread, which logs where it stopped. Faults of helper threads and errors of high-speed USB are logged. The console can recover by itself from a badly recognised device, a key that stops answering, a stopped USB controller, a lost cable or Wi-Fi link (on the console nothing broke in normal use, but these recoveries have not had to happen yet) |
 | Processor and memory | Six hardware threads with a task scheduler, interrupts, address translation. Programs run unprivileged on another thread, see only their own memory, and every request is checked ([COEURS.md](docs/COEURS.md), [PROTECTION.md](docs/PROTECTION.md)) |
@@ -127,9 +129,10 @@ handshake.
 archive** of each release, in `APP\Emulator\<console>\`. They are ordinary
 XenonOS programs (`.XOA`). The sources rebuild, byte for byte, the programs
 tried on the console. All of them show the picture through the chip, play the
-console's sound, read up to four controllers, keep the console's speed
-(50 Hz for a European game) and keep the game's state when quitting, except
-the PlayStation, still in progress.
+console's sound, read up to four controllers (one for the PlayStation), keep
+the console's speed
+(50 Hz for a European game) and keep the game's state when quitting. The
+GameCube and the Xbox are only taking their first steps.
 
 | Console | Program | Core and licence | Games of the author's collection that play on a PC | On the console |
 | --- | --- | --- | --- | --- |
@@ -138,7 +141,9 @@ the PlayStation, still in progress.
 | Master System, Game Gear, SG-1000 | SMS.XOA | SMS Plus GX, GPL-2.0 or later and BSD-3 | 256 of 273 | works very well, 300 frames of 300 at 60 Hz |
 | Mega Drive | MD.XOA | Mednafen 1.32.1's Mega Drive module, ymfm, CrabEmu; GPL-2.0 or later and BSD-3 | 455 of 561, no crash | works very well, every frame shown at 50 Hz |
 | Game Boy, Game Boy Color | GB.XOA | Gambatte, GPL-2.0 | 846 of 963, no crash | works very well, every frame shown |
-| PlayStation | PS1.XOA | written for XenonOS, GPL-2.0 | 2 of 2 tried, with sound | **in progress**: a game plays up to its race, at 44 % of full speed; sound *not yet tried* |
+| PlayStation | PS1.XOA | written for XenonOS, GPL-2.0 | 2 of 2 tried, with sound and films | **a racing game at full speed**, films included (19 December 2026); memory card and saved state; a burned CD in the drive plays |
+| GameCube | GC.XOA | written for XenonOS, GPL-2.0 | test programs made here | **first steps**: its demo runs right; no game yet (no 3D drawing, no sound) |
+| Xbox | XBOX.XOA | written for XenonOS, GPL-2.0 | test programs made here | **first steps**: its test program runs right; no game yet (no 3D drawing, no sound) |
 | Nintendo 64 | N64.XOA | mupen64-360 | partial trial | full speed, but broken shapes; **set aside and not published** (part of its drawing code has no written licence) |
 | Game Boy Advance | to come | VBA Next, GPL-2.0 | — | — |
 
@@ -157,7 +162,7 @@ The `APP` folder of the USB archive on the Releases page holds:
 | **Pulsar** (`PULSAR.XOA`) | Sound player: MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV, audio CDs; cover, folder in a row, keeps playing behind the menu |
 | **Cinéma** (`CINEMA.XOA`) | Video and video DVD player (FFmpeg), resumes where you stopped |
 | **Boussole** (`BOUSSOLE.XOA`) | Web browser over http and https: text, links, pictures and forms (*PC only*) |
-| **The six emulators** (`APP\Emulator\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA and PS1.XOA, each with a small original demo |
+| **The emulators** (`APP\Emulator\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA and PS1.XOA, and GC.XOA and XBOX.XOA, still taking their first steps; small original demos beside most of them |
 | Comète (`COMETE.XOA`) | A small original game and a drawing-speed measure; keeps the best score |
 | Cube 3D (`CUBE3D.XOA`) | A cube drawn by the graphics chip (3D services), turned with the stick |
 | Puce (`PUCE.XOA`) | The same cube, but through its own shaders (`chip_*` services) |
@@ -175,7 +180,7 @@ WAV, MP3, AAC, FLAC and Ogg, a text and a short film).
 1. You need an Xbox 360 that can already start XeLL (for instance
    ABadAvatar / BadUpdate → FreeMyXe → XeLL on dashboard 17559, or a
    hardware-modded console).
-2. From `XenonOS-v1.82.1-USB.zip` on the Releases page, copy `xenon.elf` and
+2. From `XenonOS-v1.84.0-USB.zip` on the Releases page, copy `xenon.elf` and
    the `APP` folder to the root of a FAT32 USB key, with the blank `.SAV`
    files your key does not have yet. Never overwrite a `.SAV` you already
    have.
@@ -198,9 +203,11 @@ APP\                         the programs (.XOA), shown in the Programs section
 APP\Langues\                 the interface's languages, one file each (EN.TXT, ES.TXT, DE.TXT…)
 APP\Themes\                  the themes, one folder each (THEME.TXT and its picture)
 APP\Emulator\<console>\      the emulators: NES\XNES.XOA, SNES\XSNES.XOA, Mastersystem\SMS.XOA,
-                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA (and your BIOS)
+                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA (and your BIOS),
+                             Gamecube\GC.XOA, XBOX Original\XBOX.XOA
 Games\Emulator\<maker>\<console>\    your games (files or .zip), with logo.png and pictures if you have them;
-                             the console's folder is named NES, SNES, MASTERSYSTEM, MEGADRIVE, GB, GBC or PS1
+                             the console's folder is named NES, SNES, MASTERSYSTEM, MEGADRIVE, GB, GBC, PS1,
+                             GAMECUBE or XBOX ORIGINAL
 Games\Emulator\…\Saves\      the saved games, written by XenonOS
 Games\HomeBrew\              games written for XenonOS (.XOA)
 Games\FAVORIS.TXT            your favourites, written by XenonOS
@@ -228,7 +235,7 @@ writing) and a NAS's shares. Details: [docs/JEUX.md](docs/JEUX.md),
 ## Writing programs
 
 A `.XOA` program is plain C that receives a table of services from the
-kernel. The services have 18 versions:
+kernel. The services have 20 versions:
 
 | Versions | Services |
 | --- | --- |
@@ -243,11 +250,13 @@ kernel. The services have 18 versions:
 | 16 | saved game states |
 | 17 | documents over 4 GB |
 | 18 | the graphics chip for programs, `chip_*` |
+| 19 | an emulator's picture shown without waiting for the screen (`XO_FILM_NOW`) |
+| 20 | saved game states up to 8 MB |
 
 Details in [docs/PROGRAMMES.md](docs/PROGRAMMES.md) and
 [`include/xo_app.h`](include/xo_app.h).
 
-The developer kit (`XenonOS-SDK-v1.82.1.zip` on the Releases page, or
+The developer kit (`XenonOS-SDK-v1.84.0.zip` on the Releases page, or
 [`sdk/`](sdk/)) builds a program without building XenonOS:
 - on Windows, Linux or macOS, with Python 3.8 or later;
 - it fetches its compiler (Zig 0.14.1) and checks its SHA-256;
@@ -311,7 +320,7 @@ The same C files are built for a PC and run against simulators written in
 Python: USB controllers, keys, controllers, the Wi-Fi module and a WPA2
 access point, the sound and network controllers, disc and hard disk images,
 a CD and DVD drive, a NAS. They are also compared word for word with
-libxenon's own code: **2,735 tests**. Rules are removed one by one on
+libxenon's own code: **2,812 tests**. Rules are removed one by one on
 purpose, and each must be noticed.
 
 That checks the logic, not the hardware: every version is then tried on the
@@ -323,7 +332,10 @@ The emulators are tested the same way before any copy to the key:
   to the chip and draws the pictures as it would;
 - then on every game of the author's collection, never writing their names;
 - the PlayStation emulator also has its own tests of the processor, the
-  geometry engine and the picture chip.
+  geometry engine, the picture chip and the film decoder;
+- the GameCube and Xbox emulators check their processor against its manual
+  (GameCube) or against the PC's own processor (Xbox), and start programs and
+  discs made for the tests.
 
 ## Known limits
 
@@ -341,9 +353,10 @@ The emulators are tested the same way before any copy to the key:
   played. Protected DVDs (CSS) are refused, on purpose.
 - **Web**: the browser has no style sheets and no scripts, and has not been
   tried on the console yet.
-- **Emulators**: the PlayStation runs at 44 % of full speed (it needs a
-  recompiler), without films or memory cards; the Super Nintendo leaves
-  little margin; the Nintendo 64 is set aside.
+- **Emulators**: the PlayStation has been tried with two games only, without
+  a CD's audio tracks or the second memory card; the GameCube and the Xbox run
+  no game yet (no 3D drawing, no sound, a processor far too slow); the Super
+  Nintendo leaves little margin; the Nintendo 64 is set aside.
 - **Languages**: the interface's 21 other languages were written by an AI
   assistant and not yet reviewed by people who speak them; the programs and
   emulators stay in French.
@@ -395,6 +408,7 @@ Milestone by milestone: [docs/JALONS.md](docs/JALONS.md) (in French).
 | V1.79.0 and V1.80.x | Audio CDs through Pulsar, a disc announced by a window, CD titles (MusicBrainz), the games' pictures on their tiles |
 | V1.81.0 | The small loader's screen and the switch-off animated |
 | V1.82.0 and V1.82.1 | A whole CD copied under its album's and tracks' names; a real PlayStation CD started in PS1.XOA; a program always reads its files from its own key; **the emulators in this repository and in the USB archive** |
+| V1.82.2 to V1.84.0 | The drive questioned for PlayStation CDs (a burned CD plays; an original is not seen by the console's drive) and the disc read ahead; **the PlayStation emulator at full speed** (its processor translated into the console's code, the picture shown without waiting for the screen), with its memory card, its saved state and its films; the first steps of the GameCube and the Xbox |
 
 ## How it is made
 
@@ -437,7 +451,12 @@ there.
 - Public specifications, including USB (OHCI, EHCI, mass storage, HID), FAT,
   ISO 9660, UDF, HFS Plus, ATA, MMC (READ CD), IEEE 802.11, TCP (RFC 2018
   among them), and `MS-SMB2` and `MS-NLMP` published by Microsoft for the
-  network drive.
+  network drive. For the emulators written here: the
+  [psx-spx](https://psx-spx.consoledev.net) description of the PlayStation; for
+  the GameCube, IBM's public PowerPC 750CL manual, YAGCD and
+  [WiiBrew](https://wiibrew.org); for the Xbox, Intel's manuals and the
+  [xboxdevwiki](https://xboxdevwiki.net) pages on its kernel, XBE, XDVDFS and
+  EEPROM.
 
 Licences and details: [THIRD_PARTY.md](THIRD_PARTY.md).
 
@@ -447,7 +466,7 @@ GPL-2.0, see [LICENSE](LICENSE). The emulators too; files taken from other
 projects keep their licence and authors.
 
 Xbox and Xbox 360 are trademarks of Microsoft. Nintendo, NES, Super
-Nintendo, Nintendo 64, Game Boy, Sega, Master System, Mega Drive, Sony,
+Nintendo, Nintendo 64, GameCube, Game Boy, Sega, Master System, Mega Drive, Sony,
 PlayStation and the other names and logos that appear belong to their
 owners. This project is neither affiliated with nor endorsed by Microsoft or
 any of them.

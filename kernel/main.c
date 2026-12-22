@@ -163,11 +163,27 @@ static struct {
      * memory (services of version 16); whether its state is to be taken up. */
     u32 saves, resume;
     char save_place[XO_FAT_NAME_BYTES * 3u], save_file[XO_FAT_NAME_BYTES];
+    u32 saves_key;                              /* V1.83.0: the key's generation then (a disc's game too). */
     struct xo_vob vob;                          /* V1.40.0: a DVD's film, its pieces (0: one file). */
 } document;
 
 /* V1.26.0: a game's memory given back; the document is nobody's any more. */
+/* V1.82.4 (the user's "les 2", 18 December 2026): the PlayStation disc read ahead while its game is played
+ * (kernel/disk.c): two windows of 64 whole sectors from the kernel's memory, let go with the document. */
+#define AHEAD_SECTORS 64u
+#define AHEAD_BYTES (2u * AHEAD_SECTORS * XO_DVD_AUDIO_BYTES)
+static u8 *ahead_memory;
+static u32 ahead_said_at;
+
+static void ahead_let_go(void) {
+    if (!ahead_memory) return;
+    xo_disk_ahead_stop();                       /* The drive let finish first. */
+    xo_heap_give(ahead_memory);
+    ahead_memory = 0;
+}
+
 static void document_forget(void) {
+    ahead_let_go();
     if (document.memory) xo_heap_give(document.memory);
     document.memory = 0;
     document.game = 0;
@@ -275,6 +291,7 @@ static void weather_turn(void);
 static void disc_watch(void);                   /* V1.79.0, below. */
 static void open_track(void);
 static void cd_turn(void);                     /* V1.80.0, below: an audio CD's titles. */
+static void cd_tray(void);                     /* V1.82.4, below: the tray moved. */
 static u32 track_piece(u32 offset, u8 *out, u32 bytes);
 static u32 rip_head(u32 track, const u8 **head);   /* V1.82.0, below: a track copied with its titles. */
 #ifndef XO_CRASH_TEST                           /* That build has no audio CD's titles. */
@@ -288,9 +305,14 @@ static u32 track_next(int step, char *name, u32 capacity, u32 *where);
 #define DISC_SEEN_FIRST_MS 3000u
 #define DISC_SEEN_AGAIN_MS 1500u
 #define DISC_SEEN_TRIES 14u
+/* V1.82.2: after the tray moved, the drive is asked again for this long while it says "no disc" or "not ready";
+ * DISC_HEARD_NONE: no answer said yet since then. */
+#define DISC_WATCH_MS 60000u
+#define DISC_HEARD_NONE 0xfffffffeu
 static struct {
     u32 due, at, tries;
     u32 boot_done, from_boot;                   /* The disc that was there at power-on: a note, not a question. */
+    u32 since, heard;                           /* V1.82.2: when the tray moved; the drive's last answer said. */
 } disc_seen;
 /* V1.79.0: document.source of a sound track of an audio disc (its number in document.cluster), not a file: read
  * as the WAV its copy would be (xo_disk_track_read). No file's source is this one: every reader of files refuses
@@ -497,8 +519,19 @@ static void api_chip_end(void);
 static struct {
     u32 on, broken, images;
     u32 mesh, shown_width, shown_height;
+    /* V1.82.8 (the user's "quelques problèmes d'affichage", 18 December 2026, the race at full speed with V1.82.7):
+     * a picture shown without the program waiting (XO_FILM_NOW) is kept here and drawn at the screen's next blank
+     * by film_pending_show, between the program's requests, while it computes the next; a newer one takes its
+     * place (`dropped` counts those). */
+    u32 pending, points, width, height, pitch, smooth, dropped;
+    /* V1.83.1: when the first picture still kept was kept, the blanks counted then (the screen's interrupt
+     * served), and what became of them, said when the chip is let go (film_let_go). */
+    u32 kept_at, kept_blanks, kept, late, waited_most;
 } film;
 static void film_let_go(void);
+static void film_pending_show(void);
+static void film_pending_drop(void);
+static u32 film_pending_due(void);
 static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height);
 static u32 irq_active, irq_tried, lost_shown, power_changed;
 static volatile u32 main_rescues;               /* Written by thread 1 only: times it set thread 0 running again. */
@@ -2500,6 +2533,8 @@ static void disc_report(void) {
     xo_netlog_line(line);
     log_number(line, "LECTEUR : REFUS, CODE ", (r->sense >> 8) & 0xffu, "");
     xo_netlog_line(line);
+    log_number(line, "LECTEUR : REFUS, PRECISION ", r->sense & 0xffu, "");     /* V1.82.2: the qualifier too. */
+    xo_netlog_line(line);
     log_number(line, "LECTEUR : LECTURES REDEMANDEES ", r->retries, "");
     xo_netlog_line(line);
     log_number(line, "LECTEUR : SECTEURS LUS ", r->reads, "");
@@ -2592,6 +2627,9 @@ static void api_sleep_ms(u32 milliseconds) {
     /* Bounded like xo_delay_ms: a stopped time base cannot hang the program. */
     for (u32 turns = 0; turns < milliseconds * 4000u + 100u; ++turns) {
         step();
+        /* V1.83.1: the PlayStation's emulator waits here for its picture's time, its picture kept: shown at
+         * the screen's blank meanwhile, not after the wait. */
+        if (film.pending && film_pending_due()) film_pending_show();
         if (timebase_low() - start >= ticks || loop.app_stop) return;
     }
 }
@@ -2640,6 +2678,7 @@ static void devices_wanted_set(u32 on);
 
 static void api_gfx_present(void) {
     u32 offset = 0, bytes = 0;
+    film_pending_drop();                        /* V1.83.0: a film's picture kept is not drawn over this one. */
     if (!xo_gfx_dirty(&offset, &bytes)) return;
     if (present_sync && hidden_image()) present_wait();
     if (hidden_image())
@@ -3958,6 +3997,7 @@ static u8 *game_icons;                          /* XO_MENU_PROGRAMS_MOST of them
 static struct {
     struct xo_console console[XO_MENU_CONSOLES_MOST];
     u32 consoles, open;                         /* Found; the one listed + 1 (0: none). */
+    u32 key;                                    /* V1.83.0: the key's generation when they were found. */
     struct xo_game *games;                      /* XO_GAMES_MOST, borrowed once. */
     u32 *found;                                 /* V1.34.0: the search's rows (XO_GAMES_MOST), borrowed once. */
     struct xo_card *cards;
@@ -4010,6 +4050,7 @@ static void consoles_scan(void) {
     u32 problem = 0, games = 0, emulator = 0, brew = 0, own = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     shelf.consoles = 0;
+    shelf.key = xo_usb_storage_generation();
     if (fs && xo_app_folder_in(fs, 0, XO_GAMES_FOLDER, &games)) {
         if (xo_app_folder_in(fs, games, "EMULATOR", &emulator))
             shelf.consoles = xo_games_consoles(fs, emulator, shelf.console, XO_MENU_CONSOLES_MOST);
@@ -4723,10 +4764,26 @@ static u32 disc_piece(u32 offset, u8 *out, u32 bytes) {
     return 0;
 }
 
+/* V1.83.0 (the user's "il faut créer le système de carte mémoire et le système de reprise comme pour NES et SNES"):
+ * the PlayStation disc's own number, from its SYSTEM.CNF (kernel/games.c), into `out`: its length, 0 when there is
+ * none. Never said in the journal. */
+static u32 disc_game_number(char *out, u32 room) {
+    u32 problem = 0, cluster = 0, size = 0, done = 0;
+    u8 text[512];
+    struct xo_fat *disc = xo_disk_current(&problem);
+    if (out && room) out[0] = 0;
+    if (!disc || !file_in(disc, 0, "SYSTEM.CNF", &cluster, &size) || !size) return 0;
+    if (xo_fat_read(disc, cluster, size, 0, text, size < sizeof(text) ? size : sizeof(text), &done) || !done) return 0;
+    return xo_games_disc_number((const char *)text, done, out, room);
+}
+
 /* V1.82.0 (the user's "il faut aussi pouvoir jouer avec un vrai CD de PlayStation dans le lecteur"): the disc in the
  * drive, a PlayStation's, given to its emulator (found as for the games of Jeux) as the image of it it reads: whole
  * sectors when the drive gives them, else its data alone (then no films, no streamed sounds). Nothing kept of it in
- * "Reprendre" (it may not be in the drive tomorrow), no saved state. The journal never names the game. */
+ * "Reprendre" (it may not be in the drive tomorrow). The journal never names the game.
+ * V1.83.0: its memory card and its state kept as a game's of Jeux, in the Saves folder of the key's first
+ * PlayStation folder, named by its number (<number>.srm, .sta): any copy of the game finds them. A state kept: asked
+ * first, as a game's card asks ("Reprendre", "Nouvelle partie"). Nothing kept without such a folder or a number. */
 static void disc_game_play(void) {
     char line[XO_NETLOG_WIDTH];
     struct xo_fat_entry emulator;
@@ -4734,6 +4791,7 @@ static void disc_game_play(void) {
     u32 problem = 0, where = 0, each = 0, waiting = waiting_program();
     struct xo_fat *key = xo_disk_volume(&problem);
     u32 sectors = xo_disk_image(&each);
+    u32 answered = xo_menu_resume_answered();   /* V1.83.0: the question's answer (below), read at once: used once. */
     for (u32 i = 0; i < sizeof(console); ++i) ((u8 *)&console)[i] = 0;
     console.kind = xo_games_kind("PS1");
     if (!sectors || sectors > 0xffffffffu / XO_DVD_AUDIO_BYTES) {
@@ -4748,6 +4806,22 @@ static void disc_game_play(void) {
     }
     if (document.given && waiting < XO_PROGRAMS && document.program == waiting && !document.game) {
         xo_shell_note("Un lecteur attend : l'arr\xeater d'abord (bouton Guide).", XO_ICON_ALERT, loop.uptime_ms);
+        return;
+    }
+    /* V1.83.0: where its card and its state are kept, and whether a state is. */
+    char number[XO_FAT_NAME_BYTES], file[XO_FAT_NAME_BYTES];
+    u32 saves = 0, kept = 0, kept_cluster = 0, kept_size = 0;
+    if (shelf.key != xo_usb_storage_generation() || !shelf.consoles) consoles_scan();
+    while (saves < shelf.consoles && shelf.console[saves].kind != console.kind) ++saves;
+    u32 numbered = saves < shelf.consoles && disc_game_number(number, sizeof(number));
+    if (numbered) {
+        u32 n = text_in(file, 0, sizeof(file), number);
+        text_in(file, n, sizeof(file), ".cd");  /* What follows the last dot goes: <number>.sta and .srm. */
+        kept = game_kept(key, shelf.console[saves].cluster, file, XO_GAME_STATE, &kept_cluster, &kept_size);
+    }
+    if (kept && !answered) {
+        xo_menu_ask_resume();
+        xo_netlog_line("JEUX : DISQUE PLAYSTATION, SA PARTIE EST GARDEE : QUESTION POSEE");
         return;
     }
     document_forget();
@@ -4768,6 +4842,16 @@ static void disc_game_play(void) {
     document.emu_seen = 0;
     document.saves = document.resume = 0;
     document.save_place[0] = document.save_file[0] = 0;
+    if (numbered && console_place(saves, document.save_place, sizeof(document.save_place))) {      /* V1.83.0. */
+        document.saves = shelf.console[saves].cluster;
+        document.saves_key = xo_usb_storage_generation();
+        put(document.save_file, 0, file);
+        document.resume = kept && !xo_menu_game_fresh();
+    }
+    xo_netlog_line(document.resume ? "JEUX : DISQUE PLAYSTATION, SA PARTIE GARDEE EST REPRISE"
+                   : document.saves ? "JEUX : DISQUE PLAYSTATION, SA CARTE ET SA PARTIE SONT GARDEES SUR LA CLE"
+                   : saves < shelf.consoles ? "JEUX : DISQUE PLAYSTATION, SANS NUMERO : RIEN N'EST GARDE"
+                   : "JEUX : DISQUE PLAYSTATION, PAS DE DOSSIER PLAYSTATION SUR LA CLE : RIEN N'EST GARDE");
     game_picture_settle();
     game_picture_let_go();
     launch_named("Disque PlayStation", "PlayStation", 0);
@@ -4777,6 +4861,13 @@ static void disc_game_play(void) {
     n = put_dec(line, n, sectors);
     put(line, n, " SECTEURS");
     xo_netlog_line(line);
+    if (each == XO_DVD_AUDIO_BYTES) {           /* V1.82.4: read ahead while it plays. */
+        ahead_memory = (u8 *)xo_heap_take(AHEAD_BYTES, XO_OWNER_KERNEL);
+        if (ahead_memory && !xo_disk_ahead_start(ahead_memory, AHEAD_BYTES, sectors, loop.uptime_ms)) ahead_let_go();
+        ahead_said_at = loop.uptime_ms;
+        xo_netlog_line(ahead_memory ? "JEUX : LE DISQUE EST LU D'AVANCE, 2 FENETRES DE 64 SECTEURS"
+                                    : "JEUX : LE DISQUE N'EST PAS LU D'AVANCE (MEMOIRE)");
+    }
     run_program(key, &emulator, XO_DISK_KEY, where, 1);
     launch_end();
     if (!document.given) document_forget();
@@ -4865,6 +4956,7 @@ static void game_play(void) {
     }
     /* V1.32.0: where its state and battery memory are kept; its state taken up unless X asked for a new game. */
     document.saves = console_place(console, document.save_place, sizeof(document.save_place)) ? c->cluster : 0u;
+    document.saves_key = document.generation;   /* V1.83.0. */
     put(document.save_file, 0, g->file);
     document.resume = !xo_menu_game_fresh() && game_kept(fs, c->cluster, g->file, XO_GAME_STATE, &kept, &kept_size);
     if (document.resume) xo_netlog_line("JEUX : LA PARTIE GARDEE EST REPRISE");
@@ -8371,8 +8463,7 @@ static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {
 static u32 game_files_here(u32 kind) {
     u32 program = serving;
     return program < XO_PROGRAMS && document.game && document.program == program && document.saves
-           && kind <= XO_GAME_BATTERY && document.source == XO_DISK_KEY
-           && document.generation == xo_usb_storage_generation();
+           && kind <= XO_GAME_BATTERY && document.saves_key == xo_usb_storage_generation();      /* V1.83.0. */
 }
 
 static u32 api_game_store(u32 kind, u32 data, u32 bytes) {
@@ -9263,6 +9354,35 @@ static u32 game_keeps(u32 program) {
     return program < XO_PROGRAMS && document.game && document.program == program && xo_app_needs(program) >= 16u;
 }
 
+/* V1.82.4: the disc read ahead between the kernel's other work, while its game is in front; what it did said every
+ * 10 s when it was asked something (DEMANDES: reads asked; PRETES: copied at once; ATTENDUES: waited for the drive,
+ * how long in all and at most; SAUTS: asked where no window was; ENNUIS: runs that failed, read as before). */
+static void ahead_turn(void) {
+    char line[XO_NETLOG_WIDTH];
+    struct xo_disk_ahead c;
+    if (!ahead_memory) return;
+    xo_disk_ahead_turn(loop.uptime_ms);
+    if (loop.uptime_ms - ahead_said_at < 10000u) return;
+    ahead_said_at = loop.uptime_ms;
+    xo_disk_ahead_counts(&c);
+    if (!c.asked) return;
+    u32 n = put(line, 0, "DISQUE PS1 : DEMANDES ");
+    n = put_dec(line, n, c.asked);
+    n = put(line, n, ", PRETES ");
+    n = put_dec(line, n, c.ready);
+    n = put(line, n, ", ATTENDUES ");
+    n = put_dec(line, n, c.waited);
+    n = put(line, n, " EN ");
+    n = put_dec(line, n, c.waited_ms);
+    n = put(line, n, " MS, AU PLUS ");
+    n = put_dec(line, n, c.longest_ms);
+    n = put(line, n, ", SAUTS ");
+    n = put_dec(line, n, c.jumps);
+    n = put(line, n, ", ENNUIS ");
+    put_dec(line, n, c.troubles);
+    xo_netlog_line(line);
+}
+
 static u32 attend_program(u32 program, u32 helper, u32 *leave) {
     u32 result = 0, served = 0, stopping = 0, stop_since = 0, guide_before = 1, quit_asked = 0, quit_since = 0;
     *leave = PANEL_RESUME;
@@ -9291,7 +9411,14 @@ static u32 attend_program(u32 program, u32 helper, u32 *leave) {
             if (++served % 256u) continue;
         }
         if (xo_smp_done(helper, &result)) return result;
+        /* V1.82.8: a picture kept, drawn at the screen's blank. V1.83.1: until the blank comes, thread 0 only
+         * answers the program (its sound, its disc) and looks again; drawn then, before the kernel's turn. */
+        if (film.pending) {
+            if (!film_pending_due()) continue;
+            film_pending_show();
+        }
         step();
+        ahead_turn();                           /* V1.82.4: the disc read ahead, never waiting. */
         serve_behind();                         /* One answer a turn at most for the other one. */
         wifi_retry_in_program();                /* V1.46.0. */
         u32 guide = (pad_buttons() & XO_PAD_GUIDE) != 0;
@@ -9345,6 +9472,12 @@ static u32 attend_program(u32 program, u32 helper, u32 *leave) {
  * told what that means and must say yes with a fresh press. */
 static u32 all_rights_accepted(void) {
     u32 held = 0xffffu, pressed = 0;            /* Buttons held on the way in do not count. */
+    /* V1.82.6 (the user's "il ne veut pas démarrer", 18 December 2026: a program with all rights launched from the
+     * Arc, its movements on, stayed behind its launch's picture: the question was under it, drawn as the menu's
+     * page, and the kernel waited for an answer nobody could see): the launch's face goes first, and the page is
+     * the program's (its text) before anything is drawn. */
+    launch_end();
+    loop.app_running = 1;                       /* The menu must not see the pad meanwhile; the text is the page. */
     api_clear();
     xo_console_color(XO_AMBER);
     xo_console_puts("CE PROGRAMME DEMANDE TOUS LES DROITS\n\n");
@@ -9356,7 +9489,6 @@ static u32 all_rights_accepted(void) {
     xo_console_puts("A : LE LANCER QUAND MEME     B : ANNULER\n");
     xo_console_color(XO_WHITE);
     publish();
-    loop.app_running = 1;                       /* The menu must not see the pad meanwhile. */
     while (!(pressed & (XO_PAD_A | XO_PAD_B))) {
         step();
         u32 now = pad_buttons();
@@ -10318,8 +10450,24 @@ static u32 film_quad[48];
  * its own size is not smoothed (seen on the console with V1.24.0: smoothed, it is not sharp to the
  * point); the processor's cache is emptied before the chip reads. */
 static void film_let_go(void) {
+    film.pending = 0;                           /* V1.82.8: never drawn from a program's memory after it. */
     if (!film.on) return;
     film.on = 0;
+    if (film.kept) {                            /* V1.83.1: the pictures kept, and what became of them. */
+        char line[XO_NETLOG_WIDTH];
+        u32 n = put(line, 0, "VIDEO PAR LA PUCE : ");
+        n = put_dec(line, n, film.kept);
+        n = put(line, n, " GARDEES, ");
+        n = put_dec(line, n, film.images);
+        n = put(line, n, " MONTREES, ");
+        n = put_dec(line, n, film.dropped);
+        n = put(line, n, " SAUTEES, ");
+        n = put_dec(line, n, film.late);
+        n = put(line, n, " EN RETARD, AU PLUS ");
+        n = put_dec(line, n, film.waited_most / (XO_TIMEBASE_HZ / 1000u));
+        put(line, n, " MS");
+        xo_netlog_line(line);
+    }
     xo_xe_scene_picture(0, 0, 0, 0, 0);
     xo_xe_scene_end();
     xo_gfx_touch_all();                         /* The hidden image is no longer what the screen shows. */
@@ -10363,6 +10511,7 @@ static u32 film_start(void) {
     put_hex(line, n, draw_report.line, 8);
     xo_netlog_line(line);
     film.images = film.mesh = film.shown_width = film.shown_height = 0;
+    film.kept = film.dropped = film.late = film.waited_most = 0;          /* V1.83.1. */
     if (code) {
         film.broken = 1;
         return 0;
@@ -10374,7 +10523,11 @@ static u32 film_start(void) {
 static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height) {
     /* V1.26.1 (XNES on the console: 8.6 ms an image to enlarge and copy it): enlarged, not smoothed. */
     u32 sharp = shown_width & XO_FILM_SHARP;
-    shown_width &= ~XO_FILM_SHARP;
+    /* V1.82.7 (the user's "La vitesse d'abord", 18 December 2026: the PlayStation's emulator computes an image in
+     * 17 to 22 ms, the screen shows one every 16.7 ms, and each waited for the screen's next blank: two blanks an
+     * image, 60 % of the speed): asked for, shown at once; the program's next request no longer waits for it. */
+    u32 at_once = shown_width & XO_FILM_NOW;
+    shown_width &= ~(XO_FILM_SHARP | XO_FILM_NOW);
     /* V1.72.0 (Réglages › Émulateurs): a game's picture as large and as smooth as the user asked for its console. */
     if (document.game && document.emu && shown_width && shown_height && video.width && video.height) {
         u32 kept_sharp = sharp != 0u;
@@ -10410,8 +10563,30 @@ static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown
         xo_netlog_line(line);
     }
     xo_flush_framebuffer(points, pitch * 4u * ((height + 31u) & ~31u));
-    if (present_sync) present_wait();
     u32 smooth = !sharp && (shown_width != width || shown_height != height), code;
+    /* V1.82.8: kept, drawn at the screen's next blank. V1.83.1: only for a program on its own thread, which thread
+     * 0 attends (attend_program, api_sleep_ms draw it); one on thread 0 has it drawn at the blank here. */
+    if (at_once && loop.app_remote) {
+        if (film.pending) {
+            film.dropped++;
+        } else {                                /* V1.83.1: the wait starts with the first one kept. */
+            film.kept_at = timebase_low();
+            film.kept_blanks = screen_blanks();
+        }
+        film.kept++;
+        film.pending = 1;
+        film.points = points;
+        film.width = width;
+        film.height = height;
+        film.pitch = pitch;
+        film.smooth = smooth;
+        if (document.game) {
+            document.emu_seen = 1;
+            document.emu_seen_ms = loop.uptime_ms;
+        }
+        return 1;
+    }
+    if (present_sync) present_wait();
     if (!xo_xe_scene_picture(points, width, height, pitch, smooth)
         || !xo_xe_scene_draw(film.mesh, chip_pose, chip_light, points))
         code = 0xf1u;
@@ -10424,6 +10599,58 @@ static u32 api_film_show(u32 points, u32 width, u32 height, u32 pitch, u32 shown
         document.emu_seen_ms = loop.uptime_ms;
     }
     return 1;
+}
+
+/* V1.82.8: the picture kept (XO_FILM_NOW) drawn at the screen's next blank, as every other picture is, so that it
+ * is never seen half written, while the program computes its next picture. */
+/* V1.83.1 (the console, 18 December 2026: with V1.82.8 the race went back to 60 %: thread 0 waited here for the
+ * blank in one go, and the program's next request, its sound, waited for thread 0: two blanks a picture again):
+ * the blank is looked for between the program's requests (film_pending_due, attend_program), and the picture is
+ * drawn here when it has come. */
+/* V1.83.0: the program draws something else (gfx_present): a picture kept is not drawn over it. */
+static void film_pending_drop(void) {
+    if (film.pending) film.dropped++;
+    film.pending = 0;
+}
+
+/* V1.83.1: the screen's blank for the picture kept, looked for without waiting. 1: it is here (in the blank now,
+ * or one counted by the screen's interrupt since the first picture was kept), or there is no waiting (switched
+ * off, or 40 ms without a blank: a miss, counted as present_wait counts them); 0: still to come. */
+static u32 film_pending_due(void) {
+    if (!present_sync) return 1;
+    u32 now = timebase_low(), waited = now - film.kept_at;
+    if (xo_gpu_in_blank() || (screen_served() && screen_blanks() != film.kept_blanks)) {
+        present_waits++;
+        present_misses = 0;
+        present_blank = now;
+        if (waited > film.waited_most) film.waited_most = waited;
+        return 1;
+    }
+    if (waited < XO_TIMEBASE_HZ / 25u) return 0;
+    film.late++;
+    if (++present_misses >= 3u) {
+        present_sync = 0;
+        present_failed = 1;
+        xo_netlog_line("PUCE GRAPHIQUE : RETOUR D'IMAGE INTROUVABLE, ATTENTE ARRETEE");
+    }
+    return 1;
+}
+
+static void film_pending_show(void) {
+    u32 code;
+    if (!film.pending) return;
+    film.pending = 0;
+    if (!film.on || !may_draw() || g3d.on || film.broken || !display || !hidden_image() || !film.mesh) return;
+    if (!xo_xe_scene_picture(film.points, film.width, film.height, film.pitch, film.smooth)
+        || !xo_xe_scene_draw(film.mesh, chip_pose, chip_light, film.points))
+        code = 0xf1u;
+    else
+        code = xo_xe_scene_show_into(0xff000000u, (u32)video.base, &draw_report);
+    if (code) {
+        film_stop("ARRET", code);
+        return;
+    }
+    film.images++;
 }
 
 #ifndef XO_CRASH_TEST
@@ -11580,9 +11807,12 @@ static void smc_listen(void) {
         power_changed = 1;
         if (event.kind == XO_SMC_TRAY) {
             xo_disk_tray(loop.uptime_ms);       /* The disc's page reads it again (M100). */
+            cd_tray();                          /* V1.82.4: MusicBrainz no longer asked about a disc taken out. */
             disc_seen.due = 1;                  /* V1.79.0: and the menu says what was put in. */
             disc_seen.at = loop.uptime_ms + DISC_SEEN_FIRST_MS;
             disc_seen.tries = disc_seen.from_boot = 0;
+            disc_seen.since = loop.uptime_ms;   /* V1.82.2: each answer of the drive from now on is said. */
+            disc_seen.heard = DISC_HEARD_NONE;
         }
         u32 buttons = 0;
         const char *name = event.kind == XO_SMC_REMOTE ? remote_key(event.second, &buttons) : "";
@@ -13174,6 +13404,7 @@ static void menu_sound(void) {}
 static void weather_turn(void) {}
 static void disc_watch(void) {}
 static void cd_turn(void) {}
+static void cd_tray(void) {}
 static u32 track_piece(u32 offset, u8 *out, u32 bytes) {
     (void)offset;
     (void)out;
@@ -13472,6 +13703,163 @@ static void open_track(void) {
     launch_end();
 }
 
+/* V1.82.2 (the user's "Essai du lecteur", 17 December 2026): an original PlayStation disc, put in twice, was not
+ * seen; asked 9 and 24 s after the tray closed, the drive said "not ready, no disc" (key 2, code 0x3A) where an
+ * audio CD is seen in 6 s. After the tray moved, the drive is now asked again for DISC_WATCH_MS while it says "no
+ * disc" or "not ready", and each new answer goes to the journal with the seconds since: the drive's own codes (the
+ * key, code and qualifier of the REQUEST SENSE that already follows a peek, no packet of its own), the tracks of a
+ * list, or why the questions ended. Never what the disc is. The drive is not told to spin the disc: it refused START
+ * STOP UNIT in V1.8.0, and that packet stays out (AGENTS.md). Returns 1 to ask again. */
+static u32 disc_heard(u32 code, u32 said, const struct xo_dvd_toc *toc, u32 since_ms, u32 asked) {
+    char text[100];
+    u32 answer = code == XO_DVD_OK || code == XO_DVD_STOPPED ? 0 : said, n;
+    u32 again = (code == XO_DVD_NOT_READY || code == XO_DVD_NO_DISC) && since_ms < DISC_WATCH_MS;
+    if (again && answer == disc_seen.heard) return 1;       /* Nothing new: said once is enough. */
+    n = put(text, 0, "LECTEUR, TIROIR + ");
+    n = put_dec(text, n, since_ms / 1000u);
+    n = put(text, n, " S : ");
+    if (code == XO_DVD_STOPPED) {               /* The user went to something: the drive left alone. */
+        n = put(text, n, "QUESTIONS ARRETEES (MENU OCCUPE), ");
+        n = put_dec(text, n, asked);
+    } else if (code == XO_DVD_OK) {
+        u32 data = 0;
+        for (u32 t = 0; t < toc->tracks; ++t) data += toc->data[t] != 0;
+        n = put(text, n, "LISTE DE ");
+        n = put_dec(text, n, toc->tracks);
+        n = put(text, n, " PISTES, DONNEES ");
+        n = put_dec(text, n, data);
+    } else if (answer == disc_seen.heard) {     /* The same answer to the end. */
+        n = put(text, n, "TOUJOURS PAREIL, QUESTIONS ");
+        n = put_dec(text, n, asked);
+    } else if (answer == 0xffffffffu) {
+        n = put(text, n, "SANS REPONSE, ISSUE ");
+        n = put_dec(text, n, code);
+    } else {
+        n = put(text, n, "CLE ");
+        n = put_dec(text, n, answer >> 16);
+        n = put(text, n, ", CODE ");
+        n = put_dec(text, n, (answer >> 8) & 0xffu);
+        n = put(text, n, ", PRECISION ");
+        n = put_dec(text, n, answer & 0xffu);
+    }
+    if (!again && code != XO_DVD_OK && code != XO_DVD_STOPPED) put(text, n, ", FIN");
+    disc_seen.heard = answer;
+    xo_netlog_line(text);
+    return again;
+}
+
+/* V1.82.3: why a question went unanswered, after `n` in `text` (100 signs). */
+static u32 quiz_why(char *text, u32 n, u32 code, u32 said) {
+    if (said == 0xffffffffu) {
+        n = put_in(text, 100, n, "SANS REPONSE, ISSUE ");
+        return put_dec_in(text, 100, n, code);
+    }
+    n = put_in(text, 100, n, "REFUS CLE ");
+    n = put_dec_in(text, 100, n, said >> 16);
+    n = put_in(text, 100, n, " CODE ");
+    n = put_dec_in(text, 100, n, (said >> 8) & 0xffu);
+    n = put_in(text, 100, n, " PRECISION ");
+    return put_dec_in(text, 100, n, said & 0xffu);
+}
+
+/* V1.82.3 (the user's "on ne peut pas créer un petit programme pour forcer des lectures ou des demandes au lecteur
+ * pour l'interroger", 18 December 2026): once the drive's answers after the tray moved are known (a list, or the
+ * same refusal to the end), the questions that change nothing (kernel/dvd.c, xo_dvd_quiz), their answers to the
+ * journal: codes and counts, never what the disc holds. The kinds: 0x20 a CD-ROM XA (a PlayStation's), 0x00 an
+ * audio CD or a CD-ROM; the profiles: 0008 a CD-ROM, 0010 a DVD-ROM, 0000 none. */
+static void disc_quiz(void) {
+    static struct xo_dvd_quiz q;
+    char text[100];
+    u32 n;
+    if (xo_dvd_quiz(&q) != XO_DVD_OK) {
+        xo_netlog_line("LECTEUR, QUESTIONS : LE LECTEUR NE REPOND PAS");
+        return;
+    }
+    n = put(text, 0, "LECTEUR, MICROLOGICIEL ");
+    n = put(text, n, q.revision[0] ? q.revision : "?");
+    n = put(text, n, ", PRET : ");
+    if (q.ready == XO_DVD_OK) put(text, n, "OUI");
+    else quiz_why(text, n, q.ready, q.ready_sense);
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, EVENEMENTS : ");
+    if (q.events == XO_DVD_OK) {
+        n = put(text, n, "DISQUE ");
+        n = put_dec(text, n, (q.media_status >> 1) & 1u);
+        n = put(text, n, ", TIROIR OUVERT ");
+        n = put_dec(text, n, q.media_status & 1u);
+        n = put(text, n, ", EVENEMENT ");
+        put_dec(text, n, q.media_event);
+    } else {
+        quiz_why(text, n, q.events, q.events_sense);
+    }
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, PROFIL : ");
+    if (q.config == XO_DVD_OK) {
+        n = put(text, n, "ACTUEL ");
+        n = put_hex(text, n, q.profile, 4);
+        n = put(text, n, ", CONNUS");
+        for (u32 i = 0; i < q.profiles_n; ++i) {
+            n = put(text, n, " ");
+            n = put_hex(text, n, q.profiles[i], 4);
+        }
+    } else {
+        quiz_why(text, n, q.config, q.config_sense);
+    }
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, CAPACITES : ");
+    if (q.caps == XO_DVD_OK) {
+        n = put_hex(text, n, q.caps_bytes, 8);
+        n = put(text, n, ", VITESSE MAX ");
+        n = put_dec(text, n, q.max_kbs);
+        n = put(text, n, " KO/S, ACTUELLE ");
+        n = put_dec(text, n, q.now_kbs);
+        put(text, n, " KO/S");
+    } else {
+        quiz_why(text, n, q.caps, q.caps_sense);
+    }
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, DISQUE : ");
+    if (q.info == XO_DVD_OK) {
+        n = put(text, n, "ETAT ");
+        n = put_hex(text, n, q.disc_status, 2);
+        n = put(text, n, ", SESSIONS ");
+        n = put_dec(text, n, q.sessions);
+        n = put(text, n, ", GENRE ");
+        put_hex(text, n, q.disc_kind, 2);
+    } else {
+        quiz_why(text, n, q.info, q.info_sense);
+    }
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, TABLE COMPLETE : ");
+    if (q.full == XO_DVD_OK) {
+        n = put(text, n, "ENTREES ");
+        n = put_dec(text, n, q.points);
+        n = put(text, n, ", GENRE ");
+        if (q.full_kind == 0xffffffffu) put(text, n, "?");
+        else put_hex(text, n, q.full_kind, 2);
+    } else {
+        quiz_why(text, n, q.full, q.full_sense);
+    }
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, MECANISME : ");
+    if (q.mech == XO_DVD_OK) {
+        n = put_hex(text, n, q.mech_state, 2);
+        n = put(text, n, ", TIROIR OUVERT ");
+        put_dec(text, n, (q.mech_state >> 4) & 1u);
+    } else {
+        quiz_why(text, n, q.mech, q.mech_sense);
+    }
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, SECTEUR 16, SES DONNEES : ");
+    if (q.data16 == XO_DVD_OK) put(text, n, "LUES");
+    else quiz_why(text, n, q.data16, q.data16_sense);
+    xo_netlog_line(text);
+    n = put(text, 0, "LECTEUR, SECTEUR 16, ENTIER : ");
+    if (q.raw16 == XO_DVD_OK) put(text, n, "LU");
+    else quiz_why(text, n, q.raw16, q.raw16_sense);
+    xo_netlog_line(text);
+}
+
 /* V1.79.0: a disc put in the drive (or there when the menu came) is said: on the main menu, the question
  * "A : JOUER (OUVRIR), B : FERMER"; elsewhere, and for the one that was there at power-on, a note. Asked of the
  * drive only when nothing else may be using it: no program open, nothing at work, the browser not on the screen.
@@ -13490,14 +13878,19 @@ static void disc_watch(void) {
     if (!disc_seen.due || !disc_seen.boot_done || (int)(loop.uptime_ms - disc_seen.at) < 0) return;
     if (programs_open() || loop.app_running || loop.working || ui.resting || xo_menu_screen() == XO_MENU_FILES) {
         disc_seen.due = 0;                      /* The user is at something: not asked, not said. */
+        if (!disc_seen.from_boot && disc_seen.tries)    /* V1.82.2: the journal says the questions ended there. */
+            disc_heard(XO_DVD_STOPPED, 0, &toc, loop.uptime_ms - disc_seen.since, disc_seen.tries);
         return;
     }
     u32 code = xo_dvd_peek(&toc);
-    if (code == XO_DVD_NOT_READY && ++disc_seen.tries < DISC_SEEN_TRIES) {
-        disc_seen.at = loop.uptime_ms + DISC_SEEN_AGAIN_MS;
+    ++disc_seen.tries;
+    if (disc_seen.from_boot ? code == XO_DVD_NOT_READY && disc_seen.tries < DISC_SEEN_TRIES
+                            : disc_heard(code, xo_dvd_peek_sense(), &toc, loop.uptime_ms - disc_seen.since, disc_seen.tries)) {
+        disc_seen.at = loop.uptime_ms + DISC_SEEN_AGAIN_MS;     /* V1.82.2: after the tray moved, for 60 s. */
         return;
     }
     disc_seen.due = 0;
+    if (!disc_seen.from_boot) disc_quiz();      /* V1.82.3: the drive questioned, its answers to the journal. */
     if (code != XO_DVD_OK) return;              /* No disc, a tray open, a drive that says nothing: nothing said. */
     for (u32 t = 0; t < toc.tracks; ++t) audio |= !toc.data[t];
     if (audio) cd_ask(&toc);                    /* V1.80.0: its titles, asked of MusicBrainz. */
@@ -13599,24 +13992,44 @@ static void cd_fail(const char *why) {
     if (cd.tries >= CDINFO_TRIES) cd.done = 3;
 }
 
+/* V1.80.1: its "busy" asked again soon, 3 s later; said once (`why`), and when given up. */
+static void cd_busy(const char *why) {
+    cd_let_go();
+    cd.busy++;
+    cd.tried_at = loop.uptime_ms;
+    cd.again = CDINFO_BUSY_AGAIN_MS;
+    if (cd.busy == 1u) xo_netlog_line(why);
+    if (cd.busy >= CDINFO_BUSY_TRIES) {
+        cd.done = 3;
+        xo_netlog_line("CD AUDIO : MUSICBRAINZ TOUJOURS OCCUPE, ABANDON");
+    }
+}
+
 /* The answer is whole: what it says. */
 static void cd_done(void) {
     char line[XO_NETLOG_WIDTH];
     u32 code = xo_cdinfo_read(cd.answer, cd.got, cd.id, cd.tracks, &cd.found);
-    if (code == XO_CDINFO_BUSY) {               /* V1.80.1: asked again soon; said once, and when given up. */
-        cd_let_go();
-        cd.busy++;
-        cd.tried_at = loop.uptime_ms;
-        cd.again = CDINFO_BUSY_AGAIN_MS;
-        if (cd.busy == 1u) xo_netlog_line("CD AUDIO : MUSICBRAINZ OCCUPE, REDEMANDE DANS 3 S");
-        if (cd.busy >= CDINFO_BUSY_TRIES) {
-            cd.done = 3;
-            xo_netlog_line("CD AUDIO : MUSICBRAINZ TOUJOURS OCCUPE, ABANDON");
-        }
+    if (code == XO_CDINFO_BUSY) {
+        cd_busy("CD AUDIO : MUSICBRAINZ OCCUPE, REDEMANDE DANS 3 S");
         return;
     }
     if (code == XO_CDINFO_WRONG) {
-        cd_fail("CD AUDIO : REPONSE DE MUSICBRAINZ NON COMPRISE");
+        /* V1.82.4 (18 December 2026: "NON COMPRISE" three times, while MusicBrainz answered "busy" to every
+         * client): no answer, one cut off, or its gateway's trouble (500, 502, 504) is asked again as "busy" is;
+         * anything else is said with its status and its size. */
+        u32 status = xo_cdinfo_status(cd.answer, cd.got);
+        if (!status || status == 500u || status == 502u || status == 504u) {
+            u32 n = put(line, 0, status ? "CD AUDIO : MUSICBRAINZ EN DIFFICULTE, ETAT " : "CD AUDIO : MUSICBRAINZ SANS REPONSE, OCTETS ");
+            n = put_dec(line, n, status ? status : cd.got);
+            put(line, n, ", REDEMANDE DANS 3 S");
+            cd_busy(line);
+            return;
+        }
+        u32 n = put(line, 0, "CD AUDIO : REPONSE DE MUSICBRAINZ NON COMPRISE, ETAT ");
+        n = put_dec(line, n, status);
+        n = put(line, n, ", OCTETS ");
+        put_dec(line, n, cd.got);
+        cd_fail(line);
         return;
     }
     cd_let_go();
@@ -13633,6 +14046,17 @@ static void cd_done(void) {
         xo_shell_note(cd.found.album, XO_ICON_DISC, loop.uptime_ms);
     if (xo_disk_source() == XO_DISK_DISC && xo_disk_audio()) cd_name_rows();
     publish();
+}
+
+/* V1.82.4 (18 December 2026: MusicBrainz asked twice more after the CD was taken out): the tray moved, a question
+ * about a disc not answered yet is stopped, and a disc given up on is forgotten: the same disc put back is asked
+ * about again. Titles found, or a disc unknown to it, are kept: the same disc put back is not asked again. */
+static void cd_tray(void) {
+    if (!cd.id[0] || cd.done == 1u || cd.done == 2u) return;
+    if (!cd.done) xo_netlog_line("CD AUDIO : LE TIROIR A BOUGE, QUESTION A MUSICBRAINZ ARRETEE");
+    cd_let_go();
+    cd.id[0] = 0;
+    cd.done = cd.tries = cd.busy = cd.again = 0;
 }
 
 static void cd_turn(void) {

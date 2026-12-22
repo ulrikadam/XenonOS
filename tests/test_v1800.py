@@ -220,6 +220,8 @@ enum { XO_NET_NONE, XO_NET_FINDING, XO_NET_CONNECTING, XO_NET_OPEN, XO_NET_ENDED
 #define ROOM(out) ((u32)sizeof(out))
 static u32 put_in(char *out, u32 room, u32 n, const char *text) { while (*text && n + 1u < room) out[n++] = *text++; out[n] = 0; return n; }
 #define put(out, n, text) put_in((out), ROOM(out), (n), (text))
+static u32 put_dec_in(char *out, u32 room, u32 n, u32 value) { char d[12]; snprintf(d, sizeof(d), "%u", value); return put_in(out, room, n, d); }
+#define put_dec(out, n, value) put_dec_in((out), ROOM(out), (n), (value))
 static void log_number_in(char *out, u32 room, const char *label, u32 value, const char *tail) { snprintf(out, room, "%s%u%s", label, value, tail); }
 #define log_number(out, label, value, tail) log_number_in((out), ROOM(out), (label), (value), (tail))
 static struct { u32 uptime_ms, working; } loop;
@@ -402,6 +404,42 @@ int main(int argc, char **argv) {
         say();
         open_ok = 0;
         turn(31000u);
+        say();
+    } else if (!strcmp(what, "nothing came")) {         /* V1.82.4 (tests/test_v1824.py): no answer at all, */
+        turn(16);
+        served("");
+        say();
+        turn(3100u);
+        know("200 OK", found);
+        served(answer_text);
+        say();
+    } else if (!strcmp(what, "gateway")) {              /* its gateway's trouble, */
+        know("502 Bad Gateway", "<html>bad gateway</html>");
+        turn(16);
+        served(answer_text);
+        say();
+        turn(3100u);
+        know("200 OK", found);
+        served(answer_text);
+        say();
+    } else if (!strcmp(what, "teapot")) {               /* a status it does not expect, */
+        know("418 I'm a teapot", "{}");
+        turn(16);
+        served(answer_text);
+        say();
+    } else if (!strcmp(what, "tray")) {                 /* the tray moved while it was asked; */
+        turn(16);
+        cd_tray();
+        say();
+        for (u32 i = 0; i < 10u; ++i) turn(60000u);
+        say();
+        printf("-- put back\n");
+        mounts = 2;
+        turn(16);
+        say();
+        know("200 OK", found);
+        served(answer_text);
+        cd_tray();                                      /* titles found: kept. */
         say();
     } else if (!strcmp(what, "nothing")) {
         mounted = 0;

@@ -6,7 +6,7 @@ This guide installs the ready-made files of a release
 (`XenonOS-vX.Y.Z-USB.zip`, on the
 [Releases page](https://github.com/ulrikadam/XenonOS/releases)). Nothing
 needs to be compiled. To build the files yourself instead, see
-[Build from source](README.md#build-from-source).
+[Building](README.md#building).
 
 > XenonOS is a hobby project. It writes nothing to the console's flash
 > (NAND), eFuses or firmware, and it cannot run Xbox 360 games. You use it
@@ -35,7 +35,7 @@ needs to be compiled. To build the files yourself instead, see
 | `APP/PULSAR.XOA` | **Pulsar**, the sound player (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV); `LECTEUR.XOA` before V1.22.0 | in `APP` |
 | `APP/CINEMA.XOA` | **Cinéma**, the video player (MP4, MKV, WebM, AVI, MOV, MPG, TS); `VIDEO.XOA` before V1.22.0 | in `APP` |
 | `DEMO.MP4` | A short sample film (a test pattern and a tone, made with FFmpeg) | anywhere on the key |
-| The `APP/Emulator` folder | Since V1.82.1, the six emulators, each in the folder where the kernel looks for it: `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA`, each with a small original demo beside it, and `LISEZMOI.txt`; their sources are in the repository's `emulateurs/` folder | in `APP` (already there) |
+| The `APP/Emulator` folder | Since V1.82.1, the six emulators, each in the folder where the kernel looks for it: `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA`; since V1.84.0, the first steps of the GameCube and Xbox emulators, `Gamecube/GC.XOA` and `XBOX Original/XBOX.XOA` (they run no game yet); small original demos beside most of them, and `LISEZMOI.txt`; their sources are in the repository's `emulateurs/` folder | in `APP` (already there) |
 | The `APP/Langues` and `APP/Themes` folders | The interface's 21 languages (one file each) and the fourteen themes (one folder each) | in `APP` (already there) |
 | `APP/BOUSSOLE.XOA` | **Boussole**, the light web browser (text, PNG and JPEG pictures, forms, no scripts); `NAVIGUE.XOA` before V1.22.0; for https sites it wants `CACERT.PEM` beside it (docs/NAVIGATEUR.md) | in `APP` |
 | `APP/CACERT.PEM` | The certificate authorities the browser trusts: Mozilla's list as curl publishes it (3 December 2026, 113 authorities, MPL 2.0) | in `APP`, beside `BOUSSOLE.XOA` |
@@ -127,7 +127,8 @@ Language and region (21 others, in `APP\Langues`). A few places to start:
   its root), each with its icon and name.
 - **Games**: put your games in `Games\Emulator\<maker>\<console>\`, the
   console's folder named `NES`, `SNES`, `MASTERSYSTEM`, `MEGADRIVE`, `GB`,
-  `GBC` or `PS1`; A on a game starts it in its emulator. For the
+  `GBC`, `PS1`, `GAMECUBE` or `XBOX ORIGINAL`; A on a game starts it in its
+  emulator. For the
   PlayStation, put your own console's BIOS beside
   `APP\Emulator\PS1\PS1.XOA` (for instance `SCPH5502.BIN`): it is not
   provided.

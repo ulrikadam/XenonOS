@@ -233,6 +233,13 @@ static u32 same_text(const u8 *a, u32 at, u32 end, const char *text) {
     return !text[k] && !got[k];
 }
 
+u32 xo_cdinfo_status(const u8 *answer, u32 bytes) {
+    if (!answer || bytes < 12u || answer[0] != 'H' || answer[1] != 'T' || answer[2] != 'T' || answer[3] != 'P'
+        || answer[4] != '/' || answer[8] != ' ')
+        return 0;
+    return number_of(answer, 9, 12);
+}
+
 u32 xo_cdinfo_read(const u8 *answer, u32 bytes, const char *id, u32 tracks, struct xo_cdinfo *out) {
     const u8 *a = answer;
     if (!a || bytes < 16u || !out || !id || a[0] != 'H' || a[1] != 'T' || a[2] != 'T' || a[3] != 'P' || a[4] != '/'

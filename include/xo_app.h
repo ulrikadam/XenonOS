@@ -15,7 +15,8 @@
 #define XO_APP_STACK_BYTES 0x00010000u  /* Top of the area: program stack. */
 #define XO_APP_MAGIC 0x584f4150u        /* "XOAP" */
 #define XO_FILM_SHARP 0x80000000u       /* V1.26.1: film_show's shown width, not smoothed. */
-#define XO_API_VERSION 18u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
+#define XO_FILM_NOW 0x40000000u         /* V1.82.7: film_show's shown width: no waiting (version 19). */
+#define XO_API_VERSION 20u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
                                          * 8 all of them for programs without rights, 9 tasks,
                                          * 10 the other players' pads and the mouse, 11 the
                                          * document opened and sound made by the program, 12 the
@@ -25,7 +26,9 @@
                                          * game's state and battery memory, and the order to
                                          * keep them and end (V1.32.0), 17 a document bigger
                                          * than 4 GiB, a DVD's film (V1.40.0), 18 the graphics
-                                         * chip for the program (V1.49.0). */
+                                         * chip for the program (V1.49.0), 19 a film's picture
+                                         * shown at once, XO_FILM_NOW (V1.82.7), 20 a game's
+                                         * state of up to 8 MiB (V1.83.0). */
 
 /* A program without rights (docs/PROTECTION.md): what scripts/build.py
  * makes of every program that does not ask for all rights. It is linked
@@ -128,7 +131,7 @@ enum { XO_ORDER_NONE, XO_ORDER_PAUSE, XO_ORDER_NEXT, XO_ORDER_PREVIOUS, XO_ORDER
 /* Version 16: what game_store and game_fetch keep, and how much at most. */
 #define XO_GAME_STATE 0u
 #define XO_GAME_BATTERY 1u
-#define XO_GAME_STORE_MOST (1u << 20)
+#define XO_GAME_STORE_MOST (8u << 20)     /* Version 20 (V1.83.0); 1 MiB before. */
 /* Version 18 (V1.49.0, docs/PUCE-PROGRAMMES.md): chip_run's orders. Each is a word, the order << 24 with
  * the number of words that follow it, then those words. Addresses are the program's own: all of what they
  * name in one piece of its memory. Numbers (constants, the alpha reference) are 32-bit floating point. */
@@ -406,7 +409,16 @@ struct xo_api {
      * with gfx_blit instead. The first call takes about half a second.
      * Since V1.26.1, `shown_width | XO_FILM_SHARP`: enlarged without being
      * smoothed, each point repeated (a game's pixels); a kernel before that
-     * refuses it (0). */
+     * refuses it (0). Since version 19 (V1.82.7, the user's "La vitesse
+     * d'abord"), `shown_width | XO_FILM_NOW`: the program does not wait for
+     * the screen (an emulator slower than the screen otherwise loses up to a
+     * whole image of the screen at each of its own). Since V1.82.8 the kernel
+     * keeps the picture and draws it at the screen's next blank, while the
+     * program goes on; a newer one takes its place if the blank has not come
+     * yet: `picture` must stay as it is until the program's next film_show
+     * (two pictures used in turn). V1.82.7 drew it at once (a line where two
+     * images met could be seen). Use it only when `version` is 19 or more: a
+     * kernel before that refuses it (0). */
     u32 (*film_show)(const u32 *picture, u32 width, u32 height, u32 pitch, u32 shown_width, u32 shown_height);
     /* Version 16 (V1.32.0, the user's "il faut pouvoir enregistrer l'état du jeu quand on le quitte"): for
      * the emulator given a game by the section Jeux (doc_name names it), and no other program. game_store
@@ -416,7 +428,10 @@ struct xo_api {
      * the program never does. Returns 0 when kept. game_fetch copies what was kept into `out` (`room` bytes)
      * and returns how many bytes, 0 when there is none, it does not fit, or (the state) the user asked for a
      * new game. When the user stops the game from the guide button, `orders` gives XO_ORDER_QUIT: keep the
-     * state, then end; after 15 s the kernel stops it. */
+     * state, then end; after 15 s the kernel stops it. Since version 20 (V1.83.0, the user's "le système de
+     * reprise comme pour NES et SNES", for PS1.XOA's games of 1 to 2 MiB): up to 8 MiB, where a kernel
+     * before it refuses more than 1 MiB, `room` too; and the PlayStation disc in the drive is kept for as a
+     * game of Jeux is (its files named by the disc's own number). */
     u32 (*game_store)(u32 kind, const void *data, u32 bytes);
     u32 (*game_fetch)(u32 kind, void *out, u32 room);
     /* Version 17 (V1.40.0, the user's "tu vas implémenter la lecture de DVD vidéo"): a document may be bigger

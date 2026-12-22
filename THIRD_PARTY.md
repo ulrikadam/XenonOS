@@ -306,8 +306,15 @@ le tableau est dans `emulateurs/LISEZMOI.md` :
   BSD-3-Clause ; le PSG de CrabEmu, GPL-2.0.
 - `emulateurs/gameboy` : Gambatte (Sindre Aamås) et les ajouts de libretro,
   GPL-2.0.
-- `emulateurs/nes` (XNES), `emulateurs/snes` (XSNES) et
-  `emulateurs/playstation` (PS1.XOA) : écrits pour XenonOS, GPL-2.0.
+- `emulateurs/nes` (XNES), `emulateurs/snes` (XSNES), `emulateurs/playstation`
+  (PS1.XOA), et depuis la V1.84.0 `emulateurs/gamecube` (GC.XOA) et
+  `emulateurs/xbox` (XBOX.XOA) : écrits pour XenonOS, GPL-2.0. Les trois
+  derniers, sans code repris d'un autre émulateur, suivent des descriptions
+  publiques du matériel : psx-spx (la PlayStation) ; le manuel du PowerPC
+  750CL d'IBM, YAGCD et WiiBrew (la GameCube) ; les manuels d'Intel et les
+  pages de xboxdevwiki sur le noyau, les XBE, XDVDFS et l'EEPROM (la Xbox). Les programmes d'essai de la GameCube et de la Xbox sont
+  écrits ici aussi ; aucun IPL, aucun BIOS, aucun noyau de console n'est
+  fourni ni demandé par eux.
 
 Aucun jeu, aucune ROM ni aucun BIOS n'est fourni ; les fichiers `GAME.*` et
 `DEMO.*` sont de petites démos écrites pour ces émulateurs. N64.XOA n'est pas

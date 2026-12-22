@@ -441,3 +441,6 @@ Titres : MusicBrainz=Títulos: MusicBrainz
 Disque PlayStation illisible.=Disco de PlayStation ilexible.
 Absent de la clé : PS1.XOA=Non está na memoria USB: PS1.XOA
 Disque PlayStation=Disco de PlayStation
+; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
+Une partie de ce jeu est gardée sur la clé.=Hai unha partida deste xogo gardada na memoria USB.
+Nouvelle partie : la carte mémoire reste comme elle est.=Nova partida: a tarxeta de memoria queda como está.

@@ -455,6 +455,9 @@ EXPORTS = {
     "xo_menu_fahrenheit": (ctypes.c_uint32, []),
     "xo_menu_pressed": (ctypes.c_uint32, []),
     "xo_menu_disc": (ctypes.c_uint32, [ctypes.c_uint32]),                                          # V1.79.0.
+    "xo_menu_ask_resume": (None, []),                                                             # V1.83.0.
+    "xo_menu_resume_answered": (ctypes.c_uint32, []),
+    "xo_games_disc_number": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_menu_disc_titles": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p]),                  # V1.80.0.
     "xo_menu_set_cd_titles": (None, [ctypes.c_uint32]),
     "xo_menu_cd_titles": (ctypes.c_uint32, []),
@@ -479,6 +482,16 @@ EXPORTS = {
     "xo_disk_track_size": (ctypes.c_uint32, [ctypes.c_uint32]),
     "xo_disk_track_read": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
     "xo_dvd_peek": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_dvd_peek_sense": (ctypes.c_uint32, []),                   # V1.82.2.
+    "xo_dvd_quiz": (ctypes.c_uint32, [ctypes.c_void_p]),          # V1.82.3.
+    "xo_dvd_whole_begin": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),  # V1.82.4.
+    "xo_dvd_whole_step": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_void_p]),
+    "xo_dvd_whole_settle": (ctypes.c_uint32, [ctypes.c_void_p]),
+    "xo_disk_ahead_start": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),
+    "xo_disk_ahead_turn": (None, [ctypes.c_uint32]),
+    "xo_disk_ahead_stop": (None, []),
+    "xo_disk_ahead_counts": (None, [ctypes.c_void_p]),
+    "xo_cdinfo_status": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32]),
     "xo_shell_chosen": (None, [ctypes.c_void_p]),
     "xo_paint_frost": (ctypes.c_uint32, [ctypes.c_uint32]),      # V1.69.0.
     "xo_paint_replay_timed": (None, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),    # V1.70.2.

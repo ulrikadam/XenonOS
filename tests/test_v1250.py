@@ -296,7 +296,7 @@ class CheckTests(unittest.TestCase):
         team = (ROOT / "kernel/team.c").read_text(encoding="utf-8")
         may = function(team, "u32 xo_team_may(u32 program, u32 thread, u32 request) {")
         self.assertLess(may.index("    case XO_REQUEST_FILM_SHOW:"), may.index("        return 1;"))
-        self.assertIn("#define XO_API_VERSION 18u", HEADER)       # V1.49.0 (17 before).
+        self.assertIn("#define XO_API_VERSION 20u", HEADER)       # V1.49.0 (17 before).
         self.assertIn("xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch, \\", HEADER)
 
 
@@ -309,7 +309,8 @@ class FormTests(unittest.TestCase):
                  "    if (!points || (points & 0xfffu) || width < 16u || width > 1920u || height < 16u || height > 1088u",
                  "    if (!film.on && !film_start()) return 0;", "xo_film_corners(film_quad, shown_width, shown_height,",
                  "    xo_flush_framebuffer(points, pitch * 4u * ((height + 31u) & ~31u));",
-                 "    if (present_sync) present_wait();", "xo_xe_scene_picture(points, width, height, pitch, smooth)",
+                 "    if (present_sync) present_wait();",                         # V1.82.8: kept ones, film_pending_show.
+                 "xo_xe_scene_picture(points, width, height, pitch, smooth)",
                  "xo_xe_scene_draw(film.mesh, chip_pose, chip_light, points)",
                  "xo_xe_scene_show_into(0xff000000u, (u32)video.base, &draw_report);",
                  '    if (code) return film_stop("ARRET", code);', "    film.images++;"]
@@ -318,7 +319,7 @@ class FormTests(unittest.TestCase):
         # Seen on the console with V1.24.0: at its own size a smoothed picture is not sharp to the point.
         self.assertIn("    u32 smooth = !sharp && (shown_width != width || shown_height != height), code;", show)
         # V1.26.1: XO_FILM_SHARP taken off the width first, before any check of it.
-        self.assertLess(show.index("    shown_width &= ~XO_FILM_SHARP;"), show.index("if (!may_draw()"))
+        self.assertLess(show.index("    shown_width &= ~(XO_FILM_SHARP | XO_FILM_NOW);"), show.index("if (!may_draw()"))   # V1.82.7: both.
         self.assertIn("#define XO_FILM_SHARP 0x80000000u", (ROOT / "include/xo_app.h").read_text(encoding="utf-8"))
         whole = show + function(MAIN, "static u32 film_start(void) {") + function(MAIN, "static void film_let_go(void) {") \
             + function(MAIN, "static u32 film_stop(const char *why, u32 code) {")

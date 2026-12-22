@@ -307,6 +307,14 @@ Sur les processeurs de cette famille, elles règlent la priorité d'un fil et
 le retiennent quelques cycles au profit de l'autre fil du même cœur. Sur un
 processeur qui ne les connaîtrait pas, elles ne font rien du tout.
 
+**Depuis V1.82.5** (18 décembre 2026) : les fils secondaires qui attendent
+se reposent toujours ainsi, que le repos du fil 0 soit en service ou non.
+La page qui mettait le repos en service a été retirée en V1.35.0 ; depuis,
+il restait coupé, et une tâche de programme sans travail attendait en
+tournant à plein régime sur le cœur de son programme, qu'elle ralentissait
+(l'émulateur PlayStation calcule sur le fil 2, et la deuxième tâche est
+sur le fil 3, le même cœur). Le fil 0 garde son propre réglage, coupé.
+
 **Ce qui n'est pas fait : le vrai sommeil.** Arrêter un fil ou un cœur
 demande de savoir le réveiller par une interruption, que le noyau n'a pas.
 Un fil endormi sans réveil possible serait perdu jusqu'à l'extinction. Ici

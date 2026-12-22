@@ -35,7 +35,9 @@ static const struct xo_console_kind kinds[] = {
     {"N64", "Nintendo 64", {".n64", ".z64", ".v64", 0}, "N64.XOA"},       /* V1.48.0. */
     {"GB", "Game Boy", {".gb", 0, 0, 0}, "GB.XOA"},                        /* V1.49.3. */
     {"GBC", "Game Boy Color", {".gbc", ".gb", 0, 0}, "GB.XOA"},            /* V1.49.3. */
-    {"GAMECUBE", "GameCube", {".iso", ".gcm", ".rvz", 0}, 0},
+    /* V1.84.0, the user's "commence l'emulateur xbox 1gen et game cube" (18 December 2026): their first steps,
+     * GC.XOA (a disc image, or a homebrew .dol) and XBOX.XOA (an XISO image). */
+    {"GAMECUBE", "GameCube", {".iso", ".gcm", ".dol", ".rvz"}, "GC.XOA"},
     {"WII", "Wii", {".iso", ".wbfs", ".rvz", 0}, 0},
     {"WIIU", "Wii U", {".wud", ".wux", ".rpx", 0}, 0},
     {"MASTERSYSTEM", "Master System", {".sms", 0, 0, 0}, "SMS.XOA"},     /* V1.49.1. */
@@ -46,7 +48,7 @@ static const struct xo_console_kind kinds[] = {
      * .cue names other files, which a program cannot open; .chd and .pbp are packed). */
     {"PS1", "PlayStation", {".bin", ".img", ".iso", 0}, "PS1.XOA"},
     {"PS2", "PlayStation 2", {".iso", ".chd", 0, 0}, 0},
-    {"XBOX ORIGINAL", "Xbox", {".iso", ".xiso", 0, 0}, 0},
+    {"XBOX ORIGINAL", "Xbox", {".iso", ".xiso", 0, 0}, "XBOX.XOA"},          /* V1.84.0. */
     {"XBOX360", "Xbox 360", {".iso", ".xex", 0, 0}, 0},
 };
 
@@ -953,6 +955,66 @@ void xo_games_save_name(const char *file, const char *ending, char *out, u32 roo
     }
     for (u32 i = 0; i < e && n + 1u < room; ++i) out[n++] = ending[i];
     out[n] = 0;
+}
+
+/* ---- V1.83.0: a PlayStation disc's number (include/games.h) ---- */
+static u32 is_digit(u32 c) { return c >= '0' && c <= '9'; }
+static u32 is_letter(u32 c) { c = upper(c); return c >= 'A' && c <= 'Z'; }
+
+static u32 number_of(const char *name, u32 n, char *out, u32 room) {
+    u32 k = 0;
+    if (!n || n > 32u || room < 33u) return 0;
+    if (n == 11u && is_letter((u8)name[0]) && is_letter((u8)name[1]) && is_letter((u8)name[2]) && is_letter((u8)name[3])
+        && name[4] == '_' && is_digit((u8)name[5]) && is_digit((u8)name[6]) && is_digit((u8)name[7]) && name[8] == '.'
+        && is_digit((u8)name[9]) && is_digit((u8)name[10])) {
+        for (u32 i = 0; i < 4u; ++i) out[k++] = (char)upper((u8)name[i]);
+        out[k++] = '-';
+        for (u32 i = 5; i < 11u; ++i)
+            if (i != 8u) out[k++] = name[i];
+        out[k] = 0;
+        return k;
+    }
+    for (u32 i = 0; i < n; ++i) {
+        u32 c = (u8)name[i];
+        if (is_letter(c) || is_digit(c) || c == '_' || c == '-') {
+            out[k++] = (char)upper(c);
+        } else if (c == '.') {
+            out[k++] = '-';
+        } else {
+            out[0] = 0;
+            return 0;
+        }
+    }
+    out[k] = 0;
+    return k;
+}
+
+u32 xo_games_disc_number(const char *text, u32 length, char *out, u32 room) {
+    if (out && room) out[0] = 0;
+    if (!text || !out) return 0;
+    for (u32 i = 0; i < length;) {
+        u32 at = i;
+        while (at < length && (text[at] == ' ' || text[at] == '\t')) ++at;
+        if (at + 4u <= length && upper((u8)text[at]) == 'B' && upper((u8)text[at + 1u]) == 'O'
+            && upper((u8)text[at + 2u]) == 'O' && upper((u8)text[at + 3u]) == 'T') {
+            at += 4u;
+            while (at < length && (text[at] == ' ' || text[at] == '\t')) ++at;
+            if (at < length && text[at] == '=') {
+                u32 end, name;
+                ++at;
+                while (at < length && (text[at] == ' ' || text[at] == '\t')) ++at;
+                for (end = at; end < length && text[end] && text[end] != ';' && text[end] != ' ' && text[end] != '\t'
+                               && text[end] != '\r' && text[end] != '\n'; ++end) {}
+                name = at;
+                for (u32 k = at; k < end; ++k)
+                    if (text[k] == '\\' || text[k] == ':' || text[k] == '/') name = k + 1u;
+                return number_of(text + name, end - name, out, room);
+            }
+        }
+        while (i < length && text[i] != '\n') ++i;      /* The next line. */
+        ++i;
+    }
+    return 0;
 }
 
 /* ---- V1.72.0: Réglages › Émulateurs (include/games.h) ---- */

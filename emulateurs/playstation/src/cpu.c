@@ -13,7 +13,8 @@
  * - an exception stacks the mode and interrupt bits of the status register, says its cause, whether it struck in
  *   a slot (then the address kept is the branch's), and goes to the BIOS's or the memory's handler;
  * - while the status register isolates the cache, a write does not reach the memory.
- * Two cycles are counted for each instruction, as the usual approximation has it. */
+ * Two cycles are counted for each instruction, as the usual approximation has it. A write to the main memory tells
+ * the translated processor (rec.c, PS1_WROTE) when it is translated code. */
 #include "ps1.h"
 
 #define SR_IEC 0x1u
@@ -57,29 +58,135 @@ static inline u32 mem8(struct ps1 *p, u32 address, u32 now) {
 static inline void store32(struct ps1 *p, u32 address, u32 value, u32 now) {
     u32 a = address & 0x1fffffffu;
     if (p->cpu.cop0[COP0_SR] & SR_ISOLATE) return;
-    if (a < 0x00800000u) put32(p->ram + (a & (PS1_RAM_BYTES - 4u)), value);
+    if (a < 0x00800000u) { put32(p->ram + (a & (PS1_RAM_BYTES - 4u)), value); PS1_WROTE(p, a); }
     else if (a - 0x1f800000u < PS1_SCRATCH_BYTES) put32(p->scratch + ((a - 0x1f800000u) & ~3u), value);
     else { p->cpu.cycles = now; ps1_write32(p, address, value); }
 }
 static inline void store16(struct ps1 *p, u32 address, u32 value, u32 now) {
     u32 a = address & 0x1fffffffu;
     if (p->cpu.cop0[COP0_SR] & SR_ISOLATE) return;
-    if (a < 0x00800000u) put16(p->ram + (a & (PS1_RAM_BYTES - 2u)), (u16)value);
+    if (a < 0x00800000u) { put16(p->ram + (a & (PS1_RAM_BYTES - 2u)), (u16)value); PS1_WROTE(p, a); }
     else if (a - 0x1f800000u < PS1_SCRATCH_BYTES) put16(p->scratch + ((a - 0x1f800000u) & ~1u), (u16)value);
     else { p->cpu.cycles = now; ps1_write16(p, address, value); }
 }
 static inline void store8(struct ps1 *p, u32 address, u32 value, u32 now) {
     u32 a = address & 0x1fffffffu;
     if (p->cpu.cop0[COP0_SR] & SR_ISOLATE) return;
-    if (a < 0x00800000u) p->ram[a & (PS1_RAM_BYTES - 1u)] = (u8)value;
+    if (a < 0x00800000u) { p->ram[a & (PS1_RAM_BYTES - 1u)] = (u8)value; PS1_WROTE(p, a); }
     else if (a - 0x1f800000u < PS1_SCRATCH_BYTES) p->scratch[a - 0x1f800000u] = (u8)value;
     else { p->cpu.cycles = now; ps1_write8(p, address, value); }
+}
+
+/* ---- The user's "La vitesse d'abord" (18 December 2026; in a race, 24 % of the instructions were a loop of five that
+ * read a word of the memory again and again until an interrupt changed it). A loop that only waits is not turned
+ * until the next event. ps1_spin_loop: whether the instructions from t to the branch b (back to t) and its slot are
+ * such a loop: one page, sixteen instructions at most; only loads (never in the slot) and arithmetic that cannot
+ * stop on an exception; no store, no other jump; and every register they read is either one they never write or
+ * one they wrote before in the same turn (a load's value counted one instruction late, as it lands). Each turn
+ * then leaves the processor as the turn before did, as long as the memory is the same; and within a run nothing but
+ * the processor changes the memory (the devices and the interrupts come at its end). ps1_spin, at the end of a turn
+ * (the branch taken, its slot run): the same loop's second turn in a row, no port read since the turn before (a
+ * port may change something when read), no interrupt asked: the run's last cycles pass at once, the processor at
+ * the loop's first instruction, as after any of its turns. The translated processor (rec.c) makes the same checks
+ * at the same places: the two stay alike to the cycle. ---- */
+static u32 code_word(const struct ps1 *p, u32 address, u32 *ins) {
+    u32 a = address & 0x1fffffffu;
+    if (a < 0x00800000u) *ins = le32(p->ram + (a & (PS1_RAM_BYTES - 4u)));
+    else if (a >= 0x1fc00000u && a < 0x1fc00000u + PS1_BIOS_BYTES) *ins = le32(p->bios + (a - 0x1fc00000u));
+    else return 0;
+    return 1;
+}
+
+/* What an instruction of such a loop reads and writes: 0 when it may not be in one. */
+static u32 spin_parts(u32 ins, u32 *s1, u32 *s2, u32 *d, u32 *load) {
+    u32 op = ins >> 26, rs = (ins >> 21) & 31u, rt = (ins >> 16) & 31u, rd = (ins >> 11) & 31u, fn = ins & 63u;
+    *s1 = *s2 = *d = *load = 0;
+    switch (op) {
+    case 0x00:
+        if (fn == 0x00u || fn == 0x02u || fn == 0x03u) { *d = rd; *s1 = rt; return 1; }    /* SLL SRL SRA, NOP */
+        if (fn == 0x04u || fn == 0x06u || fn == 0x07u) { *d = rd; *s1 = rt; *s2 = rs; return 1; }
+        if (fn == 0x21u || fn == 0x23u || (fn >= 0x24u && fn <= 0x27u) || fn == 0x2au || fn == 0x2bu) {
+            *d = rd; *s1 = rs; *s2 = rt; return 1;                  /* ADDU SUBU AND OR XOR NOR SLT SLTU */
+        }
+        return 0;
+    case 0x09: case 0x0a: case 0x0b: case 0x0c: case 0x0d: case 0x0e: *d = rt; *s1 = rs; return 1;
+    case 0x0f: *d = rt; return 1;                                   /* LUI */
+    case 0x20: case 0x21: case 0x23: case 0x24: case 0x25: *d = rt; *s1 = rs; *load = 1; return 1;
+    default: return 0;
+    }
+}
+
+u32 ps1_spin_loop(const struct ps1 *p, u32 b, u32 t) {
+    u32 ins, op, rs, rt, all = 0, written = 0, pending = 0, n, target;
+    if ((t & 3u) || t > b || b - t > 56u || (t >> 12) != ((b + 4u) >> 12) || !code_word(p, b, &ins)) return 0;
+    op = ins >> 26;
+    rs = (ins >> 21) & 31u;
+    rt = (ins >> 16) & 31u;
+    if (op == 0x02u) target = ((b + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2);       /* J */
+    else if (op == 0x04u || op == 0x05u || ((op == 0x06u || op == 0x07u) && !rt) || (op == 0x01u && rt <= 1u))
+        target = b + 4u + ((u32)(s32)(s16)(ins & 0xffffu) << 2);                         /* BEQ BNE BLEZ BGTZ BLTZ BGEZ */
+    else return 0;
+    if (target != t) return 0;
+    n = (b - t) / 4u + 2u;
+    for (u32 i = 0; i < n; ++i) {                                   /* What it writes; nothing else in it. */
+        u32 at = t + 4u * i, s1, s2, d, load;
+        if (at == b) continue;
+        if (!code_word(p, at, &ins) || !spin_parts(ins, &s1, &s2, &d, &load) || (load && i == n - 1u)) return 0;
+        all |= 1u << d;
+    }
+    all &= ~1u;
+    for (u32 i = 0; i < n; ++i) {                                   /* In order: each register read is its own. */
+        u32 at = t + 4u * i, s1, s2, d, load;
+        code_word(p, at, &ins);
+        if (at == b) {
+            s1 = rs;
+            s2 = (op == 0x04u || op == 0x05u) ? rt : 0u;
+            if (op == 0x02u) s1 = 0;
+            d = load = 0;
+        } else {
+            spin_parts(ins, &s1, &s2, &d, &load);
+        }
+        if ((s1 && !(written & (1u << s1)) && (all & (1u << s1))) || (s2 && !(written & (1u << s2)) && (all & (1u << s2))))
+            return 0;
+        if (pending) {
+            if (d == pending) return 0;                             /* Written again before it lands: not that. */
+            written |= 1u << pending;
+            pending = 0;
+        }
+        if (load && d) pending = d;
+        else if (d) written |= 1u << d;
+    }
+    return 1;
+}
+
+#ifdef PS1_SPIN_DEBUG
+u32 ps1_spin_why[6];                    /* For the trials on the PC only: checks, and why one did not skip. */
+#endif
+u32 ps1_spin(struct ps1 *p, u32 b, u32 now, u32 limit) {
+    struct ps1_cpu *c = &p->cpu;
+#ifdef PS1_SPIN_DEBUG
+    ps1_spin_why[0]++;
+    if (c->spin_b != b) ps1_spin_why[1]++;
+    else if (c->io_seen) ps1_spin_why[2]++;
+    else if ((c->cop0[COP0_SR] & SR_IEC) && (c->cop0[COP0_SR] & c->cop0[COP0_CAUSE] & 0xff00u)) ps1_spin_why[3]++;
+    else if ((s32)(limit - now) <= 0) ps1_spin_why[4]++;
+    else ps1_spin_why[5]++;
+#endif
+    u32 skip = c->spin_b == b && !c->io_seen && !p->spin_off && (s32)(limit - now) > 0
+               && !((c->cop0[COP0_SR] & SR_IEC) && (c->cop0[COP0_SR] & c->cop0[COP0_CAUSE] & 0xff00u));
+    c->spin_b = b;
+    c->io_seen = 0;
+    if (!skip) return now;
+    c->spins++;
+    c->spun += limit - now;
+    return limit;
 }
 
 void ps1_cpu_reset(struct ps1 *p) {
     struct ps1_cpu *c = &p->cpu;
     for (u32 i = 0; i < 32u; ++i) c->r[i] = c->cop0[i] = c->cop2d[i] = c->cop2c[i] = 0;
     c->hi = c->lo = c->load_reg = c->load_value = c->branch = c->slot = c->stopped = c->gte_flag = c->gte_commands = 0;
+    c->spin_b = c->io_seen = c->stepping = c->step_end = c->spins = c->spun = 0;
     c->cop0[COP0_SR] = SR_BEV;          /* The BIOS's handlers, interrupts off. */
     c->cop0[COP0_PRID] = 2u;
     c->pc = 0xbfc00000u;                /* The BIOS's first instruction. */
@@ -102,6 +209,7 @@ static u32 exception(struct ps1 *p, u32 code, u32 unit, u32 at, u32 slot) {
     struct ps1_cpu *c = &p->cpu;
     u32 sr = c->cop0[COP0_SR];
     u32 cause = (c->cop0[COP0_CAUSE] & 0x0000ff00u) | (code << 2) | (unit << 28);
+    c->spin_b = 0;                      /* A loop's turns in a row end here. */
     c->cop0[COP0_SR] = (sr & ~0x3fu) | ((sr << 2) & 0x3fu);
     if (slot) {
         cause |= CAUSE_BD;
@@ -154,11 +262,16 @@ void ps1_cpu_run(struct ps1 *p, u32 cycles) {
 #endif
         pc = next_pc;
         next_pc = pc + 4u;
+        /* A slot whose branch went back a little: a loop that may only wait (ps1_spin_loop), the run's end at once. */
+#define SPIN_AFTER_SLOT() do { if (slot && pc <= at - 4u && at - 4u - pc <= 56u && ps1_spin_loop(p, at - 4u, pc)) { \
+        c->cycles = now; \
+        now = ps1_spin(p, at - 4u, now, c->stepping ? (c->soon ? now : c->step_end) : c->end); } } while (0)
         if (!ins) {                                     /* Nothing to do (every other branch's slot holds one): */
             if (load_reg) {                             /* but the load on its way lands. */
                 c->r[load_reg] = load_value;
                 load_reg = load_value = 0;
             }
+            SPIN_AFTER_SLOT();
             continue;
         }
         rs = (ins >> 21) & 31u;
@@ -358,6 +471,8 @@ void ps1_cpu_run(struct ps1 *p, u32 cycles) {
         default: TRAP(PS1_RI, 0); break;
         }
         if (c->r[0]) c->r[0] = 0;                       /* Written by mistake: it stays 0. Seldom: no store otherwise. */
+        SPIN_AFTER_SLOT();
+#undef SPIN_AFTER_SLOT
 #undef LOAD
 #undef BRANCH
 #undef TRAP

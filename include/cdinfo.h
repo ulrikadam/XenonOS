@@ -35,6 +35,8 @@ u32 xo_cdinfo_request(u8 *out, u32 room, const char *id, const char *toc_text, c
 /* What the answer says (XO_CDINFO_*): the release whose medium has this disc, else the first with as many tracks,
  * else the first. `out` written only when FOUND. */
 u32 xo_cdinfo_read(const u8 *answer, u32 bytes, const char *id, u32 tracks, struct xo_cdinfo *out);
+/* V1.82.4: the answer's HTTP status (200, 503...), 0 when it is not an HTTP answer (none, or cut off). */
+u32 xo_cdinfo_status(const u8 *answer, u32 bytes);
 /* A WAV file's head (44.1 kHz, 16 bits, stereo) for `sound` bytes of sound, with the titles given ("" or 0: left
  * out; none: the 44 bytes of a plain WAV). Its length, 0 when it does not fit. */
 u32 xo_cdinfo_wav_head(u8 *out, u32 room, u32 sound, const char *title, const char *artist, const char *album);

@@ -922,8 +922,166 @@ u32 xo_disk_image(u32 *each) {
     return sectors;
 }
 
+/* ---- V1.82.4: the PlayStation disc read ahead (include/disk.h). Two windows of `room` whole sectors: the one the
+ * emulator read last, and the one after it, filled meanwhile by runs of XO_DVD_RUN sectors, each begun and then
+ * taken without waiting. Only once a read went on from where the one before ended (a film, a sound, a file read in
+ * order): after a jump to another file nothing is asked ahead, so that the jump after it never waits for a run it
+ * does not need (the drive cannot be stopped in the middle of one). A run that fails leaves its window as far as it
+ * came: the rest is read as before. ---- */
+static struct {
+    u8 *memory;
+    u32 room, sectors;                          /* Sectors a window holds; the disc's. */
+    u32 first[2], wanted[2], filled[2];         /* Each window: where it begins, how far it is to go, how far it came. */
+    u32 reading, run;                           /* The window a run fills (2: none), its sectors. */
+    u32 last;                                   /* The window read last (2: none yet). */
+    u32 next, streak;                           /* Where the last read ended; reads in a row that went on from there. */
+    u32 now;                                    /* The kernel's clock, as _turn last gave it. */
+    struct xo_disk_ahead counts;
+} ahead = {.reading = 2u, .last = 2u};
+
+static u8 *ahead_at(u32 w, u32 index) { return ahead.memory + (w * ahead.room + index) * XO_DVD_AUDIO_BYTES; }
+
+/* The run on its way: looked at once (`settle`: waited for, the milliseconds added to *waited). */
+static void ahead_poll(u32 settle, u32 *waited) {
+    u32 ms = 0, got = 0;
+    if (ahead.reading > 1u) return;
+    u32 code = settle ? xo_dvd_whole_settle(&ms) : xo_dvd_whole_step(ahead.now, &got);
+    if (waited) *waited += ms;
+    if (code == XO_DVD_PENDING) return;
+    u32 w = ahead.reading;
+    ahead.reading = 2u;
+    if (code == XO_DVD_OK && !changed_under()) {
+        ahead.filled[w] += ahead.run;
+        return;
+    }
+    ahead.wanted[w] = ahead.filled[w];          /* As far as it came; the rest read as before. */
+    ahead.counts.troubles++;
+}
+
+/* The next run of window `w`, when the drive is free and the window not full. */
+static void ahead_begin(u32 w) {
+    u32 n = ahead.wanted[w] - ahead.filled[w];
+    if (ahead.reading <= 1u || !n) return;
+    if (n > XO_DVD_RUN) n = XO_DVD_RUN;
+    if (xo_dvd_whole_begin(ahead.first[w] + ahead.filled[w], n, ahead_at(w, ahead.filled[w]), ahead.now)) {
+        ahead.wanted[w] = ahead.filled[w];
+        ahead.counts.troubles++;
+        return;
+    }
+    ahead.reading = w;
+    ahead.run = n;
+    ahead.counts.runs++;
+}
+
+/* Window `w` aimed at the sectors from `first`, nothing in it yet. */
+static void ahead_aim(u32 w, u32 first) {
+    ahead.first[w] = first;
+    ahead.filled[w] = 0;
+    ahead.wanted[w] = first >= ahead.sectors ? 0u : ahead.sectors - first < ahead.room ? ahead.sectors - first : ahead.room;
+}
+
+u32 xo_disk_ahead_start(u8 *memory, u32 bytes, u32 sectors, u32 now_ms) {
+    xo_disk_ahead_stop();
+    ahead.now = now_ms;
+    u32 room = memory ? bytes / (2u * XO_DVD_AUDIO_BYTES) : 0u;
+    if (room < XO_DVD_RUN || !sectors) return 0;
+    for (u32 i = 0; i < sizeof(ahead.counts); ++i) ((u8 *)&ahead.counts)[i] = 0;
+    ahead.memory = memory;
+    ahead.room = room;
+    ahead.sectors = sectors;
+    ahead.first[0] = ahead.first[1] = ahead.wanted[0] = ahead.wanted[1] = ahead.filled[0] = ahead.filled[1] = 0;
+    ahead.reading = ahead.last = 2u;
+    ahead.next = 0xffffffffu;
+    ahead.streak = 0;
+    return 1;
+}
+
+void xo_disk_ahead_stop(void) {
+    ahead_poll(1, 0);                           /* The drive never left with a run for memory given back. */
+    ahead.memory = 0;
+    ahead.reading = ahead.last = 2u;
+}
+
+void xo_disk_ahead_counts(struct xo_disk_ahead *out) {
+    if (out) *out = ahead.counts;
+    for (u32 i = 0; i < sizeof(ahead.counts); ++i) ((u8 *)&ahead.counts)[i] = 0;
+}
+
+/* Between the kernel's other work: the window read last filled to its end, then the one after it. */
+void xo_disk_ahead_turn(u32 now_ms) {
+    ahead.now = now_ms;
+    if (!ahead.memory) return;
+    ahead_poll(0, 0);
+    if (ahead.reading <= 1u || ahead.last > 1u || !ahead.streak) return;     /* Only reads in order. */
+    u32 w = ahead.last, then = 1u - w, next = ahead.first[w] + ahead.wanted[w];
+    if (ahead.filled[w] < ahead.wanted[w]) {
+        ahead_begin(w);
+        return;
+    }
+    if (next >= ahead.sectors || ahead.wanted[w] < ahead.room) return;    /* The disc's end, or a window cut short. */
+    if (ahead.first[then] != next) ahead_aim(then, next);
+    ahead_begin(then);
+}
+
+/* `count` whole sectors from `first` through the windows: 0, or an XO_DISK_* code. */
+static u32 image_direct(u32 first, u32 count, u32 each, u8 *out);
+static u32 ahead_read(u32 first, u32 count, u8 *out) {
+    u32 waited = 0, at_once = 1;
+    if (changed_under() != 0u) return XO_DISK_DISC_CHANGED;   /* Another disc since. */
+    ahead.counts.asked++;
+    ahead.streak = first == ahead.next ? ahead.streak + 1u : 0u;
+    ahead.next = first + count;
+    while (count) {
+        u32 w = 2u;
+        for (u32 k = 0; k < 2u; ++k)
+            if (first >= ahead.first[k] && first - ahead.first[k] < ahead.wanted[k]) w = k;
+        if (w > 1u) {                           /* A jump: a window aimed there, not the one read last. */
+            at_once = 0;
+            ahead.counts.jumps++;
+            ahead_poll(1, &waited);             /* The run on its way ends first (the drive does one thing). */
+            w = ahead.last == 0u ? 1u : 0u;
+            ahead_aim(w, first);
+            if (!ahead.wanted[w]) return XO_DISK_COPY_REFUSED;          /* Beyond the disc. */
+        }
+        u32 index = first - ahead.first[w];
+        while (ahead.filled[w] <= index && ahead.filled[w] < ahead.wanted[w]) {     /* On its way: waited for. */
+            at_once = 0;
+            if (ahead.reading > 1u) ahead_begin(w);
+            if (ahead.reading <= 1u) ahead_poll(1, &waited);
+        }
+        if (ahead.filled[w] <= index) {         /* A run failed there: read as before, from there to the end. */
+            ahead.last = w;
+            ahead.counts.waited++;
+            u32 code = image_direct(first, count, XO_DVD_AUDIO_BYTES, out);
+            return code;
+        }
+        u32 n = ahead.filled[w] - index;
+        if (n > count) n = count;
+        const u8 *from = ahead_at(w, index);
+        for (u32 i = 0; i < n * XO_DVD_AUDIO_BYTES; ++i) out[i] = from[i];
+        ahead.last = w;
+        first += n;
+        count -= n;
+        out += n * XO_DVD_AUDIO_BYTES;
+    }
+    if (at_once) {
+        ahead.counts.ready++;
+    } else {
+        ahead.counts.waited++;
+        ahead.counts.waited_ms += waited;
+        if (waited > ahead.counts.longest_ms) ahead.counts.longest_ms = waited;
+    }
+    return 0;
+}
+
 u32 xo_disk_image_read(u32 first, u32 count, u32 each, u8 *out) {
     if (!out || (each != XO_DVD_AUDIO_BYTES && each != XO_ISO_SECTOR_BYTES)) return XO_DISK_COPY_REFUSED;
+    if (ahead.memory && each == XO_DVD_AUDIO_BYTES) return ahead_read(first, count, out);   /* V1.82.4. */
+    return image_direct(first, count, each, out);
+}
+
+/* V1.82.0: the sectors read from the drive at once, a run at a time. */
+static u32 image_direct(u32 first, u32 count, u32 each, u8 *out) {
     while (count) {
         u32 n = count > XO_DVD_RUN ? XO_DVD_RUN : count;
         u32 code = each == XO_DVD_AUDIO_BYTES ? xo_dvd_read_raw_many(first, n, out) : xo_dvd_read_many(first, n, out);

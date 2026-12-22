@@ -493,7 +493,7 @@ class FormTests(unittest.TestCase):
 
     def test_the_programs_version_10(self):
         header = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
-        self.assertRegex(header, r"#define XO_API_VERSION 1[0-9]u")             # 10, or later (V1.15.0: 11).
+        self.assertRegex(header, r"#define XO_API_VERSION (1[0-9]|[2-9][0-9])u")             # 10, or later (V1.15.0: 11).
         self.assertTrue(header.index("u32 (*task_wait)(u32 task);") < header.index("u32 (*player_pad)(u32 player")
                         < header.index("u32 (*mouse)(struct xo_app_mouse *state);"))
         for table in ("static struct xo_api api = {", "static struct xo_api remote_api = {"):

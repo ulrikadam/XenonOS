@@ -202,7 +202,7 @@ static void advance(struct ps1 *p, u32 cycles) {
     u32 per_line = pal ? 3406u * 7u : 3413u * 7u, lines = pal ? 314u : 263u, blank = pal ? 288u : 240u;
     if (!cycles) return;
     timers_advance(p, cycles);
-    ps1_spu_advance(p, cycles);
+    PS1_TIMED(PS1_SPENT_SOUND, ps1_spu_advance(p, cycles));
     ps1_cdrom_advance(p, cycles);
     ps1_sio_advance(p, cycles);
     p->line_units += cycles * 11u;
@@ -242,11 +242,20 @@ static u32 next(const struct ps1 *p) {
     return best < 2u ? 2u : best;
 }
 
+/* The processor until `cycles` have run: translated (rec.c) when it was started, else interpreted (cpu.c). */
+static void processor(struct ps1 *p, u32 cycles) {
+    if (p->rec) ps1_rec_run(p, cycles);
+    else PS1_TIMED(PS1_SPENT_INTERP, ps1_cpu_run(p, cycles));
+}
+
+u32 (*ps1_clock)(void);
+u32 ps1_spent[PS1_SPENT_N];
+
 u32 ps1_run_frame(struct ps1 *p) {
     u32 frame = p->frame;
     while (p->frame == frame && !p->cpu.stopped) {
-        ps1_cpu_run(p, next(p));
-        ps1_sync(p);
+        processor(p, next(p));
+        PS1_TIMED(PS1_SPENT_DEVICES, ps1_sync(p));
     }
     return !p->cpu.stopped;
 }
@@ -255,7 +264,7 @@ void ps1_run(struct ps1 *p, u32 cycles) {
     u32 end = p->cpu.cycles + cycles;
     while ((s32)(end - p->cpu.cycles) > 0 && !p->cpu.stopped) {
         u32 step = next(p), left = end - p->cpu.cycles;
-        ps1_cpu_run(p, step < left ? step : left);
+        processor(p, step < left ? step : left);
         ps1_sync(p);
     }
 }
@@ -274,7 +283,7 @@ void ps1_reset(struct ps1 *p) {
     ps1_cdrom_reset(p);
     ps1_sio_reset(p);
     ps1_spu_reset(p);
-    p->mdec_status = 0x80040000u;
+    ps1_mdec_reset(p);
 }
 
 void ps1_start(struct ps1 *p, u8 *ram, u8 *bios, u16 *vram, u8 *sound) {

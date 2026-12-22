@@ -295,7 +295,7 @@ class BrowserTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_version_17(self):
-        self.assertIn("#define XO_API_VERSION 18u", HEADER)       # V1.49.0: 18, the chip for programs.
+        self.assertIn("#define XO_API_VERSION 20u", HEADER)       # V1.49.0: 18, the chip for programs.
         self.assertIn("    XO_REQUEST_GAME_STORE, XO_REQUEST_GAME_FETCH,", HEADER)
         self.assertIn("    XO_REQUEST_DOC_SIZE_FAR, XO_REQUEST_DOC_READ_FAR," + chr(10), HEADER)   # V1.49.0: more after.
         tail = HEADER[HEADER.index("u32 (*game_fetch)(u32 kind, void *out, u32 room);"):]

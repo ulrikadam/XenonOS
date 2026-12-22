@@ -9,3 +9,6 @@ noyau ../../src/dma.c
 noyau ../../src/cdrom.c
 noyau ../../src/sio.c
 noyau ../../src/spu.c
+noyau ../../src/rec.c
+noyau ../../src/state.c
+noyau ../../src/mdec.c

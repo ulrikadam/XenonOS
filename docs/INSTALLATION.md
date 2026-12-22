@@ -34,7 +34,7 @@ n'est à compiler. Pour fabriquer les fichiers soi-même, voir
 | Le dossier `APP` | Depuis V1.22.0, tous les programmes, avec les fichiers que chacun lit à côté de lui ; l'onglet **Programmes** les trouve tout seul, avec leur icône | copiez le dossier entier à la racine de la clé |
 | `APP/PULSAR.XOA` | **Pulsar**, le lecteur de sons (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV) ; `LECTEUR.XOA` avant V1.22.0 | dans `APP` |
 | `APP/CINEMA.XOA` | **Cinéma**, le lecteur vidéo (MP4, MKV, WebM, AVI, MOV, MPG, TS) ; `VIDEO.XOA` avant V1.22.0 | dans `APP` |
-| Le dossier `APP/Emulator` | Depuis V1.82.1, les six émulateurs, chacun dans le dossier où le noyau le cherche : `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA`, avec une petite démo originale à côté de chacun et `LISEZMOI.txt` ; leurs sources sont dans le dossier `emulateurs/` du dépôt | dans `APP` (il y est déjà) |
+| Le dossier `APP/Emulator` | Depuis V1.82.1, les six émulateurs, chacun dans le dossier où le noyau le cherche : `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA` ; depuis V1.84.0, les premiers pas de ceux de la GameCube et de la Xbox, `Gamecube/GC.XOA` et `XBOX Original/XBOX.XOA` (ils ne font encore tourner aucun jeu) ; de petites démos originales à côté de la plupart, et `LISEZMOI.txt` ; leurs sources sont dans le dossier `emulateurs/` du dépôt | dans `APP` (il y est déjà) |
 | Les dossiers `APP/Langues` et `APP/Themes` | Les 21 langues de l'interface (un fichier chacune) et les quatorze thèmes (un dossier chacun) | dans `APP` (ils y sont déjà) |
 | `APP/BOUSSOLE.XOA` | **Boussole**, le navigateur léger (texte, images PNG et JPEG, formulaires, sans scripts) ; `NAVIGUE.XOA` avant V1.22.0 ; pour les sites https il veut `CACERT.PEM` à côté de lui (docs/NAVIGATEUR.md) | dans `APP` |
 | `APP/CACERT.PEM` | Les autorités de certification que le navigateur croit : la liste de Mozilla publiée par curl (3 décembre 2026, 113 autorités, MPL 2.0) | dans `APP`, à côté de `BOUSSOLE.XOA` |
@@ -133,7 +133,8 @@ Pour commencer :
   de sa racine), chacun avec son icône et son nom.
 - **Jeux** : rangez vos jeux dans `Games\Emulator\<marque>\<console>\`, le
   dossier de la console nommé `NES`, `SNES`, `MASTERSYSTEM`, `MEGADRIVE`, `GB`,
-  `GBC` ou `PS1` ; A sur un jeu le lance dans son émulateur. Pour la
+  `GBC`, `PS1`, `GAMECUBE` ou `XBOX ORIGINAL` ; A sur un jeu le lance dans son
+  émulateur. Pour la
   PlayStation, posez le BIOS de votre console à côté de
   `APP\Emulator\PS1\PS1.XOA` (par exemple `SCPH5502.BIN`) : il n'est pas
   fourni ([JEUX.md](JEUX.md), [EMULATEURS.md](EMULATEURS.md)).

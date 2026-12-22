@@ -72,8 +72,10 @@ static u32 rnd(u32 n) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 
 static struct { u32 app_running, app_remote, app_stop, app_lost, uptime_ms; } loop;
 static struct { u32 on, app, face; } ui = {1, 0, 0};
 static struct { u32 on, stale, chip; } g3d;     /* V1.49.0: chip. */
-static struct { u32 on; } film;                     /* V1.25.0: no film by the chip here (tests/test_v1250.py). */
+static struct { u32 on, pending; } film;            /* V1.25.0: no film by the chip here (tests/test_v1250.py). */
 static void film_let_go(void) {}
+static void film_pending_show(void) {}             /* V1.82.8: a picture kept for the blank: not here. */
+static u32 film_pending_due(void) { return 1; }    /* V1.83.1: nor its blank. */
 static struct { u32 width, height, bytes; } video = {64, 32, 64 * 32 * 4};
 static u32 display = 1;
 volatile struct xo_mailbox xenonos_mailbox;

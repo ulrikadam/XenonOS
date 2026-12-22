@@ -441,3 +441,6 @@ Titres : MusicBrainz=Titels: MusicBrainz
 Disque PlayStation illisible.=PlayStation-skyf onleesbaar.
 Absent de la clé : PS1.XOA=Nie op die stokkie nie: PS1.XOA
 Disque PlayStation=PlayStation-skyf
+; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
+Une partie de ce jeu est gardée sur la clé.='n Onvoltooide spel word op die stokkie bewaar.
+Nouvelle partie : la carte mémoire reste comme elle est.=Nuwe spel: die geheuekaart bly soos dit is.

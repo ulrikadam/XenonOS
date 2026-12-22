@@ -381,7 +381,7 @@ class ChipCheck(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_version_and_requests(self):
-        self.assertIn("#define XO_API_VERSION 18u", APP)
+        self.assertIn("#define XO_API_VERSION 20u", APP)
         self.assertIn("XO_REQUEST_DOC_SIZE_FAR, XO_REQUEST_DOC_READ_FAR,\n", APP)
         self.assertIn("XO_REQUEST_CHIP_START, XO_REQUEST_CHIP_SHADER, XO_REQUEST_CHIP_RUN, XO_REQUEST_CHIP_END\n};", APP)
         self.assertIn("xo_user_chip_start, xo_user_chip_shader, xo_user_chip_run,", APP)

@@ -159,7 +159,7 @@ class EntryTextTests(unittest.TestCase):
         self.assertTrue(used and used <= set(range(8)), used)                   # What vmx.S says it uses.
 
     def test_the_kernel_gives_it_from_the_header(self):
-        self.assertRegex(HEADER, r"#define XO_API_VERSION 1[3-9]u")         # 13, or later (V1.21.0: 14).
+        self.assertRegex(HEADER, r"#define XO_API_VERSION (1[3-9]|[2-9][0-9])u")         # 13, or later (V1.21.0: 14).
         self.assertIn("#define XO_API_VECTOR 13u", HEADER)
         load = part(APP_C, "u32 xo_app_load(", "return XO_APP_OK;")
         self.assertLess(load.index("needs[program] = 0;"), load.index("if (!fs || !file"))      # Forgotten first,
@@ -266,7 +266,7 @@ XO_APP(run);
         target = xoa.compile_program(folder, out, zig, quiet=True)
         data = target.read_bytes()
         self.assertEqual(struct.unpack(">I", data[struct.unpack(">I", data[28:32])[0] + 4:][:4])[0] & 0, 0)
-        self.assertRegex(xoa.describe(data, in_french=False), r"services version 1[3-9]")     # V1.21.0: 14.
+        self.assertRegex(xoa.describe(data, in_french=False), r"services version (1[3-9]|[2-9][0-9])")     # V1.21.0: 14.
         words = [w for _, _, w in code_words(data)]
         self.assertTrue(any(w >> 26 == 4 and w & 0x3f == 46 for w in words))            # vmaddfp.
         self.assertEqual(build.vector_problems(data), [])

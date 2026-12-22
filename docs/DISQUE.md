@@ -602,7 +602,62 @@ Le journal dit le genre (« DISQUE : UN CD AUDIO EST DANS LE LECTEUR »),
 jamais ce qu'est le disque. Un film en DVD n'est pas distingué d'un disque
 de données par cette fenêtre : il faudrait lire le disque.
 
-Sur la console : pas encore essayé.
+Sur la console : essayé le 16 décembre 2026 avec des CD audio (vus en 6 s
+environ après la fermeture du tiroir).
+
+**Depuis V1.82.2** (17 décembre 2026, un CD PlayStation original que le
+lecteur disait absent) : après un mouvement du tiroir, le noyau redemande
+pendant **60 s** tant que le lecteur répond « pas de disque » ou « pas
+prêt », et le journal dit chaque nouvelle réponse, avec les secondes depuis
+le tiroir : « LECTEUR, TIROIR + 3 S : CLE 2, CODE 58, PRECISION 0 » (les
+codes de la norme, en décimal : 58 = `0x3A`, pas de disque ; 4 = pas encore
+prêt), « LISTE DE 14 PISTES, DONNEES 0 », « TOUJOURS PAREIL, QUESTIONS 39,
+FIN », ou « QUESTIONS ARRETEES (MENU OCCUPE) » si l'utilisateur ouvre un
+programme ou la page des fichiers entre-temps. Aucune commande nouvelle :
+les codes viennent de la question « pourquoi » (REQUEST SENSE) que le noyau
+posait déjà. Le disque présent à l'allumage garde la règle d'avant.
+
+**Depuis V1.82.3** (18 décembre 2026, « on ne peut pas créer un petit
+programme pour forcer des lectures ou des demandes au lecteur pour
+l'interroger ») : une fois connues les réponses du lecteur après le tiroir
+(une liste, ou le même refus jusqu'au bout), le noyau lui pose des questions
+de la norme qui ne changent rien, et le journal en dit les réponses, en
+codes : « LECTEUR, MICROLOGICIEL …, PRET : … » (TEST UNIT READY, la version
+de son logiciel interne), « LECTEUR, EVENEMENTS : DISQUE 0/1, TIROIR OUVERT
+0/1, EVENEMENT n » (GET EVENT STATUS NOTIFICATION : voit-il un disque sur le
+plateau, même sans le lire), « LECTEUR, PROFIL : ACTUEL …, CONNUS … » (GET
+CONFIGURATION : 0008 un CD-ROM, 0010 un DVD-ROM, 0000 aucun), « LECTEUR,
+CAPACITES : …, VITESSE MAX … KO/S, ACTUELLE … » (MODE SENSE, page 2A),
+« LECTEUR, DISQUE : ETAT …, SESSIONS …, GENRE … » (READ DISC INFORMATION :
+20 un CD-ROM XA, celui d'une PlayStation ; 00 un CD audio ou un CD-ROM),
+« LECTEUR, TABLE COMPLETE : ENTREES …, GENRE … » (READ TOC, format 2),
+« LECTEUR, MECANISME : … » (MECHANISM STATUS), puis deux lectures forcées du
+secteur 16, ses données et le secteur entier. Jamais ce que contient le
+disque. Le lecteur de la console a déjà refusé la commande de vitesse (SET
+CD SPEED, 4 décembre) et celle du tiroir et de la rotation (START STOP
+UNIT, 5 décembre), toutes deux avec 05/81/00 : il choisit sa vitesse
+lui-même (environ 630 Ko/s mesurés sur un CD de données), et rien ici ne
+les lui redemande.
+
+**Essai du 18 décembre 2026** : ce lecteur refuse les événements, le profil,
+l'état du disque et la mécanique (05/81/00) et la page des capacités
+(05/24/00) ; il répond à « prêt ? » et à la table complète. Trois secondes
+après la fermeture du tiroir, il « devient prêt » (2/04/01) avec un CD
+audio, un CD PlayStation gravé ou un disque GameCube (que ce dernier soit
+illisible, il le dit ensuite : 3/57/00), mais répond déjà « pas de disque »
+(2/3A/00) avec un CD PlayStation original noir, et jusqu'au bout : il ne
+le détecte pas. Le CD gravé, lui, a été reconnu (CD-ROM XA) et son jeu
+s'est lancé dans PS1.XOA. Détail dans `docs/VALIDATION.md`, V1.82.3.
+
+**Depuis V1.82.4** (18 décembre 2026, « les 2 ») : pendant un jeu PlayStation
+joué depuis le lecteur (secteurs entiers), le noyau lit le disque d'avance
+pendant que l'émulateur calcule : deux fenêtres de 64 secteurs, remplies
+16 secteurs à la fois par la même commande READ CD, dont il prend les
+blocs au fil de ses tours sans jamais attendre. Il ne le fait qu'une fois
+deux lectures à la suite (un film, un son, un fichier lu dans l'ordre) ;
+toute autre commande attend la fin de la lecture en cours. Le journal le
+dit toutes les 10 s : « DISQUE PS1 : DEMANDES n, PRETES n, ATTENDUES n
+EN n MS, AU PLUS n, SAUTS n, ENNUIS n ».
 
 ## Tout un CD copié au nom de son album (V1.82.0)
 

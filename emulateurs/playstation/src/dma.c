@@ -6,7 +6,9 @@
  *
  * CHCR: bit 0 from the memory, bit 1 the address goes down, bits 9-10 the way it is paced (0 all at once, 1 by
  * blocks as the device asks, 2 a linked list for the picture's chip), bit 24 busy, bit 28 start. A transfer is done
- * whole the moment it is started: the processor never sees it under way. */
+ * whole the moment it is started: the processor never sees it under way. But for the film decoder's (mdec.c, since
+ * 18 December 2026): those go as far as the decoder lets them at once, and the rest when it can (busy meanwhile);
+ * by blocks, their address and count, written meanwhile, are where they go on from (ps1_mdec_dma_set). */
 #include "ps1.h"
 
 void ps1_dma_reset(struct ps1 *p) {
@@ -33,6 +35,7 @@ static void run(struct ps1 *p, u32 n) {
     case 6:                                             /* An ordering table: each entry points to the one below. */
         for (u32 i = 0; i < words; ++i) {
             put32(ram + at, i + 1u == words ? 0x00ffffffu : (at - 4u) & 0x1fffffu);
+            PS1_WROTE(p, at);
             at = (at - 4u) & 0x1ffffcu;
         }
         break;
@@ -48,7 +51,10 @@ static void run(struct ps1 *p, u32 n) {
         } else {
             for (u32 i = 0; i < words; ++i) {
                 if (chcr & 1u) ps1_gpu_gp0(p, le32(ram + at));
-                else put32(ram + at, ps1_gpu_read(p));
+                else {
+                    put32(ram + at, ps1_gpu_read(p));
+                    PS1_WROTE(p, at);
+                }
                 at = (at + step) & 0x1ffffcu;
             }
             if (pace == 1u) p->dma.channel[n].madr = at;
@@ -61,34 +67,37 @@ static void run(struct ps1 *p, u32 n) {
             word |= ps1_cdrom_data(p) << 16;
             word |= ps1_cdrom_data(p) << 24;
             put32(ram + at, word);
+            PS1_WROTE(p, at);
             at = (at + step) & 0x1ffffcu;
         }
         break;
     case 4:                                             /* The sound chip's memory. */
         for (u32 i = 0; i < words; ++i) {
             ps1_spu_transfer(p, ram + at, chcr & 1u);
+            if (!(chcr & 1u)) PS1_WROTE(p, at);
             at = (at + step) & 0x1ffffcu;
         }
         if (pace == 1u) p->dma.channel[n].madr = at;
         break;
-    case 1:                                             /* The film decoder, until it is written: nothing decoded. */
-        for (u32 i = 0; i < words; ++i) {
-            put32(ram + at, 0);
-            at = (at + step) & 0x1ffffcu;
-        }
-        break;
     default: break;
     }
+    ps1_dma_end(p, n);
+}
+
+void ps1_dma_end(struct ps1 *p, u32 n) {
+    u32 chcr = p->dma.channel[n].chcr;
     p->dma.channel[n].chcr = chcr & ~0x11000000u;
-    if (pace == 1u) p->dma.channel[n].bcr &= 0xffffu;
+    if (((chcr >> 9) & 3u) == 1u) p->dma.channel[n].bcr &= 0xffffu;
     if (p->dma.dicr & (0x10000u << n)) flags(p, p->dma.dicr | (0x1000000u << n));
 }
 
 static void start(struct ps1 *p, u32 n) {
     u32 chcr = p->dma.channel[n].chcr;
+    if (n < 2u && !(chcr & 0x01000000u)) p->mdec.dma_on[n] = 0;        /* The film decoder's, stopped. */
     if (!(chcr & 0x01000000u) || !(p->dma.dpcr & (8u << (n * 4u)))) return;
     if (((chcr >> 9) & 3u) == 0u && !(chcr & 0x10000000u)) return;      /* All at once: waits for its start bit. */
-    run(p, n);
+    if (n < 2u) ps1_mdec_dma(p, n);                     /* The film decoder's: as far as it can (mdec.c). */
+    else run(p, n);
 }
 
 u32 ps1_dma_read(struct ps1 *p, u32 address) {
@@ -117,6 +126,8 @@ void ps1_dma_write(struct ps1 *p, u32 address, u32 value, u32 mask) {
         if (reg == &p->dma.channel[n].chcr) {
             if (n == 6u) *reg = (*reg & 0x51000000u) | 2u;        /* The table's clearing: always downwards. */
             start(p, n);
+        } else if (n < 2u) {
+            ps1_mdec_dma_set(p, n, address & 0xcu);     /* The film decoder's, under way: from what was written. */
         }
         return;
     }
