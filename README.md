@@ -55,12 +55,16 @@ games, films and music in them are made up.
 | --- | --- | --- |
 | ![Games](docs/images/arc/arc-jeux.png) | ![The Guide button's panel](docs/images/arc/arc-guide.png) | ![Settings](docs/images/arc/arc-reglages.png) |
 
-Photos of the author's console with an older version, V1.36.0, before Arc
-(an address on screen is hidden):
+Photos of the author's console running V1.84.0, taken on 22 December 2026
+(the interface is in French):
 
-| Start-up | Games | Start-up, joining Wi-Fi |
+| The loader | Start-up | Home |
 | --- | --- | --- |
-| ![Start-up screen, 1080p](docs/images/photos/photo-console-demarrage-1080p.jpg) | ![Games](docs/images/photos/photo-console-jeux.jpg) | ![Joining Wi-Fi](docs/images/photos/photo-console-demarrage-wifi.jpg) |
+| ![The loader](docs/images/photos/v1840/photo-chargeur.jpg) | ![The start-up screen](docs/images/photos/v1840/photo-demarrage.jpg) | ![Home](docs/images/photos/v1840/photo-accueil.jpg) |
+| **Programs** | **Games** | **Multimedia** |
+| ![Programs](docs/images/photos/v1840/photo-programmes.jpg) | ![Games](docs/images/photos/v1840/photo-jeux.jpg) | ![Multimedia](docs/images/photos/v1840/photo-multimedia.jpg) |
+| **Files** | **Settings** | **System** |
+| ![Files](docs/images/photos/v1840/photo-fichiers.jpg) | ![Settings](docs/images/photos/v1840/photo-reglages.jpg) | ![System](docs/images/photos/v1840/photo-systeme.jpg) |
 
 ## At a glance
 

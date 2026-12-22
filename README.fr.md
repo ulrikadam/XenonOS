@@ -55,12 +55,15 @@ photos, et les noms de jeux, de films et de musiques y sont inventés.
 | --- | --- | --- |
 | ![Jeux](docs/images/arc/arc-jeux.png) | ![Panneau du bouton Guide](docs/images/arc/arc-guide.png) | ![Réglages](docs/images/arc/arc-reglages.png) |
 
-Photos de la console de l'auteur avec une version plus ancienne, la V1.36.0,
-avant Arc (une adresse à l'écran est masquée) :
+Photos de la console de l'auteur avec la V1.84.0, prises le 22 décembre 2026 :
 
-| Démarrage | Jeux | Démarrage, connexion au Wi-Fi |
+| Le chargeur | Le démarrage | Accueil |
 | --- | --- | --- |
-| ![Écran de démarrage, 1080p](docs/images/photos/photo-console-demarrage-1080p.jpg) | ![Jeux](docs/images/photos/photo-console-jeux.jpg) | ![Connexion au Wi-Fi](docs/images/photos/photo-console-demarrage-wifi.jpg) |
+| ![Le chargeur](docs/images/photos/v1840/photo-chargeur.jpg) | ![L'écran de démarrage](docs/images/photos/v1840/photo-demarrage.jpg) | ![Accueil](docs/images/photos/v1840/photo-accueil.jpg) |
+| **Programmes** | **Jeux** | **Multimédia** |
+| ![Programmes](docs/images/photos/v1840/photo-programmes.jpg) | ![Jeux](docs/images/photos/v1840/photo-jeux.jpg) | ![Multimédia](docs/images/photos/v1840/photo-multimedia.jpg) |
+| **Fichiers** | **Réglages** | **Système** |
+| ![Fichiers](docs/images/photos/v1840/photo-fichiers.jpg) | ![Réglages](docs/images/photos/v1840/photo-reglages.jpg) | ![Système](docs/images/photos/v1840/photo-systeme.jpg) |
 
 ## En bref
 
