@@ -187,7 +187,10 @@ gammes en WAV, MP3, AAC, FLAC et Ogg, un texte et un petit film).
 2. Du fichier `XenonOS-v1.84.0-USB.zip` de la page des versions, copiez
    `xenon.elf` et le dossier `APP` à la racine d'une clé USB en FAT32, avec
    les fichiers `.SAV` vides que votre clé n'a pas encore. N'écrasez jamais
-   un `.SAV` que vous avez déjà.
+   un `.SAV` que vous avez déjà. Sous Windows, `XenonOS-Cle-v1.84.0.exe`, sur
+   la même page, fait cette étape pour vous, et peut d'abord formater la clé
+   en FAT32, après un avertissement
+   ([docs/INSTALLATION.md](docs/INSTALLATION.md#le-plus-simple--loutil-pour-windows)).
 3. Pour la PlayStation, posez le BIOS de votre console à côté de
    `APP\Emulator\PS1\PS1.XOA` (par exemple `SCPH5502.BIN`).
 4. Débranchez le câble réseau et coupez le Wi-Fi avant de lancer la chaîne de

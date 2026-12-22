@@ -25,6 +25,53 @@ n'est à compiler. Pour fabriquer les fichiers soi-même, voir
 - Une **manette sans fil Xbox 360** (les manettes filaires, un clavier ou
   une souris USB marchent aussi).
 
+## Le plus simple : l'outil pour Windows
+
+Depuis la V1.84.0, chaque version a aussi `XenonOS-Cle-vX.Y.Z.exe`, un
+petit programme pour Windows qui contient tous les fichiers de la version.
+Branchez la clé, lancez le programme, choisissez la clé et appuyez sur
+**Préparer la clé**. Il :
+
+- copie le noyau (façon 1 ci-dessous, ou façon 2 avec le petit chargeur),
+  le dossier `APP` et, si vous le voulez, les fichiers d'exemple ;
+- ajoute les fichiers `.SAV` vides **seulement là où vous n'en avez pas** :
+  vos réglages, vos réseaux et vos parties ne sont jamais remplacés ;
+- crée des dossiers vides `Games\Emulator\<marque>\<console>`, `Audio`,
+  `Video` et `Pictures` si vous cochez la case ;
+- garde un `xenon.elf` qui n'est pas celui de XenonOS sous le nom
+  `xenon-ancien.elf` au lieu de l'écraser ;
+- relit chaque fichier écrit et le vérifie par son empreinte SHA-256 ;
+- **met à jour** une clé qui a déjà un ancien XenonOS : seuls les fichiers
+  qui ont changé sont réécrits, et il choisit tout seul le petit chargeur
+  quand la clé a un `NOYAU.ELF` ;
+- finit par la liste de ce qu'il ne peut pas apporter et qui manque encore :
+  la chaîne de démarrage, le BIOS de la PlayStation, vos jeux.
+
+Sans la case ci-dessous, il **n'efface jamais** rien : il ne touche ni à
+`BadUpdatePayload`, ni à `FreeMyXe.ini`, ni à `Content`, ni à vos jeux.
+
+**Le formatage.** XenonOS ne lit que le FAT32. Pour une clé qui n'est pas
+en FAT32, la case **Formater la clé d'abord** est cochée toute seule (vous
+pouvez aussi la cocher vous-même, pour une clé neuve). Formater **efface
+tout ce qui est sur la clé**, chaîne de démarrage comprise : l'outil le dit
+et demande un oui, une seconde fois si la clé contient déjà XenonOS, des
+fichiers `.SAV` ou une chaîne de démarrage. Windows demande ensuite
+l'autorisation d'administrateur, pour cette étape seulement. L'outil fait
+une seule partition FAT32 nommée XENONOS, de n'importe quelle taille
+jusqu'à 2 To (Windows lui-même s'arrête à 32 Go), puis copie XenonOS. Il
+refuse un disque qui n'est pas une clé USB amovible, le disque de Windows
+et une clé à plusieurs partitions. Il **n'apporte aucune faille** : la chaîne de démarrage (par exemple ABadAvatar / BadUpdate /
+FreeMyXe) reste à ajouter par vous, et l'outil dit s'il en a trouvé une sur
+la clé. La façon 3 (sans l'écran bleu de XeLL) reste à faire à la main,
+comme expliqué plus bas.
+
+Le programme n'est pas signé : la première fois, Windows SmartScreen peut
+prévenir (« Windows a protégé votre ordinateur » → « Informations
+complémentaires » → « Exécuter quand même »). Comparez son empreinte
+SHA-256 à celle des notes de la version avant de le lancer. Ses sources sont
+dans `scripts/cle_usb/` ; `python scripts/cle_usb/construire.py <le zip
+USB>` le refait avec Zig.
+
 ## Ce que contient le zip
 
 | Fichier | Ce que c'est | Où le mettre |

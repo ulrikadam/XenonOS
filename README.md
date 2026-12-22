@@ -187,7 +187,9 @@ WAV, MP3, AAC, FLAC and Ogg, a text and a short film).
 2. From `XenonOS-v1.84.0-USB.zip` on the Releases page, copy `xenon.elf` and
    the `APP` folder to the root of a FAT32 USB key, with the blank `.SAV`
    files your key does not have yet. Never overwrite a `.SAV` you already
-   have.
+   have. On Windows, `XenonOS-Cle-v1.84.0.exe` from the same page does this
+   step for you, and can format the key as FAT32 first, after a warning
+   ([INSTALL.md](INSTALL.md#the-easiest-way-the-key-tool-for-windows)).
 3. For the PlayStation, put your own console's BIOS beside
    `APP\Emulator\PS1\PS1.XOA` (for instance `SCPH5502.BIN`).
 4. Unplug the network cable and switch off Wi-Fi before starting the exploit

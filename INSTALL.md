@@ -25,6 +25,51 @@ needs to be compiled. To build the files yourself instead, see
 - A **wireless Xbox 360 controller** (wired ones and a USB keyboard or mouse
   work too).
 
+## The easiest way: the key tool for Windows
+
+Since V1.84.0 each release also has `XenonOS-Cle-vX.Y.Z.exe`, a small
+Windows program with all of that release's files inside. Plug in the key,
+start the program, pick the key and press **Prepare the key**
+(« Préparer la clé »). It:
+
+- copies the kernel (way 1 below, or way 2 with the small loader), the
+  `APP` folder and, if you want, the sample files;
+- adds the empty `.SAV` files **only where you have none**: your settings,
+  networks and saves are never replaced;
+- creates empty `Games\Emulator\<maker>\<console>`, `Audio`, `Video` and
+  `Pictures` folders if you tick it;
+- keeps a `xenon.elf` that is not XenonOS's under the name
+  `xenon-ancien.elf` instead of overwriting it;
+- reads every written file back and checks it against its SHA-256;
+- **updates** a key that already has an older XenonOS: only changed files
+  are rewritten, and it picks the small loader by itself when the key has
+  `NOYAU.ELF`;
+- ends with a list of what it cannot bring and is still missing: the
+  start-up chain, the PlayStation BIOS, your games.
+
+Without the box below it **never deletes** anything: it does not touch
+`BadUpdatePayload`, `FreeMyXe.ini`, `Content` or your games.
+
+**Formatting.** XenonOS only reads FAT32. A key that is not FAT32 gets the
+box **Format the key first** ticked (you can also tick it yourself, for a
+new key). Formatting **erases everything on the key**, the start-up chain
+included: the tool says so and asks for a yes, a second time when the key
+already holds XenonOS, `.SAV` files or a start-up chain. Windows then asks
+for administrator permission, for this step only. The tool makes one FAT32
+partition named XENONOS, of any size up to 2 TB (Windows itself stops at
+32 GB), then copies XenonOS. It refuses a disk that is not a removable USB
+key, the Windows disk, and a key with several partitions. It **brings no
+exploit**: the start-up chain (for example
+ABadAvatar / BadUpdate / FreeMyXe) is yours to add, and the tool tells you
+whether it found one on the key. Way 3 (without XeLL's blue screen) stays
+manual, as described below.
+
+The program is not signed, so Windows SmartScreen may warn about it the
+first time ("Windows protected your PC" → "More info" → "Run anyway").
+Check its SHA-256 against the one in the release notes before running it.
+Its source is in `scripts/cle_usb/`; `python scripts/cle_usb/construire.py
+<the USB zip>` builds it again with Zig.
+
 ## What is in the zip
 
 | File | What it is | Where it goes |

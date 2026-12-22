@@ -9,7 +9,13 @@ XeLL as `xenon.elf`. The documentation in `docs/` is in French; start with
 ## Safety rules
 
 - Never write NAND, program eFuses, update firmware or format removable
-  media. Memory units and NAND stay untouched.
+  media. Memory units and NAND stay untouched. One exception, the user's
+  decision of 22 December 2026: the Windows key tool (`scripts/cle_usb`,
+  `formateur.c`) formats a USB key as FAT32 when its user ticks the box and
+  answers yes to its warnings (a second one when the key holds XenonOS, a
+  `.SAV` or a start-up chain). It refuses a disk that is not removable on
+  USB, the Windows disk and a disk with several partitions; the kernel
+  itself never formats anything.
 - Internal hard disk (`docs/DISQUE-DUR.md`): read, and written only by the
   writing series, the user's decision, step by step, each announced.
   `kernel/hdd.c` holds three commands as literal constants: IDENTIFY
