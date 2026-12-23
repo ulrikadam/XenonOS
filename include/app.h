@@ -52,6 +52,15 @@ u32 xo_app_needs(u32 program);
 #define XO_APP_ICON_BYTES (8u + XO_APP_ICON_LABEL + 96u * 96u / 2u + 40u * 40u / 2u)
 u32 xo_app_icon(struct xo_fat *, const struct xo_fat_entry *file, u8 *out);
 u32 xo_app_folder(struct xo_fat *, u32 *cluster);
+/* V1.86.0 (the user's "Dossier XENONOS"): the key's system in XENONOS, a folder each: Programmes (the .XOA and
+ * their files), Emulateurs (a folder a console), BIOS, Themes, Langues, Systeme (INTERFACE.DAT, the "Reprendre"
+ * list), Sauvegardes (the .SAV). xo_place: that folder, else where it was before (APP; APP\Emulator; APP\Themes;
+ * APP\Langues; the root for the saves): 1 and its cluster when there is one. xo_place_new: the new one only. */
+#define XO_HOME_FOLDER "XENONOS"
+enum { XO_PLACE_PROGRAMS, XO_PLACE_EMULATORS, XO_PLACE_BIOS, XO_PLACE_THEMES, XO_PLACE_LANGUAGES, XO_PLACE_SYSTEM,
+       XO_PLACE_SAVES, XO_PLACES };
+u32 xo_place(struct xo_fat *, u32 which, u32 *cluster);
+u32 xo_place_new(struct xo_fat *, u32 which, u32 *cluster);
 /* V1.26.0: the folder `name` (any case) of the folder `parent` (0: the root); 1 when it is there. */
 u32 xo_app_folder_in(struct xo_fat *, u32 parent, const char *name, u32 *cluster);
 u32 xo_app_locate(struct xo_fat *, const char *name, struct xo_fat_entry *out, u32 *directory);

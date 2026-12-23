@@ -420,6 +420,10 @@ Son du démarrage=Startlyd
 Doux=Svage
 Forts=Kraftige
 Mesures dans la barre du haut=Målinger i den øverste bjælke
+Fichiers système=Systemfiler
+Cachés=Skjulte
+Affichés=Viste
+Mise à jour=Opdatering
 Oublier « Reprendre »=Glem « Fortsæt »
 Lieu de la météo=Sted for vejret
 Température en=Temperatur i
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Titler: MusicBrainz
 Disque PlayStation illisible.=PlayStation-disk ulæselig.
 Absent de la clé : PS1.XOA=Ikke på USB-stikket: PS1.XOA
+Absent de la clé : MAJ.XOA=Ikke på USB-stikket: MAJ.XOA
 Disque PlayStation=PlayStation-disk
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Et påbegyndt spil er gemt på USB-stikket.

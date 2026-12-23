@@ -512,6 +512,17 @@ static void title_text(struct xo_canvas *c, const struct xo_font *font, int x, i
     }
 }
 
+/* V1.86.0 (the user's "Changer toutes les petites images par de vraies", 23 December 2026): a card's real object
+ * (kernel/ui_file.c), its plastic in the theme's colour, where its pictogram would be; 0 when there is none (no
+ * APP\INTERFACE.DAT, a pictogram without one, or a size other than the cards' own). */
+static u32 real_object(struct xo_canvas *c, const struct fonts *f, u32 icon, int x, int y, u32 alpha) {
+    u32 box = 0;
+    const u32 *picture = f->icons == &xo_icons_big ? xo_ui_card_object(icon, colours()->accent, &box) : 0;
+    if (!picture) return 0;
+    xo_paint_picture(c, x + (int)(box & 255u), y + (int)(box >> 8 & 255u), box >> 16 & 255u, box >> 24, picture, alpha);
+    return 1;
+}
+
 static void card(struct xo_canvas *c, const struct fonts *f, int x, int y, int size, u32 section, u32 entry, u32 chosen,
                  u32 grow, u32 alpha) {
     const struct palette *p = colours();
@@ -530,7 +541,8 @@ static void card(struct xo_canvas *c, const struct fonts *f, int x, int y, int s
     if (logo) xo_paint_picture(c, x + (size - (int)lw) / 2, top, lw, lh, logo, ink_alpha);
     else if (own) xo_paint_mask(c, x + (size - icon) / 2, top, (u32)icon, (u32)icon, own, ((u32)icon + 1u) / 2u,
                                 chosen ? BRIGHT : p->light, ink_alpha);
-    else xo_paint_icon(c, f->icons, xo_menu_entry_icon(section, entry), x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, ink_alpha);
+    else if (!real_object(c, f, xo_menu_entry_icon(section, entry), x + (size - icon) / 2, top, ink_alpha))
+        xo_paint_icon(c, f->icons, xo_menu_entry_icon(section, entry), x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, ink_alpha);
     char text[40];
     const struct xo_font *font = f->body;
     const char *label = xo_lang(xo_menu_entry_label(section, entry));
@@ -562,7 +574,8 @@ static void tile(struct xo_canvas *c, const struct fonts *f, int x, int y, int s
     if (logo) xo_paint_picture(c, x + (size - (int)lw) / 2, top, lw, lh, logo, alpha);
     else if (own) xo_paint_mask(c, x + (size - icon) / 2, top, (u32)icon, (u32)icon, own, ((u32)icon + 1u) / 2u,
                                 chosen ? BRIGHT : p->light, alpha);
-    else xo_paint_icon(c, f->icons, XO_ICON_GAMEPAD, x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, alpha);
+    else if (!real_object(c, f, XO_ICON_GAMEPAD, x + (size - icon) / 2, top, alpha))
+        xo_paint_icon(c, f->icons, XO_ICON_GAMEPAD, x + (size - icon) / 2, top, chosen ? BRIGHT : p->light, alpha);
     char text[40];
     const struct xo_font *font = f->body;
     const char *label = xo_lang(xo_menu_page_label(at));
@@ -1198,6 +1211,7 @@ static void arc_look_of(u32 section, u32 entry, struct arc_look *l) {
         l->low = own ? pair[1] : xo_paint_mix(xo_theme_colour(XO_THEME_BOTTOM), hue_turned(l->high, -170), 120u);
     } else {                                            /* The section's colour, the one before it, the one after. */
         l->motif = icon < XO_ICON_COUNT ? art_by_icon[icon] : XO_ART_SHEET;
+        if (icon < XO_ICON_COUNT && xo_ui_tile_object(icon, 0)) l->motif = XO_ART_MOTIFS + icon;     /* V1.86.0. */
         l->high = xo_paint_mix(hue_turned(accent, entry % 3u == 1u ? -120 : entry % 3u == 2u ? 110 : 0), 0xffffffu, entry & 1u ? 40u : 0u);
         l->low = xo_paint_mix(xo_theme_colour(XO_THEME_BOTTOM), hue_turned(l->high, -170), 120u);
     }

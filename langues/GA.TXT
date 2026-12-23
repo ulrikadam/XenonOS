@@ -420,6 +420,10 @@ Son du démarrage=Fuaim tosaithe
 Doux=Bog
 Forts=Ard
 Mesures dans la barre du haut=Tomhais sa bharra uachtair
+Fichiers système=Comhaid chórais
+Cachés=I bhfolach
+Affichés=Le feiceáil
+Mise à jour=Nuashonrú
 Oublier « Reprendre »=Déan dearmad ar « Lean ar aghaidh »
 Lieu de la météo=Áit na haimsire
 Température en=Teocht i
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Teidil: MusicBrainz
 Disque PlayStation illisible.=Ní féidir an diosca PlayStation a léamh.
 Absent de la clé : PS1.XOA=Níl sé ar an méaróg: PS1.XOA
+Absent de la clé : MAJ.XOA=Níl sé ar an méaróg: MAJ.XOA
 Disque PlayStation=Diosca PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Tá cluiche ar siúl coinnithe ar an méaróg.

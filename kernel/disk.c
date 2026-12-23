@@ -481,6 +481,30 @@ u32 xo_disk_key_replace(const char *folder, const char *name, u8 *data, u32 byte
     return code;
 }
 
+/* V1.87.0 (the user's "mettre à jour XenonOS via internet"): a signed update's kernel (kernel/update.c has checked
+ * it): the kernel there kept as NOYAU-ANCIEN.ELF (`old`, its bytes), then the new one written as NOYAU.ELF.new and
+ * put in its place; NOYAU.ELF is writable for that alone. */
+u32 xo_disk_key_new_kernel(u8 *old, u32 old_bytes, u8 *data, u32 bytes, u32 stamp, u32 *written) {
+    u32 before = key_written, code = key_writer();
+    if (!code && old && old_bytes) code = xo_fatw_replace("NOYAU-ANCIEN.ELF", "NOYAU-ANCIEN.ELF.new", "NOYAU-ANCIEN.ELF", old, old_bytes, stamp);
+    if (!code) {
+        xo_fatw_kernel_open(1);
+        code = xo_fatw_replace("NOYAU.ELF", "NOYAU.ELF.new", "NOYAU.ELF", data, bytes, stamp);
+        xo_fatw_kernel_open(0);
+    }
+    xo_fat_forget(&volume);
+    if (written) *written = key_written - before;
+    return code;
+}
+
+/* V1.87.0: a folder of the key made when it is not there (its parent must be): XO_FATXW_OK when it is there after. */
+u32 xo_disk_key_folder(const char *path, u32 stamp) {
+    u32 code = path && !xo_fatw_protected(path) ? key_writer() : XO_FATXW_PROTECTED;
+    if (!code && (code = xo_fatw_folder(path, stamp)) == XO_FATXW_EXISTS) code = XO_FATXW_OK;
+    xo_fat_forget(&volume);
+    return code;
+}
+
 /* One command on the key: 0 delete, 1 move, 2 rename, 3 a new folder. */
 static u32 key_change(u32 what, const char *path, const char *other_name, u32 stamp, u32 *written) {
     u32 before = key_written, code = path ? key_writer() : XO_FATXW_BAD_NAME;

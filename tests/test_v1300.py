@@ -219,7 +219,7 @@ class MenuTests(Base):
 class FormTests(unittest.TestCase):
     def test_kept_in_version_7(self):
         save = function(MAIN, "static void settings_write(u32 quiet) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 14u,", save)                    # V1.51.0: version 8, the language after (V1.72.0: 12).
+        self.assertIn("{'X', 'O', 'U', 'I', 15u,", save)                    # V1.51.0: version 8, the language after (V1.72.0: 12).
         self.assertIn("(u8)xo_menu_timezone(), (u8)xo_keymap_selected(), (u8)xo_menu_mouse_speed(),\n", save)
         self.assertIn("#define SETTINGS_OLD 39u", MAIN)                     # V1.72.0: version 12, the emulators after.
         load = function(MAIN, "static void settings_load(void) {")

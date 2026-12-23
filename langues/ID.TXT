@@ -420,6 +420,10 @@ Son du démarrage=Suara saat menyala
 Doux=Lembut
 Forts=Keras
 Mesures dans la barre du haut=Ukuran di bilah atas
+Fichiers système=Berkas sistem
+Cachés=Tersembunyi
+Affichés=Ditampilkan
+Mise à jour=Pembaruan
 Oublier « Reprendre »=Lupakan « Lanjutkan »
 Lieu de la météo=Tempat cuaca
 Température en=Suhu dalam
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Judul: MusicBrainz
 Disque PlayStation illisible.=Disk PlayStation tidak terbaca.
 Absent de la clé : PS1.XOA=Tidak ada di flashdisk: PS1.XOA
+Absent de la clé : MAJ.XOA=Tidak ada di flashdisk: MAJ.XOA
 Disque PlayStation=Disk PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Ada simpanan game ini di flashdisk.

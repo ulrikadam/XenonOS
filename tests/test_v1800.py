@@ -737,7 +737,7 @@ class MenuTests(Base):
 
 class SourceTests(unittest.TestCase):
     def test_kept_in_version_14(self):
-        self.assertIn("#define SETTINGS_LAST (SETTINGS_NEW + 1u)", MAIN)
+        self.assertIn("#define SETTINGS_V14 (SETTINGS_NEW + 1u)", MAIN)
         self.assertIn("if (data[4] >= 14u) xo_menu_set_cd_titles(data[SETTINGS_NEW]);", MAIN)
         self.assertIn("data[SETTINGS_NEW] = (u8)xo_menu_cd_titles();", MAIN)
         self.assertIn(".cd_titles = 1};", MENU)                         # Yes until Réglages says no.

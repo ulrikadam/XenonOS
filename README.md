@@ -103,8 +103,8 @@ on the console. What was observed, version by version:
 | Area | What works |
 | --- | --- |
 | Start-up | Started by XeLL as `xenon.elf`, or by its own small loader (`NOYAU.ELF` read from the key), even in place of XeLL's blue screen on a FreeMyXe console ([DEMARRAGE-SANS-XELL.md](docs/DEMARRAGE-SANS-XELL.md)). The loader and the kernel show an animation while starting; **menu at 5.7 s, Wi-Fi back at 7.9 s**, behind the menu (log of 17 December 2026). The screen, HDMI sound and disc controllers are set up as XeLL does. 1080p at start-up, with a way back to 720p by holding LB + RB + B for 3 s. Animated switch-off, which waits for the hard disk's writes to end ([DEMARRAGE-ANIME.md](docs/DEMARRAGE-ANIME.md)) |
-| Interface | **Arc**: seven sections on an arc of light drawn by the graphics chip, poster cards, a "Resume" row (games, films and music, with their progress bar), tabbed grids, tabbed sub-menus in Settings, the Guide button's panel (resume, volume, screen off, quit, switch off, temperature and load), the kernel's sounds. Fourteen themes (drawn pictures, frosted glass) in `APP\Themes`. Controller, USB keyboard (seven layouts), mouse, on-screen keyboard, search with X and pages with LB/RB in long lists ([INTERFACE.md](docs/INTERFACE.md), [THEMES.md](docs/THEMES.md)) |
-| Languages | French and 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese, Dutch, Nordic languages…), each one file in `APP\Langues`, chosen in Settings ([LANGUES.md](docs/LANGUES.md)) |
+| Interface | **Arc**: seven sections on an arc of light drawn by the graphics chip, poster cards, a "Resume" row (games, films and music, with their progress bar), tabbed grids, tabbed sub-menus in Settings, the Guide button's panel (resume, volume, screen off, quit, switch off, temperature and load), the kernel's sounds. Fourteen themes (drawn pictures, frosted glass) in `APP\Themes`. Xbox 360 controllers (up to four; their motors for programs since V1.85.0) and USB pads of other makers (PlayStation and other HID pads, *not yet tried on the console*), USB keyboard (seven layouts), mouse, on-screen keyboard, search with X and pages with LB/RB in long lists ([INTERFACE.md](docs/INTERFACE.md), [THEMES.md](docs/THEMES.md)) |
+| Languages | French and 21 other Latin-alphabet languages (English, Spanish, German, Italian, Portuguese, Dutch, Nordic languages…), each one file in `XENONOS\Langues`, chosen in Settings ([LANGUES.md](docs/LANGUES.md)) |
 | Weather and time | The time taken from the Internet at start-up; the time zone in Settings. The weather of the place set in Settings › Language and region, beside the clock (Open-Meteo) |
 | Files | USB keys (FAT32, high speed, about 13 MB/s reading), internal hard disk (FATX), data discs (ISO 9660, Joliet, HFS; UDF *PC only*). Pictures (BMP, PNG, JPEG) and texts. On the key and in the hard disk's `XENONOS` folder: copy, move, rename, delete (a whole folder too), new folder ([FICHIERS.md](docs/FICHIERS.md)) |
 | Audio CDs | A disc put in the drive is announced by a window. Pulsar plays its tracks, with **their titles and the album found on MusicBrainz** (seen on the console on 17 December 2026, 14 tracks). The whole CD can be copied as WAV to the hard disk, **into a folder named after the album, each track named after its title** (*not yet tried on the console*) ([DISQUE.md](docs/DISQUE.md)) |
@@ -130,7 +130,7 @@ handshake.
 
 **The emulators are in this repository**, folder
 [`emulateurs/`](emulateurs/LISEZMOI.md), with their sources, and **in the USB
-archive** of each release, in `APP\Emulator\<console>\`. They are ordinary
+archive** of each release, in `XENONOS\Emulateurs\<console>\`. They are ordinary
 XenonOS programs (`.XOA`). The sources rebuild, byte for byte, the programs
 tried on the console. All of them show the picture through the chip, play the
 console's sound, read up to four controllers (one for the PlayStation), keep
@@ -166,7 +166,7 @@ The `APP` folder of the USB archive on the Releases page holds:
 | **Pulsar** (`PULSAR.XOA`) | Sound player: MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV, audio CDs; cover, folder in a row, keeps playing behind the menu |
 | **Cinéma** (`CINEMA.XOA`) | Video and video DVD player (FFmpeg), resumes where you stopped |
 | **Boussole** (`BOUSSOLE.XOA`) | Web browser over http and https: text, links, pictures and forms (*PC only*) |
-| **The emulators** (`APP\Emulator\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA and PS1.XOA, and GC.XOA and XBOX.XOA, still taking their first steps; small original demos beside most of them |
+| **The emulators** (`XENONOS\Emulateurs\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA and PS1.XOA, and GC.XOA and XBOX.XOA, still taking their first steps; small original demos beside most of them |
 | Comète (`COMETE.XOA`) | A small original game and a drawing-speed measure; keeps the best score |
 | Cube 3D (`CUBE3D.XOA`) | A cube drawn by the graphics chip (3D services), turned with the stick |
 | Puce (`PUCE.XOA`) | The same cube, but through its own shaders (`chip_*` services) |
@@ -175,8 +175,8 @@ The `APP` folder of the USB archive on the Releases page holds:
 | Chrono (`CHRONO.XOA`) | A program that keeps working behind the menu |
 | Garde (`GARDE.XOA`) | Tries what an unprivileged program must not be able to do, and shows the kernel refusing it |
 
-With them: the 21 languages (`APP\Langues`), the fourteen themes
-(`APP\Themes`), and sample files (a test card in BMP, PNG and JPEG, scales in
+With them: the 21 languages (`XENONOS\Langues`), the fourteen themes
+(`XENONOS\Themes`), and sample files (a test card in BMP, PNG and JPEG, scales in
 WAV, MP3, AAC, FLAC and Ogg, a text and a short film).
 
 ## Installing
@@ -184,14 +184,14 @@ WAV, MP3, AAC, FLAC and Ogg, a text and a short film).
 1. You need an Xbox 360 that can already start XeLL (for instance
    ABadAvatar / BadUpdate → FreeMyXe → XeLL on dashboard 17559, or a
    hardware-modded console).
-2. From `XenonOS-v1.84.0-USB.zip` on the Releases page, copy `xenon.elf` and
+2. From `XenonOS-v1.87.0-USB.zip` on the Releases page, copy `xenon.elf` and
    the `APP` folder to the root of a FAT32 USB key, with the blank `.SAV`
    files your key does not have yet. Never overwrite a `.SAV` you already
-   have. On Windows, `XenonOS-Cle-v1.84.0.exe` from the same page does this
+   have. On Windows, `XenonOS-Cle-v1.87.0.exe` from the same page does this
    step for you, and can format the key as FAT32 first, after a warning
    ([INSTALL.md](INSTALL.md#the-easiest-way-the-key-tool-for-windows)).
-3. For the PlayStation, put your own console's BIOS beside
-   `APP\Emulator\PS1\PS1.XOA` (for instance `SCPH5502.BIN`).
+3. For the PlayStation, put your own console's BIOS in
+   `XENONOS\BIOS` (for instance `SCPH5502.BIN`).
 4. Unplug the network cable and switch off Wi-Fi before starting the exploit
    chain, as its authors advise.
 5. Start XeLL: it starts XenonOS.
@@ -203,14 +203,17 @@ starts `xenon.elf`; the small loader (`xenon.elf`) starts the kernel
 ## Laying out the USB key
 
 ```
-xenon.elf, NOYAU.ELF         the loader and the kernel (see Installing)
-*.SAV                        settings, remembered networks, shares, saves: yours, never to be shared
-APP\                         the programs (.XOA), shown in the Programs section
-APP\Langues\                 the interface's languages, one file each (EN.TXT, ES.TXT, DE.TXT…)
-APP\Themes\                  the themes, one folder each (THEME.TXT and its picture)
-APP\Emulator\<console>\      the emulators: NES\XNES.XOA, SNES\XSNES.XOA, Mastersystem\SMS.XOA,
-                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA (and your BIOS),
+xenon.elf, NOYAU.ELF         the loader and the kernel (see Installing); they stay at the top
+BadUpdatePayload\, Content\  the start-up chain (yours); it stays at the top
+XENONOS\Programmes\          the programs (.XOA) and their files, shown in the Programs section
+XENONOS\Emulateurs\<console>\  the emulators: NES\XNES.XOA, SNES\XSNES.XOA, Mastersystem\SMS.XOA,
+                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA,
                              Gamecube\GC.XOA, XBOX Original\XBOX.XOA
+XENONOS\BIOS\                your PlayStation's BIOS (SCPH5502.BIN…), never provided
+XENONOS\Themes\              the themes, one folder each (THEME.TXT and its picture)
+XENONOS\Langues\             the interface's languages, one file each (EN.TXT, ES.TXT, DE.TXT…)
+XENONOS\Systeme\             INTERFACE.DAT, the "Resume" list
+XENONOS\Sauvegardes\         the .SAV: settings, remembered networks, shares, saves: yours, never to be shared
 Games\Emulator\<maker>\<console>\    your games (files or .zip), with logo.png and pictures if you have them;
                              the console's folder is named NES, SNES, MASTERSYSTEM, MEGADRIVE, GB, GBC, PS1,
                              GAMECUBE or XBOX ORIGINAL
@@ -219,6 +222,13 @@ Games\HomeBrew\              games written for XenonOS (.XOA)
 Games\FAVORIS.TXT            your favourites, written by XenonOS
 Audio\, Video\, Pictures\    music, films and pictures, found by Multimedia (on the hard disk too)
 ```
+
+Since V1.86.0 ("Dossier XENONOS"), the whole system is in `XENONOS`. A key of
+before (`APP`, the `.SAV` at the top) still works: the kernel looks in the new
+place first, then in the old one. The Windows tool `XenonOS-Cle`, when it
+updates a key, tidies it by itself (it moves, reads and deletes nothing, and
+never writes over a save). In the console's file browser the system's files
+are hidden; Settings › Personalisation › System files shows them.
 
 The kernel also reads the internal hard disk (its `XENONOS` folder for
 writing) and a NAS's shares. Details: [docs/JEUX.md](docs/JEUX.md),
@@ -258,11 +268,13 @@ kernel. The services have 20 versions:
 | 18 | the graphics chip for programs, `chip_*` |
 | 19 | an emulator's picture shown without waiting for the screen (`XO_FILM_NOW`) |
 | 20 | saved game states up to 8 MB |
+| 21 | the pads' motors (`pad_rumble`) |
+| 22 | the update package given to the kernel, which alone checks its signature and installs it (`update_begin`, `update_part`, `update_check`, `update_install`; [MISE-A-JOUR.md](docs/MISE-A-JOUR.md)) |
 
 Details in [docs/PROGRAMMES.md](docs/PROGRAMMES.md) and
 [`include/xo_app.h`](include/xo_app.h).
 
-The developer kit (`XenonOS-SDK-v1.84.0.zip` on the Releases page, or
+The developer kit (`XenonOS-SDK-v1.87.0.zip` on the Releases page, or
 [`sdk/`](sdk/)) builds a program without building XenonOS:
 - on Windows, Linux or macOS, with Python 3.8 or later;
 - it fetches its compiler (Zig 0.14.1) and checks its SHA-256;
@@ -415,6 +427,7 @@ Milestone by milestone: [docs/JALONS.md](docs/JALONS.md) (in French).
 | V1.81.0 | The small loader's screen and the switch-off animated |
 | V1.82.0 and V1.82.1 | A whole CD copied under its album's and tracks' names; a real PlayStation CD started in PS1.XOA; a program always reads its files from its own key; **the emulators in this repository and in the USB archive** |
 | V1.82.2 to V1.84.0 | The drive questioned for PlayStation CDs (a burned CD plays; an original is not seen by the console's drive) and the disc read ahead; **the PlayStation emulator at full speed** (its processor translated into the console's code, the picture shown without waiting for the screen), with its memory card, its saved state and its films; the first steps of the GameCube and the Xbox |
+| V1.85.0 to V1.87.0 | Room in the kernel (`INTERFACE.DAT`), the pads' motors and pads of other makers; **real objects** on the cards and the Arc's tiles, Arc as the theme to start with; **the key tidied into one `XENONOS` folder** (the Windows tool tidies an old key) and the system files hidden; **the update through the Internet**, signed (System › Mise à jour, [MISE-A-JOUR.md](docs/MISE-A-JOUR.md)) |
 
 ## How it is made
 

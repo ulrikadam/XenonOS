@@ -13,10 +13,12 @@ Pictograms: drawn here in shapes (strokes, rings, arcs, polygons) on a grid of
 96 units, sampled 4 x 4 times per pixel, at two sizes, 16 levels of coverage.
 The kernel tints both and lays them over the image (kernel/paint.c).
 
-Written to kernel/ui_assets.c, never edited by hand.
+Written to kernel/ui_assets.c and, since V1.85.0, interface/INTERFACE.DAT (copied to the key as
+APP\\INTERFACE.DAT: the large letters and three sizes of pictograms), never edited by hand.
 
     python scripts/make_ui_assets.py
 """
+import hashlib
 import math
 from pathlib import Path
 
@@ -370,73 +372,156 @@ def c_array(name, data, kind="u8"):
     return out
 
 
-def c_source():
+# V1.85.0 (the user's "Libérer de la place", 23 December 2026): the large letters and three sizes of
+# pictograms (about 240 KB) are no longer in the kernel but in APP\INTERFACE.DAT, written here too
+# (interface/INTERFACE.DAT); kernel/ui_file.c checks its SHA-256 and points the kernel's fonts and pictograms
+# at it. Until it is read, or without it, they are the body's letters and the tiny pictograms. The start-up
+# screen's name keeps its letters in the kernel (WORD, both sizes it is drawn at).
+MOVED_FONTS = ("title", "display")
+MOVED_ICONS = ("big", "small", "arc")
+FALLBACK_FONT, FALLBACK_ICONS = "body", "tiny"
+WORD = "XenonOS"
+FILE_MAGIC = b"XOUI0001"
+# V1.86.0 (the user's "Changer toutes les petites images par de vraies", 23 December 2026): the real objects of
+# the cards (scripts/make_objets.py writes interface/objets.bin, slowly; it is read here as it is): each card
+# pictogram's picture in the theme's colour and its picture on the tiles of the interface "Arc".
+CARD_OBJECT_SIZE, TILE_OBJECT_SIZE, TILE_OBJECT_HEIGHT = 96, 124, 128
+
+
+def read_objects():
+    """interface/objets.bin: name -> (card box, its R G B D A bytes, tile box, its R G B A bytes)."""
+    data = (Path(__file__).resolve().parents[1] / "interface" / "objets.bin").read_bytes()
+    assert data[:8] == b"XOOB0001"
+    count, at, got = int.from_bytes(data[8:12], "big"), 12, {}
+    for _ in range(count):
+        name = data[at:at + 12].rstrip(b"\0").decode("ascii")
+        at += 12
+        parts = []
+        for each in (5, 4):
+            x, y, w, h = data[at:at + 4]
+            parts += [(x, y, w, h), data[at + 4:at + 4 + w * h * each]]
+            at += 4 + w * h * each
+        got[name] = tuple(parts)
+    assert at == len(data) and list(got) == CARD_ICONS
+    return got
+
+
+def cut(levels_list):
+    """Each drawing cut down to its ink (V1.23.6): the packed rows, each one's box and where its rows start."""
+    packed, boxes, offsets = b"", [], []
+    for g in levels_list:
+        rows, cols = np.nonzero(g.max(axis=1))[0], np.nonzero(g.max(axis=0))[0]
+        offsets.append(len(packed))
+        if not len(rows):
+            boxes += [0, 0, 0, 0]
+            continue
+        top, bottom, left, right = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+        boxes += [left, top, right - left, bottom - top]
+        packed += pack(g[top:bottom, left:right])
+    assert max(boxes) < 256
+    return packed, boxes, offsets
+
+
+def font_parts(name, size, cell_w, cell_h, only=None):
+    """A font's arrays; `only`: the characters whose drawings are kept, every other sign drawn as nothing."""
+    width, height, baseline, advances, data = glyphs_thin(size, THIN[name]) if name in THIN else glyphs(size, cell_w, cell_h)
+    if only is not None:
+        empty = np.zeros_like(data[0])
+        data = [g if chr(CODES[i]) in only else empty for i, g in enumerate(data)]
+    # V1.23.5 (the review of 7 December 2026): signs drawn alike are kept once (some 35 a font are
+    # the "?" of a sign the font lacks, and the two spaces are empty): each sign's place in slot_*.
+    kept, slots = [], []
+    for g in data:
+        one = pack(g)
+        if one not in kept: kept.append(one)
+        slots.append(kept.index(one))
+    whole = {}
+    for g in data: whole.setdefault(pack(g), g)
+    packed, boxes, offsets = cut([whole[one] for one in kept])
+    return dict(width=width, height=height, baseline=baseline,
+                arrays=[("glyphs", "u8", packed), ("advance", "u8", bytes(advances)), ("slot", "u8", bytes(slots)),
+                        ("box", "u8", bytes(boxes)), ("offset", "u32", offsets)])
+
+
+def icon_parts(size, only):
+    drawn = [n for n in ICON_NAMES if only is None or n in only]
+    packed, boxes, offsets = cut(icon_levels(size, only))
+    assert len(offsets) == len(drawn)
+    return dict(size=size, count=len(ICONS),
+                arrays=[("data", "u8", packed), ("slot", "u8", bytes(drawn.index(n) if n in drawn else 255 for n in ICON_NAMES)),
+                        ("box", "u8", bytes(boxes)), ("offset", "u32", offsets)])
+
+
+FONT_PREFIX = {"glyphs": "glyphs_", "advance": "advance_", "slot": "slot_", "box": "box_", "offset": "offset_"}
+ICON_PREFIX = {"data": "icons_", "slot": "slots_", "box": "icon_box_", "offset": "icon_offset_"}
+
+
+def c_numbers(name, values, kind):
+    if kind == "u8":
+        return c_array(name, values)
+    out = ["const u32 %s[%d] = {" % (name, len(values))]
+    for k in range(0, len(values), 12):
+        out.append("    " + "".join("%du," % v for v in values[k:k + 12]))
+    out.append("};")
+    return out
+
+
+def font_struct(name, f, arrays_of, keyword="const struct xo_font"):
+    a = arrays_of
+    return ("%s xo_font_%s = {%du, %du, %du, %s, %s, %s, %s, %s};"
+            % (keyword, name, f["width"], f["height"], f["baseline"], a + "glyphs", a + "advance", a + "slot", a + "box",
+               a + "offset"))
+
+
+def build():
+    """kernel/ui_assets.c's text and APP\\INTERFACE.DAT's bytes."""
     out = ["/* XenonOS's interface: letters and pictograms (M124, M125). Generated by",
            " * scripts/make_ui_assets.py, never edit by hand. The letters are drawn from",
            " * Aileron Regular by Sora Sagano, \"No Rights Reserved\" (CC0), as Pillow carries",
-           " * it (THIRD_PARTY.md); the pictograms are XenonOS's own. */",
+           " * it (THIRD_PARTY.md); the pictograms are XenonOS's own. Since V1.85.0 the large",
+           " * letters and three sizes of pictograms are in APP\\INTERFACE.DAT (kernel/ui_file.c). */",
            '#include "ui_assets.h"', ""]
+    data = bytearray(FILE_MAGIC)
+    fonts, icons, places = {}, {}, []
+
+    def into_file(kind, values):
+        while len(data) % 4:
+            data.append(0)
+        at = len(data)
+        data.extend(values if kind == "u8" else b"".join(v.to_bytes(4, "big") for v in values))
+        return at
+
     for name, size, cell_w, cell_h in FONTS:
-        width, height, baseline, advances, data = glyphs_thin(size, THIN[name]) if name in THIN else glyphs(size, cell_w, cell_h)
-        # V1.23.5 (the review of 7 December 2026): signs drawn alike are kept once (some 35 a font are
-        # the "?" of a sign the font lacks, and the two spaces are empty): each sign's place in slot_*.
-        kept, slots = [], []
-        for g in data:
-            one = pack(g)
-            if one not in kept: kept.append(one)
-            slots.append(kept.index(one))
-        # V1.23.6 (the review of 7 December 2026): each drawing cut down to its ink (nine points in ten of
-        # a sign's box are empty): where the ink starts in the box and how big it is (box_*), and where
-        # its rows are (offset_*). An empty drawing (the space) has no ink at all.
-        whole = {}
-        for g in data: whole.setdefault(pack(g), g)
-        packed, boxes, offsets = b"", [], []
-        for one in kept:
-            g = whole[one]
-            rows, cols = np.nonzero(g.max(axis=1))[0], np.nonzero(g.max(axis=0))[0]
-            offsets.append(len(packed))
-            if not len(rows):
-                boxes += [0, 0, 0, 0]
-                continue
-            top, bottom, left, right = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
-            boxes += [left, top, right - left, bottom - top]
-            packed += pack(g[top:bottom, left:right])
-        assert max(boxes) < 256
-        out += c_array("glyphs_%s" % name, packed)
-        out += c_array("advance_%s" % name, bytes(advances))
-        out += c_array("slot_%s" % name, bytes(slots))
-        out += c_array("box_%s" % name, bytes(boxes))
-        out.append("const u32 offset_%s[%d] = {" % (name, len(offsets)))
-        for k in range(0, len(offsets), 12):
-            out.append("    " + "".join("%du," % v for v in offsets[k:k + 12]))
-        out.append("};")
+        f = fonts[name] = font_parts(name, size, cell_w, cell_h)
+        if name in MOVED_FONTS:
+            places.append(("font", name, f, [into_file(kind, values) for _, kind, values in f["arrays"]],
+                           [len(values) for _, _, values in f["arrays"]]))
+            continue
+        for part, kind, values in f["arrays"]:
+            out += c_numbers(FONT_PREFIX[part] + name, values, kind)
         out.append("const struct xo_font xo_font_%s = {%du, %du, %du, glyphs_%s, advance_%s, slot_%s, box_%s, offset_%s};"
-                   % (name, width, height, baseline, name, name, name, name, name))
+                   % (name, f["width"], f["height"], f["baseline"], name, name, name, name, name))
+        out.append("")
+    # The start-up screen's name (kernel/bootanim.c): the letters of WORD only, at both sizes it is drawn at.
+    for name, size, cell_w, cell_h in FONTS:
+        if name not in MOVED_FONTS:
+            continue
+        f = font_parts(name, size, cell_w, cell_h, only=WORD)
+        for part, kind, values in f["arrays"]:
+            out += c_numbers(FONT_PREFIX[part] + "word_" + name, values, kind)
+        out.append("const struct xo_font xo_font_word_%s = {%du, %du, %du, glyphs_word_%s, advance_word_%s, slot_word_%s, "
+                   "box_word_%s, offset_word_%s};" % ((name, f["width"], f["height"], f["baseline"]) + (name,) * 5))
         out.append("")
     for name, size, only in ICON_SIZES:
-        drawn = [n for n in ICON_NAMES if only is None or n in only]
-        # V1.23.6 (the review of 7 December 2026): as the letters, each pictogram cut down to its ink
-        # (two points in five of its square are empty): its box in the square, and where its rows are.
-        packed, boxes, offsets = b"", [], []
-        for g in icon_levels(size, only):
-            rows, cols = np.nonzero(g.max(axis=1))[0], np.nonzero(g.max(axis=0))[0]
-            offsets.append(len(packed))
-            if not len(rows):
-                boxes += [0, 0, 0, 0]
-                continue
-            top, bottom, left, right = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
-            boxes += [left, top, right - left, bottom - top]
-            packed += pack(g[top:bottom, left:right])
-        assert max(boxes) < 256 and len(offsets) == len(drawn)
-        out += c_array("icons_%s" % name, packed)
-        out += c_array("slots_%s" % name, bytes(drawn.index(n) if n in drawn else 255 for n in ICON_NAMES))
-        out += c_array("icon_box_%s" % name, bytes(boxes))
-        out.append("const u32 icon_offset_%s[%d] = {" % (name, len(offsets)))
-        for k in range(0, len(offsets), 12):
-            out.append("    " + "".join("%du," % v for v in offsets[k:k + 12]))
-        out.append("};")
+        i = icons[name] = icon_parts(size, only)
+        if name in MOVED_ICONS:
+            places.append(("icons", name, i, [into_file(kind, values) for _, kind, values in i["arrays"]] + [0],
+                           [len(values) for _, _, values in i["arrays"]] + [0]))
+            continue
+        for part, kind, values in i["arrays"]:
+            out += c_numbers(ICON_PREFIX[part] + name, values, kind)
         out.append("const struct xo_icons xo_icons_%s = {%du, %du, icons_%s, slots_%s, icon_box_%s, icon_offset_%s};"
-                   % (name, size, len(ICONS), name, name, name, name))
+                   % (name, i["size"], i["count"], name, name, name, name))
         out.append("")
     # A quarter of a sine, then the whole turn, 1024 steps, scaled by 16384.
     sine = [int(round(16384 * math.sin(2 * math.pi * i / 1024))) for i in range(1024)]
@@ -445,10 +530,61 @@ def c_source():
         out.append("    " + " ".join("%d," % v for v in sine[k:k + 16]))
     out.append("};")
     out.append("")
-    return "\n".join(out)
+    # What comes from the file: until it is read, the body's letters and the tiny pictograms.
+    out.append("/* Pointed at APP\\INTERFACE.DAT by xo_ui_assets_take (kernel/ui_file.c); until then, and without it,")
+    out.append(" * the %s letters and the %s pictograms. */" % (FALLBACK_FONT, FALLBACK_ICONS))
+    body, tiny = fonts[FALLBACK_FONT], icons[FALLBACK_ICONS]
+    for kind, name, _, _, _ in places:
+        if kind == "font":
+            b = FALLBACK_FONT
+            out.append("struct xo_font xo_font_%s = {%du, %du, %du, glyphs_%s, advance_%s, slot_%s, box_%s, offset_%s};"
+                       % ((name, body["width"], body["height"], body["baseline"]) + (b,) * 5))
+        else:
+            b = FALLBACK_ICONS
+            out.append("struct xo_icons xo_icons_%s = {%du, %du, icons_%s, slots_%s, icon_box_%s, icon_offset_%s};"
+                       % ((name, tiny["size"], tiny["count"]) + (b,) * 4))
+    out.append("const struct xo_ui_place xo_ui_places[%d] = {" % len(places))
+    for kind, name, parts, at, sizes in places:
+        where = "{%s}, {%s}" % (", ".join("%du" % a for a in at), ", ".join("%du" % n for n in sizes))
+        if kind == "font":
+            out.append("    {1u, &xo_font_%s, %du, %du, %du, %s}," % (name, parts["width"], parts["height"], parts["baseline"], where))
+        else:
+            out.append("    {0u, &xo_icons_%s, %du, %du, 0u, %s}," % (name, parts["size"], parts["count"], where))
+    out.append("};")
+    out.append("const u32 xo_ui_place_count = %du;" % len(places))
+    # V1.86.0: the real objects, after the rest (a tile's R G B A bytes become u32 words: on 4 bytes).
+    objects, card_words = [], 0
+    for name, (cbox, cbytes, tbox, tbytes) in read_objects().items():
+        card_at = into_file("u8", cbytes)
+        tile_at = into_file("u8", tbytes)
+        pack_box = lambda b: b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24
+        objects.append((name, card_at, pack_box(cbox), tile_at, pack_box(tbox)))
+        card_words += cbox[2] * cbox[3]
+    out.append("const struct xo_ui_object xo_ui_objects[%d] = {" % len(objects))
+    for name, card_at, cbox, tile_at, tbox in objects:
+        out.append("    {XO_ICON_%s, %du, 0x%08xu, %du, 0x%08xu}," % (name.upper(), card_at, cbox, tile_at, tbox))
+    out.append("};")
+    out.append("const u32 xo_ui_object_count = %du, xo_ui_card_words = %du;" % (len(objects), card_words))
+    out.append("const u32 xo_ui_file_bytes = %du;" % len(data))
+    out += c_array("xo_ui_file_sha256", hashlib.sha256(bytes(data)).digest())
+    out.append("")
+    return "\n".join(out), bytes(data)
+
+
+def c_source():
+    return build()[0]
+
+
+def interface_file():
+    """APP\\INTERFACE.DAT: FILE_MAGIC, then each array of the moved letters and pictograms, each on 4 bytes,
+    the u32 ones big-endian (kernel/ui_file.c turns them to the processor's order once checked); V1.86.0: then
+    each real object's card and tile bytes, on 4 bytes."""
+    return build()[1]
 
 
 def header():
+    kept_fonts = [n for n, *_ in FONTS if n not in MOVED_FONTS]
+    kept_icons = [n for n, *_ in ICON_SIZES if n not in MOVED_ICONS]
     out = ["#ifndef XENONOS_UI_ASSETS_H", "#define XENONOS_UI_ASSETS_H", '#include "xenonos.h"', "",
            "/* M124: the interface's letters and pictograms (scripts/make_ui_assets.py,",
            " * kernel/ui_assets.c, generated). Coverage in 16 levels, two pixels a byte,",
@@ -469,9 +605,54 @@ def header():
            "    const u8 *box;              /* V1.23.6: for each, its ink in the square: left, top, width, height. */",
            "    const u32 *offset;          /* V1.23.6: for each, where its rows start in data. */",
            "};",
-           "extern const struct xo_font " + ", ".join("xo_font_%s" % n for n, *_ in FONTS) + ";",
-           "extern const struct xo_icons " + ", ".join("xo_icons_%s" % n for n, *_ in ICON_SIZES) + ";",
+           "extern const struct xo_font " + ", ".join("xo_font_%s" % n for n in kept_fonts) + ";",
+           "extern const struct xo_icons " + ", ".join("xo_icons_%s" % n for n in kept_icons) + ";",
+           "/* V1.85.0: in APP\\INTERFACE.DAT (kernel/ui_file.c); the %s letters and the %s pictograms until then. */"
+           % (FALLBACK_FONT, FALLBACK_ICONS),
+           "extern struct xo_font " + ", ".join("xo_font_%s" % n for n in MOVED_FONTS) + ";",
+           "extern struct xo_icons " + ", ".join("xo_icons_%s" % n for n in MOVED_ICONS) + ";",
+           "/* V1.85.0: the start-up screen's name (\"%s\") in the kernel, at both sizes (kernel/bootanim.c). */" % WORD,
+           "extern const struct xo_font " + ", ".join("xo_font_word_%s" % n for n in MOVED_FONTS) + ";",
            "extern const short xo_sine[1024];      /* sin(2 pi i / 1024) x 16384. */",
+           "",
+           "/* V1.85.0: where each moved font (font 1: a, b, c its width, height, baseline; at: glyphs, advance, slot,",
+           " * box, offset) or set of pictograms (font 0: a, b its size and count; at: data, slot, box, offset) is in",
+           " * APP\\INTERFACE.DAT, and how many bytes or u32 each holds (count), the file's length and SHA-256 known too. */",
+           "struct xo_ui_place {",
+           "    u32 font;",
+           "    void *target;",
+           "    u32 a, b, c;",
+           "    u32 at[5];",
+           "    u32 count[5];",
+           "};",
+           "extern const struct xo_ui_place xo_ui_places[];",
+           "extern const u32 xo_ui_place_count, xo_ui_file_bytes;",
+           "extern const u8 xo_ui_file_sha256[32];",
+           "/* kernel/ui_file.c: the file read whole, in memory kept for good (4-byte aligned): 1 when it is the one this",
+           " * kernel was built with, its letters and pictograms then in use; 0 and nothing changed otherwise. */",
+           "u32 xo_ui_assets_take(u8 *file, u32 bytes);",
+           "u32 xo_ui_assets_taken(void);",
+           "",
+           "/* V1.86.0 (the user's \"Changer toutes les petites images par de vraies\"): the real objects of the cards",
+           " * (scripts/make_objets.py), in APP\\INTERFACE.DAT too. Each box: x | y << 8 | w << 16 | h << 24, the",
+           " * object's ink in its square (XO_UI_CARD_SIZE on the cards, XO_UI_TILE_SIZE on the Arc's tiles, drawn for",
+           " * a tile XO_UI_TILE_HEIGHT high). A card's points: R, G, B with no plastic, D what the plastic adds for",
+           " * 128 of each colour, A; a tile's: R, G, B, A, made words as xo_paint_picture takes them once taken. */",
+           "#define XO_UI_CARD_SIZE %du" % CARD_OBJECT_SIZE,
+           "#define XO_UI_TILE_SIZE %du" % TILE_OBJECT_SIZE,
+           "#define XO_UI_TILE_HEIGHT %du" % TILE_OBJECT_HEIGHT,
+           "struct xo_ui_object {",
+           "    u32 icon, card_at, card_box, tile_at, tile_box;",
+           "};",
+           "extern const struct xo_ui_object xo_ui_objects[];",
+           "extern const u32 xo_ui_object_count, xo_ui_card_words;",
+           "/* Memory for the cards' pictures in a theme's colour (xo_ui_card_words words, kept for good). */",
+           "void xo_ui_objects_room(u32 *room, u32 words);",
+           "/* The card's picture of `icon` with its plastic `accent` (0x00RRGGBB), its box in *box; 0 when there is",
+           " * none (no file, no room, not a card's pictogram). Made again when the accent changes. */",
+           "const u32 *xo_ui_card_object(u32 icon, u32 accent, u32 *box);",
+           "/* The tile's picture of `icon` (the Arc), its box in *box (box may be 0); 0 when there is none. */",
+           "const u32 *xo_ui_tile_object(u32 icon, u32 *box);",
            "",
            "enum {"]
     out += ["    XO_ICON_%s," % n.upper() for n in ICON_NAMES]
@@ -480,9 +661,12 @@ def header():
 
 
 def main():
-    (ROOT / "kernel/ui_assets.c").write_text(c_source(), encoding="utf-8", newline="\n")
+    source, file = build()
+    (ROOT / "kernel/ui_assets.c").write_text(source, encoding="utf-8", newline="\n")
     (ROOT / "include/ui_assets.h").write_text(header(), encoding="utf-8", newline="\n")
-    print("kernel/ui_assets.c and include/ui_assets.h written")
+    (ROOT / "interface").mkdir(exist_ok=True)
+    (ROOT / "interface/INTERFACE.DAT").write_bytes(file)
+    print("kernel/ui_assets.c, include/ui_assets.h and interface/INTERFACE.DAT (%d bytes) written" % len(file))
 
 
 if __name__ == "__main__":

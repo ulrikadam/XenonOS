@@ -599,7 +599,7 @@ class DeviceFormTests(unittest.TestCase):
         self.assertLess(setting.index("if (loop.remote_until) {"), setting.index("devices.wanted = xo_menu_devices_wanted();"))
         self.assertIn("#define SETTINGS_OLD 39u", MAIN)                      # V1.29.0: version 6, after it (V1.72.0: 12, the emulators after).
         save = function(MAIN, "static void settings_write(u32 quiet) {")
-        self.assertIn("'X', 'O', 'U', 'I', 14u,", save)                    # V1.29.0: version 6 (V1.51.0: 8; V1.52.0: 9).
+        self.assertIn("'X', 'O', 'U', 'I', 15u,", save)                    # V1.29.0: version 6 (V1.51.0: 8; V1.52.0: 9).
         self.assertIn("(u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),\n", save)
         load = function(MAIN, "static void settings_load(void) {")
         self.assertIn("(data[4] == 3u && length >= 10u)", load)          # Version 3 still read.

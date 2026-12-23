@@ -214,7 +214,7 @@ class FormTests(unittest.TestCase):
 
     def test_kept_in_version_9(self):
         save = function(MAIN, "static void settings_write(u32 quiet) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 14u,", save)                    # V1.72.0: version 12.
+        self.assertIn("{'X', 'O', 'U', 'I', 15u,", save)                    # V1.72.0: version 12.
         self.assertIn("data[19 + k] = (u8)looks.folder[looks.loaded - 1u][k];", save)
         self.assertIn("#define SETTINGS_OLD 39u", MAIN)
         self.assertIn("#define SETTINGS_THEME 12u", MAIN)

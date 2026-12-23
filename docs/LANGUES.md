@@ -11,7 +11,7 @@ la traduction de tout l'OS dans d'autres langues », puis « Oui, commence ».
   puis dessiné traduit. Un texte absent du fichier est montré en anglais
   (V1.51.2, si `EN.TXT` est sur la clé), sinon en français : il n'y a
   jamais de trou à l'écran.
-- Les langues sont des **fichiers sur la clé**, dans `APP\Langues` :
+- Les langues sont des **fichiers sur la clé**, dans `XENONOS\Langues` :
   `EN.TXT` pour l'anglais. Il en faut un par langue, 24 au plus, de
   256 Ko au plus chacun, au nom de 15 signes au plus. Ajouter une langue ne
   demande pas de changer le noyau.
@@ -158,7 +158,7 @@ texte devient « en trop » dans chaque fichier, et le nouveau y « manque ».
   - ses propres textes ;
   - les notes et le panneau du bouton Guide ;
   - les pages lues d'après l'écran de texte.
-- **`kernel/main.c`** lit `APP\Langues`, charge la langue choisie et la
+- **`kernel/main.c`** lit `XENONOS\Langues`, charge la langue choisie et la
   garde dans `REGLAGES.SAV`. Derrière une autre langue que le français et
   l'anglais, il lit aussi `EN.TXT` dans sa propre mémoire. Le journal le
   dit : « LANGUE : DE, TEXTES : 343, ANGLAIS DERRIERE : 343 ».

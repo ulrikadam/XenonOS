@@ -360,6 +360,9 @@ class FlowTests(unittest.TestCase):
 
     def setUp(self):
         s, c = snapshot(1280, 720, 1280), Config()
+        # V1.86.0: these tests see the key whole (Réglages › Personnalisation › Fichiers système : affichés).
+        self.lib.xo_menu_set_system_files(1)
+        self.addCleanup(self.lib.xo_menu_set_system_files, 0)
         self.assertEqual(self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c)), 0)
         self.config = c
         self.buf = (ctypes.c_uint32 * (c.bytes // 4))()
@@ -739,6 +742,9 @@ class CopyTests(unittest.TestCase):
 
     def setUp(self):
         s, c = snapshot(1280, 720, 1280), Config()
+        # V1.86.0: these tests see the key whole (Réglages › Personnalisation › Fichiers système : affichés).
+        self.lib.xo_menu_set_system_files(1)
+        self.addCleanup(self.lib.xo_menu_set_system_files, 0)
         self.assertEqual(self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c)), 0)
         self.config = c
         self.buf = (ctypes.c_uint32 * (c.bytes // 4))()

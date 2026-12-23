@@ -1034,7 +1034,7 @@ class SourceTests(unittest.TestCase):
                     self.assertNotIn(name, line.replace('"', " ").split("(")[1] if "(" in line else line)
         self.assertEqual(block.count("if (loop.remote_until) {"), 2)       # Answers and forgetting: the pad's.
         self.assertNotIn("xo_fatw_", block)                                # NAS.SAV written in place, never made.
-        self.assertIn('xo_save_write(fs, 0, "NAS.SAV", data, length, xo_disk_write)', block)
+        self.assertIn('xo_save_write(fs, saves_folder(fs, "NAS.SAV"), "NAS.SAV", data, length, xo_disk_write)', block)
 
     def test_no_password_kept(self):
         header = (ROOT / "include/nas.h").read_text(encoding="utf-8")

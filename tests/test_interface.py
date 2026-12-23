@@ -655,10 +655,10 @@ class FormTests(unittest.TestCase):
 
     def test_the_settings_version_2_and_1(self):
         save = self.body("static void settings_write(u32 quiet) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 14u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),", save)   # V1.51.0 (V1.52.0: 9).
+        self.assertIn("{'X', 'O', 'U', 'I', 15u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),", save)   # V1.51.0 (V1.52.0: 9).
         self.assertIn("(u8)xo_menu_accent(), (u8)xo_menu_rest(), (u8)chip_ui.wanted,\n", save)
         self.assertIn("(u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),\n", save)
-        self.assertIn('xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write)', save)
+        self.assertIn('xo_save_write(fs, saves_folder(fs, "REGLAGES.SAV"), "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write)', save)
         load = self.body("static void settings_load(void) {")
         self.assertIn("if (ours && (data[4] == 1u || (data[4] == 2u && length >= 9u) || (data[4] == 3u && length >= 10u)\n"
                       "                 || (data[4] == 4u && length >= 11u) || (data[4] == 5u && length >= 12u)\n"
@@ -672,9 +672,9 @@ class FormTests(unittest.TestCase):
         self.assertIn("if (data[4] >= 4u) devices_wanted_set(data[10] != 0);", load)
 
     def test_the_settings_only_rewritten_in_place(self):
-        self.assertEqual(re.findall(r'xo_save_\w+\(fs, 0, "([A-Z.]+)"', self.body("static void settings_write(u32 quiet) {")),
+        self.assertEqual(re.findall(r'xo_save_\w+\(fs, saves_folder\(fs, "[A-Z.]+"\), "([A-Z.]+)"', self.body("static void settings_write(u32 quiet) {")),
                          ["REGLAGES.SAV"])
-        self.assertEqual(re.findall(r'xo_save_\w+\(fs, 0, "([A-Z.]+)"', self.body("static void settings_load(void) {")),
+        self.assertEqual(re.findall(r'xo_save_\w+\(fs, saves_folder\(fs, "[A-Z.]+"\), "([A-Z.]+)"', self.body("static void settings_load(void) {")),
                          ["REGLAGES.SAV"])
         for line in re.findall(r'xo_netlog_line\("((?:REGLAGES|INTERFACE)[^"]*)"', self.main):
             self.assertLess(len(line), 100, line)

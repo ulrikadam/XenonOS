@@ -794,6 +794,8 @@ sa taille et écrit le mot haut ; `doc_read_far(bas, haut, out, octets)` lit
 | 18 | `chip_start`, `chip_shader`, `chip_run`, `chip_end` | V1.49.0 |
 | 19 | aucun service nouveau : `XO_FILM_NOW` pour `film_show` | V1.82.7 |
 | 20 | aucun service nouveau : une partie de 8 Mio au plus pour `game_store` | V1.83.0 |
+| 21 | `pad_rumble` (les vibrations des manettes ; le simulateur répond 0) | V1.85.0 |
+| 22 | `update_begin`, `update_part`, `update_check`, `update_install` (le paquet de mise à jour donné au noyau, qui seul vérifie sa signature et l'installe ; le simulateur le refuse) | V1.87.0 |
 
 `include/xo_app.h` décrit chacun dans ses commentaires (en anglais) : c'est
 la référence.

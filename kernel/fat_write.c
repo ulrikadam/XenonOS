@@ -59,11 +59,28 @@ static u32 ends_with_sav(const char *name) {
 static const char *const kept_root[] = {"XENON.ELF", "NOYAU.ELF", "FREEMYXE.INI", "BADUPDATEPAYLOAD", "CONTENT",
                                         "SYSTEM VOLUME INFORMATION"};
 
+/* V1.87.0 (the user's "mettre à jour XenonOS via internet"): while a signed update's kernel is written
+ * (xo_disk_key_new_kernel, kernel/disk.c), and only then, NOYAU.ELF at the top is not protected. */
+static u32 kernel_open;
+void xo_fatw_kernel_open(u32 open) { kernel_open = open != 0u; }
+
+static u32 is_the_kernel(const char *path) {
+    static const char kernel[] = "NOYAU.ELF";
+    u32 i = 0, k = 0;
+    while (path[i] == '/') ++i;
+    for (; kernel[k]; ++k, ++i) {
+        u32 c = (u8)path[i];
+        if ((c >= 'a' && c <= 'z' ? c - 32u : c) != (u8)kernel[k]) return 0;
+    }
+    return !path[i];
+}
+
 /* The first name of `path` and the last: whether either is one that is never touched. */
 u32 xo_fatw_protected(const char *path) {
     char first[XO_FATW_NAME], last[XO_FATW_NAME];
     u32 i = 0, n = 0;
     if (!path) return 1;
+    if (kernel_open && is_the_kernel(path)) return 0;
     while (path[i] == '/') ++i;
     while (path[i] && path[i] != '/') {
         if (n + 1u >= XO_FATW_NAME) return 1;   /* Too long to be judged: refused. */

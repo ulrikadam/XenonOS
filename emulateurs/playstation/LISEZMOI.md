@@ -1,7 +1,8 @@
 # PS1.XOA : la PlayStation pour XenonOS (en cours)
 
 Un émulateur PlayStation écrit de zéro en C pour XenonOS, sous GPL-2.0, commencé le 16 décembre
-2026. Programme : `PS1.XOA`, empreinte `a84e6b0e` (119 216 octets).
+2026. Programme : `PS1.XOA`, empreinte `e5542194` (119 216 octets ; `a84e6b0e` essayé le 19 décembre,
+seule la touche de l'interprète a changé le 23 décembre : X et BACK).
 
 > **Aucun BIOS ni aucun jeu n'est fourni.** Le BIOS de la PlayStation est un fichier de Sony : il
 > faut le vôtre, tiré de votre console. Les essais sur PC qui en ont besoin ne sont pas publiés ici.
@@ -23,7 +24,8 @@ Un émulateur PlayStation écrit de zéro en C pour XenonOS, sous GPL-2.0, comme
   principale et le bloc-notes sont lus directement, le reste passe par `bus.c` ; ce qui lèverait
   une exception, le coprocesseur 0 et les appels du BIOS sont laissés à l'interprète ; un jeu qui
   réécrit son propre code (ou un transfert qui l'écrase) fait jeter la traduction de cette page.
-  **X tenu au lancement** : l'interprète seul.
+  **X et BACK tenus au lancement** : l'interprète seul (X seul avant le 23 décembre 2026, mais X
+  est aussi « Nouvelle partie » sur la fiche du jeu : une nouvelle partie tournait à 58 %).
 - **Le son étiré** (`port/PS1/stretch.c`) : quand la console fait tourner le jeu moins vite qu'une
   vraie PlayStation, son son est coupé en morceaux de 80 ms posés bout à bout au rythme de la
   console, chacun là où il prolonge le mieux le précédent : plus de trous, les notes à la même
@@ -63,7 +65,7 @@ Un émulateur PlayStation écrit de zéro en C pour XenonOS, sous GPL-2.0, comme
 | START, BACK | Start, Select |
 | bouton Guide | le panneau de XenonOS (quitter : la partie est gardée) |
 | Back + LB + RB ensemble | « Quitter le jeu ? » : A quitte en gardant la partie, B revient au jeu |
-| X tenu au lancement | le processeur interprété (plus lent), au lieu de traduit |
+| X et BACK tenus au lancement | le processeur interprété (plus lent), au lieu de traduit |
 | Y tenu au lancement | l'image dessinée à la fin de chaque image, comme avant (par défaut : pendant le calcul de la suivante) |
 | LB tenu au lancement | l'image montrée au balayage de l'écran, comme avant (sans ligne de déchirure, plus lent) |
 | RB tenu au lancement | les attentes du jeu tournées comme avant (pour comparer) |
@@ -169,7 +171,7 @@ Depuis le dossier `port` (Windows x64, Python 3.11 ou plus récent, après
 `python scripts\bootstrap.py` à la racine du dépôt) :
 
 ```powershell
-python ..\..\..\sdk\xoa.py build PS1       # -> build\PS1.XOA, empreinte a84e6b0e
+python ..\..\..\sdk\xoa.py build PS1       # -> build\PS1.XOA, empreinte e5542194
 ```
 
 Les essais sur PC, qui n'ont besoin ni d'un BIOS ni d'un jeu, sont dans `essais/` :

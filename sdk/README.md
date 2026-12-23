@@ -762,6 +762,8 @@ from that offset as `doc_read` does. `doc_name` then says 0xffffffff, and
 | 18 | `chip_start`, `chip_shader`, `chip_run`, `chip_end` | V1.49.0 |
 | 19 | no new service: `XO_FILM_NOW` for `film_show` | V1.82.7 |
 | 20 | no new service: a state of 8 MiB at most for `game_store` | V1.83.0 |
+| 21 | `pad_rumble` (the pads' motors; the simulator answers 0) | V1.85.0 |
+| 22 | `update_begin`, `update_part`, `update_check`, `update_install` (the update package given to the kernel, which alone checks its signature and installs it; the simulator refuses it) | V1.87.0 |
 
 `include/xo_app.h` describes each one in its comments: it is the reference.
 

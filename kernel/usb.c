@@ -1,6 +1,7 @@
 #include "usb.h"
 #include "console.h"
 #include "ehci.h"
+#include "hidpad.h"                     /* V1.85.0: pads of other makers. */
 
 /* USB host controllers: detection (M4), device identification and game pad
  * reports (M5). Polling only: every controller interrupt stays disabled.
@@ -158,9 +159,26 @@ static struct {
     u32 out_endpoint, out_tail;     /* 0: the pad has no OUT endpoint. */
     u32 packets, errors;
     struct xo_pad_state state;
+#ifndef XO_IN_LOADER
+    u32 rumble_big, rumble_small, rumble_due;   /* V1.85.0: what its motors should do, not sent yet. */
+#endif
 } pad;
 
 struct target { u32 address, low_speed, packet_bytes; };
+
+#ifndef XO_IN_LOADER
+/* V1.85.0: the two motors, libxenon's usbctrl_set_rumble: `big` the left (heavy) one, `small` the right. */
+static u32 rumble_bytes(u32 wireless, u32 big, u32 small, u8 *out) {
+    for (u32 k = 0; k < 12u; ++k) out[k] = 0;
+    if (wireless) {
+        out[1] = 0x01; out[2] = 0x0f; out[3] = 0xc0; out[5] = (u8)big; out[6] = (u8)small;
+        return 12u;
+    }
+    out[1] = 0x08; out[3] = (u8)big; out[4] = (u8)small;
+    return 8u;
+}
+#endif
+
 
 /* One USB keyboard, read like the pad. Its endpoint hangs behind an idle ED
  * of its own (AT_KBD_IDLE), which closes the periodic list for good: the
@@ -636,6 +654,9 @@ static void pad_attach(u32 index, u32 port, const struct target *to, u32 endpoin
     put32(out + 12, bus(memory + AT_KBD_IDLE));
     put32(ed + 12, out_endpoint ? bus(out) : bus(memory + AT_KBD_IDLE));
     pad.bound = 1;
+#ifndef XO_IN_LOADER
+    pad.rumble_big = pad.rumble_small = pad.rumble_due = 0;      /* V1.85.0: a new pad starts still. */
+#endif
     pad_arm();
     put32(memory + AT_IDLE_ED + 12, bus(ed));
     xo_dma_sync(memory + AT_IDLE_ED, LINE);
@@ -2091,14 +2112,19 @@ static void pad_ask(void);
  * a hub, no USB key behind one (the key stays on the console's plugs, the
  * small loader's and the fast switch's). Player 1 is the pad the loader's
  * code follows (`pad`); the others take 2 to 4 when they are linked. */
-enum { PIPE_FREE, PIPE_PAD, PIPE_MOUSE, PIPE_HUB };
+enum { PIPE_FREE, PIPE_PAD, PIPE_MOUSE, PIPE_HUB, PIPE_HIDPAD };
 #define PIPE_BUFFER 32u
+/* V1.85.0: a pad of another maker (kernel/hidpad.c) sends up to 64 bytes: its two buffers fill the pipe's
+ * second line, which it does not use otherwise (it has no OUT endpoint here). */
+#define HIDPAD_BUFFER 64u
+#define HIDPADS 3u
 #define HUB_PORTS 7u
 static struct pipe {
     u32 kind, port, hub_port;               /* The console's plug; the hub's port, 1 to 7 (0: none). */
     u32 address, low_speed, packet, endpoint, out_endpoint;
     u32 tail, out_tail, errors, packets;
     u32 wireless, slot, player, light_due;  /* Pads: player 2 to 4, 0 while not linked. */
+    u32 rumble_big, rumble_small, rumble_due;   /* V1.85.0. */
     struct xo_pad_state state;
 } pipes[2][PIPES];
 static u32 players_taken;                   /* Bit n - 1: player n has a pad (bit 0: `pad`'s). */
@@ -2116,6 +2142,19 @@ static struct {
 } hub;
 
 static u8 *pipe_line(u32 c, u32 i) { return block(c) + AT_PIPES + i * PIPE_BYTES; }
+static struct xo_hidpad hidpads[HIDPADS];   /* V1.85.0: what each pad of another maker's reports say. */
+static u32 hidpads_used;                    /* Bit k: hidpads[k] belongs to a pipe. */
+
+/* The buffer `use` (0 or 1) of a pipe, and how big it is. */
+static u8 *pipe_buffer(u32 c, u32 i, u32 use, u32 *room) {
+    u8 *line = pipe_line(c, i);
+    if (pipes[c][i].kind == PIPE_HIDPAD) {
+        *room = HIDPAD_BUFFER;
+        return line + LINE + use * HIDPAD_BUFFER;
+    }
+    *room = PIPE_BUFFER;
+    return line + 64 + use * PIPE_BUFFER;
+}
 static u32 pipe_next(u32 c, u32 i) { return i + 1u < PIPES ? bus(pipe_line(c, i + 1u)) : 0u; }
 
 static void pipes_init(u32 index, u8 *memory) {
@@ -2124,7 +2163,8 @@ static void pipes_init(u32 index, u8 *memory) {
         put32(idle, ED_SKIP);
         put32(idle + 12, i + 1u < PIPES ? bus(idle + PIPE_BYTES) : 0u);
         struct pipe *p = &pipes[index][i];
-        if (p->kind == PIPE_PAD && p->player) players_taken &= ~(1u << (p->player - 1u));
+        if ((p->kind == PIPE_PAD || p->kind == PIPE_HIDPAD) && p->player) players_taken &= ~(1u << (p->player - 1u));
+        if (p->kind == PIPE_HIDPAD && p->slot < HIDPADS) hidpads_used &= ~(1u << p->slot);
         p->kind = PIPE_FREE;
         p->player = 0;
     }
@@ -2137,13 +2177,12 @@ static void pipes_init(u32 index, u8 *memory) {
 static void pipe_arm(u32 c, u32 i) {
     struct pipe *p = &pipes[c][i];
     u8 *line = pipe_line(c, i), *ed = line + 16, *td = line + 32;
-    u32 use = p->tail, next = use ^ 1u;
-    u8 *buffer = line + 64 + use * PIPE_BUFFER;
-    td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), p->packet < PIPE_BUFFER ? p->packet : PIPE_BUFFER,
-            bus(td + next * 16u));
+    u32 use = p->tail, next = use ^ 1u, room = 0;
+    u8 *buffer = pipe_buffer(c, i, use, &room);
+    td_fill(td + use * 16u, TD_IN | TD_ROUND, bus(buffer), p->packet < room ? p->packet : room, bus(td + next * 16u));
     put32(ed + 4, bus(td + next * 16u));
     p->tail = next;
-    xo_dma_sync(line, LINE);
+    xo_dma_sync(line, p->kind == PIPE_HIDPAD ? PIPE_BYTES : LINE);
 }
 
 static u32 pipe_take(u32 c) {
@@ -2192,7 +2231,8 @@ static void pipe_detach(u32 c, u32 i) {
     put32(line + 12, pipe_next(c, i));
     xo_dma_sync(line, LINE);
     xo_delay_ms(2);                          /* The controller leaves the EDs. */
-    if (p->kind == PIPE_PAD && p->player) players_taken &= ~(1u << (p->player - 1u));
+    if ((p->kind == PIPE_PAD || p->kind == PIPE_HIDPAD) && p->player) players_taken &= ~(1u << (p->player - 1u));
+    if (p->kind == PIPE_HIDPAD && p->slot < HIDPADS) hidpads_used &= ~(1u << p->slot);
     if (p->kind == PIPE_MOUSE && mouse.bound && mouse.controller == c && mouse.pipe == i) mouse.bound = 0;
     if (p->kind == PIPE_HUB && hub.bound && hub.controller == c && hub.pipe == i) hub.bound = 0;
     p->kind = PIPE_FREE;
@@ -2204,20 +2244,20 @@ static void pipe_detach(u32 c, u32 i) {
 static u32 pipe_poll(u32 c, u32 i, u8 *out, u32 *bytes) {
     struct pipe *p = &pipes[c][i];
     u8 *line = pipe_line(c, i), *ed = line + 16;
-    xo_dma_sync(line, LINE);
+    xo_dma_sync(line, p->kind == PIPE_HIDPAD ? PIPE_BYTES : LINE);
     u32 head = get32(ed + 8), tail = get32(ed + 4);
     if (!(head & 1u) && (head & ~15u) != tail) return 0;
-    u32 used = p->tail ^ 1u, result = 1;
-    u8 *td = line + 32 + used * 16u, *buffer = line + 64 + used * PIPE_BUFFER;
+    u32 used = p->tail ^ 1u, result = 1, room = 0;
+    u8 *td = line + 32 + used * 16u, *buffer = pipe_buffer(c, i, used, &room);
     *bytes = 0;
     if (head & 1u) {
         p->errors++;
         put32(ed + 8, tail | (head & 2u));   /* Halted: cleared, the toggle kept. */
         result = 2;
     } else {
-        u32 current = get32(td + 4), size = p->packet < PIPE_BUFFER ? p->packet : PIPE_BUFFER;
+        u32 current = get32(td + 4), size = p->packet < room ? p->packet : room;
         u32 n = current ? current - bus(buffer) : size;
-        if (n > PIPE_BUFFER) n = 0;
+        if (n > room) n = 0;
         for (u32 k = 0; k < n; ++k) out[k] = buffer[k];
         *bytes = n;
         p->packets++;
@@ -2267,6 +2307,13 @@ static void pipe_light(u32 c, u32 i) {
     p->light_due = !(p->wireless ? pipe_send(c, i, radio, sizeof(radio)) : pipe_send(c, i, wired, sizeof(wired)));
 }
 
+static void pipe_rumble(u32 c, u32 i) {
+    struct pipe *p = &pipes[c][i];
+    u8 bytes[12];
+    u32 count = rumble_bytes(p->wireless, p->rumble_big, p->rumble_small, bytes);
+    if (pipe_send(c, i, bytes, count)) p->rumble_due = 0;
+}
+
 static void pipe_linked(u32 c, u32 i, u32 linked) {
     struct pipe *p = &pipes[c][i];
     if (linked && !p->player) {
@@ -2280,6 +2327,7 @@ static void pipe_linked(u32 c, u32 i, u32 linked) {
         say_player(p->player, " ETEINTE\n");
         players_taken &= ~(1u << (p->player - 1u));
         p->player = 0;
+        p->rumble_big = p->rumble_small = p->rumble_due = 0;
     }
 }
 
@@ -2398,6 +2446,78 @@ static u32 mouse_attach(u32 c, u32 port, u32 hub_port, const struct target *to, 
     xo_console_color(XO_GREEN);
     xo_console_puts("  SOURIS USB\n");
     xo_console_color(XO_WHITE);
+    return 1;
+}
+
+/* ---- V1.85.0 (the user's "Manettes d'abord"): pads of other makers (kernel/hidpad.c) ---- */
+
+/* An HID interface that is neither a boot keyboard nor a boot mouse (class 03, protocol 00), its interrupt IN
+ * endpoint and its report descriptor's length (its HID descriptor, type 21). */
+static u32 find_hidpad(const u8 *config, u32 length, u32 *endpoint, u32 *packet, u32 *interface, u32 *report_bytes) {
+    u32 match = 0;
+    *report_bytes = 0;
+    for (u32 i = 0; i + 2u <= length;) {
+        u32 size = config[i], kind = config[i + 1];
+        if (size < 2u || i + size > length) break;
+        if (kind == 4u && size >= 9u) {
+            match = config[i + 5] == 0x03u && config[i + 7] == 0x00u;
+            *interface = config[i + 2];
+            *report_bytes = 0;
+        } else if (kind == 0x21u && size >= 9u && match && config[i + 6] == 0x22u) {
+            *report_bytes = config[i + 7] | ((u32)config[i + 8] << 8);
+        } else if (kind == 5u && size >= 7u && match && (config[i + 3] & 3u) == 3u && (config[i + 2] & 0x80u)) {
+            *endpoint = config[i + 2] & 15u;
+            *packet = config[i + 4] | ((u32)config[i + 5] << 8);
+            return *packet && *packet <= HIDPAD_BUFFER && *report_bytes;
+        }
+        i += size;
+    }
+    return 0;
+}
+
+/* 1 when the device was a pad of another maker (taken, or refused for want of room); 0 to look further. */
+static u32 hidpad_attach(u32 c, u32 port, u32 hub_port, const struct target *to, u32 configuration, u32 endpoint,
+                         u32 packet, u32 interface, u32 vendor, u32 product, u32 report_bytes) {
+    u8 data[DATA_BYTES];
+    u32 got = 0, slot = 0;
+    while (slot < HIDPADS && (hidpads_used & (1u << slot))) ++slot;
+    if (slot == HIDPADS) return 0;
+    if (control(c, to, 0x00, 9, configuration, 0, 0, 0, 0)) return 0;
+    /* Its report descriptor, the first 256 bytes of it at most (the pad's report is described first). */
+    u32 code = control(c, to, 0x81, 6, 0x2200, interface, data, report_bytes < DATA_BYTES ? report_bytes : DATA_BYTES, &got);
+    if (code || !xo_hidpad_parse(data, got, vendor, &hidpads[slot])) return 0;
+    if ((players_taken & 14u) == 14u) {
+        xo_console_puts("  QUATRE MANETTES DEJA SUIVIES\n");
+        return 1;
+    }
+    u32 i = pipe_take(c);
+    if (i == PIPES) {
+        xo_console_puts("  PLUS DE PLACE POUR LA MANETTE\n");
+        return 1;
+    }
+    control(c, to, 0x21, 0x0a, 0, interface, 0, 0, 0);     /* Its report when something changes (it may refuse). */
+    if (vendor == 0x054cu && product == 0x0268u) {          /* The PlayStation 3's pad starts once asked to. */
+        static const u8 start[4] = {0x42, 0x0c, 0x00, 0x00};
+        u8 copy[4];
+        for (u32 k = 0; k < 4u; ++k) copy[k] = start[k];
+        control(c, to, 0x21, 0x09, 0x03f4, interface, copy, 4, 0);
+    }
+    pipes[c][i].kind = PIPE_HIDPAD;                          /* Before pipe_attach: its buffers are the HID ones. */
+    pipe_attach(c, i, PIPE_HIDPAD, port, hub_port, to, endpoint, packet, 0);
+    struct pipe *p = &pipes[c][i];
+    p->slot = slot;
+    hidpads_used |= 1u << slot;
+    for (u32 n = 2; n <= 4u && !p->player; ++n)               /* 2 to 4, as the other pads beside the first; */
+        if (!(players_taken & (1u << (n - 1u)))) p->player = n;   /* the menu and player 1 hear every pad. */
+    if (p->player) players_taken |= 1u << (p->player - 1u);
+    xo_console_color(XO_GREEN);
+    xo_console_puts("  MANETTE USB ");
+    hex4(vendor);
+    xo_console_putc(':');
+    hex4(product);
+    xo_console_putc('\n');
+    xo_console_color(XO_WHITE);
+    if (p->player) say_player(p->player, " CONNECTEE\n");
     return 1;
 }
 
@@ -2522,7 +2642,7 @@ static void hub_gone(u32 k) {
         struct pipe *p = &pipes[c][i];
         if (p->kind == PIPE_FREE || p->kind == PIPE_HUB || p->port != hub.port || !p->hub_port) continue;
         if (k && p->hub_port != k) continue;
-        if (p->kind == PIPE_PAD && p->player) say_player(p->player, " DEBRANCHEE\n");
+        if ((p->kind == PIPE_PAD || p->kind == PIPE_HIDPAD) && p->player) say_player(p->player, " DEBRANCHEE\n");
         if (p->kind == PIPE_MOUSE) xo_console_puts("SOURIS DEBRANCHEE\n");
         pipe_detach(c, i);
     }
@@ -2600,6 +2720,11 @@ static void hub_enumerate(u32 k, u32 low_speed) {
         if (wireless) pads_more(c, hub.port, k, &to, data, got, 1, 1, configuration);
     } else if (find_storage(data, got, &in, &out, &packet)) {
         xo_console_puts("  CLE USB SUR UN HUB : BRANCHEZ-LA SUR LA CONSOLE\n");
+    } else {
+        u32 report_bytes = 0;                   /* V1.85.0: a pad of another maker. */
+        if (find_hidpad(data, got, &endpoint, &packet, &interface, &report_bytes))
+            hidpad_attach(c, hub.port, k, &to, configuration, endpoint, packet, interface,
+                          device[8] | ((u32)device[9] << 8), device[10] | ((u32)device[11] << 8), report_bytes);
     }
 }
 
@@ -2654,6 +2779,11 @@ static u32 more_root(u32 c, u32 port, const struct target *to, u32 configuration
     }
     if (find_mouse(config, length, &endpoint, &packet, &interface))
         return mouse_attach(c, port, 0, to, configuration, endpoint, packet, interface);
+    u32 report_bytes = 0;                       /* V1.85.0: a pad of another maker. */
+    const u8 *device = hc[c].raw_device[port];
+    if (find_hidpad(config, length, &endpoint, &packet, &interface, &report_bytes))
+        return hidpad_attach(c, port, 0, to, configuration, endpoint, packet, interface,
+                             device[8] | ((u32)device[9] << 8), device[10] | ((u32)device[11] << 8), report_bytes);
     return 0;
 }
 
@@ -2663,7 +2793,7 @@ static void more_unplugged(u32 c, u32 port) {
     for (u32 i = 0; i < PIPES; ++i) {
         struct pipe *p = &pipes[c][i];
         if (p->kind == PIPE_FREE || (port != ~0u && p->port != port)) continue;
-        if (p->kind == PIPE_PAD && p->player) say_player(p->player, " DEBRANCHEE\n");
+        if ((p->kind == PIPE_PAD || p->kind == PIPE_HIDPAD) && p->player) say_player(p->player, " DEBRANCHEE\n");
         if (p->kind == PIPE_MOUSE) xo_console_puts("SOURIS DEBRANCHEE\n");
         pipe_detach(c, i);
     }
@@ -2684,7 +2814,7 @@ static u32 more_shares(u32 c) {
 
 u32 xo_usb_poll_more(void) {
     u32 events = 0;
-    u8 data[PIPE_BUFFER];
+    u8 data[HIDPAD_BUFFER];
     for (u32 c = 0; c < 2u; ++c) {
         if (!hc[c].running) continue;
         for (u32 i = 0; i < PIPES; ++i) {
@@ -2692,6 +2822,7 @@ u32 xo_usb_poll_more(void) {
             if (p->kind == PIPE_FREE) continue;
             u32 bytes = 0, got = pipe_poll(c, i, data, &bytes);
             if (p->kind == PIPE_PAD && p->light_due) pipe_light(c, i);
+            else if (p->kind == PIPE_PAD && p->rumble_due) pipe_rumble(c, i);     /* V1.85.0: after its light. */
             if (got != 1u) continue;
             if (p->kind == PIPE_PAD) {
                 u32 event = xo_pad_decode(data, bytes, p->wireless, &p->state);
@@ -2703,6 +2834,9 @@ u32 xo_usb_poll_more(void) {
                 mouse.dy += (int)(signed char)data[2];
                 if (bytes >= 4u) mouse.wheel += (int)(signed char)data[3];
                 mouse.changed = 1;
+            } else if (p->kind == PIPE_HIDPAD && p->slot < HIDPADS) {           /* V1.85.0. */
+                if (xo_hidpad_decode(&hidpads[p->slot], data, bytes, &p->state) == XO_PAD_INPUT && p->player)
+                    events |= XO_PAD_INPUT;
             } else if (p->kind == PIPE_HUB && bytes) {
                 hub.pending |= (data[0] | (bytes > 1u ? (u32)data[1] << 8 : 0u)) & 0xfeu;
             }
@@ -2715,7 +2849,9 @@ const struct xo_pad_state *xo_usb_player(u32 player) {
     if (player == 1u) return pad.bound && pad.state.connected ? &pad.state : 0;
     for (u32 c = 0; c < 2u; ++c)
         for (u32 i = 0; i < PIPES; ++i)
-            if (pipes[c][i].kind == PIPE_PAD && pipes[c][i].player == player && player) return &pipes[c][i].state;
+            if ((pipes[c][i].kind == PIPE_PAD || pipes[c][i].kind == PIPE_HIDPAD) && pipes[c][i].player == player
+                && player)
+                return &pipes[c][i].state;
     return 0;
 }
 
@@ -2889,6 +3025,46 @@ static void pad_ask(void) {
 }
 
 /* LED commands as sent by libxenon usbctrl.c for the first player. */
+#ifndef XO_IN_LOADER
+/* V1.85.0: player 1's motors sent when its OUT endpoint is free (pad_send says nothing: looked at first). */
+static void pad_rumble_try(void) {
+    if (!pad.bound || !pad.out_endpoint) return;
+    u8 *memory = block(pad.controller), *ed = memory + AT_OUT_ED, bytes[12];
+    xo_dma_sync(memory + AT_IDLE_ED, LINE);
+    u32 head = get32(ed + 8), tail = get32(ed + 4);
+    if (!(head & 1u) && (head & ~15u) != tail) return;  /* Still busy: next time. */
+    pad_send(bytes, rumble_bytes(pad.wireless, pad.rumble_big, pad.rumble_small, bytes));
+    pad.rumble_due = 0;
+}
+
+/* V1.85.0 (the user's "Manettes d'abord", 23 December 2026): player 1 to 4's motors, 0 to 255 each; both 0
+ * stops them. Kept and sent as soon as the pad can take it (its last packet gone). 0 when that player has
+ * no pad with an OUT endpoint. */
+u32 xo_usb_pad_rumble(u32 player, u32 big, u32 small) {
+    if (big > 255u) big = 255u;
+    if (small > 255u) small = 255u;
+    if (player == 1u) {
+        if (!pad.bound || !pad.out_endpoint) return 0;
+        pad.rumble_big = big;
+        pad.rumble_small = small;
+        pad.rumble_due = 1;
+        pad_rumble_try();
+        return 1;
+    }
+    for (u32 c = 0; c < 2u; ++c)
+        for (u32 i = 0; i < PIPES; ++i) {
+            struct pipe *p = &pipes[c][i];
+            if (p->kind != PIPE_PAD || !player || p->player != player || !p->out_endpoint) continue;
+            p->rumble_big = big;
+            p->rumble_small = small;
+            p->rumble_due = 1;
+            if (!p->light_due) pipe_rumble(c, i);
+            return 1;
+        }
+    return 0;
+}
+#endif
+
 void xo_usb_pad_led(void) {
     static const u8 wired[3] = {0x01, 0x03, 0x02};
     static const u8 wireless[12] = {0x00, 0x00, 0x08, 0x42};
@@ -3400,6 +3576,9 @@ void xo_usb_poll(void) {
 
 u32 xo_usb_poll_pad(void) {
     if (!pad.bound) return XO_PAD_IGNORED;
+#ifndef XO_IN_LOADER
+    if (pad.rumble_due) pad_rumble_try();    /* V1.85.0: what could not be sent before, each turn. */
+#endif
     u8 *memory = block(pad.controller);
     u8 *ed = memory + AT_PAD_ED;
     xo_dma_sync(ed, LINE);

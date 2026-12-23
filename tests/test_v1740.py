@@ -143,10 +143,11 @@ class IconTests(unittest.TestCase):
     def test_the_sections_pictograms_at_64(self):
         drawn = (ROOT / "kernel/ui_assets.c").read_text(encoding="utf-8")
         names = re.findall(r"XO_ICON_([A-Z_]+),", ASSETS)
-        self.assertIn("const struct xo_icons xo_icons_arc = {64u, %du, icons_arc, slots_arc, icon_box_arc, icon_offset_arc};" % len(names), drawn)
-        slots = re.search(r"slots_arc\[(\d+)\] = \{([^}]*)\}", drawn)
-        self.assertEqual(int(slots.group(1)), len(names))
-        values = [int(v, 0) for v in re.findall(r"0x[0-9a-fA-F]+|\d+", slots.group(2))]
+        import ui_arrays                        # V1.85.0: in interface/INTERFACE.DAT, at the place the kernel gives.
+        self.assertEqual(ui_arrays.metrics()["arc"], (64, len(names), 0))
+        self.assertEqual(len(ui_arrays.arrays()["slots_arc"][1]), len(names))
+        self.assertIn("struct xo_icons xo_icons_arc = {", drawn)
+        values = ui_arrays.arrays()["slots_arc"][1]
         there = {names[i] for i in range(len(names)) if values[i] != 255}
         self.assertEqual(there, {"HOME", "PROGRAMS", "GAMEPAD", "PLAY", "FOLDER", "SETTINGS", "CPU"})
         table = re.search(r"arc_icons\[XO_MENU_SECTIONS\] = \{([^}]*)\}", SHELL).group(1)

@@ -61,6 +61,9 @@ u32 xo_usb_key_held(u32 *modifiers);
 /* Asks the pad to light its first player LED (wired pad, or the pad linked
  * to the wireless receiver). Does nothing when it cannot be sent right now. */
 void xo_usb_pad_led(void);
+/* V1.85.0: player 1 to 4's two motors (libxenon's usbctrl_set_rumble), `big` the left (heavy) one and `small`
+ * the right, 0 to 255; both 0 stops them. Sent as soon as the pad can take it. 0 when that player has no pad. */
+u32 xo_usb_pad_rumble(u32 player, u32 big, u32 small);
 /* The key at high speed (docs/USB.md). Every other device of the key's
  * controller is let go of for an instant when the switch is made, and
  * found again by the ordinary controller as if it had just been plugged

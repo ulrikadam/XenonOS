@@ -420,6 +420,10 @@ Son du démarrage=Som de arranque
 Doux=Suaves
 Forts=Fortes
 Mesures dans la barre du haut=Medidas na barra superior
+Fichiers système=Ficheiros do sistema
+Cachés=Ocultos
+Affichés=Visíveis
+Mise à jour=Atualização
 Oublier « Reprendre »=Esquecer « Retomar »
 Lieu de la météo=Local da meteorologia
 Température en=Temperatura em
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Títulos: MusicBrainz
 Disque PlayStation illisible.=Disco PlayStation ilegível.
 Absent de la clé : PS1.XOA=Não está na pen USB: PS1.XOA
+Absent de la clé : MAJ.XOA=Não está na pen USB: MAJ.XOA
 Disque PlayStation=Disco PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Há um jogo guardado deste título na pen USB.

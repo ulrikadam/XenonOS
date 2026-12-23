@@ -39,7 +39,7 @@ def function(text, start):
 
 class ServicesTests(unittest.TestCase):
     def test_states_of_8_mib_with_version_20(self):
-        self.assertIn("#define XO_API_VERSION 20u", APP)
+        self.assertIn("#define XO_API_VERSION 22u", APP)
         self.assertIn("20 a game's\n                                         * state of up to 8 MiB (V1.83.0)", APP)
         self.assertIn("#define XO_GAME_STORE_MOST (8u << 20)     /* Version 20 (V1.83.0); 1 MiB before. */", APP)
         self.assertIn("up to 8 MiB, where a kernel\n     * before it refuses more than 1 MiB, `room` too", APP)

@@ -161,6 +161,8 @@ u32 xo_app_find(struct xo_fat *fs, u32 directory, const char *name, struct xo_fa
         skip += count;
     }
 }
+/* V1.86.0: the saves' folder XENONOS\\Sauvegardes: not on these keys (the root, as before). */
+u32 xo_place_new(struct xo_fat *fs, u32 which, u32 *cluster) { (void)fs; (void)which; (void)cluster; return 0; }
 static u32 progress(u32 done, u32 total) {
     if (total != 0x8000u || done % 32u) ++wrong;
     return mode == 5u && done >= 320u;                          /* mode 5: B after ten blocks. */

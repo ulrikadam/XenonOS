@@ -46,7 +46,39 @@ u32 xo_app_find(struct xo_fat *fs, u32 directory, const char *name, struct xo_fa
     }
 }
 
+/* V1.86.0 (the user's "réorganiser la structure de la clé", then "Dossier XENONOS", 23 December 2026): the key's
+ * system in one folder, XENONOS, each kind of thing in its own folder there; a key still laid out as before (APP,
+ * APP\Emulator, the root) is read as it is: the new place first, then the old one. */
+static const char *const new_places[XO_PLACES] = {"PROGRAMMES", "EMULATEURS", "BIOS", "THEMES", "LANGUES", "SYSTEME",
+                                                  "SAUVEGARDES"};
+
+static u32 old_app(struct xo_fat *fs, u32 *cluster);
+
+u32 xo_place(struct xo_fat *fs, u32 which, u32 *cluster) {
+    u32 home = 0, app = 0;
+    if (!fs || !cluster || which >= XO_PLACES) return 0;
+    if (xo_app_folder_in(fs, 0, XO_HOME_FOLDER, &home) && xo_app_folder_in(fs, home, new_places[which], cluster)) return 1;
+    switch (which) {                                    /* The old places. */
+    case XO_PLACE_PROGRAMS: case XO_PLACE_BIOS: case XO_PLACE_SYSTEM: return old_app(fs, cluster);
+    case XO_PLACE_EMULATORS: return old_app(fs, &app) && xo_app_folder_in(fs, app, "EMULATOR", cluster);
+    case XO_PLACE_THEMES: return old_app(fs, &app) && xo_app_folder_in(fs, app, "THEMES", cluster);
+    case XO_PLACE_LANGUAGES: return old_app(fs, &app) && xo_app_folder_in(fs, app, "LANGUES", cluster);
+    default: *cluster = 0; return 1;                    /* The saves: the root. */
+    }
+}
+
+u32 xo_place_new(struct xo_fat *fs, u32 which, u32 *cluster) {
+    u32 home = 0;
+    return fs && cluster && which < XO_PLACES && xo_app_folder_in(fs, 0, XO_HOME_FOLDER, &home)
+           && xo_app_folder_in(fs, home, new_places[which], cluster);
+}
+
+/* The programs' folder: XENONOS\Programmes, else APP (V1.22.0). */
 u32 xo_app_folder(struct xo_fat *fs, u32 *cluster) {
+    return xo_place(fs, XO_PLACE_PROGRAMS, cluster);
+}
+
+static u32 old_app(struct xo_fat *fs, u32 *cluster) {
     struct xo_fat_entry page[8];
     if (!fs || !cluster) return 0;
     for (u32 skip = 0; skip < 4096u;) {

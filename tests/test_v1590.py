@@ -107,7 +107,7 @@ class FormTests(unittest.TestCase):
     def test_kept_in_version_10_quietly(self):
         self.assertIn("#define SETTINGS_OLD 39u", MAIN)                     # V1.72.0: version 12, the emulators after.
         save = function(MAIN, "static void settings_write(u32 quiet) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 14u,", save)
+        self.assertIn("{'X', 'O', 'U', 'I', 15u,", save)
         self.assertIn("data[38] = (u8)wifi_point_channel;", save)
         self.assertIn("data[31] = (u8)wifi_point_known;", save)
         self.assertIn("if (!quiet)", save)

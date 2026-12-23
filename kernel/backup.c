@@ -226,8 +226,10 @@ static u32 hex(u8 *out, u32 n, const u8 *bytes, u32 count) {
 
 /* A file of the root, checked: its first cluster and its first sector. */
 static u32 locate(struct xo_fat *fs, const char *name, u32 size, struct xo_fat_entry *file, u8 first[512]) {
-    u32 done = 0;
-    if (xo_app_find(fs, 0, name, file)) return XO_BACKUP_ABSENT;
+    u32 done = 0, kept = 0;
+    /* V1.86.0 (the user's "Dossier XENONOS"): in XENONOS\Sauvegardes when it is there, else at the root. */
+    if ((!xo_place_new(fs, XO_PLACE_SAVES, &kept) || xo_app_find(fs, kept, name, file)) && xo_app_find(fs, 0, name, file))
+        return XO_BACKUP_ABSENT;
     if (file->directory || file->size != size) return XO_BACKUP_WRONG_SIZE;
     if (file->attributes & 0x01u) return XO_BACKUP_READ_ONLY;
     if (xo_fat_read(fs, file->cluster, file->size, 0, first, 512, &done) || done != 512u) return XO_BACKUP_IO_ERROR;

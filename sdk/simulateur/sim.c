@@ -197,6 +197,31 @@ static u32 s_player_pad(u32 player, struct xo_pad_state *s) {
     if (s) memset(s, 0, sizeof(*s));
     return 0;
 }
+/* V1.85.0 (version 21): no pad vibrates on the PC: 0, as for a player without a pad. */
+static u32 s_pad_rumble(u32 player, u32 big, u32 small) {
+    turn();
+    (void)player; (void)big; (void)small;
+    return 0;
+}
+/* V1.87.0 (version 22): no update is installed on the PC: the package is refused (0 / 1). */
+static u32 s_update_begin(u32 bytes) {
+    turn();
+    (void)bytes;
+    return 0;
+}
+static u32 s_update_part(u32 offset, const void *data, u32 bytes) {
+    (void)offset; (void)data; (void)bytes;
+    return 0;
+}
+static u32 s_update_check(char *version, u32 capacity, u32 *total) {
+    if (version && capacity) version[0] = 0;
+    if (total) *total = 0;
+    return 0;
+}
+static u32 s_update_install(u32 *files) {
+    if (files) *files = 0;
+    return 1;
+}
 static u32 s_mouse(struct xo_app_mouse *s) {
     turn();
     refresh();
@@ -923,6 +948,11 @@ EXPORT u32 xo_sim_run(void) {
     table.task_done = s_task_done;
     table.task_wait = s_task_wait;
     table.player_pad = s_player_pad;
+    table.pad_rumble = s_pad_rumble;
+    table.update_begin = s_update_begin;               /* V1.87.0. */
+    table.update_part = s_update_part;
+    table.update_check = s_update_check;
+    table.update_install = s_update_install;
     table.mouse = s_mouse;
     table.doc_name = s_doc_name;
     table.doc_read = s_doc_read;

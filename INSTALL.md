@@ -76,18 +76,14 @@ Its source is in `scripts/cle_usb/`; `python scripts/cle_usb/construire.py
 | --- | --- | --- |
 | `xenon.elf` | XenonOS itself (the kernel) | root of the key (way 1), or renamed `NOYAU.ELF` (ways 2 and 3) |
 | `xenon-loader.elf` | XenonOS's small loader: it reads `NOYAU.ELF` from the key and starts it | renamed `xenon.elf` (ways 2 and 3) |
-| The `APP` folder | Since V1.22.0, every program, with the files each reads beside it; the **Programmes** tab finds them by itself, with their pictograms | copy the whole folder to the root of the key |
-| `APP/PULSAR.XOA` | **Pulsar**, the sound player (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV); `LECTEUR.XOA` before V1.22.0 | in `APP` |
-| `APP/CINEMA.XOA` | **Cinéma**, the video player (MP4, MKV, WebM, AVI, MOV, MPG, TS); `VIDEO.XOA` before V1.22.0 | in `APP` |
-| `DEMO.MP4` | A short sample film (a test pattern and a tone, made with FFmpeg) | anywhere on the key |
-| The `APP/Emulator` folder | Since V1.82.1, the six emulators, each in the folder where the kernel looks for it: `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA`; since V1.84.0, the first steps of the GameCube and Xbox emulators, `Gamecube/GC.XOA` and `XBOX Original/XBOX.XOA` (they run no game yet); small original demos beside most of them, and `LISEZMOI.txt`; their sources are in the repository's `emulateurs/` folder | in `APP` (already there) |
-| The `APP/Langues` and `APP/Themes` folders | The interface's 21 languages (one file each) and the fourteen themes (one folder each) | in `APP` (already there) |
-| `APP/BOUSSOLE.XOA` | **Boussole**, the light web browser (text, PNG and JPEG pictures, forms, no scripts); `NAVIGUE.XOA` before V1.22.0; for https sites it wants `CACERT.PEM` beside it (docs/NAVIGATEUR.md) | in `APP` |
-| `APP/CACERT.PEM` | The certificate authorities the browser trusts: Mozilla's list as curl publishes it (3 December 2026, 113 authorities, MPL 2.0) | in `APP`, beside `BOUSSOLE.XOA` |
-| `APP/BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Sample programs (`COMETE` is a small game, `CUBE3D` turns a 3D cube), with what they read: `LISEZMOI.TXT` (Bonjour), `ETOILE.BMP` and `TETE.BMP` (Comète), `LIVRE.TXT` (Chrono) | in `APP` |
-| `GAMME.*`, `MIRE.*`, `LIVRE.TXT` | Sample sounds, pictures and a text | anywhere on the key |
-| `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV`, `CINEMA.SAV`, `NAS.SAV` | Blank save files (512 zero bytes): the game's record, the interface's settings, the remembered Wi-Fi networks, where each film was left, the network drive (V1.36.0) | root of the key, **only if the key has none yet** |
-| `CLES.SAV`, `NAND.SAV` | Blank files for the optional backup of the console's keys and NAND | root of the key, only if you want that backup |
+| The `XENONOS` folder | Since V1.86.0 ("Dossier XENONOS"), the whole system, a folder each kind of thing (before: `APP` and the `.SAV` at the root, still read) | copy the whole folder to the root of the key |
+| `XENONOS/Programmes` | Every program, with the files each reads beside it; the **Programmes** tab finds them by itself, with their pictograms: **Pulsar** (`PULSAR.XOA`, sounds: MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV), **Cinéma** (`CINEMA.XOA`, video: MP4, MKV, WebM, AVI, MOV, MPG, TS), **Boussole** (`BOUSSOLE.XOA`, the light web browser, with `CACERT.PEM` beside it: Mozilla's authorities as curl publishes them, 3 December 2026, MPL 2.0), and the samples `BONJOUR`, `COMETE`, `CUBE3D`, `PUCE`, `GARDE`, `TACHES`, `CHRONO`, `VIBRE` with what they read | in `XENONOS` (already there) |
+| `XENONOS/Emulateurs` | The emulators, each in the folder where the kernel looks for it: `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA`; the first steps of the GameCube and Xbox ones, `Gamecube/GC.XOA` and `XBOX Original/XBOX.XOA` (they run no game yet); small original demos beside most of them, and `LISEZMOI.txt`; their sources are in the repository's `emulateurs/` folder | in `XENONOS` (already there) |
+| `XENONOS/BIOS` | Your PlayStation's BIOS (for instance `SCPH5502.BIN`): **never provided**, the folder is made by the key tool | in `XENONOS` |
+| `XENONOS/Systeme/INTERFACE.DAT` | The interface's large letters, three sizes of pictograms and the cards' real objects, read by the kernel at start-up (without it, titles are written in the smaller letters); the "Resume" list is written beside it | in `XENONOS/Systeme` (already there) |
+| `XENONOS/Langues`, `XENONOS/Themes` | The interface's 21 languages (one file each) and the fourteen themes (one folder each) | in `XENONOS` (already there) |
+| `XENONOS/Sauvegardes` | Blank save files (512 zero bytes): `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV`, `CINEMA.SAV`, `NAS.SAV`; `CLES.SAV` and `NAND.SAV` for the optional backup of the console's keys and NAND | **only those the key has none of yet** |
+| `Video/DEMO.MP4`, `Audio/GAMME.*`, `Pictures/MIRE.*` | A short sample film, sample sounds and pictures | in those folders |
 | `xenon-crashtest.elf` | A build that faults on purpose, to test the error screen | **not** for normal use |
 | `INSTALL.txt`, `INSTALLATION.txt`, `GUIDE.txt`, `THIRD_PARTY.txt`, `LICENSE.txt`, `SHA256SUMS.txt` | This guide, the trial notes, the licences, the files' checksums | not needed on the key |
 
@@ -166,7 +162,7 @@ To go back to XeLL: copy your original `xell-2f.bin` back.
 | Guide | its panel: resume, back home, volume, screen off, quit the program, switch the console off |
 
 The interface is in French until you choose another language in Settings ›
-Language and region (21 others, in `APP\Langues`). A few places to start:
+Language and region (21 others, in `XENONOS\Langues`). A few places to start:
 
 - **Programs**: the `.XOA` programs of the key's `APP` folder (then those at
   its root), each with its icon and name.
@@ -174,8 +170,8 @@ Language and region (21 others, in `APP\Langues`). A few places to start:
   console's folder named `NES`, `SNES`, `MASTERSYSTEM`, `MEGADRIVE`, `GB`,
   `GBC`, `PS1`, `GAMECUBE` or `XBOX ORIGINAL`; A on a game starts it in its
   emulator. For the
-  PlayStation, put your own console's BIOS beside
-  `APP\Emulator\PS1\PS1.XOA` (for instance `SCPH5502.BIN`): it is not
+  PlayStation, put your own console's BIOS in
+  `XENONOS\BIOS` (for instance `SCPH5502.BIN`): it is not
   provided.
 - **Files › USB key**: your files; **A** on a picture shows it, on a
   sound opens the sound player, on a text reads it.

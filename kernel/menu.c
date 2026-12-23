@@ -44,6 +44,8 @@ enum {
     DO_RESUME,                                          /* V1.54.0 */
     DO_EMULATORS,                                       /* V1.72.0 */
     DO_SOUNDS, DO_BOOT_SOUND, DO_BAR, DO_FORGET_RECENTS, DO_WEATHER_PLACE, DO_WEATHER_UNIT,    /* V1.78.0 */
+    DO_SYSTEM_FILES,                                    /* V1.86.0: the key's system files shown or not. */
+    DO_UPDATE,                                          /* V1.87.0: XenonOS updated through the Internet. */
     DO_CD_TITLES                                                                              /* V1.80.0 */
 };
 struct entry {
@@ -94,8 +96,11 @@ static const struct section sections[XO_MENU_SECTIONS] = {
         {"SON", "Son", XO_ICON_VOLUME, DO_GROUP_SOUND},                 /* V1.78.0: the interface's own sounds. */
         {"AVANCE", "Avanc\xe9", XO_ICON_CPU, DO_ADVANCED},             /* M129: the console itself. */
         {"EMULATEURS", "\xc9mulateurs", XO_ICON_PLAY, DO_EMULATORS}}},   /* V1.72.0: each console's keys and picture. */
-    {"SYSTEME", "Syst\xe8me", 3, {
+    {"SYSTEME", "Syst\xe8me", 4, {
         {"MATERIEL ET TEMPERATURES", "Mat\xe9riel", XO_ICON_CPU, DO_SYSTEM},
+        /* V1.87.0 (the user's "pouvoir mettre à jour XenonOS via internet"): MAJ.XOA fetches the signed
+         * package, the kernel checks and installs it (docs/MISE-A-JOUR.md). */
+        {"MISE A JOUR PAR INTERNET", "Mise \xe0 jour", XO_ICON_GLOBE, DO_UPDATE},
         {"A PROPOS", "\xc0 propos", XO_ICON_INFO, DO_ABOUT},
         {"ETEINDRE LA CONSOLE", "\xc9teindre", XO_ICON_POWER, DO_OFF}}},
 };
@@ -117,7 +122,7 @@ static const struct group groups[] = {
     {"AFFICHAGE", "Affichage", "L'\xe9" "cran : sa r\xe9solution, sa veille.", XO_ICON_DESKTOP, 2, {
         {"RESOLUTION", "R\xe9solution", XO_ICON_IMAGE, DO_RESOLUTION},          /* V1.14.0. */
         {"VEILLE", "Veille", XO_ICON_MOON, DO_REST}}},
-    {"PERSONNALISATION", "Personnalisation", "L'allure de l'interface.", XO_ICON_PALETTE, 6, {
+    {"PERSONNALISATION", "Personnalisation", "L'allure de l'interface.", XO_ICON_PALETTE, 7, {
         {"FOND ANIME", "Fond anim\xe9", XO_ICON_SPARKLES, DO_BACKDROP},
         {"ANIMATIONS DES PAGES", "Animations des pages", XO_ICON_PLAY, DO_MOTION},
         {"COULEUR DE L'INTERFACE", "Couleur de l'interface", XO_ICON_PALETTE, DO_ACCENT},
@@ -125,7 +130,10 @@ static const struct group groups[] = {
         /* V1.78.0 (the user's "les petites options que tu vas réfléchir"): a top bar without the console's
          * measures (the guide's panel has them); what was played last forgotten. */
         {"MESURES DANS LA BARRE DU HAUT", "Mesures dans la barre du haut", XO_ICON_MEMORY, DO_BAR},
-        {"OUBLIER CE QUI A ETE LANCE", "Oublier \xab Reprendre \xbb", XO_ICON_FORGET, DO_FORGET_RECENTS}}},
+        {"OUBLIER CE QUI A ETE LANCE", "Oublier \xab Reprendre \xbb", XO_ICON_FORGET, DO_FORGET_RECENTS},
+        /* V1.86.0 (the user's "un système de fichiers cachés activable ou non dans Réglages, de base cacher le
+         * noyau, les .sav, etc."): in the browser, the key's system files (kernel/files.c) hidden or shown. */
+        {"FICHIERS SYSTEME", "Fichiers syst\xe8me", XO_ICON_FOLDER, DO_SYSTEM_FILES}}},
     /* V1.30.0: Langue et région; Manette, clavier et souris. */
     {"LANGUE ET REGION", "Langue et r\xe9gion", "La langue, l'heure du pays, le clavier. Gauche et droite : changer.",
      XO_ICON_GLOBE, 5, {
@@ -241,6 +249,7 @@ static struct {
     /* V1.78.0: the menu's sounds (0 none, 1 soft, 2 loud) and the start's; the top bar without its measures; the
      * weather's place as it was found ("": none) and its degrees; the buttons the last input saw pressed. */
     u32 sounds, boot_sound, bare_bar, fahrenheit, pressed_last;
+    u32 system_files;                           /* V1.86.0: 1 when the browser shows the key's system files. */
     u32 disc_audio;                             /* V1.79.0: the disc just put in has sound tracks. */
     u32 resume_answered;                        /* V1.83.0: the PlayStation disc's question answered (A or X). */
     char disc_album[48], disc_artist[48];       /* V1.80.0: as MusicBrainz said them ("": not yet). */
@@ -598,6 +607,7 @@ static const char *value_text(u32 what) {
     if (what == DO_BOOT_SOUND) return menu.boot_sound ? "OUI" : "NON";
     if (what == DO_CD_TITLES) return menu.cd_titles ? "OUI" : "NON";               /* V1.80.0. */
     if (what == DO_BAR) return menu.bare_bar ? "NON" : "OUI";
+    if (what == DO_SYSTEM_FILES) return menu.system_files ? "AFFICHES" : "CACHES";     /* V1.86.0. */
     if (what == DO_WEATHER_UNIT) return menu.fahrenheit ? "FAHRENHEIT" : "CELSIUS";
     if (what == DO_WEATHER_PLACE) return menu.weather_place[0] ? "CHOISI" : "AUCUN";    /* Never written out: the user's. */
     return what == DO_BACKDROP ? backdrop_text[menu.backdrop] : what == DO_MOTION ? (menu.motion ? "OUI" : "NON")
@@ -625,6 +635,7 @@ static const char *value_label(u32 what) {
     if (what == DO_BOOT_SOUND) return menu.boot_sound ? "Oui" : "Non";
     if (what == DO_CD_TITLES) return menu.cd_titles ? "Oui" : "Non";               /* V1.80.0. */
     if (what == DO_BAR) return menu.bare_bar ? "Non" : "Oui";
+    if (what == DO_SYSTEM_FILES) return menu.system_files ? "Affich\xe9s" : "Cach\xe9s";     /* V1.86.0. */
     if (what == DO_WEATHER_UNIT) return menu.fahrenheit ? "\xb0" "F" : "\xb0" "C";
     if (what == DO_WEATHER_PLACE) return menu.weather_place[0] ? menu.weather_place : "Aucun";
     return what == DO_BACKDROP ? backdrop_label[menu.backdrop] : what == DO_MOTION ? (menu.motion ? "Oui" : "Non")
@@ -656,6 +667,7 @@ static u32 cycle(u32 what, u32 forward) {
     case DO_BOOT_SOUND: menu.boot_sound = !menu.boot_sound; return 1;
     case DO_CD_TITLES: menu.cd_titles = !menu.cd_titles; return 1;                  /* V1.80.0. */
     case DO_BAR: menu.bare_bar = !menu.bare_bar; return 1;
+    case DO_SYSTEM_FILES: menu.system_files = !menu.system_files; return 1;         /* V1.86.0. */
     case DO_WEATHER_UNIT: menu.fahrenheit = !menu.fahrenheit; return 1;
     case DO_NAS_SLOT: menu.nas_slot = (menu.nas_slot + (forward ? 1u : 3u)) % 4u; return 1;      /* V1.38.0. */
     case DO_LANGUAGE:                                   /* V1.51.0: French, then those of the key. */
@@ -1560,6 +1572,9 @@ void xo_menu_set_sounds(u32 sounds, u32 boot_sound, u32 bare_bar) {
 u32 xo_menu_sounds(void) { return menu.sounds; }
 u32 xo_menu_boot_sound(void) { return menu.boot_sound; }
 u32 xo_menu_bare_bar(void) { return menu.bare_bar; }
+/* V1.86.0: the key's system files in the browser: 0 hidden (as at first), 1 shown (REGLAGES.SAV keeps it). */
+void xo_menu_set_system_files(u32 shown) { menu.system_files = shown != 0u; }
+u32 xo_menu_system_files(void) { return menu.system_files; }
 void xo_menu_set_weather(const char *place, u32 fahrenheit) {
     u32 n = 0;
     for (; place && place[n] && n + 1u < sizeof(menu.weather_place); ++n) menu.weather_place[n] = place[n];
@@ -2072,6 +2087,7 @@ static u32 open_entry(const struct entry *e) {
     case DO_BOOT_SOUND:
     case DO_CD_TITLES:                                  /* V1.80.0. */
     case DO_BAR:
+    case DO_SYSTEM_FILES:                               /* V1.86.0. */
     case DO_WEATHER_UNIT:
         cycle(e->what, 1);
         show(XO_MENU_GROUP);
@@ -2196,6 +2212,8 @@ static u32 open_entry(const struct entry *e) {
         menu.devices_wanted = !menu.devices_wanted;     /* V1.9.0: the caller keeps it, and joins or lets go. */
         show(XO_MENU_ADVANCED);
         return XO_ACTION_DEVICE_IRQ;
+    case DO_UPDATE:                                     /* V1.87.0: the caller starts MAJ.XOA. */
+        return XO_ACTION_UPDATE;
     default:
         show(e->what == DO_PAD ? XO_MENU_PAD
              : e->what == DO_KEY ? XO_MENU_FILES

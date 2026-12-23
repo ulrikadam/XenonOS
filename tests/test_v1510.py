@@ -165,7 +165,8 @@ class FileTests(unittest.TestCase):
     def test_every_text_drawn_is_said(self):
         names = {"Xe", "XenonOS", "XenonOS ", "Wi-Fi", "Emulator", "HomeBrew", "=r", "ao\xfbt", "jeu",
                  "Le dossier XENONOS/",                                     # Glued to a name: left French.
-                 "Music", "Pictures", "Video", "Videos", "Audio", "Photos", "Films"}    # Folders looked for: names.
+                 "Music", "Pictures", "Video", "Videos", "Audio", "Photos", "Films",    # Folders looked for: names.
+                 "Arc"}                                                     # V1.86.0: the theme folder to start with.
         internal = re.compile(r"^[a-z][a-z' ,:^0-9.()-]*$")                 # The checks' own words, in English.
         found = textes.texts()
         drawn = {"menu.c", "files.c", "shell.c", "wifiscan.c", "main.c"}
@@ -292,7 +293,7 @@ class DrawingTests(unittest.TestCase):
 class FormTests(unittest.TestCase):
     def test_the_key_s_languages(self):
         scan = function(MAIN, "LITTLE static void languages_scan(void) {")
-        self.assertIn('xo_app_folder_in(fs, app, "LANGUES", folder)', MAIN)
+        self.assertIn('return xo_place(fs, XO_PLACE_LANGUAGES, folder);', MAIN)
         self.assertIn('!name_is(e->name + n - 4u, ".TXT")', scan)
         self.assertIn("e->size > LANGUAGE_FILE_MOST", scan)
         load = function(MAIN, "SMALL static void language_load(u32 k) {")

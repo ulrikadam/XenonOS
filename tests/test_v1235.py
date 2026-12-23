@@ -10,6 +10,7 @@ The weight: the text helpers of kernel/main.c are no longer copied into their 70
 import ctypes
 import os
 from pathlib import Path
+import sys
 import random
 import unittest
 
@@ -18,6 +19,7 @@ from native_video import FatEntry, load_renderer
 import test_hdd
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))      # V1.85.0: tests/ui_arrays.py.
 RUN_HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)
 OK = 0
 FILM = bytes((i * 7 + i // 513 + (i >> 11)) & 255 for i in range(37 * 16384 + 1234))
@@ -177,22 +179,23 @@ class WeightTests(unittest.TestCase):
     def test_each_drawing_of_a_sign_is_kept_once(self):
         """The fonts: signs drawn alike share one drawing (slot_*), and every sign still has its own advance."""
         import re
-        assets = (ROOT / "kernel/ui_assets.c").read_text(encoding="utf-8")
+        import ui_arrays                        # V1.85.0: the title's are in interface/INTERFACE.DAT.
+        every = ui_arrays.arrays()
         for name in ("small", "body", "title"):
-            slot = re.search(r"const u8 slot_%s\[(\d+)\] = \{(.*?)\};" % name, assets, re.S)
-            self.assertEqual(int(slot.group(1)), 191)
-            slots = [int(v, 0) for v in re.findall(r"0x[0-9a-fA-F]+|[0-9]+", slot.group(2))]
+            slots = every["slot_" + name][1]
+            self.assertEqual(len(slots), 191)
             drawings = max(slots) + 1
             self.assertEqual(sorted(set(slots)), list(range(drawings)))    # No drawing nobody points at.
             self.assertLess(drawings, 170)                              # 191 signs, some 155 drawings.
             self.assertEqual(slots[0], slots[160 - 32 - 33])            # The space and the unbreakable one.
             # V1.23.6: each drawing cut down to its ink: a box and a place for each, the rows of every box,
             # one after the other, and nothing else.
-            numbers = lambda kind, what: [int(v, 0) for v in re.findall(
-                "0x[0-9a-fA-F]+|[0-9]+", re.search(r"const %s %s_%s\[[0-9]+\] = \{(.*?)\};" % (kind, what, name),
-                                                   assets, re.S).group(1))]
-            box, offset, ink = numbers("u8", "box"), numbers("u32", "offset"), numbers("u8", "glyphs")
-            width, height = [int(v) for v in re.search(r"xo_font_%s = \{([0-9]+)u, ([0-9]+)u," % name, assets).groups()]
+            box, offset, ink = every["box_" + name][1], every["offset_" + name][1], every["glyphs_" + name][1]
+            if name in ui_arrays.metrics():
+                width, height = ui_arrays.metrics()[name][:2]
+            else:
+                assets = (ROOT / "kernel/ui_assets.c").read_text(encoding="utf-8")
+                width, height = [int(v) for v in re.search(r"xo_font_%s = \{([0-9]+)u, ([0-9]+)u," % name, assets).groups()]
             self.assertEqual((len(box), len(offset)), (drawings * 4, drawings))
             at = 0
             for d in range(drawings):

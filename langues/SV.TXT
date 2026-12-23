@@ -420,6 +420,10 @@ Son du démarrage=Startljud
 Doux=Svaga
 Forts=Starka
 Mesures dans la barre du haut=Mätvärden i det övre fältet
+Fichiers système=Systemfiler
+Cachés=Dolda
+Affichés=Visade
+Mise à jour=Uppdatering
 Oublier « Reprendre »=Glöm « Fortsätt »
 Lieu de la météo=Plats för vädret
 Température en=Temperatur i
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Titlar: MusicBrainz
 Disque PlayStation illisible.=PlayStation-skivan kan inte läsas.
 Absent de la clé : PS1.XOA=Saknas på USB-minnet: PS1.XOA
+Absent de la clé : MAJ.XOA=Saknas på USB-minnet: MAJ.XOA
 Disque PlayStation=PlayStation-skiva
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Ett påbörjat spel är sparat på USB-minnet.

@@ -26,7 +26,7 @@ class AtOnceTests(unittest.TestCase):
     def test_the_flag_and_the_version(self):
         self.assertIn("#define XO_FILM_NOW 0x40000000u", HEADER)
         self.assertIn("#define XO_FILM_SHARP 0x80000000u", HEADER)
-        self.assertIn("#define XO_API_VERSION 20u", HEADER)
+        self.assertIn("#define XO_API_VERSION 22u", HEADER)
         self.assertIn("19 a film's picture", HEADER)
         self.assertIn("`shown_width | XO_FILM_NOW`: the program does not wait for", HEADER)    # V1.82.8: kept.
 

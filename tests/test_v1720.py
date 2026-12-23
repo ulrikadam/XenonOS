@@ -325,7 +325,7 @@ class FormTests(unittest.TestCase):
         self.assertIn("(data[4] == 12u && length >= SETTINGS_BYTES)", load)
         self.assertIn("xo_emu_unpack(k, data + SETTINGS_OLD + k * XO_EMU_SAVED, &asked);", load)
         write = function(MAIN, "static void settings_write(u32 quiet) {")
-        self.assertIn("{'X', 'O', 'U', 'I', 14u,", write)
+        self.assertIn("{'X', 'O', 'U', 'I', 15u,", write)
         self.assertIn("xo_emu_pack(xo_menu_emu(k), data + SETTINGS_OLD + k * XO_EMU_SAVED);", write)
         self.assertLessEqual(39 + 8 * 5, 496)                               # XO_SAVE_MAX.
 

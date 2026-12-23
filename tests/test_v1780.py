@@ -757,7 +757,8 @@ class MenuTests(Base):
         self.assertEqual(self.press(A), ACTION("XO_ACTION_FORGET_RECENTS"))
         self.assertEqual(self.lib.xo_menu_screen(), SCREEN("XO_MENU_GROUP"))
         v = self.view()
-        self.assertEqual(v.row[v.rows - 1].label, "Oublier \xab Reprendre \xbb".encode("latin-1"))
+        self.assertEqual(v.row[v.rows - 2].label, "Oublier \xab Reprendre \xbb".encode("latin-1"))
+        self.assertEqual(v.row[v.rows - 1].label, "Fichiers syst\xe8me".encode("latin-1"))         # V1.86.0.
 
     def test_the_degrees_and_whose_data(self):
         self.open_group(3)
@@ -1062,9 +1063,9 @@ class SourceTests(unittest.TestCase):
         self.assertIn("if (!n) weather.set = 0;", load)                 # A place without its name: none.
         for line in ("more[0] = (u8)xo_menu_sounds();", "more[1] = (u8)xo_menu_boot_sound();", "more[2] = (u8)xo_menu_bare_bar();",
                      "more[3] = (u8)xo_menu_fahrenheit();", "more[4] = (u8)weather.set;",
-                     'xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write)'):
+                     'xo_save_write(fs, saves_folder(fs, "REGLAGES.SAV"), "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write)'):
             self.assertIn(line, save)
-        self.assertIn("{'X', 'O', 'U', 'I', 14u,", save)
+        self.assertIn("{'X', 'O', 'U', 'I', 15u,", save)
         self.assertIn(".sounds = 1, .boot_sound = 1, .cd_titles = 1};", MENU)
 
     def test_the_sounds_in_the_loop(self):
@@ -1095,7 +1096,7 @@ class SourceTests(unittest.TestCase):
         self.assertIn("recents_forget();", actions[:300])
         forget = function(MAIN, "static void recents_forget(void) {")
         self.assertIn("recent_count = 0;", forget)
-        self.assertIn("xo_disk_key_replace(RECENTS_FOLDER, RECENTS_FILE, blank, sizeof(blank), fatx_stamp(), &written);", forget)
+        self.assertIn("xo_disk_key_replace(recents_path(), RECENTS_FILE, blank, sizeof(blank), fatx_stamp(), &written);", forget)
 
     def test_the_words_in_every_language(self):
         keys = ["Sous-menu", "Son", "Les sons de l'interface. Gauche et droite : changer.", "Sons du menu", "Son du d\xe9marrage",

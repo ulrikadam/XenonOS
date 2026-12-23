@@ -420,6 +420,10 @@ Son du démarrage=Ræsihljóð
 Doux=Lág
 Forts=Há
 Mesures dans la barre du haut=Mælingar í efstu stiku
+Fichiers système=Kerfisskrár
+Cachés=Faldar
+Affichés=Sýnilegar
+Mise à jour=Uppfærsla
 Oublier « Reprendre »=Gleyma « Halda áfram »
 Lieu de la météo=Staður veðursins
 Température en=Hitastig í
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Titlar: MusicBrainz
 Disque PlayStation illisible.=PlayStation-diskur ólæsilegur.
 Absent de la clé : PS1.XOA=Ekki á USB-lyklinum: PS1.XOA
+Absent de la clé : MAJ.XOA=Ekki á USB-lyklinum: MAJ.XOA
 Disque PlayStation=PlayStation-diskur
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Leikur í gangi er geymdur á USB-lyklinum.

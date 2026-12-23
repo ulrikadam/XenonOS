@@ -420,6 +420,10 @@ Son du démarrage=Sauti ya kuwasha
 Doux=Laini
 Forts=Kubwa
 Mesures dans la barre du haut=Vipimo kwenye upau wa juu
+Fichiers système=Faili za mfumo
+Cachés=Zimefichwa
+Affichés=Zinaonyeshwa
+Mise à jour=Sasisho
 Oublier « Reprendre »=Sahau « Endelea »
 Lieu de la météo=Mahali pa hali ya hewa
 Température en=Joto kwa
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Majina: MusicBrainz
 Disque PlayStation illisible.=Diski ya PlayStation haisomeki.
 Absent de la clé : PS1.XOA=Haipo kwenye hifadhi ya USB: PS1.XOA
+Absent de la clé : MAJ.XOA=Haipo kwenye hifadhi ya USB: MAJ.XOA
 Disque PlayStation=Diski ya PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Mchezo uliohifadhiwa wa mchezo huu upo kwenye hifadhi ya USB.

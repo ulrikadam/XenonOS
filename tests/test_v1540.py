@@ -131,7 +131,7 @@ class FormTests(unittest.TestCase):
         self.assertIn("recent_note(&r);", kept)
         noted = function(MAIN, "static void recent_note(const struct xo_recent *fresh) {")
         self.assertIn("if (count == 0xffffffffu) return;           /* The head already. */", noted)
-        self.assertIn("xo_disk_key_replace(RECENTS_FOLDER, RECENTS_FILE, text, bytes, fatx_stamp(), &written)", noted)
+        self.assertIn("xo_disk_key_replace(recents_path(), RECENTS_FILE, text, bytes, fatx_stamp(), &written)", noted)
         self.assertIn('#define LAST_FILE "DERNIER.TXT"', MAIN)
         self.assertIn("last_load(fs, games);", function(MAIN, "static void favorites_load(void) {"))
 

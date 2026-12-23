@@ -1,7 +1,8 @@
 /* PS1.XOA (GPL-2.0): a PlayStation emulator for XenonOS, written from nothing. 16 December 2026, its third step:
  * the whole machine but its film decoder (../../src); 17 December, its sound, then its sound stretched to the time
- * the console takes (stretch.c), and its processor translated to the console's own (../../src/rec.c: X held while
- * it starts, the interpreter instead). Y held while it starts: each picture drawn by the helper threads while the
+ * the console takes (stretch.c), and its processor translated to the console's own (../../src/rec.c: X and BACK
+ * held while it starts, the interpreter instead; X alone before 23 December 2026, but X is the card's "nouvelle
+ * partie", still held when the game starts: a new game ran interpreted, at 58 %). Y held while it starts: each picture drawn by the helper threads while the
  * next one is computed (tried on the console on 18 December 2026: slower, the menus' computing 15 ms a picture
  * instead of 7); otherwise drawn at its end by those threads and this one. Given a game by the section Jeux (the
  * document: a disc's image, 2352 bytes a sector as a .bin or .img holds them, or 2048 as an .iso; or the disc in the
@@ -580,7 +581,7 @@ static u32 app(const struct xo_api *api) {
     struct display kept = {0, 0, 0, 0, 0};
     struct xo_pad_state held = {0};
     xo = api;
-    api->pad(&held);                                    /* X held while it starts: the interpreter; Y: drawn at the end; */
+    api->pad(&held);                                    /* X + BACK held while it starts: the interpreter; Y: drawn at the end; */
     later = (held.buttons & XO_PAD_Y) == 0;             /* Drawn during the next picture, unless Y is held. */
     shown.at_once = api->version >= 19u && !(held.buttons & XO_PAD_LB) ? XO_FILM_NOW : 0u;
     ps1_clock = tic;                                    /* The machine's measures, in the time base's ticks. */
@@ -647,7 +648,7 @@ static u32 app(const struct xo_api *api) {
     if (machine.spin_off) api->puts("PS1 : ATTENTES TOURNEES COMME AVANT (RB)\n");
     api->puts(shown.at_once ? "PS1 : IMAGE MONTREE SANS ATTENDRE L'ECRAN\n"
                             : "PS1 : IMAGE MONTREE AU BALAYAGE DE L'ECRAN\n");
-    if (!(held.buttons & XO_PAD_X)) {                   /* The processor translated: 24 MiB, or less. */
+    if ((held.buttons & (XO_PAD_X | XO_PAD_BACK)) != (XO_PAD_X | XO_PAD_BACK)) {     /* Translated: 24 MiB, or less. */
         static const u32 sizes[] = {24u << 20, 16u << 20, 12u << 20, 8u << 20};
         for (u32 i = 0; i < 4u && !machine.rec; ++i) {
             u8 *memory = api->memory_take(sizes[i]);

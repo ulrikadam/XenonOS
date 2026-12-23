@@ -41,6 +41,8 @@ void xo_fatw_bulk(xo_fatw_read_many read_many, xo_fatw_write_many write_many, xo
 /* 1 when `path` ("Games/A/b.nes", from the root, '/' between names, any case) is, or is inside, what is never
  * touched. */
 u32 xo_fatw_protected(const char *path);
+/* V1.87.0: NOYAU.ELF at the top writable (1) or protected again (0); kernel/disk.c alone opens it. */
+void xo_fatw_kernel_open(u32 open);
 /* A name a new entry may take (the rules above), 1 when it may. */
 u32 xo_fatw_name_valid(const char *name);
 

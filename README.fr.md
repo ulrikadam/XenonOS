@@ -103,8 +103,8 @@ marcher sur la console. Ce qui a été observé, version par version :
 | Domaine | Ce qui marche |
 | --- | --- |
 | Démarrage | Démarré par XeLL sous le nom `xenon.elf`, ou par son propre petit chargeur (`NOYAU.ELF` lu sur la clé), même à la place de l'écran bleu de XeLL sur une console FreeMyXe ([DEMARRAGE-SANS-XELL.md](docs/DEMARRAGE-SANS-XELL.md)). Le chargeur et le noyau montrent une animation pendant le démarrage ; **menu à 5,7 s, Wi-Fi retrouvé à 7,9 s**, derrière le menu (journal du 17 décembre 2026). L'écran, le son HDMI et les contrôleurs de disques sont préparés comme XeLL le fait. 1080p au démarrage, avec un retour au 720p par LB + RB + B tenus 3 s. Extinction animée, qui attend la fin des écritures du disque dur ([DEMARRAGE-ANIME.md](docs/DEMARRAGE-ANIME.md)) |
-| Interface | **Arc** : sept sections sur un arc de lumière dessiné par la puce graphique, des cartes en affiches, une rangée « Reprendre » (jeux, films et musiques, avec leur barre d'avancement), des grilles à onglets, des sous-menus à onglets dans Réglages, le panneau du bouton Guide (reprendre, volume, éteindre l'écran, quitter, éteindre la console, la température et la charge), des sons du noyau. Quatorze thèmes (images dessinées, verre dépoli) dans `APP\Themes`. Manette, clavier USB (sept dispositions), souris, clavier à l'écran, recherche par X et pages par LB/RB dans les listes longues ([INTERFACE.md](docs/INTERFACE.md), [THEMES.md](docs/THEMES.md)) |
-| Langues | Le français et 21 autres langues de l'alphabet latin (anglais, espagnol, allemand, italien, portugais, néerlandais, langues nordiques…), chacune un fichier de `APP\Langues`, choisie dans Réglages ([LANGUES.md](docs/LANGUES.md)) |
+| Interface | **Arc** : sept sections sur un arc de lumière dessiné par la puce graphique, des cartes en affiches, une rangée « Reprendre » (jeux, films et musiques, avec leur barre d'avancement), des grilles à onglets, des sous-menus à onglets dans Réglages, le panneau du bouton Guide (reprendre, volume, éteindre l'écran, quitter, éteindre la console, la température et la charge), des sons du noyau. Quatorze thèmes (images dessinées, verre dépoli) dans `APP\Themes`. Manettes Xbox 360 (jusqu'à quatre ; leurs vibrations pour les programmes depuis V1.85.0) et manettes USB d'autres marques (PlayStation et autres manettes HID, *pas encore essayé sur la console*), clavier USB (sept dispositions), souris, clavier à l'écran, recherche par X et pages par LB/RB dans les listes longues ([INTERFACE.md](docs/INTERFACE.md), [THEMES.md](docs/THEMES.md)) |
+| Langues | Le français et 21 autres langues de l'alphabet latin (anglais, espagnol, allemand, italien, portugais, néerlandais, langues nordiques…), chacune un fichier de `XENONOS\Langues`, choisie dans Réglages ([LANGUES.md](docs/LANGUES.md)) |
 | Météo et heure | L'heure prise sur Internet au démarrage ; le fuseau dans Réglages. La météo du lieu choisi dans Réglages › Langue et région, à côté de l'heure (Open-Meteo) |
 | Fichiers | Clés USB (FAT32, haute vitesse, environ 13 Mo/s en lecture), disque dur interne (FATX), disques de données (ISO 9660, Joliet, HFS ; UDF *PC seulement*). Images (BMP, PNG, JPEG) et textes. Sur la clé et dans le dossier `XENONOS` du disque dur : copier, déplacer, renommer, effacer (un dossier entier aussi), nouveau dossier ([FICHIERS.md](docs/FICHIERS.md)) |
 | CD audio | Un disque mis dans le lecteur est annoncé par une fenêtre. Pulsar joue ses pistes, avec **leurs titres et l'album trouvés sur MusicBrainz** (vu sur la console le 17 décembre 2026, 14 pistes). Tout le CD se copie en WAV sur le disque dur, **dans un dossier au nom de l'album, chaque piste à son titre** (*pas encore essayé sur la console*) ([DISQUE.md](docs/DISQUE.md)) |
@@ -130,7 +130,7 @@ de main WPA2.
 
 **Les émulateurs sont dans ce dépôt**, dossier [`emulateurs/`](emulateurs/LISEZMOI.md),
 avec leurs sources, et **dans l'archive USB** de chaque version, rangés dans
-`APP\Emulator\<console>\`. Ce sont des programmes XenonOS ordinaires (`.XOA`).
+`XENONOS\Emulateurs\<console>\`. Ce sont des programmes XenonOS ordinaires (`.XOA`).
 Les sources refont, octet pour octet, les programmes essayés sur la console.
 Tous montrent l'image par la puce, jouent le son de la console, lisent
 jusqu'à quatre manettes (une seule pour la PlayStation), tiennent la vitesse de
@@ -166,7 +166,7 @@ Le dossier `APP` de l'archive USB de la page des versions contient :
 | **Pulsar** (`PULSAR.XOA`) | Lecteur de sons : MP3, AAC, FLAC, Ogg Vorbis, AIFF, WAV, CD audio ; pochette, dossier à la suite, continue derrière le menu |
 | **Cinéma** (`CINEMA.XOA`) | Lecteur vidéo et DVD vidéo (FFmpeg), reprise là où on s'est arrêté |
 | **Boussole** (`BOUSSOLE.XOA`) | Navigateur web en http et https, texte, liens, images et formulaires (*PC seulement*) |
-| **Les émulateurs** (`APP\Emulator\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA et PS1.XOA, ainsi que GC.XOA et XBOX.XOA, encore à leurs premiers pas ; de petites démos originales à côté de la plupart |
+| **Les émulateurs** (`XENONOS\Emulateurs\…`) | XNES, XSNES, SMS.XOA, MD.XOA, GB.XOA et PS1.XOA, ainsi que GC.XOA et XBOX.XOA, encore à leurs premiers pas ; de petites démos originales à côté de la plupart |
 | Comète (`COMETE.XOA`) | Un petit jeu original et une mesure de la vitesse de dessin ; garde le meilleur score |
 | Cube 3D (`CUBE3D.XOA`) | Un cube dessiné par la puce graphique (services 3D), tourné au stick |
 | Puce (`PUCE.XOA`) | Le même cube, mais par ses propres programmes de dessin (services `chip_*`) |
@@ -175,8 +175,8 @@ Le dossier `APP` de l'archive USB de la page des versions contient :
 | Chrono (`CHRONO.XOA`) | Un programme qui continue de travailler derrière le menu |
 | Garde (`GARDE.XOA`) | Essaie ce qu'un programme sans droits ne doit pas pouvoir faire, et montre que le noyau le refuse |
 
-Avec eux : les 21 langues (`APP\Langues`), les quatorze thèmes
-(`APP\Themes`), et des fichiers d'exemple (une mire en BMP, PNG et JPEG, des
+Avec eux : les 21 langues (`XENONOS\Langues`), les quatorze thèmes
+(`XENONOS\Themes`), et des fichiers d'exemple (une mire en BMP, PNG et JPEG, des
 gammes en WAV, MP3, AAC, FLAC et Ogg, un texte et un petit film).
 
 ## Installer
@@ -184,15 +184,15 @@ gammes en WAV, MP3, AAC, FLAC et Ogg, un texte et un petit film).
 1. Il faut une Xbox 360 qui sait déjà démarrer XeLL (par exemple
    ABadAvatar / BadUpdate → FreeMyXe → XeLL sur le tableau de bord 17559, ou
    une console modifiée par le matériel).
-2. Du fichier `XenonOS-v1.84.0-USB.zip` de la page des versions, copiez
+2. Du fichier `XenonOS-v1.87.0-USB.zip` de la page des versions, copiez
    `xenon.elf` et le dossier `APP` à la racine d'une clé USB en FAT32, avec
    les fichiers `.SAV` vides que votre clé n'a pas encore. N'écrasez jamais
-   un `.SAV` que vous avez déjà. Sous Windows, `XenonOS-Cle-v1.84.0.exe`, sur
+   un `.SAV` que vous avez déjà. Sous Windows, `XenonOS-Cle-v1.87.0.exe`, sur
    la même page, fait cette étape pour vous, et peut d'abord formater la clé
    en FAT32, après un avertissement
    ([docs/INSTALLATION.md](docs/INSTALLATION.md#le-plus-simple--loutil-pour-windows)).
-3. Pour la PlayStation, posez le BIOS de votre console à côté de
-   `APP\Emulator\PS1\PS1.XOA` (par exemple `SCPH5502.BIN`).
+3. Pour la PlayStation, posez le BIOS de votre console dans
+   `XENONOS\BIOS` (par exemple `SCPH5502.BIN`).
 4. Débranchez le câble réseau et coupez le Wi-Fi avant de lancer la chaîne de
    la faille, comme ses auteurs le conseillent.
 5. Démarrez XeLL : il démarre XenonOS.
@@ -205,14 +205,17 @@ sans l'écran bleu de XeLL.
 ## Ranger sa clé USB
 
 ```
-xenon.elf, NOYAU.ELF         le chargeur et le noyau (voir Installer)
-*.SAV                        réglages, réseaux retenus, partages, sauvegardes : à vous, à ne jamais partager
-APP\                         les programmes (.XOA), montrés dans la section Programmes
-APP\Langues\                 les langues de l'interface, un fichier chacune (EN.TXT, ES.TXT, DE.TXT…)
-APP\Themes\                  les thèmes, un dossier chacun (THEME.TXT et son image)
-APP\Emulator\<console>\      les émulateurs : NES\XNES.XOA, SNES\XSNES.XOA, Mastersystem\SMS.XOA,
-                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA (et votre BIOS),
+xenon.elf, NOYAU.ELF         le chargeur et le noyau (voir Installer) ; ils restent à la racine
+BadUpdatePayload\, Content\  la chaîne de démarrage (à vous) ; elle reste à la racine
+XENONOS\Programmes\          les programmes (.XOA) et leurs fichiers, montrés dans la section Programmes
+XENONOS\Emulateurs\<console>\  les émulateurs : NES\XNES.XOA, SNES\XSNES.XOA, Mastersystem\SMS.XOA,
+                             Megadrive\MD.XOA, gb\GB.XOA, gbc\GB.XOA, PS1\PS1.XOA,
                              Gamecube\GC.XOA, XBOX Original\XBOX.XOA
+XENONOS\BIOS\                le BIOS de votre PlayStation (SCPH5502.BIN…), jamais fourni
+XENONOS\Themes\              les thèmes, un dossier chacun (THEME.TXT et son image)
+XENONOS\Langues\             les langues de l'interface, un fichier chacune (EN.TXT, ES.TXT, DE.TXT…)
+XENONOS\Systeme\             INTERFACE.DAT, la liste « Reprendre »
+XENONOS\Sauvegardes\         les .SAV : réglages, réseaux retenus, partages, sauvegardes : à vous, à ne jamais partager
 Games\Emulator\<marque>\<console>\   vos jeux (fichiers ou .zip), avec logo.png et images si vous en avez ;
                              le dossier de la console s'appelle NES, SNES, MASTERSYSTEM, MEGADRIVE, GB, GBC, PS1,
                              GAMECUBE ou XBOX ORIGINAL
@@ -221,6 +224,14 @@ Games\HomeBrew\              les jeux écrits pour XenonOS (.XOA)
 Games\FAVORIS.TXT            vos favoris, écrit par XenonOS
 Audio\, Video\, Pictures\    musique, films et images, trouvés par Multimédia (aussi sur le disque dur)
 ```
+
+Depuis la V1.86.0 (« Dossier XENONOS »), tout le système est dans `XENONOS`.
+Une clé d'avant (`APP`, les `.SAV` à la racine) marche toujours : le noyau
+cherche d'abord à la nouvelle place, puis à l'ancienne. L'outil Windows
+`XenonOS-Cle`, en mise à jour, la range tout seul (il déplace, ne lit ni
+n'efface rien, et n'écrase jamais une sauvegarde). Dans l'explorateur de la
+console, les fichiers du système sont cachés ; Réglages › Personnalisation ›
+Fichiers système les montre.
 
 Le noyau lit aussi le disque dur interne (dans son dossier `XENONOS` pour
 écrire) et les partages d'un NAS. Le détail : [docs/JEUX.md](docs/JEUX.md),
@@ -264,11 +275,13 @@ services. Les services ont 20 versions :
 | 18 | puce graphique pour les programmes, `chip_*` |
 | 19 | image d'un émulateur montrée sans attendre l'écran (`XO_FILM_NOW`) |
 | 20 | parties gardées jusqu'à 8 Mo |
+| 21 | les vibrations des manettes (`pad_rumble`) |
+| 22 | le paquet de mise à jour donné au noyau, qui seul vérifie sa signature et l'installe (`update_begin`, `update_part`, `update_check`, `update_install` ; [MISE-A-JOUR.md](docs/MISE-A-JOUR.md)) |
 
 Le détail est dans [docs/PROGRAMMES.md](docs/PROGRAMMES.md) et
 [`include/xo_app.h`](include/xo_app.h).
 
-Le kit de développement (`XenonOS-SDK-v1.84.0.zip` sur la page des versions,
+Le kit de développement (`XenonOS-SDK-v1.87.0.zip` sur la page des versions,
 ou [`sdk/`](sdk/)) construit un programme sans construire XenonOS :
 - sous Windows, Linux ou macOS, avec Python 3.8 ou plus récent ;
 - il va chercher son compilateur (Zig 0.14.1) et vérifie son SHA-256 ;
@@ -429,6 +442,7 @@ Le détail, jalon par jalon : [docs/JALONS.md](docs/JALONS.md).
 | V1.81.0 | L'écran du petit chargeur et l'extinction animés |
 | V1.82.0 et V1.82.1 | Tout un CD copié au nom de son album et de ses titres ; un vrai CD PlayStation lancé dans PS1.XOA ; un programme lit toujours ses fichiers sur sa clé ; **les émulateurs dans ce dépôt et dans l'archive USB** |
 | V1.82.2 à V1.84.0 | Le lecteur interrogé pour les CD PlayStation (un CD gravé se joue ; un original n'est pas vu par le lecteur de la console) et le disque lu d'avance ; **l'émulateur PlayStation à pleine vitesse** (son processeur traduit en code de la console, l'image montrée sans attendre l'écran), avec sa carte mémoire, sa partie gardée et ses films ; les premiers pas de la GameCube et de la Xbox |
+| V1.85.0 à V1.87.0 | De la place dans le noyau (`INTERFACE.DAT`), les vibrations des manettes et les manettes d'autres marques ; **des objets réels** sur les cartes et les tuiles de l'Arc, l'Arc thème de départ ; **la clé rangée dans un dossier `XENONOS`** (l'outil Windows range une ancienne clé) et les fichiers système cachés ; **la mise à jour par internet**, signée (Système › Mise à jour, [MISE-A-JOUR.md](docs/MISE-A-JOUR.md)) |
 
 ## Comment il est fait
 

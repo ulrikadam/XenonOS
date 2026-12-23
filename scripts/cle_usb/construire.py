@@ -26,9 +26,12 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 KERNEL, LOADER, APP, SAMPLE, SAVE, SAVE_OPT = range(6)
+# V1.86.0 (the user's "Dossier XENONOS"): the key's system in XENONOS, its saves in XENONOS/Sauvegardes, the
+# samples in the user's own folders (Audio, Video, Pictures).
 SAVES = {"COMETE.SAV", "REGLAGES.SAV", "WIFI.SAV", "CINEMA.SAV", "NAS.SAV"}
 SAVES_OPT = {"CLES.SAV", "NAND.SAV"}
-SAMPLES = re.compile(r"^(DEMO\.MP4|GAMME[0-9]*\.[A-Z0-9]+|MIRE\.[A-Z]+|LIVRE\.TXT)$")
+SAVES_FOLDER = "XENONOS/Sauvegardes/"
+SAMPLES = re.compile(r"^(Video/DEMO\.MP4|Audio/GAMME[0-9]*\.[A-Z0-9]+|Pictures/MIRE\.[A-Z]+)$")
 LEFT_OUT = {"xenon-crashtest.elf", "GUIDE.txt", "THIRD_PARTY.txt", "INSTALL.txt", "INSTALLATION.txt",
             "LICENSE.txt", "SHA256SUMS.txt"}
 
@@ -41,12 +44,12 @@ def group_of(name):
         return KERNEL
     if name == "xenon-loader.elf":
         return LOADER
-    if name.startswith("APP/"):
-        return APP
-    if name in SAVES:
+    if name.startswith(SAVES_FOLDER) and name[len(SAVES_FOLDER):] in SAVES:
         return SAVE
-    if name in SAVES_OPT:
+    if name.startswith(SAVES_FOLDER) and name[len(SAVES_FOLDER):] in SAVES_OPT:
         return SAVE_OPT
+    if name.startswith("XENONOS/") and not name.startswith(SAVES_FOLDER):
+        return APP
     if SAMPLES.match(name):
         return SAMPLE
     raise SystemExit(f"fichier du zip sans place dans l'outil : {name}")

@@ -1,4 +1,5 @@
 #include "version.h"
+#include "update.h"                     /* V1.87.0 */
 #include "lang.h"
 #include "theme.h"
 #include "view.h"
@@ -64,6 +65,7 @@
 #include "keyboard.h"
 #include "logo.h"
 #include "bootanim.h"                   /* V1.55.0: the start-up screen alive. */
+#include "ui_assets.h"                  /* V1.85.0: APP\INTERFACE.DAT (kernel/ui_file.c). */
 #include "paint.h"
 #include "film.h"
 #include "games.h"
@@ -216,6 +218,14 @@ static struct xo_fat *program_files(u32 program, u32 *problem) {
     return files_here(program) ? xo_disk_current(problem) : 0;
 }
 
+/* V1.86.0 (the user's "Dossier XENONOS"): the folder of the save `name`: XENONOS\Sauvegardes when it is there,
+ * else the root, where saves were before. A save is only written where it already is (xo_save_write). */
+static u32 saves_folder(struct xo_fat *fs, const char *name) {
+    struct xo_fat_entry found;
+    u32 folder = 0;
+    return xo_place_new(fs, XO_PLACE_SAVES, &folder) && !xo_app_find(fs, folder, name, &found) ? folder : 0u;
+}
+
 /* Low 32 bits of the time base; same instruction as libxenon mftb(). */
 static u32 timebase_low(void) {
     u32 value;
@@ -323,6 +333,7 @@ static struct {
 #define DOCUMENT_DISC 10u
 static u32 disc_piece(u32 offset, u8 *out, u32 bytes);
 static void launch_end(void);
+static void launch_text_mark(void);
 static u32 recent_parts_due;                    /* V1.77.0, below: where the films kept were left, to read again. */
 static void recent_parts(void);
 #ifndef XO_CRASH_TEST
@@ -515,6 +526,11 @@ static u32 api_chip_start(u32 rgb);
 static u32 api_chip_shader(u32 shader, u32 bytes, u32 kind, u32 format, u32 elements, u32 program);
 static u32 api_chip_run(u32 list, u32 words, u32 program);
 static void api_chip_end(void);
+static u32 api_pad_rumble(u32 player, u32 big, u32 small);      /* V1.85.0. */
+static u32 api_update_begin(u32 bytes);                         /* V1.87.0. */
+static u32 api_update_part(u32 offset, const void *data, u32 bytes);
+static u32 api_update_check(char *version, u32 capacity, u32 *total);
+static u32 api_update_install(u32 *files);
 /* V1.25.0: a film's picture shown by the chip for a program (film_show, further down). */
 static struct {
     u32 on, broken, images;
@@ -1715,7 +1731,7 @@ static void nas_load(void) {
     nas_start();
     xo_disk_set_nas(nas_volume_get, nas_why);
     struct xo_fat *fs = xo_disk_volume(&problem);
-    u32 code = fs ? xo_save_read(fs, 0, "NAS.SAV", data, sizeof(data), &length) : XO_SAVE_ABSENT;
+    u32 code = fs ? xo_save_read(fs, saves_folder(fs, "NAS.SAV"), "NAS.SAV", data, sizeof(data), &length) : XO_SAVE_ABSENT;
     u32 loaded = code == XO_SAVE_OK && xo_nas_load(&nas, data, length), servers = 0;
     nas_wipe(data, sizeof(data));
     for (u32 i = 0; i < XO_NAS_SERVERS; ++i) servers += xo_nas_server_ready(&nas, i);
@@ -1738,7 +1754,7 @@ static void nas_save(void) {
     u32 problem = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     u32 length = xo_nas_save(&nas, data);
-    u32 code = fs ? xo_save_write(fs, 0, "NAS.SAV", data, length, xo_disk_write) : XO_SAVE_ABSENT;
+    u32 code = fs ? xo_save_write(fs, saves_folder(fs, "NAS.SAV"), "NAS.SAV", data, length, xo_disk_write) : XO_SAVE_ABSENT;
     nas_wipe(data, sizeof(data));
     xo_netlog_line(code == XO_SAVE_OK ? "LECTEUR RESEAU : GARDE SUR LA CLE (NAS.SAV)"
                    : code == XO_SAVE_ABSENT ? "LECTEUR RESEAU : PAS DE NAS.SAV, GARDE POUR CETTE SESSION"
@@ -2017,6 +2033,7 @@ static void hard_watch(void) {
 }
 
 static void step(void);
+static void rumble_watch(void);                 /* V1.85.0. */
 static void power_off_wait(void) {
     char line[XO_NETLOG_WIDTH];
     u32 said = 0xffffffffu;
@@ -2048,6 +2065,7 @@ static void step(void) {
     stack_watch();                              /* V1.42.0. */
     watch_tell();                               /* V1.45.0. */
     hard_watch();                               /* V1.47.0. */
+    rumble_watch();                             /* V1.85.0. */
     u32 now = loop.last_time;
     if (xo_smp_sleep_on()) {
         u32 gone = xo_smp_watch();
@@ -2233,7 +2251,7 @@ static struct xo_fat *wifi_store_read(u32 *length, u32 *code) {
     *length = 0;
     *code = XO_SAVE_ABSENT;
     if (!fs) return 0;
-    *code = xo_save_read(fs, 0, "WIFI.SAV", wifi_store, sizeof(wifi_store), length);
+    *code = xo_save_read(fs, saves_folder(fs, "WIFI.SAV"), "WIFI.SAV", wifi_store, sizeof(wifi_store), length);
     if (*code == XO_SAVE_EMPTY) *code = XO_SAVE_OK;
     if (*code || *length > sizeof(wifi_store)) {
         if (!*code) *code = XO_SAVE_TOO_LONG;
@@ -2262,7 +2280,7 @@ static void wifi_remember(void) {
     struct xo_fat *fs = wifi_store_read(&length, &code);
     if (fs) {
         length = xo_wifistore_put(wifi_store, length, name, name_bytes, key);
-        code = length ? xo_save_write(fs, 0, "WIFI.SAV", wifi_store, length, xo_disk_write) : XO_SAVE_BAD_ARGUMENT;
+        code = length ? xo_save_write(fs, saves_folder(fs, "WIFI.SAV"), "WIFI.SAV", wifi_store, length, xo_disk_write) : XO_SAVE_BAD_ARGUMENT;
     }
     wifi_store_report("WIFI : RESEAU RETENU SUR LA CLE. RESEAUX RETENUS : ", code,
                       xo_wifistore_count(wifi_store, length));
@@ -2273,7 +2291,7 @@ static void wifi_remember(void) {
 static void wifi_forget_all(void) {
     u32 length = 0, code = 0;
     struct xo_fat *fs = wifi_store_read(&length, &code);
-    if (fs) code = xo_save_write(fs, 0, "WIFI.SAV", wifi_store, xo_wifistore_clear(wifi_store), xo_disk_write);
+    if (fs) code = xo_save_write(fs, saves_folder(fs, "WIFI.SAV"), "WIFI.SAV", wifi_store, xo_wifistore_clear(wifi_store), xo_disk_write);
     wifi_store_report("WIFI : RESEAUX OUBLIES. RESEAUX RETENUS : ", code, 0);
     wifi_store_wipe();
 }
@@ -2643,7 +2661,12 @@ static u32 api_file_read(const char *name, u32 offset, void *out, u32 bytes) {
     struct xo_fat_entry file;
     u32 problem = 0, done = 0;
     struct xo_fat *fs = program_files(serving, &problem);
-    if (!fs || !out || xo_user_is_save(name) || xo_app_find(fs, opened[serving].directory, name, &file)) return 0;
+    u32 bios = 0;
+    if (!fs || !out || xo_user_is_save(name)) return 0;
+    /* V1.86.0: beside the program, else (a file of the key) in XENONOS\BIOS: a console's BIOS, kept apart. */
+    if (xo_app_find(fs, opened[serving].directory, name, &file)
+        && !(opened[serving].source == XO_DISK_KEY && xo_place_new(fs, XO_PLACE_BIOS, &bios) && !xo_app_find(fs, bios, name, &file)))
+        return 0;
     if (xo_fat_read(fs, file.cluster, file.size, offset, out, bytes, &done)) return 0;
     return done;
 }
@@ -3048,6 +3071,7 @@ static u32 arc_turn(u32 section, u32 page);
 static struct {
     u32 on;                                     /* 1: growing over the menu; 2: there, under the launch's face. */
     u32 tb, w, h, shown_w, shown_h;
+    u32 text;                                   /* V1.86.0: the text page's count when the program came in front. */
     int x, y;
     u32 *words, *art;
     char name[XO_GAMES_LABEL], detail[40];
@@ -3535,6 +3559,10 @@ static void ui_draw(u32 now) {
         now = 1;
     }
     if (ui.app) return;
+    /* V1.86.0 (the user's "VIBRE.XOA fonctionne mais je n'ai rien à l'écran qui me montre", 23 December 2026): a
+     * program that writes text and draws nothing of its own stayed behind its launch's face, which only a
+     * program's first image ended. Its first text ends it too: the page is then the program's. */
+    if (launch.on && loop.app_running && xo_console_generation() != launch.text) launch_end();
     u32 page = loop.app_running || xo_menu_screen() != XO_MENU_MAIN;
     u32 key = xo_usb_storage_blocks() != 0u;                /* Without it, the key's cards are greyed. */
     xo_menu_set_key(key);
@@ -4424,10 +4452,21 @@ LITTLE static void favorite_cards(u32 row) {
  * player's own save (xo_film_part): it is the one that knows, and that goes on from there. */
 #define LAST_FILE "DERNIER.TXT"
 #define RECENTS_FILE "DERNIERS.TXT"
-#define RECENTS_FOLDER "APP"
+#define RECENTS_FOLDER "APP"                    /* Before V1.86.0; since: XENONOS\\Systeme when it is there. */
+#define RECENTS_HOME "XENONOS/SYSTEME"
 #define RECENTS_BYTES (XO_MENU_RECENTS * (XO_FAVORITE_PLACE + XO_FAT_NAME_BYTES + XO_GAMES_LABEL + 32u))
 static struct xo_recent recents[XO_MENU_RECENTS];
 static u32 recent_count, recents_read, recent_part[XO_MENU_RECENTS], recent_parts_due;
+
+/* V1.86.0: where the list is: XENONOS\Systeme when the key has it, else APP (as before). */
+static u32 recents_place(struct xo_fat *fs, u32 *folder) {
+    return xo_place_new(fs, XO_PLACE_SYSTEM, folder) || xo_app_folder_in(fs, 0, RECENTS_FOLDER, folder);
+}
+
+static const char *recents_path(void) {
+    u32 problem = 0, folder = 0;
+    return xo_place_new(xo_disk_volume(&problem), XO_PLACE_SYSTEM, &folder) ? RECENTS_HOME : RECENTS_FOLDER;
+}
 
 /* The list of `list` (`count` games, their places and files): the favourites', or the last game's. */
 static void shelf_from(const struct xo_favorite *list, u32 count, const char *heading);
@@ -4596,9 +4635,9 @@ static void game_note(const char *a, const char *b) {
 /* The emulator: beside the games, then in APP\Emulator\<console> (V1.32.0, the user's own way: "NES",
  * "SNES"...), then in APP\Emulator, then where the programs are (APP, the root). */
 static u32 emulator_find(struct xo_fat *fs, const struct xo_console *c, struct xo_fat_entry *out, u32 *where) {
-    u32 app = 0, folder = 0, own = 0, cluster = 0, size = 0;
+    u32 folder = 0, own = 0, cluster = 0, size = 0;
     const char *name = c->kind->emulator;
-    u32 emulators = xo_app_folder(fs, &app) && xo_app_folder_in(fs, app, "EMULATOR", &folder);
+    u32 emulators = xo_place(fs, XO_PLACE_EMULATORS, &folder);     /* V1.86.0: XENONOS\\Emulateurs first. */
     if (file_in(fs, c->cluster, name, &cluster, &size)) folder = c->cluster;
     else if (emulators && (xo_app_folder_in(fs, folder, c->kind->folder, &own) || xo_app_folder_in(fs, folder, c->folder, &own))
              && file_in(fs, own, name, &cluster, &size)) {
@@ -4655,9 +4694,11 @@ static void recent_parts(void) {
     recent_parts_due = 0;
     for (u32 k = 0; k < recent_count; ++k) films += recents[k].kind == XO_RECENT_FILM;
     if (!films || !fs) return;
-    if (!xo_app_folder_in(fs, 0, RECENTS_FOLDER, &folder)) folder = 0;
-    u32 code = xo_save_read(fs, folder, "CINEMA.SAV", save, sizeof(save), &length);
-    if (code == XO_SAVE_ABSENT && folder) code = xo_save_read(fs, 0, "CINEMA.SAV", save, sizeof(save), &length);
+    u32 code = XO_SAVE_ABSENT;                          /* V1.86.0: XENONOS\\Sauvegardes first. */
+    if (xo_place_new(fs, XO_PLACE_SAVES, &folder)) code = xo_save_read(fs, folder, "CINEMA.SAV", save, sizeof(save), &length);
+    if (code == XO_SAVE_ABSENT && xo_app_folder(fs, &folder) && folder)
+        code = xo_save_read(fs, folder, "CINEMA.SAV", save, sizeof(save), &length);
+    if (code == XO_SAVE_ABSENT) code = xo_save_read(fs, 0, "CINEMA.SAV", save, sizeof(save), &length);
     if (length > sizeof(save)) length = sizeof(save);
     for (u32 k = 0; k < recent_count; ++k) {
         u32 part = !code && recents[k].kind == XO_RECENT_FILM ? xo_film_part(save, length, recents[k].file, recents[k].size) : 0u;
@@ -4677,7 +4718,7 @@ static void recent_note(const struct xo_recent *fresh) {
     recents_named();
     u8 text[RECENTS_BYTES];
     u32 written = 0, bytes = xo_recents_write(recents, recent_count, text, sizeof(text));
-    u32 code = bytes ? xo_disk_key_replace(RECENTS_FOLDER, RECENTS_FILE, text, bytes, fatx_stamp(), &written) : 0xffu;
+    u32 code = bytes ? xo_disk_key_replace(recents_path(), RECENTS_FILE, text, bytes, fatx_stamp(), &written) : 0xffu;
     xo_netlog_line(code ? "REPRENDRE : LISTE NON ECRITE" : "REPRENDRE : LISTE ECRITE");
 }
 
@@ -4712,7 +4753,7 @@ static void recents_load(struct xo_fat *fs) {
     u32 folder = 0, cluster = 0, size = 0, done = 0;
     u8 text[RECENTS_BYTES];
     recent_count = recents_read = 0;
-    if (fs && xo_app_folder_in(fs, 0, RECENTS_FOLDER, &folder)
+    if (fs && recents_place(fs, &folder)
         && (file_in(fs, folder, RECENTS_FILE, &cluster, &size) || file_in(fs, folder, RECENTS_FILE ".new", &cluster, &size))
         && size && size <= sizeof(text) && !xo_fat_read(fs, cluster, size, 0, text, size, &done) && done == size) {
         recent_count = xo_recents_read(text, size, recents, XO_MENU_RECENTS);
@@ -5408,7 +5449,10 @@ static u32 net_boot_kept = 1;                   /* V1.29.0: as REGLAGES.SAV says
  * its longitude (ten-thousandths of a degree, the high byte first), and its name as it was found. */
 #define SETTINGS_NEW (SETTINGS_BYTES + 5u + 8u + XO_WEATHER_PLACE_BYTES)
 /* V1.80.0, version 14: then whether the titles of the CDs are asked of MusicBrainz (Réglages › Son). */
-#define SETTINGS_LAST (SETTINGS_NEW + 1u)
+#define SETTINGS_V14 (SETTINGS_NEW + 1u)
+/* V1.86.0, version 15: then whether the browser shows the key's system files (Réglages › Personnalisation). */
+#define SETTINGS_LAST (SETTINGS_V14 + 1u)
+_Static_assert(SETTINGS_LAST <= XO_SAVE_MAX, "the settings fit in one save");
 /* V1.59.0: the access point that gave an address last time (its hardware address), tried first at power-on;
  * kept in REGLAGES.SAV (bytes 31 to 37: 1, then the six bytes), never said in the journal. */
 static u8 wifi_point[6];
@@ -5431,8 +5475,7 @@ static struct {
 } langs;
 
 static u32 language_folder(struct xo_fat *fs, u32 *folder) {
-    u32 app = 0;
-    return fs && xo_app_folder(fs, &app) && xo_app_folder_in(fs, app, "LANGUES", folder);
+    return xo_place(fs, XO_PLACE_LANGUAGES, folder);    /* V1.86.0: XENONOS\\Langues, else APP\\Langues. */
 }
 
 static void language_code(const char *file, char *code) {
@@ -5550,7 +5593,9 @@ SMALL static void language_load(u32 k) {
  * a name of 12 letters at most) with its THEME.TXT, named by its "nom=" line; FOND.JPG or FOND.PNG beside it, if
  * any, the background's picture (1920 x 1080 points at most). Classique stays built in: the theme when none is
  * chosen, or when the chosen one cannot be read. REGLAGES.SAV keeps the folder's name. The journal says the
- * theme's number, never its name. */
+ * theme's number, never its name. V1.86.0 (the user's "mettre le thème Arc en principal de base", 23 December
+ * 2026): a key whose REGLAGES.SAV says nothing (new, blank, or older than the themes) starts with Arc when its
+ * folder is there; one that chose Classique (no folder written) keeps it. */
 #define THEME_PICTURE_FILE_MOST (8u * 1024u * 1024u)
 #define THEME_PICTURE_POINTS (1920u * 1080u)
 static struct {
@@ -5559,11 +5604,10 @@ static struct {
     char name[XO_MENU_THEMES][XO_MENU_LANGUAGE_NAME];
     u32 *picture;
     char wanted[SETTINGS_THEME + 1u];           /* REGLAGES.SAV's, until the themes are found. */
-} looks;
+} looks = {.wanted = "Arc"};
 
 static u32 themes_folder(struct xo_fat *fs, u32 *folder) {
-    u32 app = 0;
-    return fs && xo_app_folder(fs, &app) && xo_app_folder_in(fs, app, "THEMES", folder);
+    return xo_place(fs, XO_PLACE_THEMES, folder);       /* V1.86.0: XENONOS\\Themes, else APP\\Themes. */
 }
 
 /* Theme `k` (1 and up): its folder's THEME.TXT read whole into `file` (XO_THEME_FILE_MOST + 1 bytes), its size;
@@ -5665,6 +5709,35 @@ SMALL static void theme_load(u32 k) {
     xo_menu_set_themes(&looks.name[0][0], looks.count, looks.loaded);
 }
 
+/* V1.85.0 (the user's "Libérer de la place"): at power-on, once the key is read, the large letters and
+ * three sizes of pictograms from APP\INTERFACE.DAT (kernel/ui_file.c), kept for good; without it, or when it
+ * is not this kernel's, the body's letters and the tiny pictograms stay. */
+LITTLE static void interface_start(void) {
+    u32 problem = 0, app = 0, cluster = 0, size = 0, done = 0, taken = 0, from = timebase_low();
+    struct xo_fat *fs = xo_disk_volume(&problem);
+    u32 found = fs && ((xo_place_new(fs, XO_PLACE_SYSTEM, &app) && file_in(fs, app, "INTERFACE.DAT", &cluster, &size))
+                       || (folder_in(fs, 0, "APP", &app) && file_in(fs, app, "INTERFACE.DAT", &cluster, &size)));   /* V1.86.0. */
+    u8 *file = found && size == xo_ui_file_bytes ? xo_heap_take(size, XO_OWNER_KERNEL) : 0;
+    if (file && !xo_fat_read(fs, cluster, size, 0, file, size, &done) && done == size)
+        taken = xo_ui_assets_take(file, size);
+    if (file && !taken) xo_heap_give(file);
+    if (!taken) {
+        xo_netlog_line(!found ? "INTERFACE : INTERFACE.DAT ABSENT, LETTRES DE SECOURS"
+                              : "INTERFACE : INTERFACE.DAT REFUSE (AUTRE VERSION), LETTRES DE SECOURS");
+        return;
+    }
+    /* V1.86.0: the cards' real objects in the theme's colour, in memory of their own (kept for good). */
+    u32 *room = xo_heap_take(xo_ui_card_words * 4u, XO_OWNER_KERNEL);
+    xo_ui_objects_room(room, room ? xo_ui_card_words : 0u);
+    char said[XO_NETLOG_WIDTH];
+    u32 n = put(said, 0, "INTERFACE : INTERFACE.DAT LU EN MS ");
+    n = put_dec(said, n, (timebase_low() - from) / (XO_TIMEBASE_HZ / 1000u));
+    n = put(said, n, ", KO ");
+    n = put_dec(said, n, size / 1024u);
+    put(said, n, room ? ", OBJETS REELS OUI" : ", OBJETS REELS NON (PAS DE PLACE)");
+    xo_netlog_line(said);
+}
+
 /* At power-on, once the key is read: the themes found, the one REGLAGES.SAV asks for. */
 LITTLE static void themes_start(void) {
     u32 chosen = 0, problem = 0;
@@ -5697,7 +5770,7 @@ static void settings_load(void) {
     u8 data[SETTINGS_LAST + 1u] = {0};
     u32 problem = 0, length = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
-    u32 code = fs ? xo_save_read(fs, 0, "REGLAGES.SAV", data, sizeof(data), &length) : XO_SAVE_ABSENT;
+    u32 code = fs ? xo_save_read(fs, saves_folder(fs, "REGLAGES.SAV"), "REGLAGES.SAV", data, sizeof(data), &length) : XO_SAVE_ABSENT;
     u32 ours = code == XO_SAVE_OK && length >= 7u && data[0] == 'X' && data[1] == 'O' && data[2] == 'U' && data[3] == 'I';
     face.settings_file = code == XO_SAVE_OK || code == XO_SAVE_EMPTY;
     if (ours && (data[4] == 1u || (data[4] == 2u && length >= 9u) || (data[4] == 3u && length >= 10u)
@@ -5706,7 +5779,7 @@ static void settings_load(void) {
                  || (data[4] == 8u && length >= 19u) || (data[4] == 9u && length >= 31u)
                  || (data[4] == 10u && length >= 38u) || (data[4] == 11u && length >= SETTINGS_OLD)
                  || (data[4] == 12u && length >= SETTINGS_BYTES) || (data[4] == 13u && length >= SETTINGS_NEW)
-                 || (data[4] >= 14u && length >= SETTINGS_LAST))) {
+                 || (data[4] == 14u && length >= SETTINGS_V14) || (data[4] >= 15u && length >= SETTINGS_LAST))) {
         xo_menu_set_settings(data[5], data[6]);
         if (data[4] >= 2u) xo_menu_set_look(data[7], data[8]);
         if (data[4] >= 3u) chip_ui.wanted = data[9] != 0;
@@ -5744,6 +5817,7 @@ static void settings_load(void) {
             xo_menu_set_weather(weather.place, more[3]);
         }
         if (data[4] >= 14u) xo_menu_set_cd_titles(data[SETTINGS_NEW]);       /* V1.80.0. */
+        if (data[4] >= 15u) xo_menu_set_system_files(data[SETTINGS_V14]);    /* V1.86.0. */
         xo_netlog_line(data[4] >= 2u ? "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV)"
                                      : "REGLAGES : LUS SUR LA CLE (REGLAGES.SAV, VERSION 1)");
     } else {
@@ -5760,7 +5834,7 @@ static void settings_write(u32 quiet) {
     (void)quiet;                                /* The crash test's build shows no note. */
     char asked[3] = {0, 0, 0};
     if (langs.loaded) language_code(langs.file[langs.loaded - 1u], asked);
-    u8 data[SETTINGS_LAST + 1u] = {'X', 'O', 'U', 'I', 14u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
+    u8 data[SETTINGS_LAST + 1u] = {'X', 'O', 'U', 'I', 15u, (u8)xo_menu_backdrop(), (u8)xo_menu_motion(),
                                     (u8)xo_menu_accent(), (u8)xo_menu_rest(), (u8)chip_ui.wanted,
                                     (u8)devices_wanted_get(), (u8)hd_wanted, (u8)xo_menu_net_boot(),
                                     (u8)xo_menu_timezone(), (u8)xo_keymap_selected(), (u8)xo_menu_mouse_speed(),
@@ -5784,10 +5858,11 @@ static void settings_write(u32 quiet) {
     }
     for (u32 k = 0; weather.set && k + 1u < XO_WEATHER_PLACE_BYTES && weather.place[k]; ++k) more[13u + k] = (u8)weather.place[k];
     data[SETTINGS_NEW] = (u8)xo_menu_cd_titles();       /* V1.80.0. */
+    data[SETTINGS_V14] = (u8)xo_menu_system_files();    /* V1.86.0. */
     u32 problem = 0;
     struct xo_fat *fs = xo_disk_volume(&problem);
     net_boot_kept = xo_menu_net_boot();
-    u32 code = fs ? xo_save_write(fs, 0, "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write) : XO_SAVE_ABSENT;
+    u32 code = fs ? xo_save_write(fs, saves_folder(fs, "REGLAGES.SAV"), "REGLAGES.SAV", data, SETTINGS_LAST, xo_disk_write) : XO_SAVE_ABSENT;
     xo_netlog_line(code == XO_SAVE_OK ? "REGLAGES : GARDES SUR LA CLE"
                    : code == XO_SAVE_ABSENT ? "REGLAGES : PAS DE REGLAGES.SAV, GARDES POUR CETTE SESSION"
                                             : "REGLAGES : NON GARDES (ERREUR DE LA CLE)");
@@ -8137,7 +8212,8 @@ static void view_picture(void) {
  * before (the user's records stay where they are: never moved or copied). */
 static u32 save_folder(struct xo_fat *fs, const char *save) {
     u8 probe[4];
-    u32 length = 0, here = opened[serving].directory;
+    u32 length = 0, here = opened[serving].directory, kept = saves_folder(fs, save);
+    if (kept) return kept;                      /* V1.86.0: in XENONOS\Sauvegardes when it is there. */
     if (here && xo_save_read(fs, here, save, probe, 0, &length) == XO_SAVE_ABSENT) return 0;
     return here;
 }
@@ -8188,6 +8264,104 @@ static u32 no_task(u32 task) {
     (void)task;
     return 0;
 }
+
+/* V1.85.0 (the user's "Manettes d'abord"): the pads' motors (version 21). Each player's run until
+ * rumble_until[player]: a program that stops asking (lost, stuck, ended) leaves no motor running. */
+#define RUMBLE_HOLD_MS 1000u
+static u32 rumble_until[5], rumble_on;
+static void rumble_watch(void) {
+    if (!rumble_on) return;
+    for (u32 player = 1; player <= 4u; ++player)
+        if ((rumble_on & (1u << player)) && (int)(loop.uptime_ms - rumble_until[player]) >= 0) {
+            xo_usb_pad_rumble(player, 0, 0);
+            rumble_on &= ~(1u << player);
+        }
+}
+
+static void rumble_stop_all(void) {
+    for (u32 player = 1; player <= 4u; ++player)
+        if (rumble_on & (1u << player)) xo_usb_pad_rumble(player, 0, 0);
+    rumble_on = 0;
+}
+
+static u32 api_pad_rumble(u32 player, u32 big, u32 small) {
+    step();
+    if (player < 1u || player > 4u) return 0;
+    u32 taken = xo_usb_pad_rumble(player, big, small);
+    if (taken && (big || small)) {
+        rumble_until[player] = loop.uptime_ms + RUMBLE_HOLD_MS;
+        rumble_on |= 1u << player;
+    } else {
+        rumble_on &= ~(1u << player);
+    }
+    return taken;
+}
+
+/* V1.87.0 (the user's "mettre à jour XenonOS via internet"; docs/MISE-A-JOUR.md): the update package a program
+ * fetched, given here part by part; kernel/update.c checks it (the project's signature, every file) and writes
+ * it. The journal says how it went, never more. */
+static u32 api_update_begin(u32 bytes) {
+    step();
+    u32 taken = xo_update_begin(bytes);
+    char line[XO_NETLOG_WIDTH];
+    log_number(line, taken ? "MISE A JOUR : PAQUET ATTENDU, OCTETS " : "MISE A JOUR : PAS DE MEMOIRE POUR OCTETS ", bytes, "");
+    xo_netlog_line(line);
+    return taken;
+}
+
+static u32 api_update_part(u32 offset, const void *data, u32 bytes) {
+    return xo_update_part(offset, (const u8 *)data, bytes);
+}
+
+static u32 api_update_check(char *version, u32 capacity, u32 *total) {
+    step();
+    u32 seen = xo_update_check(version, capacity, total);
+    xo_netlog_line(seen == XO_UPDATE_NEWER ? "MISE A JOUR : VERSION PLUS RECENTE PROPOSEE, SIGNATURE BONNE"
+                   : seen == XO_UPDATE_SAME ? "MISE A JOUR : DEJA A JOUR (SIGNATURE BONNE)"
+                   : seen == XO_UPDATE_OLDER ? "MISE A JOUR : VERSION PLUS ANCIENNE (SIGNATURE BONNE)"
+                                             : "MISE A JOUR : LISTE ABSENTE OU NON SIGNEE PAR LE PROJET");
+    return seen;
+}
+
+static u32 api_update_install(u32 *files) {
+    static const char *const why[] = {"FAITE", "PAQUET MAL FAIT", "SIGNATURE REFUSEE", "PAS PLUS RECENTE",
+                                      "PAQUET INCOMPLET", "FICHIER ABIME", "ERREUR D'ECRITURE", "PAS DE MEMOIRE"};
+    u32 done = 0, from = timebase_low();
+    xo_netlog_line("MISE A JOUR : VERIFICATION PUIS ECRITURE SUR LA CLE");
+    xo_watch_hold(1);                           /* Writing some 9 MB: the loop does not turn meanwhile. */
+    u32 code = xo_update_install(fatx_stamp(), &done);
+    xo_watch_hold(0);
+    if (files) *files = done;
+    char line[XO_NETLOG_WIDTH];
+    u32 n = put(line, 0, "MISE A JOUR : ");
+    n = put(line, n, code < 8u ? why[code] : "REFUSEE");
+    n = put(line, n, ", FICHIERS ECRITS ");
+    n = put_dec(line, n, done);
+    n = put(line, n, ", EN MS ");
+    put_dec(line, n, (timebase_low() - from) / (XO_TIMEBASE_HZ / 1000u));
+    xo_netlog_line(line);
+    if (!code) xo_update_forget();
+    return code;
+}
+
+#ifndef XO_CRASH_TEST                            /* That build has no menu. */
+/* V1.87.0 (the user's "pouvoir mettre à jour XenonOS via internet"; docs/MISE-A-JOUR.md): Système › Mise à jour
+ * starts MAJ.XOA (XENONOS\Programmes, or APP, or the top), which fetches the package; the kernel checks and
+ * installs it (api_update_*). */
+static void update_open(void) {
+    struct xo_fat_entry program;
+    u32 problem = 0, where = 0;
+    struct xo_fat *key = xo_disk_volume(&problem);
+    if (!key || xo_app_locate(key, "MAJ.XOA", &program, &where)) {
+        xo_netlog_line("MISE A JOUR : MAJ.XOA ABSENT DE LA CLE");
+        xo_shell_note("Absent de la cl\xe9 : MAJ.XOA", XO_ICON_ALERT, loop.uptime_ms);
+        return;
+    }
+    launch_named("MAJ.XOA", "Mise \xe0 jour", 1);
+    run_program(key, &program, XO_DISK_KEY, where, 0);
+    launch_end();
+}
+#endif
 
 /* V1.14.0: the other players' pads, the mouse (version 10). */
 static u32 api_player_pad(u32 player, struct xo_pad_state *out) {
@@ -8526,7 +8700,8 @@ static struct xo_api api = {
     api_doc_name, api_doc_read, api_sound_pcm, api_sound_waiting, api_orders, api_doc_next,
     api_net_open, api_net_state, api_net_send, api_net_receive, api_net_close, api_net_random, api_clock_utc,
     api_film_show_own, api_game_store_own, api_game_fetch_own, api_doc_size_far, api_doc_read_far,
-    api_chip_start, api_chip_shader_own, api_chip_run_own, api_chip_end
+    api_chip_start, api_chip_shader_own, api_chip_run_own, api_chip_end, api_pad_rumble,
+    api_update_begin, api_update_part, api_update_check, api_update_install      /* V1.87.0. */
 };
 
 /* ---- a program on another processor thread (docs/COEURS.md) ----
@@ -8550,7 +8725,9 @@ enum {
     CALL_FILM_SHOW,                                                         /* V1.25.0. */
     CALL_GAME_STORE, CALL_GAME_FETCH,                                       /* V1.32.0. */
     CALL_DOC_SIZE_FAR, CALL_DOC_READ_FAR,                                   /* V1.40.0. */
-    CALL_CHIP_START, CALL_CHIP_SHADER, CALL_CHIP_RUN, CALL_CHIP_END         /* V1.49.0. */
+    CALL_CHIP_START, CALL_CHIP_SHADER, CALL_CHIP_RUN, CALL_CHIP_END,        /* V1.49.0. */
+    CALL_PAD_RUMBLE,                                                        /* V1.85.0. */
+    CALL_UPDATE_BEGIN, CALL_UPDATE_PART, CALL_UPDATE_CHECK, CALL_UPDATE_INSTALL     /* V1.87.0. */
 };
 
 /* Runs on the program's thread. No answer means "stop": the program is
@@ -8654,6 +8831,15 @@ static u32 remote_chip_shader(const void *shader, u32 bytes, u32 kind, const u32
 }
 static u32 remote_chip_run(const u32 *list, u32 words) { return relay(CALL_CHIP_RUN, (u32)list, words, 0, 0, 0, 0); }
 static void remote_chip_end(void) { relay(CALL_CHIP_END, 0, 0, 0, 0, 0, 0); }
+static u32 remote_pad_rumble(u32 player, u32 big, u32 small) { return relay(CALL_PAD_RUMBLE, player, big, small, 0, 0, 0); }
+static u32 remote_update_begin(u32 bytes) { return relay(CALL_UPDATE_BEGIN, bytes, 0, 0, 0, 0, 0); }
+static u32 remote_update_part(u32 offset, const void *data, u32 bytes) {
+    return relay(CALL_UPDATE_PART, offset, (u32)data, bytes, 0, 0, 0);
+}
+static u32 remote_update_check(char *version, u32 capacity, u32 *total) {
+    return relay(CALL_UPDATE_CHECK, (u32)version, capacity, (u32)total, 0, 0, 0);
+}
+static u32 remote_update_install(u32 *files) { return relay(CALL_UPDATE_INSTALL, (u32)files, 0, 0, 0, 0, 0); }
 
 static struct xo_api remote_api = {
     XO_API_VERSION, 0, 0, remote_clear, remote_locate, remote_color, remote_puts,
@@ -8666,7 +8852,8 @@ static struct xo_api remote_api = {
     remote_doc_name, remote_doc_read, remote_sound_pcm, remote_sound_waiting, remote_orders, remote_doc_next,
     remote_net_open, remote_net_state, remote_net_send, remote_net_receive, remote_net_close, remote_net_random,
     remote_clock, remote_film_show, remote_game_store, remote_game_fetch, remote_doc_size_far, remote_doc_read_far,
-    remote_chip_start, remote_chip_shader, remote_chip_run, remote_chip_end
+    remote_chip_start, remote_chip_shader, remote_chip_run, remote_chip_end, remote_pad_rumble,
+    remote_update_begin, remote_update_part, remote_update_check, remote_update_install
 };
 
 /* Runs on thread 0: one request of the program, with the real service. */
@@ -8725,6 +8912,11 @@ static u32 serve(u32 call, const u32 *v) {
     case CALL_CHIP_SHADER: return api_chip_shader(v[0], v[1], v[2], v[3], v[4], serving);
     case CALL_CHIP_RUN: return api_chip_run(v[0], v[1], serving);
     case CALL_CHIP_END: api_chip_end(); return 0;
+    case CALL_PAD_RUMBLE: return api_pad_rumble(v[0], v[1], v[2]);
+    case CALL_UPDATE_BEGIN: return api_update_begin(v[0]);                  /* V1.87.0. */
+    case CALL_UPDATE_PART: return api_update_part(v[0], (const void *)v[1], v[2]);
+    case CALL_UPDATE_CHECK: return api_update_check((char *)v[0], v[1], (u32 *)v[2]);
+    case CALL_UPDATE_INSTALL: return api_update_install((u32 *)v[0]);
     default: return 0;
     }
 }
@@ -8760,7 +8952,10 @@ _Static_assert(XO_REQUEST_CLEAR == CALL_CLEAR && XO_REQUEST_LOCATE == CALL_LOCAT
                && XO_REQUEST_GAME_STORE == CALL_GAME_STORE && XO_REQUEST_GAME_FETCH == CALL_GAME_FETCH
                && XO_REQUEST_DOC_SIZE_FAR == CALL_DOC_SIZE_FAR && XO_REQUEST_DOC_READ_FAR == CALL_DOC_READ_FAR
                && XO_REQUEST_CHIP_START == CALL_CHIP_START && XO_REQUEST_CHIP_SHADER == CALL_CHIP_SHADER
-               && XO_REQUEST_CHIP_RUN == CALL_CHIP_RUN && XO_REQUEST_CHIP_END == CALL_CHIP_END,
+               && XO_REQUEST_CHIP_RUN == CALL_CHIP_RUN && XO_REQUEST_CHIP_END == CALL_CHIP_END
+               && XO_REQUEST_PAD_RUMBLE == CALL_PAD_RUMBLE && XO_REQUEST_UPDATE_BEGIN == CALL_UPDATE_BEGIN
+               && XO_REQUEST_UPDATE_PART == CALL_UPDATE_PART && XO_REQUEST_UPDATE_CHECK == CALL_UPDATE_CHECK
+               && XO_REQUEST_UPDATE_INSTALL == CALL_UPDATE_INSTALL,
                "requests of a program without rights");
 
 u32 xo_user_service(u32 *request) {
@@ -9564,6 +9759,8 @@ static void bring_back(u32 program) {
  * still run, and the file browser says how it ended. */
 static void program_ended(u32 program, u32 result) {
     u32 helper = opened[program].helper, protected = opened[program].protected, at_fault = helper;
+    rumble_stop_all();                          /* V1.85.0: no motor left running. */
+    xo_update_forget();                         /* V1.87.0: a package not installed is not kept. */
     xo_smp_hold(helper, 0);                     /* V1.23.8: its end is read: its thread is anybody's again. */
     /* Lost, it may still run: what it uses stays as it is. */
     if (protected && helper && result != 0xfffffffeu) {
@@ -9910,6 +10107,7 @@ static void run_program(struct xo_fat *fs, const struct xo_fat_entry *file, u32 
     api.height = video.height;
     api_clear();
     publish();
+    launch_text_mark();                         /* V1.86.0: its first text ends the launch's face. */
     xenonos_mailbox.stage = 6;
     loop.app_running = 1;
     loop.app_stop = 0;
@@ -13612,7 +13810,7 @@ static void recents_forget(void) {
     recent_count = 0;
     for (u32 k = 0; k < XO_MENU_RECENTS; ++k) recent_part[k] = 0;
     recents_named();
-    u32 code = xo_disk_key_replace(RECENTS_FOLDER, RECENTS_FILE, blank, sizeof(blank), fatx_stamp(), &written);
+    u32 code = xo_disk_key_replace(recents_path(), RECENTS_FILE, blank, sizeof(blank), fatx_stamp(), &written);
     xo_netlog_line(code ? "REPRENDRE : LISTE NON EFFACEE" : "REPRENDRE : LISTE EFFACEE");
     xo_shell_note(code ? "Liste non effac\xe9" "e : erreur de la cl\xe9" : "\xab Reprendre \xbb est vide",
                   code ? XO_ICON_ALERT : XO_ICON_CHECK, loop.uptime_ms);
@@ -14162,6 +14360,7 @@ static void launch_named(const char *name, const char *detail, u32 ending) {
 }
 static void launch_show(const char *file) { (void)file; }
 static void launch_end(void) {}
+static void launch_text_mark(void) {}
 #else
 static void launch_named(const char *name, const char *detail, u32 ending) {
     u32 n = 0, dot = 0, d = 0;
@@ -14208,6 +14407,9 @@ static void launch_show(const char *file) {
     while (timebase_low() - held < LAUNCH_HOLD_MS * (XO_TIMEBASE_HZ / 1000u) && chip_ui.on && !chip_ui.lost) ui_draw(0);
     xo_netlog_line("LANCEMENT : L'IMAGE A PRIS L'ECRAN");
 }
+
+/* V1.86.0: the text page's count as the program comes in front: once it moves, the launch's face goes. */
+static void launch_text_mark(void) { launch.text = xo_console_generation(); }
 
 /* The menu again, when the program is in front or was not started. */
 static void launch_end(void) {
@@ -14683,6 +14885,7 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             if (xo_disk_volume(&problem)) {
                 face.settings_done = 1;
                 settings_load();
+                interface_start();                  /* V1.85.0. */
                 languages_start();                  /* V1.51.0. */
                 themes_start();                     /* V1.52.0. */
                 nas_load();                         /* V1.36.0: NAS.SAV. */
@@ -14887,6 +15090,9 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             publish();
         } else if (action == XO_ACTION_FORGET_RECENTS) {
             recents_forget();                   /* V1.78.0. */
+            publish();
+        } else if (action == XO_ACTION_UPDATE) {
+            update_open();                      /* V1.87.0. */
             publish();
 #endif
         } else if (action == XO_ACTION_NAS_FORGET) {

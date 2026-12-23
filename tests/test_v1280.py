@@ -41,7 +41,8 @@ GROUPS = [("RESEAU", ["ETAT DU RESEAU", "INTERNET AU DEMARRAGE : OUI", "RESEAUX 
           ("AFFICHAGE", ["RESOLUTION : 720P", "VEILLE : 5 MIN"]),
           ("PERSONNALISATION", ["FOND ANIME : LES DEUX", "ANIMATIONS DES PAGES : OUI", "COULEUR DE L'INTERFACE : VIOLET",
                                 "THEME : CLASSIQUE",                                # V1.52.0.
-                                "MESURES DANS LA BARRE DU HAUT : OUI", "OUBLIER CE QUI A ETE LANCE"]),      # V1.78.0.
+                                "MESURES DANS LA BARRE DU HAUT : OUI", "OUBLIER CE QUI A ETE LANCE",      # V1.78.0.
+                                "FICHIERS SYSTEME : CACHES"]),                      # V1.86.0.
           ("LANGUE ET REGION", ["LANGUE DE L'INTERFACE : FRANCAIS", "FUSEAU HORAIRE : PARIS, BRUXELLES (UTC+1)",
                                 "LANGUE DU CLAVIER : AZERTY FRANCE",                     # V1.30.0.
                                 "LIEU DE LA METEO : AUCUN", "DEGRES : CELSIUS"]),        # V1.78.0.

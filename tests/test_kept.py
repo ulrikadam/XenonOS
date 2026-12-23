@@ -313,6 +313,9 @@ static void user_end(u32 p) {
     programs[p].running = 0;
 }
 static void user_measures(u32 p) { MUST(m[p].open); }
+static void rumble_stop_all(void) {}            /* V1.85.0: the pads' motors stopped. */
+static void launch_text_mark(void) {}           /* V1.86.0: the launch face ends at the first text. */
+static void xo_update_forget(void) {}           /* V1.87.0: an update package not installed. */
 static void user_lost_measures(u32 p) { MUST(m[p].open); }
 u32 xo_team_fault(u32 p, u32 *code) { (void)p; (void)code; return 0; }
 u32 xo_team_size(u32 p) { return m[p].tasks; }

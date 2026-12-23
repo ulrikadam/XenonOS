@@ -69,7 +69,8 @@ static void lines(struct xo_canvas *k, const struct xo_video_config *c, int cx, 
 /* The name, in the large light letters, its last two heavier; the letters come together as it appears. */
 static void name(struct xo_canvas *k, const struct xo_video_config *c, int cx, int cy, u32 t) {
     static const char word[] = "XenonOS";
-    const struct xo_font *f = c->height >= 720u ? &xo_font_display : &xo_font_title;
+    /* V1.85.0: the name's own letters, in the kernel (the large ones are in APP\INTERFACE.DAT, read later). */
+    const struct xo_font *f = c->height >= 720u ? &xo_font_word_display : &xo_font_word_title;
     u32 e = eased(t, 1750u, 900u), alpha = e > 255u ? 255u : e;
     if (!alpha) return;
     int gap = scaled(c, 43) - (scaled(c, 43) - scaled(c, 11)) * (int)e / 256, width = -gap;

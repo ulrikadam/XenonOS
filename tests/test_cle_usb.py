@@ -25,16 +25,17 @@ FILES = {
     "xenon.elf": b"\x7fELF kernel " * 500,
     "xenon-loader.elf": b"\x7fELF loader " * 300,
     "xenon-crashtest.elf": b"crash",
-    "APP/PULSAR.XOA": os.urandom(70000),
-    "APP/Emulator/XBOX Original/XBOX.XOA": os.urandom(3000),
-    "APP/Langues/EN.TXT": "Réglages\n".encode("utf-8"),
-    "DEMO.MP4": os.urandom(5000),
-    "GAMME.MP3": os.urandom(400),
-    "MIRE.PNG": os.urandom(300),
-    "REGLAGES.SAV": bytes(512),
-    "WIFI.SAV": bytes(512),
-    "CLES.SAV": bytes(512),
-    "NAND.SAV": bytes(1 << 20),
+    # V1.86.0 (the user's "Dossier XENONOS"): the release laid out in XENONOS.
+    "XENONOS/Programmes/PULSAR.XOA": os.urandom(70000),
+    "XENONOS/Emulateurs/XBOX Original/XBOX.XOA": os.urandom(3000),
+    "XENONOS/Langues/EN.TXT": "Réglages\n".encode("utf-8"),
+    "Video/DEMO.MP4": os.urandom(5000),
+    "Audio/GAMME.MP3": os.urandom(400),
+    "Pictures/MIRE.PNG": os.urandom(300),
+    "XENONOS/Sauvegardes/REGLAGES.SAV": bytes(512),
+    "XENONOS/Sauvegardes/WIFI.SAV": bytes(512),
+    "XENONOS/Sauvegardes/CLES.SAV": bytes(512),
+    "XENONOS/Sauvegardes/NAND.SAV": bytes(1 << 20),
     "GUIDE.txt": b"guide",
 }
 
@@ -89,12 +90,15 @@ class KeyToolTests(unittest.TestCase):
             self.assertEqual(code, 0, journal)
             got = self.files(key)
             self.assertEqual(got["xenon.elf"], FILES["xenon.elf"])
-            for name in ("APP/PULSAR.XOA", "APP/Emulator/XBOX Original/XBOX.XOA", "APP/Langues/EN.TXT",
-                         "DEMO.MP4", "GAMME.MP3", "MIRE.PNG", "REGLAGES.SAV", "WIFI.SAV"):
+            for name in ("XENONOS/Programmes/PULSAR.XOA", "XENONOS/Emulateurs/XBOX Original/XBOX.XOA",
+                         "XENONOS/Langues/EN.TXT", "Video/DEMO.MP4", "Audio/GAMME.MP3", "Pictures/MIRE.PNG",
+                         "XENONOS/Sauvegardes/REGLAGES.SAV", "XENONOS/Sauvegardes/WIFI.SAV"):
                 self.assertEqual(got[name], FILES[name], name)
-            for name in ("CLES.SAV", "NAND.SAV", "NOYAU.ELF", "xenon-crashtest.elf", "GUIDE.txt",
-                         "xenon-loader.elf"):
+            for name in ("XENONOS/Sauvegardes/CLES.SAV", "XENONOS/Sauvegardes/NAND.SAV", "NOYAU.ELF",
+                         "xenon-crashtest.elf", "GUIDE.txt", "xenon-loader.elf"):
                 self.assertNotIn(name, got)
+            self.assertTrue((Path(key) / "XENONOS/BIOS").is_dir())          # Where the BIOS goes.
+            self.assertFalse((Path(key) / "APP").exists())
             self.assertTrue((Path(key) / "Games/Emulator/Sony/PS1").is_dir())
             self.assertTrue((Path(key) / "Games/Emulator/Microsoft/XBOX Original").is_dir())
             self.assertIn("\u2718 Chaîne de démarrage : À AJOUTER", journal)
@@ -129,16 +133,21 @@ class KeyToolTests(unittest.TestCase):
             self.assertEqual(got["xenon.elf"], FILES["xenon-loader.elf"])
             self.assertEqual(got["NOYAU.ELF"], FILES["xenon.elf"])
             self.assertEqual(got["xenon-ancien.elf"], mine["xenon.elf"])
-            for name in ("REGLAGES.SAV", "BadUpdatePayload/xell-2f.bin", "FreeMyXe.ini",
-                         "Content/0000000000000000/x", "DEMO.MP4", "Games/Emulator/Nintendo/Nes/a.nes",
-                         "APP/Emulator/PS1/scph1001.bin"):
+            for name in ("BadUpdatePayload/xell-2f.bin", "FreeMyXe.ini", "Content/0000000000000000/x", "DEMO.MP4",
+                         "Games/Emulator/Nintendo/Nes/a.nes"):
                 self.assertEqual(got[name], mine[name], name)
-            self.assertEqual(got["NAND.SAV"], FILES["NAND.SAV"])
-            self.assertEqual(got["CLES.SAV"], FILES["CLES.SAV"])
+            # V1.86.0: the old layout tidied into XENONOS: the settings and the BIOS moved, as they were.
+            self.assertEqual(got["XENONOS/Sauvegardes/REGLAGES.SAV"], mine["REGLAGES.SAV"])
+            self.assertEqual(got["XENONOS/BIOS/scph1001.bin"], mine["APP/Emulator/PS1/scph1001.bin"])
+            self.assertNotIn("REGLAGES.SAV", got)
+            self.assertFalse((root / "APP").exists())
+            self.assertEqual(got["XENONOS/Sauvegardes/NAND.SAV"], FILES["XENONOS/Sauvegardes/NAND.SAV"])
+            self.assertEqual(got["XENONOS/Sauvegardes/CLES.SAV"], FILES["XENONOS/Sauvegardes/CLES.SAV"])
+            self.assertIn("Ancienne organisation rangée dans XENONOS : 3 éléments déplacés", journal)   # The save, APP\\Emulator, the BIOS.
             self.assertIn("\u2714 Chaîne de démarrage : trouvée", journal)
             self.assertIn("\u2714 BIOS de la PlayStation", journal)
             self.assertIn("\u2714 Jeux", journal)
-            self.assertIn("gardé (vous l'avez déjà) : REGLAGES.SAV", journal)
+            self.assertIn("gardé (vous l'avez déjà) : XENONOS\\Sauvegardes\\REGLAGES.SAV", journal)
 
             # Back to way 1: the loader is ours, so it is replaced without a spare copy.
             code, journal = self.run_tool(key, "--sans-exemples")
@@ -164,11 +173,12 @@ class KeyToolTests(unittest.TestCase):
             got = self.files(key)
             self.assertIn("XenonOS est déjà sur cette clé", journal)
             self.assertIn("mis à jour : xenon.elf", journal)
-            self.assertIn("mis à jour : APP\\PULSAR.XOA", journal)
+            self.assertIn("mis à jour : XENONOS\\Programmes\\PULSAR.XOA", journal)
             self.assertEqual(got["xenon.elf"], FILES["xenon.elf"])
-            self.assertEqual(got["APP/PULSAR.XOA"], FILES["APP/PULSAR.XOA"])
-            self.assertEqual(got["REGLAGES.SAV"], old["REGLAGES.SAV"])
-            self.assertEqual(got["APP/LECTEUR.XOA"], old["APP/LECTEUR.XOA"])   # nothing is deleted
+            self.assertEqual(got["XENONOS/Programmes/PULSAR.XOA"], FILES["XENONOS/Programmes/PULSAR.XOA"])
+            self.assertEqual(got["XENONOS/Sauvegardes/REGLAGES.SAV"], old["REGLAGES.SAV"])
+            self.assertEqual(got["XENONOS/Programmes/LECTEUR.XOA"], old["APP/LECTEUR.XOA"])   # nothing is deleted
+            self.assertFalse((root / "APP").exists())
             self.assertNotIn("xenon-ancien.elf", got)                          # an old XenonOS is not kept aside
 
     def test_old_loader_beside_kernel(self):

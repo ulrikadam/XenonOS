@@ -58,15 +58,15 @@ L'archive `XenonOS-vX.Y.Z-USB.zip` de la page des versions contient déjà les �
 le noyau les cherche :
 
 ```
-APP\Emulator\NES\XNES.XOA
-APP\Emulator\SNES\XSNES.XOA
-APP\Emulator\Mastersystem\SMS.XOA    (et DEMO.SMS)
-APP\Emulator\Megadrive\MD.XOA        (et DEMO.MD)
-APP\Emulator\gb\GB.XOA               (et DEMO.GB)
-APP\Emulator\gbc\GB.XOA              (le même programme)
-APP\Emulator\PS1\PS1.XOA             (posez votre BIOS à côté de lui)
-APP\Emulator\Gamecube\GC.XOA         (et DEMO.DOL, sa démonstration)
-APP\Emulator\XBOX Original\XBOX.XOA  (et ESSAI.ISO, un programme d'essai fait ici)
+XENONOS\Emulateurs\NES\XNES.XOA
+XENONOS\Emulateurs\SNES\XSNES.XOA
+XENONOS\Emulateurs\Mastersystem\SMS.XOA    (et DEMO.SMS)
+XENONOS\Emulateurs\Megadrive\MD.XOA        (et DEMO.MD)
+XENONOS\Emulateurs\gb\GB.XOA               (et DEMO.GB)
+XENONOS\Emulateurs\gbc\GB.XOA              (le même programme)
+XENONOS\Emulateurs\PS1\PS1.XOA       (votre BIOS dans XENONOS\BIOS)
+XENONOS\Emulateurs\Gamecube\GC.XOA         (et DEMO.DOL, sa démonstration)
+XENONOS\Emulateurs\XBOX Original\XBOX.XOA  (et ESSAI.ISO, un programme d'essai fait ici)
 ```
 
 Rangez ensuite vos jeux dans `Games\Emulator\<marque>\<console>\`, par exemple
@@ -77,8 +77,8 @@ celui de la marque est libre.
 L'onglet **Jeux** montre les plateformes, les consoles, puis les jeux ; A lance le jeu avec son
 émulateur.
 
-Le noyau cherche l'émulateur à côté des jeux, puis dans `APP\Emulator\<dossier de la console>`,
-puis dans `APP\Emulator`, puis dans `APP`.
+Le noyau cherche l'émulateur à côté des jeux, puis dans `XENONOS\Emulateurs\<dossier de la console>`,
+puis dans `XENONOS\Emulateurs`, puis dans `XENONOS\Programmes`.
 
 ## Construire
 
@@ -107,7 +107,7 @@ python ..\..\..\sdk\xoa.py build XBOX        # -> build\XBOX.XOA
 
 Ces commandes redonnent, **octet pour octet**, les programmes de l'archive USB et ceux qui ont été
 essayés sur la console : SMS `189caaae`, MD `bf0c859f`, GB `c99c6a36`, XSNES `3709e1ae`, PS1
-`a84e6b0e` (essayé le 19 décembre 2026), GC `4c588ebd` et XBOX `c22ab4fa` (essayés le 19 décembre
+`e5542194` (`a84e6b0e` essayé le 19 décembre 2026 ; le 23, seule la touche de l'interprète a changé), GC `4c588ebd` et XBOX `c22ab4fa` (essayés le 19 décembre
 2026 avec `DEMO.DOL` et `ESSAI.ISO`). Une exception : XNES. Celui de l'archive (`d6eff80b`, essayé sur la console) a été
 construit avec le kit de XenonOS V1.36.0, avec lequel la commande le redonne exactement ; le kit de
 ce dépôt donne `afeb1497`, le même code rangé autrement, pas encore essayé sur la console. Le

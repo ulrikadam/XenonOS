@@ -371,6 +371,62 @@ static void sheet(struct art *a) {
     for (int i = 0; i < 6; ++i) box(a, 592, 272 + 96 * i, between(a, 224, 416), 32, 16, a->low, 205);
 }
 
+/* V1.86.0 (the user's "Changer toutes les petites images par de vraies", choice B): a card's real object, in dark
+ * plastic, standing to the right of its tile, the tile's colour lighter behind it. Its picture (kernel/ui_file.c)
+ * is made for a tile XO_UI_TILE_HEIGHT high; it is enlarged or reduced to this one's height, point by point
+ * between its four nearest points, their colours weighed by how much each covers. */
+static void glow_behind(struct art *a) {
+    int cx = a->w * 256 - 70 * 256 * a->h / (int)XO_UI_TILE_HEIGHT, cy = 50 * 256 * a->h / (int)XO_UI_TILE_HEIGHT;
+    int r = 70 * a->h / (int)XO_UI_TILE_HEIGHT;
+    u32 light = mixed(a->high, WHITE, 70u);
+    if (r <= 0) return;
+    for (int row = 0; row < a->h; ++row)
+        for (int col = 0; col < a->w; ++col) {
+            int dx = (col * 256 + 128 - cx) / 16, dy = (row * 256 + 128 - cy) / 16;
+            u32 d = root((u32)(dx * dx + dy * dy)), rr = (u32)r * 16u;
+            if (d >= rr) continue;
+            u32 near = 256u - d * 256u / rr;
+            blend(a->at + row * a->w + col, light, near * near * 90u >> 16);
+        }
+}
+
+static void object_over(struct art *a, const u32 *obj, u32 box) {
+    int bx = (int)(box & 255u), by = (int)(box >> 8 & 255u), bw = (int)(box >> 16 & 255u), bh = (int)(box >> 24);
+    int s = a->h * 256 / (int)XO_UI_TILE_HEIGHT;            /* The scale, in 256ths. */
+    if (s <= 0 || !bw || !bh) return;
+    int side = (int)XO_UI_TILE_SIZE * s;                    /* The object's square, in 256ths of a point. */
+    int ox = a->w * 256 - 6 * s - side, oy = (a->h * 256 - side) / 2 - 4 * s;
+    int x0 = (ox + bx * s) >> 8, x1 = (ox + (bx + bw) * s + 255) >> 8, y0 = (oy + by * s) >> 8, y1 = (oy + (by + bh) * s + 255) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > a->w) x1 = a->w;
+    if (y1 > a->h) y1 = a->h;
+    for (int row = y0; row < y1; ++row) {
+        int sy = (row * 256 + 128 - oy) * 256 / s - 128 - by * 256;      /* Under 2^25: no 64-bit division. */
+        int iy = sy >> 8, fy = sy & 255;
+        for (int col = x0; col < x1; ++col) {
+            int sx = (col * 256 + 128 - ox) * 256 / s - 128 - bx * 256;
+            int ix = sx >> 8, fx = sx & 255;
+            u32 cover = 0, red = 0, green = 0, blue = 0;
+            for (int k = 0; k < 4; ++k) {
+                int qx = ix + (k & 1), qy = iy + (k >> 1);
+                if (qx < 0 || qy < 0 || qx >= bw || qy >= bh) continue;
+                u32 word = obj[qy * bw + qx], here = 255u - (word >> 24);
+                u32 weight = (u32)((k & 1) ? fx : 256 - fx) * (u32)((k >> 1) ? fy : 256 - fy) >> 8;
+                u32 part = here * weight;                   /* Up to 255 x 256. */
+                cover += part;
+                red += (word >> 16 & 255u) * (part >> 8);
+                green += (word >> 8 & 255u) * (part >> 8);
+                blue += (word & 255u) * (part >> 8);
+            }
+            if (cover < 256u) continue;
+            u32 c8 = cover >> 8, rgb = (red / c8 > 255u ? 255u : red / c8) << 16 | (green / c8 > 255u ? 255u : green / c8) << 8
+                                         | (blue / c8 > 255u ? 255u : blue / c8);
+            blend(a->at + row * a->w + col, rgb, cover / 255u);
+        }
+    }
+}
+
 void xo_art_draw(u32 *points, u32 width, u32 height, u32 motif, u32 high, u32 low, u32 seed, u32 radius) {
     static void (*const motifs[XO_ART_MOTIFS])(struct art *) = {sun, road, robot, mountains, waves, city, orbits, crystal,
                                                                  record, sound, globe, sheet};
@@ -385,12 +441,16 @@ void xo_art_draw(u32 *points, u32 width, u32 height, u32 motif, u32 high, u32 lo
     a.lean = (int)(turn(&a) % 129u);
     for (int row = 0; row < a.h; ++row)
         for (int col = 0; col < a.w; ++col) points[row * a.w + col] = ground(&a, col, row);
-    motifs[motif % XO_ART_MOTIFS](&a);
+    u32 box = 0;                                        /* V1.86.0: XO_ART_MOTIFS + a pictogram: its real object. */
+    const u32 *object = motif >= XO_ART_MOTIFS ? xo_ui_tile_object(motif - XO_ART_MOTIFS, &box) : 0;
+    if (object) glow_behind(&a);
+    else motifs[motif < XO_ART_MOTIFS ? motif : XO_ART_CRYSTAL](&a);
     /* The bottom darker, for the words written there. */
     for (int row = a.h * 30 / 100; row < a.h; ++row) {
         u32 part = 230u * (u32)(row - a.h * 30 / 100) / (u32)(a.h - a.h * 30 / 100);
         for (int col = 0; col < a.w; ++col) blend(points + row * a.w + col, DARK, part);
     }
+    if (object) object_over(&a, object, box);
     /* The corners rounded: a word's top byte says how transparent the point is. */
     int r = (int)radius;
     if (2 * r > a.w) r = a.w / 2;

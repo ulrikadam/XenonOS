@@ -235,6 +235,10 @@ void xo_disk_key_counts(u32 *out);
  * new one under its ".new" name (readers take it when `name` is missing). Through the key's writer: nothing
  * protected. An XO_FATXW_* code; the sectors written. */
 u32 xo_disk_key_replace(const char *folder, const char *name, u8 *data, u32 bytes, u32 stamp, u32 *written);
+/* V1.87.0: a signed update's kernel: the old one (`old`) kept as NOYAU-ANCIEN.ELF, the new one as NOYAU.ELF. */
+u32 xo_disk_key_new_kernel(u8 *old, u32 old_bytes, u8 *data, u32 bytes, u32 stamp, u32 *written);
+/* V1.87.0: a folder of the key made when it is not there (its parent must be); XO_FATXW_OK when it is there. */
+u32 xo_disk_key_folder(const char *path, u32 stamp);
 /* V1.51.1: the sectors the key's writer (its own doors above) has written since power-on: a folder or a file of
  * the key changed when it moves (the saves rewritten in place, xo_disk_write, do not count). */
 u32 xo_disk_key_writes(void);

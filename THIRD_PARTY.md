@@ -320,3 +320,15 @@ Aucun jeu, aucune ROM ni aucun BIOS n'est fourni ; les fichiers `GAME.*` et
 `DEMO.*` sont de petites démos écrites pour ces émulateurs. N64.XOA n'est pas
 publié : une partie de son dessin, reprise de mupen64-360, n'a pas de licence
 écrite.
+
+## La signature des mises à jour (V1.87.0)
+
+`kernel/sign.c` vérifie les signatures Ed25519 des paquets de mise à jour
+(docs/MISE-A-JOUR.md). Son arithmétique (le corps à 2^255 − 19 en seize
+morceaux de 16 bits, l'addition des points, la réduction modulo l'ordre du
+groupe) suit **TweetNaCl** (Daniel J. Bernstein, Wesley Janssen, Tanja Lange,
+Peter Schwabe, Matthew Dempsky, Sjaak Smetsers), placé dans le **domaine
+public** par ses auteurs ; elle est réécrite pour le noyau, aucun fichier n'est
+copié. Ses constantes et celles de SHA-512 sont calculées par
+`scripts/maj.py`, qui signe en suivant la RFC 8032. `MAJ.XOA` reprend
+la connexion https de Boussole et donc BearSSL 0.6 (MIT), ci-dessus, tel quel.

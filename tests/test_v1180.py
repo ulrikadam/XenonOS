@@ -14,12 +14,14 @@ import ctypes
 import os
 import unittest
 from pathlib import Path
+import sys
 
 from native_video import Config, load_renderer, reference_index
 from test_interface import Status
 from test_v1150 import MAIN, function
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))      # V1.85.0: tests/ui_arrays.py.
 OUT = ROOT / "build"
 HEADER = (ROOT / "include/ui_assets.h").read_text(encoding="utf-8")
 ICONS = [line.strip().rstrip(",")[len("XO_ICON_"):].lower() for line in HEADER.splitlines()
@@ -181,11 +183,9 @@ class FormTests(unittest.TestCase):
         self.assertIn("document.place = target + 1u;", doc_next)
 
     def test_the_panels_pictograms_at_the_tiny_size_only(self):
-        assets = (ROOT / "kernel/ui_assets.c").read_text(encoding="utf-8")
-        small = assets[assets.index("const u8 slots_small["):]
-        small = [int(v, 16) for v in small[small.index("{") + 1:small.index("}")].replace(",", " ").split()]
-        tiny = assets[assets.index("const u8 slots_tiny["):]
-        tiny = [int(v, 16) for v in tiny[tiny.index("{") + 1:tiny.index("}")].replace(",", " ").split()]
+        import ui_arrays                        # V1.85.0: the small ones are in interface/INTERFACE.DAT.
+        every = ui_arrays.arrays()
+        small, tiny = every["slots_small"][1], every["slots_tiny"][1]
         for name in ("pause", "next", "previous", "mouse"):                   # V1.34.0: the mouse of the top bar.
             self.assertEqual(small[ICON[name]], 255, name)
             self.assertNotEqual(tiny[ICON[name]], 255, name)

@@ -6,23 +6,26 @@ puis « Oui, commence ».
 
 ## Ce que c'est
 
-- **Un thème est un dossier sur la clé**, dans `APP\Themes` : on en ajoute,
+- **Un thème est un dossier sur la clé**, dans `XENONOS\Themes` : on en ajoute,
   on en change ou on en partage sans toucher au noyau. Le noyau en montre
   16 au plus, dont le nom de dossier fait 12 signes au plus.
 - **Il ne contient jamais de code** : seulement un fichier de couleurs,
   `THEME.TXT`, et s'il le veut une image de fond, `FOND.JPG` ou
   `FOND.PNG`. La façon de dessiner reste celle du noyau.
-- **Classique**, l'interface d'avant, reste dans le noyau. C'est le thème
-  quand aucun n'est choisi, et le repli quand le dossier choisi manque ou
-  que son fichier ne se lit pas. Une couleur qu'un thème ne donne pas reste
-  celle de Classique.
+- **Arc est le thème de départ** depuis la V1.86.0 (« mettre le thème Arc en
+  principal de base ») : une clé neuve, ou dont `REGLAGES.SAV` est vide ou
+  plus ancien que les thèmes, démarre avec Arc si son dossier est là. Un
+  choix déjà fait est gardé, Classique compris.
+- **Classique**, l'interface d'avant, reste dans le noyau. C'est le repli
+  quand le dossier choisi manque ou que son fichier ne se lit pas. Une
+  couleur qu'un thème ne donne pas reste celle de Classique.
 - **Le choix** se fait dans Réglages › Personnalisation › Thème (le bouton A
   passe au suivant, Classique d'abord). Il est gardé dans `REGLAGES.SAV`
   (version 9), par le nom du dossier.
 
 ## Les thèmes écrits
 
-Dans `themes/` du projet, copiés dans `APP\Themes` de la clé. Depuis la
+Dans `themes/` du projet, copiés dans `XENONOS\Themes` de la clé. Depuis la
 V1.71.0 (« je souhaite que tu dessines tout le thème […] un système 100 %
 fini »), chacun a **son image de fond, dessinée de zéro** (aucune image prise
 ailleurs, rien qui reprenne une console du commerce), une palette accordée à
@@ -30,7 +33,7 @@ l'image et le verre dépoli :
 
 | Dossier | Nom | Ce qu'il montre |
 |---|---|---|
-| (dans le noyau) | Classique | L'interface d'avant, sans fichier : le thème quand aucun n'est choisi |
+| (dans le noyau) | Classique | L'interface d'avant, sans fichier : le repli quand le thème choisi manque |
 | `Horizon` | Horizon | Un ciel au crépuscule et des collines (V1.64.0 ; le choix de l'utilisateur, gardé tel quel) |
 | `Couchant` | Coucher de soleil | Le soleil qui se couche sur une mer calme, son chemin de lumière sur l'eau |
 | `Neon` | Néon | Un soleil rayé sur l'horizon, un sol de lignes qui y court, les titres en capitales |
@@ -63,7 +66,7 @@ suit la même règle à l'envers : pâle partout, des textes sombres.
 ce qu'il y a dessous vaut au moins 4,5 sous la barre, le titre, les touches et
 sur une plaque de verre dépoli posée n'importe où sur l'image.
 
-**Un thème à soi** : un dossier de huit signes au plus dans `APP\Themes`,
+**Un thème à soi** : un dossier de huit signes au plus dans `XENONOS\Themes`,
 un `THEME.TXT`, et si l'on veut un `FOND.JPG` ou `FOND.PNG`. Seize thèmes au
 plus sont listés.
 
@@ -354,7 +357,7 @@ ou « THEME : CLASSIQUE ». Il dit le numéro du thème, jamais son nom.
   section quand le thème le donne.
 - **`kernel/paint.c`** prend le dégradé et les voiles du thème, et dessine
   l'image à la place quand il y en a une.
-- **`kernel/main.c`** lit `APP\Themes`, charge le thème choisi et son image,
+- **`kernel/main.c`** lit `XENONOS\Themes`, charge le thème choisi et son image,
   et garde le choix dans `REGLAGES.SAV`.
 - **`kernel/menu.c`** a la carte Thème dans Personnalisation.
 - **La place** : la réserve du noyau passe de 1 129,2 Ko à 1 117,0 Ko ; le relief

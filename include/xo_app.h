@@ -16,7 +16,7 @@
 #define XO_APP_MAGIC 0x584f4150u        /* "XOAP" */
 #define XO_FILM_SHARP 0x80000000u       /* V1.26.1: film_show's shown width, not smoothed. */
 #define XO_FILM_NOW 0x40000000u         /* V1.82.7: film_show's shown width: no waiting (version 19). */
-#define XO_API_VERSION 20u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
+#define XO_API_VERSION 22u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
                                          * 8 all of them for programs without rights, 9 tasks,
                                          * 10 the other players' pads and the mouse, 11 the
                                          * document opened and sound made by the program, 12 the
@@ -28,7 +28,9 @@
                                          * than 4 GiB, a DVD's film (V1.40.0), 18 the graphics
                                          * chip for the program (V1.49.0), 19 a film's picture
                                          * shown at once, XO_FILM_NOW (V1.82.7), 20 a game's
-                                         * state of up to 8 MiB (V1.83.0). */
+                                         * state of up to 8 MiB (V1.83.0), 21 the pads'
+                                         * motors (V1.85.0), 22 the update package given to
+                                         * the kernel (V1.87.0). */
 
 /* A program without rights (docs/PROTECTION.md): what scripts/build.py
  * makes of every program that does not ask for all rights. It is linked
@@ -91,7 +93,12 @@ enum {
     XO_REQUEST_DOC_SIZE_FAR, XO_REQUEST_DOC_READ_FAR,
     /* Version 18: the graphics chip (the background); a shader (its bytes, how many, its kind, the vertex
      * format, its elements); a list of orders (where, how many words); the chip given back. */
-    XO_REQUEST_CHIP_START, XO_REQUEST_CHIP_SHADER, XO_REQUEST_CHIP_RUN, XO_REQUEST_CHIP_END
+    XO_REQUEST_CHIP_START, XO_REQUEST_CHIP_SHADER, XO_REQUEST_CHIP_RUN, XO_REQUEST_CHIP_END,
+    /* Version 21: a pad's motors (the player, the left one, the right one). */
+    XO_REQUEST_PAD_RUMBLE,
+    /* Version 22: the update package (its bytes); a part (where, its bytes, how many); its list checked (where
+     * the version goes, its room, where the whole size goes); installed (where the files written go). */
+    XO_REQUEST_UPDATE_BEGIN, XO_REQUEST_UPDATE_PART, XO_REQUEST_UPDATE_CHECK, XO_REQUEST_UPDATE_INSTALL
 };
 /* Version 13 (V1.20.0): the processor's vector unit (VMX) for a program
  * without rights that needs version 13 or more: AltiVec's 32 registers
@@ -457,6 +464,25 @@ struct xo_api {
     u32 (*chip_shader)(const void *shader, u32 bytes, u32 kind, const u32 *format, u32 elements);
     u32 (*chip_run)(const u32 *list, u32 words);
     void (*chip_end)(void);
+    /* Version 21 (V1.85.0, the user's "Manettes d'abord"): player 1 to 4's pad vibrates, `big` its left
+     * (heavy) motor and `small` its right one, 0 to 255 each (libxenon's usbctrl_set_rumble). The motors
+     * stop by themselves one second after the last call, and whenever the program ends: call it again
+     * (every frame is fine) to keep them going, with 0, 0 to stop at once. Returns 1 when that player has
+     * a pad that takes it. Use it only when `version` is 21 or more. */
+    u32 (*pad_rumble)(u32 player, u32 big, u32 small);
+    /* Version 22 (V1.87.0, the user's "mettre à jour XenonOS via internet"; docs/MISE-A-JOUR.md): the update
+     * package fetched by a program (MAJ.XOA) given to the kernel, which alone checks and installs it.
+     * update_begin: a package of `bytes` to come (1 when the kernel took the memory; any earlier one is
+     * forgotten). update_part: its next `bytes` (64 KiB at most), from `offset`, in order: 1 when taken.
+     * update_check: once its list and signature have come, 0 when they are not there or not the project's;
+     * else 1 newer than this kernel, 2 the same, 3 older, its version written in `version` (ended by 0) and
+     * its whole size in *total. update_install: the whole package checked (the signature, every file) and
+     * written on the key (NOYAU.ELF and XENONOS only): 0 when done, else a reason (include/update.h), the files
+     * written in *files. Nothing of the package is trusted before the kernel has checked it. */
+    u32 (*update_begin)(u32 bytes);
+    u32 (*update_part)(u32 offset, const void *data, u32 bytes);
+    u32 (*update_check)(char *version, u32 capacity, u32 *total);
+    u32 (*update_install)(u32 *files);
 };
 
 typedef u32 (*xo_app_main)(const struct xo_api *api);
@@ -596,6 +622,19 @@ XO_USER_UNUSED u32 xo_user_chip_run(const u32 *list, u32 words) {
     return xo_request(XO_REQUEST_CHIP_RUN, (u32)list, words, 0, 0, 0, 0);
 }
 XO_USER_UNUSED void xo_user_chip_end(void) { xo_request(XO_REQUEST_CHIP_END, 0, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_pad_rumble(u32 player, u32 big, u32 small) {
+    return xo_request(XO_REQUEST_PAD_RUMBLE, player, big, small, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_update_begin(u32 bytes) { return xo_request(XO_REQUEST_UPDATE_BEGIN, bytes, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_update_part(u32 offset, const void *data, u32 bytes) {
+    return xo_request(XO_REQUEST_UPDATE_PART, offset, (u32)data, bytes, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_update_check(char *version, u32 capacity, u32 *total) {
+    return xo_request(XO_REQUEST_UPDATE_CHECK, (u32)version, capacity, (u32)total, 0, 0, 0);
+}
+XO_USER_UNUSED u32 xo_user_update_install(u32 *files) {
+    return xo_request(XO_REQUEST_UPDATE_INSTALL, (u32)files, 0, 0, 0, 0, 0);
+}
 #define XO_APP(function) \
     static struct xo_api xo_user_api = { \
         0, 0, 0, xo_user_clear, xo_user_locate, xo_user_color, xo_user_puts, xo_user_dec, xo_user_hex, \
@@ -609,7 +648,8 @@ XO_USER_UNUSED void xo_user_chip_end(void) { xo_request(XO_REQUEST_CHIP_END, 0, 
         xo_user_net_open, xo_user_net_state, xo_user_net_send, xo_user_net_receive, xo_user_net_close, \
         xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch, \
         xo_user_doc_size_far, xo_user_doc_read_far, xo_user_chip_start, xo_user_chip_shader, xo_user_chip_run, \
-        xo_user_chip_end}; \
+        xo_user_chip_end, xo_user_pad_rumble, xo_user_update_begin, xo_user_update_part, xo_user_update_check, \
+        xo_user_update_install}; \
     /* Where the kernel starts the program: the table is completed, the \
      * program runs, and its result goes back with the last request. */ \
     static u32 xo_user_start(const struct xo_api *unused) { \

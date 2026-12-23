@@ -47,7 +47,8 @@ enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_A
        XO_ACTION_NAS_SLOT,                                 /* V1.38.0: another of its servers shown. */
        XO_ACTION_RESUME,                                   /* V1.54.0: the last game played, its card. */
        XO_ACTION_FORGET_RECENTS, XO_ACTION_WEATHER_PLACE,  /* V1.78.0: "Reprendre" forgotten; a place typed for the weather. */
-       XO_ACTION_DISC_GAME };                              /* V1.82.0: the PlayStation disc in the drive, to play. */
+       XO_ACTION_DISC_GAME,                                /* V1.82.0: the PlayStation disc in the drive, to play. */
+       XO_ACTION_UPDATE };                                 /* V1.87.0: Système › Mise à jour (MAJ.XOA). */
 
 #define XO_MENU_ITEMS 13u               /* The launcher of M34 (kernel/launcher.c): its tiles. */
 /* M124: the main menu in sections (docs/INTERFACE.md), LB and RB between them. */
@@ -140,6 +141,10 @@ void xo_menu_set_sounds(u32 sounds, u32 boot_sound, u32 bare_bar);
 u32 xo_menu_sounds(void);
 u32 xo_menu_boot_sound(void);
 u32 xo_menu_bare_bar(void);
+/* V1.86.0 (the user's "fichiers cachés activable ou non dans Réglages"): the key's system files in the browser:
+ * 0 hidden (at first), 1 shown. */
+void xo_menu_set_system_files(u32 shown);
+u32 xo_menu_system_files(void);
 void xo_menu_set_weather(const char *place, u32 fahrenheit);
 u32 xo_menu_fahrenheit(void);
 u32 xo_menu_pressed(void);

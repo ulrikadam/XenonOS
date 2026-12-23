@@ -79,7 +79,8 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.press(LB), NONE)
         self.assertEqual(self.press(LB), NONE)
         self.assertEqual(self.lib.xo_menu_section(), 6)            # V1.28.0: seven sections, Réseau in Réglages.
-        self.assertEqual(self.lines()[2:5], ["> MATERIEL ET TEMPERATURES", "  A PROPOS", "  ETEINDRE LA CONSOLE"])
+        self.assertEqual(self.lines()[2:6], ["> MATERIEL ET TEMPERATURES", "  MISE A JOUR PAR INTERNET", "  A PROPOS",
+                                             "  ETEINDRE LA CONSOLE"])     # V1.87.0: Mise à jour.
         for s in range(7):
             self.assertGreater(self.lib.xo_menu_entries(s), 0)
             self.assertLessEqual(self.lib.xo_menu_entries(s), 9)
@@ -805,6 +806,35 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(device.sent, [(1, bytes([0x01, 0x03, 0x02]))])
         self.sim.delay(10)
         self.assertEqual(len(device.sent), 1)                       # Sent once, not repeated.
+
+    def test_the_motors_of_a_wired_pad(self):
+        """V1.85.0: libxenon's usbctrl_set_rumble for a wired pad; kept while the pad is busy, sent on the next
+        turn even when the pad says nothing."""
+        self.assertEqual(self.lib.xo_usb_pad_rumble(1, 200, 50), 0)                 # No pad yet.
+        device = self.attach(wired_pad())
+        self.sim.delay(3)
+        self.assertEqual(self.lib.xo_usb_pad_rumble(1, 200, 50), 1)
+        self.assertEqual(self.lib.xo_usb_pad_rumble(1, 300, 60), 1)                 # Busy: kept, at most 255.
+        self.sim.delay(3)
+        for _ in range(3):
+            self.lib.xo_usb_poll_pad()
+            self.sim.delay(2)
+        motors = [data for number, data in device.sent if data[:2] == bytes([0x00, 0x08])]
+        self.assertEqual(motors, [bytes([0x00, 0x08, 0x00, 200, 50, 0, 0, 0]), bytes([0x00, 0x08, 0x00, 255, 60, 0, 0, 0])])
+        self.assertEqual(self.lib.xo_usb_pad_rumble(1, 0, 0), 1)                    # Stopped.
+        self.sim.delay(3)
+        self.assertEqual(device.sent[-1], (1, bytes([0x00, 0x08, 0x00, 0, 0, 0, 0, 0])))
+        self.assertEqual(self.lib.xo_usb_pad_rumble(2, 9, 9), 0)                    # No second player.
+        self.assertEqual(self.lib.xo_usb_pad_rumble(5, 9, 9), 0)
+
+    def test_the_motors_of_a_wireless_pad(self):
+        device = self.attach(wireless_receiver())
+        self.sim.delay(3)
+        self.assertEqual(self.lib.xo_usb_pad_rumble(1, 255, 7), 1)
+        for _ in range(3):
+            self.lib.xo_usb_poll_pad()
+            self.sim.delay(2)
+        self.assertIn((1, bytes([0x00, 0x01, 0x0f, 0xc0, 0x00, 255, 7, 0, 0, 0, 0, 0])), device.sent)
 
     def test_wireless_led_is_sent_on_request_and_can_repeat(self):
         device = self.attach(wireless_receiver())

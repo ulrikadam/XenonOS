@@ -420,6 +420,10 @@ Son du démarrage=Tunog sa pagbukas
 Doux=Mahina
 Forts=Malakas
 Mesures dans la barre du haut=Mga sukat sa itaas na bar
+Fichiers système=Mga file ng sistema
+Cachés=Nakatago
+Affichés=Ipinapakita
+Mise à jour=Update
 Oublier « Reprendre »=Kalimutan ang « Ituloy »
 Lieu de la météo=Lugar ng panahon
 Température en=Temperatura sa
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Mga pamagat: MusicBrainz
 Disque PlayStation illisible.=Hindi mabasa ang disc ng PlayStation.
 Absent de la clé : PS1.XOA=Wala sa USB drive: PS1.XOA
+Absent de la clé : MAJ.XOA=Wala sa USB drive: MAJ.XOA
 Disque PlayStation=Disc ng PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=May naka-save na laro nito sa USB drive.

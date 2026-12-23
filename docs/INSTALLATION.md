@@ -78,18 +78,14 @@ USB>` le refait avec Zig.
 | --- | --- | --- |
 | `xenon.elf` | XenonOS lui-même (le noyau) | racine de la clé (façon 1), ou renommé `NOYAU.ELF` (façons 2 et 3) |
 | `xenon-loader.elf` | Le petit chargeur de XenonOS : il lit `NOYAU.ELF` sur la clé et le lance | renommé `xenon.elf` (façons 2 et 3) |
-| Le dossier `APP` | Depuis V1.22.0, tous les programmes, avec les fichiers que chacun lit à côté de lui ; l'onglet **Programmes** les trouve tout seul, avec leur icône | copiez le dossier entier à la racine de la clé |
-| `APP/PULSAR.XOA` | **Pulsar**, le lecteur de sons (MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV) ; `LECTEUR.XOA` avant V1.22.0 | dans `APP` |
-| `APP/CINEMA.XOA` | **Cinéma**, le lecteur vidéo (MP4, MKV, WebM, AVI, MOV, MPG, TS) ; `VIDEO.XOA` avant V1.22.0 | dans `APP` |
-| Le dossier `APP/Emulator` | Depuis V1.82.1, les six émulateurs, chacun dans le dossier où le noyau le cherche : `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA` ; depuis V1.84.0, les premiers pas de ceux de la GameCube et de la Xbox, `Gamecube/GC.XOA` et `XBOX Original/XBOX.XOA` (ils ne font encore tourner aucun jeu) ; de petites démos originales à côté de la plupart, et `LISEZMOI.txt` ; leurs sources sont dans le dossier `emulateurs/` du dépôt | dans `APP` (il y est déjà) |
-| Les dossiers `APP/Langues` et `APP/Themes` | Les 21 langues de l'interface (un fichier chacune) et les quatorze thèmes (un dossier chacun) | dans `APP` (ils y sont déjà) |
-| `APP/BOUSSOLE.XOA` | **Boussole**, le navigateur léger (texte, images PNG et JPEG, formulaires, sans scripts) ; `NAVIGUE.XOA` avant V1.22.0 ; pour les sites https il veut `CACERT.PEM` à côté de lui (docs/NAVIGATEUR.md) | dans `APP` |
-| `APP/CACERT.PEM` | Les autorités de certification que le navigateur croit : la liste de Mozilla publiée par curl (3 décembre 2026, 113 autorités, MPL 2.0) | dans `APP`, à côté de `BOUSSOLE.XOA` |
-| `APP/BONJOUR.XOA`, `COMETE.XOA`, `CUBE3D.XOA`, `GARDE.XOA`, `TACHES.XOA`, `CHRONO.XOA` | Programmes d'exemple (`COMETE` est un petit jeu, `CUBE3D` fait tourner un cube en 3D), avec ce qu'ils lisent : `LISEZMOI.TXT` (Bonjour), `ETOILE.BMP` et `TETE.BMP` (Comète), `LIVRE.TXT` (Chrono) | dans `APP` |
-| `DEMO.MP4` | Un court film d'exemple (une mire et une note, faits avec FFmpeg) | n'importe où sur la clé |
-| `GAMME.*`, `MIRE.*`, `LIVRE.TXT` | Sons, images et texte d'exemple | n'importe où sur la clé |
-| `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV`, `CINEMA.SAV`, `NAS.SAV` | Fichiers de sauvegarde vides (512 octets à zéro) : le record du jeu, les réglages de l'interface, les réseaux Wi-Fi retenus, l'endroit où chaque film a été quitté, le lecteur réseau (V1.36.0) | racine de la clé, **seulement si elle n'en a pas déjà** |
-| `CLES.SAV`, `NAND.SAV` | Fichiers vides pour la sauvegarde facultative des clés et de la NAND de la console | racine de la clé, seulement si vous voulez cette sauvegarde |
+| Le dossier `XENONOS` | Depuis V1.86.0 (« Dossier XENONOS »), tout le système, un dossier par sorte de chose (avant : `APP` et les `.SAV` à la racine, toujours lus) | copiez le dossier entier à la racine de la clé |
+| `XENONOS/Programmes` | Tous les programmes, avec les fichiers que chacun lit à côté de lui ; l'onglet **Programmes** les trouve tout seul, avec leur icône : **Pulsar** (`PULSAR.XOA`, les sons : MP3, AAC/M4A, FLAC, Ogg Vorbis, AIFF, WAV), **Cinéma** (`CINEMA.XOA`, la vidéo : MP4, MKV, WebM, AVI, MOV, MPG, TS), **Boussole** (`BOUSSOLE.XOA`, le navigateur léger, avec `CACERT.PEM` à côté : les autorités de Mozilla publiées par curl, 3 décembre 2026, MPL 2.0), et les exemples `BONJOUR`, `COMETE`, `CUBE3D`, `PUCE`, `GARDE`, `TACHES`, `CHRONO`, `VIBRE` avec ce qu'ils lisent | dans `XENONOS` (il y est déjà) |
+| `XENONOS/Emulateurs` | Les émulateurs, chacun dans le dossier où le noyau le cherche : `NES/XNES.XOA`, `SNES/XSNES.XOA`, `Mastersystem/SMS.XOA`, `Megadrive/MD.XOA`, `gb/GB.XOA`, `gbc/GB.XOA`, `PS1/PS1.XOA` ; les premiers pas de ceux de la GameCube et de la Xbox, `Gamecube/GC.XOA` et `XBOX Original/XBOX.XOA` (ils ne font encore tourner aucun jeu) ; de petites démos originales à côté de la plupart, et `LISEZMOI.txt` ; leurs sources sont dans le dossier `emulateurs/` du dépôt | dans `XENONOS` (il y est déjà) |
+| `XENONOS/BIOS` | Le BIOS de votre PlayStation (par exemple `SCPH5502.BIN`) : **jamais fourni**, le dossier est fait par l'outil de clé | dans `XENONOS` |
+| `XENONOS/Systeme/INTERFACE.DAT` | Les grandes lettres, trois tailles de pictogrammes et les objets réels des cartes, lus par le noyau au démarrage (sans lui, les titres s'écrivent en petites lettres) ; la liste « Reprendre » est écrite à côté | dans `XENONOS/Systeme` (il y est déjà) |
+| `XENONOS/Langues`, `XENONOS/Themes` | Les 21 langues de l'interface (un fichier chacune) et les quatorze thèmes (un dossier chacun) | dans `XENONOS` (ils y sont déjà) |
+| `XENONOS/Sauvegardes` | Fichiers de sauvegarde vides (512 octets à zéro) : `COMETE.SAV`, `REGLAGES.SAV`, `WIFI.SAV`, `CINEMA.SAV`, `NAS.SAV` ; `CLES.SAV` et `NAND.SAV` pour la sauvegarde facultative des clés et de la NAND | **seulement ceux que la clé n'a pas déjà** |
+| `Video/DEMO.MP4`, `Audio/GAMME.*`, `Pictures/MIRE.*` | Un court film, des sons et des images d'exemple | dans ces dossiers |
 | `xenon-crashtest.elf` | Une version qui fait une faute exprès, pour essayer l'écran d'erreur | **pas** pour l'usage normal |
 | `INSTALL.txt`, `INSTALLATION.txt`, `GUIDE.txt`, `THIRD_PARTY.txt`, `LICENSE.txt`, `SHA256SUMS.txt` | Ce guide, les notes d'essai, les licences, les empreintes des fichiers | inutiles sur la clé |
 
@@ -182,8 +178,8 @@ Pour commencer :
   dossier de la console nommé `NES`, `SNES`, `MASTERSYSTEM`, `MEGADRIVE`, `GB`,
   `GBC`, `PS1`, `GAMECUBE` ou `XBOX ORIGINAL` ; A sur un jeu le lance dans son
   émulateur. Pour la
-  PlayStation, posez le BIOS de votre console à côté de
-  `APP\Emulator\PS1\PS1.XOA` (par exemple `SCPH5502.BIN`) : il n'est pas
+  PlayStation, posez le BIOS de votre console dans
+  `XENONOS\BIOS` (par exemple `SCPH5502.BIN`) : il n'est pas
   fourni ([JEUX.md](JEUX.md), [EMULATEURS.md](EMULATEURS.md)).
 - **Fichiers › Clé USB** : vos fichiers ; **A** sur une image la montre,
   sur un son ouvre le lecteur, sur un texte le lit.

@@ -188,6 +188,22 @@ EXPORTS = {
     "xo_app_load": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]),
     "xo_app_find": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_void_p]),
     "xo_app_folder": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]),            # V1.22.0.
+    "xo_place": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),   # V1.86.0.
+    "xo_sign_check": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]),  # V1.87.0.
+    "xo_sha512_start": (None, [ctypes.c_void_p]),
+    "xo_sha512_add": (None, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_sha512_finish": (None, [ctypes.c_void_p, ctypes.c_void_p]),
+    "xo_update_test_key": (None, [ctypes.c_char_p]),
+    "xo_update_test_memory": (None, [ctypes.c_void_p, ctypes.c_uint32]),
+    "xo_update_begin": (ctypes.c_uint32, [ctypes.c_uint32]),
+    "xo_update_part": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_update_check": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_update_install": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_update_forget": (None, []),
+    "xo_disk_key_folder": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32]),
+    "xo_disk_key_replace": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32,
+                                              ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_place_new": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
     "xo_app_locate": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]),
     "xo_app_icon": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]),
     "xo_app_is_program": (ctypes.c_uint32, [ctypes.c_char_p]),
@@ -335,6 +351,12 @@ EXPORTS = {
     "xo_menu_set_languages": (None, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]),
     "xo_menu_language": (ctypes.c_uint32, []),
     "xo_text_width": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_char_p]),
+    "xo_ui_assets_take": (ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]),     # V1.85.0.
+    "xo_ui_assets_taken": (ctypes.c_uint32, []),
+    "xo_ui_objects_room": (None, [ctypes.c_void_p, ctypes.c_uint32]),                  # V1.86.0.
+    "xo_ui_card_object": (ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_ui_tile_object": (ctypes.c_void_p, [ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+    "xo_usb_pad_rumble": (ctypes.c_uint32, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]),   # V1.85.0.
     "xo_menu_grid": (None, [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]),   # V1.51.1.     # A text's width (work/coupures_langues.py).
     "xo_menu_game_fresh": (ctypes.c_uint32, []),
     "xo_favorites_read": (ctypes.c_uint32, [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]),
@@ -451,6 +473,8 @@ EXPORTS = {
     "xo_menu_sounds": (ctypes.c_uint32, []),
     "xo_menu_boot_sound": (ctypes.c_uint32, []),
     "xo_menu_bare_bar": (ctypes.c_uint32, []),
+    "xo_menu_set_system_files": (None, [ctypes.c_uint32]),                             # V1.86.0.
+    "xo_menu_system_files": (ctypes.c_uint32, []),
     "xo_menu_set_weather": (None, [ctypes.c_char_p, ctypes.c_uint32]),
     "xo_menu_fahrenheit": (ctypes.c_uint32, []),
     "xo_menu_pressed": (ctypes.c_uint32, []),
@@ -1157,7 +1181,7 @@ EXPORTS = {
                                          ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]),
 }
 # V1.33.0: variables read or set from the tests (ctypes.c_uint32.in_dll).
-DATA_EXPORTS = ("xo_png_transparency", "xo_lang_missed")
+DATA_EXPORTS = ("xo_png_transparency", "xo_lang_missed", "xo_ui_card_words")
 READ_HOOK = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)
 WRITE_HOOK = ctypes.CFUNCTYPE(None, ctypes.c_uint32, ctypes.c_uint32)
 DELAY_HOOK = ctypes.CFUNCTYPE(None, ctypes.c_uint32)
@@ -1188,7 +1212,7 @@ class OfProgram:
 # The public number shown on the screen (include/version.h, since V1.0.0).
 VERSION = re.search(r'#define XO_VERSION "([^"]+)"', (ROOT / "include/version.h").read_text(encoding="utf-8")).group(1)
 
-RENDERER_SOURCES = ("chip_check", "film", "games", "vob", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "bootanim", "logo_data", "ui_assets", "paint", "art", "chime", "weather", "cdinfo", "shell", "french", "view", "lang", "theme", "edid",
+RENDERER_SOURCES = ("chip_check", "film", "games", "vob", "video", "console", "screen", "usb", "pad", "menu", "smc", "fat", "disk", "files", "app", "gfx", "sound", "image", "save", "enet", "net", "dns", "inet", "tcp", "http", "sock", "netlog", "wifi", "wifiscan", "crypto", "keyboard", "wpa", "wifistore", "smp", "spread", "words", "dvd", "iso", "udf", "hfs", "hdd", "fatx", "fatx_write", "fat_write", "cdaudio", "keymap", "png", "jpeg", "picture", "wav", "hardware", "irq", "ehci", "zones", "gpu", "xe", "xe_ucode", "xe_edram", "xe_draw", "xenos_init", "leftover", "atainit", "vm", "user", "team", "logo", "bootanim", "logo_data", "ui_assets", "ui_file", "digest", "hidpad", "sign", "update", "paint", "art", "chime", "weather", "cdinfo", "shell", "french", "view", "lang", "theme", "edid",
                  "../tests/host_usb_shim")
 _variants = 0
 
@@ -1210,6 +1234,7 @@ def load_variant(path, old, new):
                     "-fno-stack-protector", "-nostdinc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                     "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-but-set-variable",
                     *(XENOS_INIT_FLAGS if name == "xenos_init" else []),
+                    *(["-DXO_UPDATE_TEST_KEY"] if name == "update" else []),      # V1.87.0: the tests' own key.
                     "-I", str(ROOT / "include"), "-c", str(source), "-o", str(changed)], check=True)
     objects = [str(changed) if Path(other).name == name else str(out / (Path(other).name + ".obj"))
                for other in RENDERER_SOURCES]
@@ -1221,7 +1246,26 @@ def load_variant(path, old, new):
     for export, (restype, argtypes) in EXPORTS.items():
         getattr(lib, export).restype = restype
         getattr(lib, export).argtypes = argtypes
+    take_interface(lib)
     return lib
+
+
+_interface_files = []
+
+
+def take_interface(lib):
+    """V1.85.0: APP\\INTERFACE.DAT given to the library, as the kernel takes it from the key (kernel/ui_file.c);
+    kept alive with the library, 4-byte aligned."""
+    data = (ROOT / "interface/INTERFACE.DAT").read_bytes()
+    buffer = (ctypes.c_uint32 * ((len(data) + 3) // 4))()
+    ctypes.memmove(buffer, data, len(data))
+    _interface_files.append(buffer)
+    assert lib.xo_ui_assets_take(ctypes.addressof(buffer), len(data)) == 1
+    # V1.86.0: the cards' real objects in the theme's colour, in memory the kernel gives (kernel/main.c).
+    words = ctypes.c_uint32.in_dll(lib, "xo_ui_card_words").value
+    room = (ctypes.c_uint32 * words)()
+    _interface_files.append(room)
+    lib.xo_ui_objects_room(ctypes.addressof(room), words)
 
 
 def load_renderer():
@@ -1241,6 +1285,7 @@ def load_renderer():
                         *(["-fwrapv"] if name == "xe_edram" else []),      # As the kernel's build does.
                         *(["-fwrapv", "-fno-strict-aliasing", "-DXO_XE_CUBE"] if name == "xe_draw" else []),
                         *(XENOS_INIT_FLAGS if name == "xenos_init" else []),       # As the kernel's build does (M111).
+                        *(["-DXO_UPDATE_TEST_KEY"] if name == "update" else []),  # V1.87.0: the tests' own key.
                         "-c", str(ROOT / "kernel" / (name + ".c")), "-o", str(obj)], check=True)
         objects.append(str(obj))
     dll = out / "display.dll"
@@ -1252,6 +1297,7 @@ def load_renderer():
     for name, (restype, argtypes) in EXPORTS.items():
         getattr(lib, name).restype = restype
         getattr(lib, name).argtypes = argtypes
+    take_interface(lib)
     _library = lib
     return lib
 

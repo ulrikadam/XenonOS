@@ -1,5 +1,6 @@
 #include "smb.h"                        /* V1.36.0: the network drive's results. */
 #include "files.h"
+#include "menu.h"                       /* V1.86.0: whether the key's system files are shown. */
 #include "console.h"
 #include "disk.h"
 #include "app.h"
@@ -90,6 +91,8 @@ static void mark_toggle(const struct xo_fat_entry *e) {
     if (!marks.count) marks.rip = 0;
 }
 
+static u32 system_entry(const struct xo_fat_entry *e);       /* V1.86.0. */
+
 /* Every file of the folder shown, page after page, MARKS at most. */
 static void mark_all(void) {
     static struct xo_fat_entry seen[PAGE];
@@ -99,7 +102,7 @@ static void mark_all(void) {
         u32 count = 0, more = 0;
         if (xo_fat_list(fs, files.cluster[files.depth], skip, seen, PAGE, &count, &more)) break;
         for (u32 i = 0; i < count && marks.count < MARKS; ++i)
-            if (markable(&seen[i])) mark_copy(&marks.entry[marks.count++], &seen[i]);
+            if (markable(&seen[i]) && !system_entry(&seen[i])) mark_copy(&marks.entry[marks.count++], &seen[i]);
         if (!more) break;
     }
 }
@@ -117,6 +120,45 @@ static struct {
 } finding;
 
 static u32 nas_here(void) { return xo_disk_source() == XO_DISK_NAS; }
+
+/* V1.86.0 (the user's "un système de fichiers cachés activable ou non dans Réglages, de base cacher le noyau, les
+ * .sav, etc."): on the key, unless Réglages › Personnalisation › Fichiers système says shown, the browser leaves
+ * out what is the system's: at its top the kernel, the start-up chain, the folders XENONOS and APP, the
+ * authorities' file; everywhere the saves (.SAV), the files left half written (.new) and what Windows marks hidden
+ * or the system's; in GAMES the favourites and the last game. Only shown: nothing is changed on the key. */
+static u32 upper_is(const char *name, const char *upper) {
+    u32 k = 0;
+    for (; upper[k]; ++k) {
+        u32 c = (u8)name[k];
+        if ((c >= 'a' && c <= 'z' ? c - 32u : c) != (u8)upper[k]) return 0;
+    }
+    return !name[k];
+}
+
+static u32 ends_upper(const char *name, const char *end) {
+    u32 n = 0, e = 0;
+    while (name[n]) ++n;
+    while (end[e]) ++e;
+    return n > e && upper_is(name + n - e, end);
+}
+
+static u32 hiding(void) { return xo_disk_source() == XO_DISK_KEY && !xo_menu_system_files(); }
+
+static u32 system_entry(const struct xo_fat_entry *e) {
+    static const char *const top[] = {"XENON.ELF", "NOYAU.ELF", "BADUPDATEPAYLOAD", "CONTENT", "SYSTEM VOLUME INFORMATION",
+                                      "XENONOS", "APP", "CACERT.PEM", "FREEMYXE.INI", "$RECYCLE.BIN"};
+    if (!hiding()) return 0;
+    if (e->attributes & 0x06u) return 1;                    /* Hidden, system. */
+    if (!e->directory && (ends_upper(e->name, ".SAV") || ends_upper(e->name, ".NEW"))) return 1;
+    if (!files.depth) {
+        if (!e->directory && ends_upper(e->name, ".ELF")) return 1;    /* A kernel kept aside (xenon-ancien.elf). */
+        for (u32 k = 0; k < sizeof(top) / sizeof(top[0]); ++k)
+            if (upper_is(e->name, top[k])) return 1;
+    } else if (files.depth == 1u && upper_is(files.name[1], "GAMES") && !e->directory) {
+        return upper_is(e->name, "FAVORIS.TXT") || upper_is(e->name, "DERNIER.TXT");
+    }
+    return 0;
+}
 static void finding_clear(void) { finding.text[0] = 0; finding.total = finding.all = finding.keep = 0; }
 static u32 nas_pages(void) { return finding.total ? (finding.total + PAGE - 1u) / PAGE : 1u; }
 
@@ -132,6 +174,7 @@ static u32 nas_page(struct xo_fat *fs) {
             u32 error = xo_fat_list(fs, files.cluster[files.depth], skip, seen, PAGE, &count, &more);
             if (error) return error;
             for (u32 i = 0; i < count; ++i, ++all) {
+                if (system_entry(&seen[i])) continue;              /* V1.86.0. */
                 if (finding.text[0] && !xo_games_match(seen[i].name, finding.text)) continue;
                 if (finding.keep && seen[i].cluster + 1u == finding.keep) kept = found;
                 if (found >= files.top && files.count < PAGE) mark_copy(&files.page[files.count++], &seen[i]);
@@ -270,7 +313,7 @@ static void load(void) {
             if (!files.problem) files.problem = XO_FAT_READ_ERROR;
             return;
         }
-        u32 error = nas_here() ? nas_page(fs)       /* V1.39.0: its pages, its search. */
+        u32 error = nas_here() || hiding() ? nas_page(fs)  /* V1.39.0: its pages, its search; V1.86.0: hidden. */
                   : xo_fat_list(fs, files.cluster[files.depth], files.top, files.page, PAGE,
                                 &files.count, &files.more);
         files.problem = error ? 200u + error : 0;

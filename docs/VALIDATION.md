@@ -150,6 +150,129 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.87.0 (la mise à jour par internet) : tests PC
+
+Sur la demande de l'utilisateur (« pouvoir mettre à jour XenonOS via internet »,
+puis « oui, ce plan me convient », 23 décembre 2026) ; le détail dans
+[MISE-A-JOUR.md](MISE-A-JOUR.md).
+
+- **Système › Mise à jour** lance `MAJ.XOA` (sans droits) : il demande à
+  GitHub le paquet `XenonOS-MAJ.xou` de la dernière version, montre son numéro,
+  le télécharge sur A et le donne au noyau (services 22).
+- **Le noyau seul vérifie et installe** (`kernel/update.c`) : la liste signée
+  en Ed25519 par la clé du projet (`kernel/sign.c`, d'après TweetNaCl, domaine
+  public ; la partie secrète sur le PC de l'utilisateur, jamais publiée),
+  chaque fichier contre son SHA-256, les chemins (`NOYAU.ELF` et `XENONOS`
+  seulement, aucune sauvegarde), une version plus récente. Tout est vérifié
+  avant d'écrire ; l'ancien noyau est gardé (`NOYAU-ANCIEN.ELF`) ; la
+  protection de `NOYAU.ELF` ne s'ouvre que le temps de cette écriture.
+- `scripts/maj.py` fait la clé et le paquet signé d'une version.
+- Le petit chargeur reste `dce3d08f`.
+
+Tests : nouveaux dans `tests/test_v1870.py` (16). *Rien n'est encore essayé sur la console.*
+
+## V1.86.0 (des objets réels à la place des pictogrammes des cartes) : tests PC
+
+Sur la demande de l'utilisateur (« Changer toutes les petites images par de
+vraies (USB, disque dur, réseau, etc.) », 23 décembre 2026). Il a validé une
+clé USB d'essai, choisi pour l'Arc le **choix B** (l'objet en plastique sombre
+sur la tuile colorée), puis « Objets réels aussi » pour les images qui ne sont
+pas du matériel, puis « Oui, vas-y » sur les 23 planches.
+
+- **Les dessins** (`scripts/objets_reels.py`, les nôtres, des formes seulement) :
+  clé USB, disque dur ouvert, disque, lecteur réseau, routeur Wi-Fi,
+  processeur, manette, clavier, classeur, casque, clap, bouton
+  d'alimentation, tuiles de programmes, photos, globe, gomme, baguette
+  magique, bouton lecture, palette, lune, outils, livre, enceinte.
+  `scripts/make_objets.py` (lent, 45 s) écrit `interface/objets.bin` ;
+  `scripts/make_ui_assets.py` les range dans `APP\INTERFACE.DAT`
+  (1 925 936 octets).
+- **Les cartes** (96 points) : chaque point garde sa couleur sans plastique et
+  ce que le plastique y ajoute ; le noyau fait les 23 images à la couleur du
+  thème (de nouveau quand elle change) dans une mémoire à elles (631 Ko).
+  Seules les cartes à leur taille changent : les listes, la barre du haut et
+  les ronds de l'arc gardent leurs pictogrammes.
+- **L'Arc** : la tuile d'une carte qui a un objet garde son dégradé, une
+  lumière plus claire derrière l'objet, l'objet penché, en plastique sombre
+  (`kernel/art.c`, motif `XO_ART_MOTIFS` + le pictogramme). Sans objet, le
+  dessin d'avant.
+- Sans le fichier, ou refusé : les pictogrammes d'avant. Le journal dit
+  « INTERFACE : APP\INTERFACE.DAT LU EN MS …, KO …, OBJETS REELS OUI ».
+- **Un programme qui n'écrit que du texte** (`VIBRE.XOA` à l'essai de V1.85.0 :
+  « fonctionne mais je n'ai rien à l'écran ») restait caché derrière l'image
+  de lancement de l'Arc, que seule la première image d'un programme faisait
+  partir. Son premier texte la fait partir aussi.
+- **Arc, thème de départ** (« mettre le thème Arc en principal de base ») :
+  une clé dont `REGLAGES.SAV` ne dit rien démarre avec Arc ; un choix déjà
+  fait, Classique compris, est gardé.
+- **La clé rangée dans `XENONOS`** (« réorganiser la structure de la clé »,
+  puis « Dossier XENONOS ») : `XENONOS\Programmes`, `Emulateurs`, `BIOS`,
+  `Themes`, `Langues`, `Systeme`, `Sauvegardes`. Le noyau cherche d'abord à la
+  nouvelle place, puis à l'ancienne (`APP`, `APP\Emulator`, la racine) : une
+  clé d'avant marche telle quelle. Une sauvegarde se lit et s'écrit là où elle
+  est. Un programme trouve un fichier qui n'est pas à côté de lui dans
+  `XENONOS\BIOS`. `xenon.elf`, `NOYAU.ELF`, `BadUpdatePayload` et `Content`
+  restent à la racine. Le noyau ne déplace rien : l'outil Windows
+  `XenonOS-Cle`, en mise à jour, range une clé d'avant (il déplace, ne lit ni
+  n'efface rien, n'écrase jamais une sauvegarde ; essayé sur une copie
+  fausse de la clé de l'utilisateur : `APP` vide et retiré, chaque chose à sa
+  place, une ancienne `CINEMA.SAV` gardée).
+- **Les fichiers système cachés** (« un système de fichiers cachés activable
+  ou non dans Réglages ») : Réglages › Personnalisation › Fichiers système,
+  « Cachés » au départ (`REGLAGES.SAV` version 15). Sur la clé, l'explorateur
+  laisse de côté le noyau, la chaîne de démarrage, `XENONOS`, `APP`, les
+  `.SAV`, les fichiers marqués cachés par Windows, les favoris et le dernier
+  jeu de `Games`. Rien n'est changé sur la clé. Les mots dans les 21 langues.
+- Réserve : 941 Ko. Le petit chargeur reste `dce3d08f`.
+
+Tests : 2 850 sur le PC, tous bons. Nouveau : `tests/test_v1860.py` (le fichier
+et le tableau du noyau d'accord, le plastique qui suit la couleur et le métal
+qui reste, les images des tuiles faites mots, la tuile de l'Arc avec son
+objet). Aperçus du PC (le code du noyau, pas une capture de la console) :
+`build/apercu-interface-*.png`, `build/planche-arc-v1860/`.
+Console (23 décembre, copiée puis essayée) : « tout fonctionne » — les objets
+sur les cartes et les tuiles, le texte de `VIBRE.XOA` à l'écran. Le journal :
+« INTERFACE : APP\INTERFACE.DAT LU EN MS 436, KO 1880, OBJETS REELS OUI » ;
+le menu prend l'écran à 7 095 ms (6 718 avec V1.85.0).
+Puis (23 décembre, 12 h 09) la clé rangée par l'outil, noyau `ba667521` : elle
+démarre, réglages, thème, lecteur réseau et Wi-Fi retrouvés dans
+`XENONOS\Sauvegardes` ; le BIOS PlayStation trouvé dans `XENONOS\BIOS`. Une
+partie reprise tourne traduite (93 %) ; une **nouvelle partie** tournait
+interprétée, à 58 % : X, « Nouvelle partie » sur la fiche, était encore tenu
+quand PS1.XOA démarrait, et X tenu y demandait l'interprète. PS1.XOA
+`e5542194` le demande à X et BACK ensemble. Essayé à 12 h 22 : une nouvelle partie part
+traduite, à 99–100 %.
+
+## V1.85.0 (de la place, les vibrations, les manettes d'autres marques) : tests PC
+
+Sur la demande de l'utilisateur (« Tu peux faire les deux points proposés »,
+23 décembre 2026 : libérer de la place, puis les manettes).
+
+- **La place.** Les grandes lettres (titres, 116 et 42 Ko) et trois tailles
+  de pictogrammes (59, 16 et 9 Ko) quittent le noyau pour
+  `APP\INTERFACE.DAT` (246 592 octets), écrit par `scripts/make_ui_assets.py`
+  avec le noyau. Chaque tableau déplacé est identique à l'octet près à celui
+  que le noyau avait. Le noyau le lit une fois la clé prête, avant la langue
+  et le thème (ligne « INTERFACE : » au journal), ne le prend que si sa
+  longueur et son empreinte SHA-256 sont les siennes, et retourne ses nombres
+  dans l'ordre du processeur. Avant, ou sans lui : les lettres du texte et les
+  petits pictogrammes. Le nom « XenonOS » du démarrage garde ses lettres
+  dans le noyau. **Réserve : 945 Ko (721 en V1.84.0)**, 953 Ko après les images seules.
+- **Les vibrations** (services 21, `pad_rumble`), avec les commandes de
+  libxenon, renvoyées si la manette est occupée, arrêtées une seconde après la
+  dernière demande et à la fin du programme.
+- **Les manettes d'autres marques** (`kernel/hidpad.c`) : la description HID
+  lue, sticks, croix, 16 boutons, gâchettes ; la PS3 mise en route.
+- Le petit chargeur reste `dce3d08f`.
+
+Tests : 2 838 sur le PC, tous bons. Nouveaux : `tests/test_v1850.py` (le
+fichier accepté ou refusé — un bit changé, trop court, trop long, une autre
+version, mal placé —, le décodage des manettes, le trajet complet dans le
+simulateur USB), et dans `tests/test_menu.py` les octets des vibrations.
+Console (23 décembre) : copiée, elle démarre, le journal dit
+« INTERFACE : APP\INTERFACE.DAT LU », menu à 6,7 s. `VIBRE.XOA` : les
+vibrations marchent, mais son texte ne s'affichait pas (corrigé en V1.86.0).
+
 ## V1.84.0 (les premiers pas de la GameCube et de la Xbox, les films de la PlayStation) : tests PC
 
 **La demande** (18 décembre 2026, avant de copier V1.83.1 : « avant de copier, continue le

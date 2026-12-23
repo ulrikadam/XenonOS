@@ -60,6 +60,16 @@ libre dans la fenêtre de 3 Mo du noyau. Ce n'est pas la taille limite du
 noyau.
 
 - En V1.51.1, le noyau occupe 1,9 Mo et la réserve fait 1 133 Ko.
+- En V1.84.0, la réserve ne faisait plus que 721 Ko. En V1.85.0 (« Libérer de
+  la place »), les grandes lettres et trois tailles de pictogrammes (232 Ko)
+  sont passées dans `APP\INTERFACE.DAT`, lu sur la clé au démarrage
+  (`kernel/ui_file.c`, qui vérifie son empreinte SHA-256) : la réserve fait
+  953 Ko, puis 945 Ko avec les vibrations et les manettes d'autres marques. Sans ce fichier, les titres s'écrivent avec les lettres du texte.
+  En V1.86.0, le même fichier porte aussi les objets réels des cartes
+  (1,9 Mo en tout, gardé en mémoire), et le noyau prend 631 Ko de plus pour
+  les images des cartes à la couleur du thème ; la réserve fait 941 Ko.
+  Les plus gros tampons fixes restants (Ethernet, USB, lecteur de disque,
+  son : 252 Ko) sont remplis par le matériel ; ils restent en place.
 - Le vrai mur est dans `arch/powerpc/kernel.ld` : la construction s'arrête
   s'il reste moins de 64 Ko.
 - Les tests (`test_v1235`, `test_v1236`) sonnent l'alarme sous **512 Ko**

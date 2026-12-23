@@ -420,6 +420,10 @@ Son du démarrage=Abioko soinua
 Doux=Leunak
 Forts=Ozenak
 Mesures dans la barre du haut=Neurriak goiko barran
+Fichiers système=Sistemako fitxategiak
+Cachés=Ezkutatuta
+Affichés=Ikusgai
+Mise à jour=Eguneraketa
 Oublier « Reprendre »=Ahaztu « Jarraitu »
 Lieu de la météo=Eguraldiaren lekua
 Température en=Tenperaturaren unitatea
@@ -440,6 +444,7 @@ Titres des CD : MusicBrainz (musicbrainz.org). Seul l'identifiant du disque lui 
 Titres : MusicBrainz=Izenburuak: MusicBrainz
 Disque PlayStation illisible.=PlayStation diskoa ezin da irakurri.
 Absent de la clé : PS1.XOA=Ez dago USB memorian: PS1.XOA
+Absent de la clé : MAJ.XOA=Ez dago USB memorian: MAJ.XOA
 Disque PlayStation=PlayStation diskoa
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Joko honen partida bat USB memorian gordeta dago.

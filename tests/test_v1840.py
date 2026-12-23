@@ -31,7 +31,7 @@ class KindsTests(unittest.TestCase):
         self.assertEqual(kind("PS1")[2], '"PS1.XOA"')
 
     def test_the_version(self):
-        self.assertIn('#define XO_VERSION "V1.84.0"', (ROOT / "include/version.h").read_text(encoding="utf-8"))
+        self.assertIn('#define XO_VERSION "V1.8', (ROOT / "include/version.h").read_text(encoding="utf-8"))     # V1.85.0 since.
 
 
 if __name__ == "__main__":

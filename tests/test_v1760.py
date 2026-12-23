@@ -75,7 +75,9 @@ class ArtTests(unittest.TestCase):
             bottom = sum(self.light(p[y * W + x]) for y in range(H - 12, H - 2) for x in range(30, W - 30)) / (10 * (W - 60))
             self.assertLess(bottom, 110, motif)
         self.assertEqual(len(seen), 12)
-        self.assertEqual(self.picture(12), self.picture(0))                    # Past the last: round again.
+        # V1.86.0: past the last, a pictogram's real object (kernel/art.c); without one (the first, the home's,
+        # has none), the crystal.
+        self.assertEqual(self.picture(12), self.picture(7))
 
     def test_from_one_colour_to_the_other(self):
         # A sheet's picture leaves its top row and its sides to the gradient: the first colour up there.
@@ -300,9 +302,10 @@ class SourceTests(unittest.TestCase):
         self.assertIn(("display", 72, 0, 0), make_ui_assets.FONTS)
         self.assertEqual(make_ui_assets.THIN, {"display": 1.45})
         header = (ROOT / "include/ui_assets.h").read_text(encoding="utf-8")
-        self.assertIn("extern const struct xo_font xo_font_small, xo_font_body, xo_font_title, xo_font_display;", header)
-        assets = (ROOT / "kernel/ui_assets.c").read_text(encoding="utf-8")
-        self.assertIn("const struct xo_font xo_font_display = {71u, 87u, 70u,", assets)
+        self.assertIn("extern const struct xo_font xo_font_small, xo_font_body;", header)
+        self.assertIn("extern struct xo_font xo_font_title, xo_font_display;", header)     # V1.85.0: the file's.
+        import ui_arrays
+        self.assertEqual(ui_arrays.metrics()["display"], (71, 87, 70))
         face = SHELL[SHELL.index("static void arc_face("):SHELL.index("static void sections_face(")]
         self.assertIn("const struct xo_font *display = c->height >= 720u ? &xo_font_display : f->title;", face)
         self.assertIn("xo_paint_text(c, display, left - scaled(c, 4) + shift, title_y, xo_lang(xo_menu_section_label(section)), WHITE, a);", face)

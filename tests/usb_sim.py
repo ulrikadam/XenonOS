@@ -161,6 +161,47 @@ class Mouse(Device):
         self.reports.append(bytes(body))
 
 
+# V1.85.0: a pad of another maker, as the USB HID 1.11 standard describes one (written here from it, not copied
+# from any device): a game pad collection, report 1, X Y Z Rz on 8 bits, a hat of 8 directions, 14 buttons, then
+# Rx and Ry (the triggers), the layout a DualShock 4 sends.
+PAD_REPORT_DESCRIPTOR = bytes([
+    0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, 0x01,
+    0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x04, 0x81, 0x02,
+    0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x0E, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x0E, 0x81, 0x02,
+    0x75, 0x06, 0x95, 0x01, 0x81, 0x03,
+    0x05, 0x01, 0x09, 0x33, 0x09, 0x34, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02,
+    0xC0])
+
+
+class HidPad(Device):
+    """A pad of another maker (class 03, subclass 00, protocol 00): its report descriptor asked for with
+    GET_DESCRIPTOR (type 22) on its interface, its reports on endpoint 1 (up to 64 bytes)."""
+
+    def __init__(self, vendor=0x054c, product=0x05c4, descriptor=PAD_REPORT_DESCRIPTOR, packet=64):
+        n = len(descriptor)
+        super().__init__(vendor, product, configuration(
+            interface(0, 0x03, 0x00, 0x00, 1), bytes([9, 0x21, 0x11, 0x01, 0, 1, 0x22, n & 255, n >> 8]),
+            endpoint(0x81, 3, packet, 4)))
+        self.report_descriptor = descriptor
+        self.class_requests = []
+
+    def setup(self, packet):
+        kind, request, value, index, length = struct.unpack("<BBHHH", packet)
+        if kind == 0x81 and request == 6 and value == 0x2200:
+            self.requests.append((kind, request, value, length))
+            self.response = self.report_descriptor[:length]
+            return True
+        if kind == 0x21:
+            self.class_requests.append((request, value, index, length))
+            return True
+        return super().setup(packet)
+
+    def press(self, lx=128, ly=128, rx=128, ry=128, hat=8, buttons=0, l2=0, r2=0):
+        bits = lx | ly << 8 | rx << 16 | ry << 24 | (hat & 15) << 32 | (buttons & 0x3FFF) << 36 | l2 << 56 | r2 << 64
+        self.reports.append(bytes([1]) + bits.to_bytes(9, "little"))
+
+
 class Hub(Device):
     """A hub of `ports` ports, as USB 2.0 chapter 11 describes it: its
     descriptor, its ports' status and change bits, the features the driver

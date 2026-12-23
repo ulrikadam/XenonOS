@@ -4,6 +4,7 @@
 #include "xe.h"
 #include "chip_check.h"                    /* V1.49.0 */
 #include "zones.h"
+#include "update.h"                       /* V1.87.0 */
 
 /* The checks of what a program without rights asks (include/user.h). A
  * request that does not pass does nothing at all: no part of it is carried
@@ -97,7 +98,21 @@ u32 xo_user_check(u32 program, const u32 *request, u32 *values) {
         return values[2] != 0;
     case XO_REQUEST_CHIP_START:             /* V1.49.0 (docs/PUCE-PROGRAMMES.md): the background */
     case XO_REQUEST_CHIP_END:
+    case XO_REQUEST_PAD_RUMBLE:             /* V1.85.0: player, big, small: numbers only, bounded by the kernel */
+    case XO_REQUEST_UPDATE_BEGIN:           /* V1.87.0: bytes, bounded by kernel/update.c */
         return 1;
+    case XO_REQUEST_UPDATE_PART:            /* where, its bytes, how many */
+        if (c > XO_UPDATE_PART_MOST) return 0;
+        values[1] = c ? xo_user_memory(program, b, c, 1) : 0;
+        return values[1] != 0;
+    case XO_REQUEST_UPDATE_CHECK:           /* the version's place, its room, where the size goes */
+        if (!b || b > 64u) return 0;
+        values[0] = xo_user_memory(program, a, b, 1);
+        values[2] = xo_user_memory(program, c, 4, 4);
+        return values[0] && values[2];
+    case XO_REQUEST_UPDATE_INSTALL:         /* where the count goes */
+        values[0] = xo_user_memory(program, a, 4, 4);
+        return values[0] != 0;
     case XO_REQUEST_CHIP_SHADER:            /* shader, bytes, kind, format, elements: all checked again by thread 0 */
         if (b < 36u || b > XO_CHIP_BLOB_MOST || c > XO_CHIP_KIND_PIXEL || e > XO_CHIP_ELEMENTS_MOST) return 0;
         values[0] = xo_user_memory(program, a, b, 4);

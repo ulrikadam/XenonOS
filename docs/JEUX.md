@@ -21,8 +21,8 @@ Games\
     <un jeu XenonOS>\        son programme .XOA (V1.33.0 : dans la carte HomeBrew)
     <marque>\<console>\      de même (V1.32.0)
   FAVORIS.TXT                les favoris (V1.32.0, écrit par le noyau)
-APP\Emulator\NES\XNES.XOA    l'émulateur de la NES (V1.32.0 : aussi dans
-APP\Emulator\SNES\XSNES.XOA  le dossier de la console) ; celui de la Super Nintendo
+XENONOS\Emulateurs\NES\XNES.XOA    l'émulateur de la NES (V1.32.0 : aussi dans
+XENONOS\Emulateurs\SNES\XSNES.XOA  le dossier de la console) ; celui de la Super Nintendo
 ```
 
 - Une console apparaît dès que son dossier contient au moins un jeu : un
@@ -39,8 +39,8 @@ APP\Emulator\SNES\XSNES.XOA  le dossier de la console) ; celui de la Super Ninte
   chemin (`./nom.zip`), comme la clé écrit les noms longs : coupés à 63
   lettres, une lettre hors de l'ASCII lue comme « ? ».
 - L'émulateur d'une console est cherché à côté de ses jeux, puis (depuis
-  V1.32.0, l'arborescence de l'utilisateur) dans `APP\Emulator\<console>`
-  (`NES`, `SNES`...), puis dans `APP\Emulator`, puis dans `APP` et à la
+  V1.32.0, l'arborescence de l'utilisateur) dans `XENONOS\Emulateurs\<console>`
+  (`NES`, `SNES`...), puis dans `XENONOS\Emulateurs`, puis dans `XENONOS\Programmes` et à la
   racine. La NES a XNES.XOA, la Super Nintendo XSNES.XOA (V1.32.0), la
   Nintendo 64 N64.XOA (V1.48.0 : le portage de mupen64-360, en cours), la
   Master System SMS.XOA (V1.49.1), la Mega Drive MD.XOA (V1.49.2), la Game
@@ -86,8 +86,8 @@ APP\Emulator\SNES\XSNES.XOA  le dossier de la console) ; celui de la Super Ninte
 **La demande** (8 décembre 2026) : « dans l'onglet Jeux ne mets pas NES et SNES
 mais d'abord la plateforme puis le modèle de console, pareil pour homebrew »,
 « il faut pouvoir enregistrer l'état du jeu quand on le quitte et aussi mettre
-des jeux en favoris », et les émulateurs rangés dans `APP\Emulator\NES` et
-`APP\Emulator\SNES`.
+des jeux en favoris », et les émulateurs rangés dans `XENONOS\Emulateurs\NES` et
+`XENONOS\Emulateurs\SNES`.
 
 - **L'onglet** montre une carte par plateforme (le dossier de marque de
   `Games\Emulator` : « Nintendo », dessous « 2 consoles ») ; A ouvre sa page,
@@ -283,8 +283,8 @@ lire dans le journal (`JEUX : IMAGE LUE EN ... MS, PREPAREE EN ... MS`).
 
 Le disque mis dans le lecteur est annoncé (V1.79.0) ; si c'est un disque
 PlayStation, A le lance dans `PS1.XOA` (cherché comme pour les jeux de la
-console PlayStation : à côté des jeux, dans `APP\Emulator\PS1`, dans
-`APP\Emulator`, puis dans `APP`), avec ses réglages de Réglages ›
+console PlayStation : à côté des jeux, dans `XENONOS\Emulateurs\PS1`, dans
+`XENONOS\Emulateurs`, puis dans `XENONOS\Programmes`), avec ses réglages de Réglages ›
 Émulateurs. Il n'entre pas dans « Reprendre » (il peut ne plus être dans le
 lecteur) et n'a pas de partie gardée. Détails : [DISQUE.md](DISQUE.md).
 

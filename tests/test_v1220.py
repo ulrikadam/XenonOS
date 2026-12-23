@@ -97,6 +97,9 @@ class KeyTests(unittest.TestCase):
 
     def start(self, tree, **image):
         s, c = snapshot(1280, 720, 1280), Config()
+        # V1.86.0: these tests see the key whole (Réglages › Personnalisation › Fichiers système : affichés).
+        self.lib.xo_menu_set_system_files(1)
+        self.addCleanup(self.lib.xo_menu_set_system_files, 0)
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         self.buf = (ctypes.c_uint32 * (c.bytes // 4))()
         self.lib.xo_console_init(ctypes.byref(c), self.buf, c.bytes, BACKGROUND)
@@ -217,6 +220,9 @@ class MenuTests(unittest.TestCase):
 
     def test_labels_and_pictograms(self):
         s, c = snapshot(1280, 720, 1280), Config()
+        # V1.86.0: these tests see the key whole (Réglages › Personnalisation › Fichiers système : affichés).
+        self.lib.xo_menu_set_system_files(1)
+        self.addCleanup(self.lib.xo_menu_set_system_files, 0)
         self.lib.xo_video_validate(ctypes.byref(s), ctypes.byref(c))
         buf = (ctypes.c_uint32 * (c.bytes // 4))()
         self.lib.xo_console_init(ctypes.byref(c), buf, c.bytes, BACKGROUND)

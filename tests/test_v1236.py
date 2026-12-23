@@ -16,8 +16,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
 from build import find_zig  # noqa: E402
 import make_ui_assets  # noqa: E402
+import ui_arrays  # noqa: E402
 
 MAIN = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
 PAINT = (ROOT / "kernel/paint.c").read_text(encoding="utf-8")
@@ -30,9 +32,13 @@ def function(text, start):
     return text[at:text.index(NL + "}" + NL, at) + 3]
 
 
+ARRAYS = ui_arrays.arrays()                 # V1.85.0: in kernel/ui_assets.c or interface/INTERFACE.DAT.
+
+
 def numbers(kind, name):
-    found = re.search(r"const %s %s\[[0-9]+\] = \{(.*?)\};" % (kind, name), ASSETS, re.S)
-    return [int(v, 0) for v in re.findall(r"0x[0-9a-fA-F]+|[0-9]+", found.group(1))]
+    found, values = ARRAYS[name]
+    assert found == kind, name
+    return values
 
 
 def put_back(ink, box, offset, which, width, height):

@@ -117,7 +117,7 @@ enum {
     T_SKIPSAMPLE, T_READY, T_ERRORS, T_LEFT, T_BIOS_YES, T_BIOS_NO, T_GAMES_YES, T_GAMES_NO, T_NETWORK,
     T_UPDATED, T_ALREADY, T_FOUNDWAY2, T_FORMAT, T_FMT_NEEDED, T_FMT_WARN1, T_FMT_WARN2, T_FMT_START,
     T_FMT_CANCEL, T_FMT_FAILED, T_FMT_DONE, T_FMT_NOTFOUND, T_FMT_SMALL, T_FMT_BIG, T_FMT_ADMIN, T_FMT_NOTUSB,
-    T_FMT_SYSTEM, T_FMT_PARTS, T_FMT_SECTOR, T_FMT_BUSY, T_FMT_IO, T_FMT_FOUND, T_COUNT
+    T_FMT_SYSTEM, T_FMT_PARTS, T_FMT_SECTOR, T_FMT_BUSY, T_FMT_IO, T_FMT_FOUND, T_TIDY, T_TIDY_KEPT, T_COUNT
 };
 
 static const wchar_t *TEXTS[T_COUNT][2] = {
@@ -174,17 +174,17 @@ static const wchar_t *TEXTS[T_COUNT][2] = {
     {L"La clé n'est pas prête : voyez les lignes « ÉCHEC » du journal.",
      L"The key is not ready: see the \"FAILED\" lines in the log."},
     {L"Ce qu'il reste à faire :", L"What is left to do:"},
-    {L"\x2714 BIOS de la PlayStation : trouvé dans APP\\Emulator\\PS1.",
-     L"\x2714 PlayStation BIOS: found in APP\\Emulator\\PS1."},
+    {L"\x2714 BIOS de la PlayStation : trouvé dans XENONOS\\BIOS.",
+     L"\x2714 PlayStation BIOS: found in XENONOS\\BIOS."},
     {L"\x2718 BIOS de la PlayStation (seulement pour la PlayStation) : posez celui de votre console, par "
-     L"exemple SCPH5502.BIN, dans APP\\Emulator\\PS1. Il n'est pas fourni.",
+     L"exemple SCPH5502.BIN, dans XENONOS\\BIOS. Il n'est pas fourni.",
      L"\x2718 PlayStation BIOS (only for the PlayStation): put your own console's, for example SCPH5502.BIN, "
-     L"in APP\\Emulator\\PS1. It is not provided."},
+     L"in XENONOS\\BIOS. It is not provided."},
     {L"\x2714 Jeux : trouvés dans Games\\Emulator.", L"\x2714 Games: found in Games\\Emulator."},
     {L"\x2718 Vos jeux (facultatif) : rangez-les dans Games\\Emulator\\<marque>\\<console>, par exemple "
-     L"Games\\Emulator\\Nintendo\\Snes. De petites démos sont déjà dans APP\\Emulator.",
+     L"Games\\Emulator\\Nintendo\\Snes. De petites démos sont déjà dans XENONOS\\Emulateurs.",
      L"\x2718 Your games (optional): put them in Games\\Emulator\\<maker>\\<console>, for example "
-     L"Games\\Emulator\\Nintendo\\Snes. Small demos are already in APP\\Emulator."},
+     L"Games\\Emulator\\Nintendo\\Snes. Small demos are already in XENONOS\\Emulateurs."},
     {L"Avant de lancer la chaîne de démarrage : débranchez le câble réseau et coupez le Wi-Fi de la console.",
      L"Before starting the start-up chain: unplug the network cable and switch off the console's Wi-Fi."},
     {L"mis à jour : %ls", L"updated: %ls"},
@@ -238,6 +238,9 @@ static const wchar_t *TEXTS[T_COUNT][2] = {
     {L"Erreur d'écriture sur la clé (Windows : %lu). Elle n'est peut-être plus lisible : relancez le formatage.",
      L"Write error on the key (Windows: %lu). It may be unreadable now: run the formatting again."},
     {L"La clé formatée est revenue : %ls", L"The formatted key is back: %ls"},
+    {L"Ancienne organisation rangée dans XENONOS : %u éléments déplacés (rien n'est lu ni effacé).",
+     L"Old layout tidied into XENONOS: %u items moved (nothing is read or deleted)."},
+    {L"laissé à sa place (déjà présent dans XENONOS) : %ls", L"left where it was (already in XENONOS): %ls"},
 };
 
 static const wchar_t *T(int id) { return TEXTS[id][g_french ? 0 : 1]; }
@@ -527,6 +530,151 @@ static const wchar_t *FOLDERS[] = {
     L"Games\\Emulator\\Sega\\Mastersystem", L"Games\\Emulator\\Sega\\Megadrive", L"Games\\Emulator\\Sony\\PS1",
     L"Games\\Emulator\\Microsoft\\XBOX Original", L"Games\\HomeBrew", L"Audio", L"Video", L"Pictures"};
 
+/* V1.86.0 (the user's "réorganiser la structure de la clé", then "Dossier XENONOS", 23 December 2026): a key of
+ * before is tidied into XENONOS before anything is copied: the .SAV of the top and of APP into Sauvegardes,
+ * APP\\Emulator into Emulateurs, APP\\Themes and APP\\Langues, the PlayStation's BIOS (SCPH*.BIN) into BIOS,
+ * INTERFACE.DAT and the "Reprendre" list into Systeme, everything else of APP into Programmes. Moves on the same
+ * key only (Windows renames them: nothing is read, copied or deleted); a save already in XENONOS is never written
+ * over (the old one is left where it was); an empty APP is removed. */
+static unsigned g_moved, g_left;
+
+static int is_dir(const wchar_t *path) {
+    DWORD a = GetFileAttributesW(path);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static int ends_with(const wchar_t *name, const wchar_t *end) {
+    size_t a = wcslen(name), b = wcslen(end);
+    return a >= b && !_wcsicmp(name + a - b, end);
+}
+
+static int is_bios(const wchar_t *name) { return !_wcsnicmp(name, L"SCPH", 4) && ends_with(name, L".BIN"); }
+
+/* The names inside `folder` (files and folders, "." and ".." left out), listed before anything moves. */
+static wchar_t (*names_in(const wchar_t *folder, unsigned *count))[MAX_PATH] {
+    wchar_t pattern[MAX_PATH * 2], (*list)[MAX_PATH] = NULL;
+    WIN32_FIND_DATAW data;
+    unsigned n = 0, room = 0;
+    *count = 0;
+    swprintf(pattern, MAX_PATH * 2, L"%ls\\*", folder);
+    HANDLE h = FindFirstFileW(pattern, &data);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    do {
+        if (!wcscmp(data.cFileName, L".") || !wcscmp(data.cFileName, L"..")) continue;
+        if (n == room) {
+            void *more = realloc(list, (room = room ? room * 2 : 64) * sizeof *list);
+            if (!more) break;
+            list = more;
+        }
+        wcsncpy(list[n], data.cFileName, MAX_PATH - 1);
+        list[n++][MAX_PATH - 1] = 0;
+    } while (n < 8192 && FindNextFileW(h, &data));
+    FindClose(h);
+    *count = n;
+    return list;
+}
+
+static void move_item(const wchar_t *from, const wchar_t *to, const wchar_t *shown) {
+    if (is_dir(from)) {
+        if (!exists(to)) {
+            if (MoveFileW(from, to)) g_moved++;
+            else { g_left++; say(T(T_TIDY_KEPT), shown); }
+            return;
+        }
+        unsigned count = 0;                     /* Both there: what is inside, one by one. */
+        wchar_t (*list)[MAX_PATH] = names_in(from, &count);
+        for (unsigned i = 0; i < count; i++) {
+            wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2], c[MAX_PATH * 2];
+            swprintf(a, MAX_PATH * 2, L"%ls\\%ls", from, list[i]);
+            swprintf(b, MAX_PATH * 2, L"%ls\\%ls", to, list[i]);
+            swprintf(c, MAX_PATH * 2, L"%ls\\%ls", shown, list[i]);
+            move_item(a, b, c);
+        }
+        free(list);
+        RemoveDirectoryW(from);                 /* Only when it is empty. */
+        return;
+    }
+    if (exists(to)) {
+        if (ends_with(from, L".SAV")) { g_left++; say(T(T_TIDY_KEPT), shown); return; }    /* Never over a save. */
+        if (MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING)) g_moved++;    /* The release's copy comes after. */
+        else { g_left++; say(T(T_TIDY_KEPT), shown); }
+        return;
+    }
+    if (MoveFileW(from, to)) g_moved++;
+    else { g_left++; say(T(T_TIDY_KEPT), shown); }
+}
+
+static void move_named(const wchar_t *root, const wchar_t *from_dir, const wchar_t *name, const wchar_t *place) {
+    wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2], c[MAX_PATH * 2];
+    swprintf(a, MAX_PATH * 2, L"%ls%ls%ls", root, from_dir, name);
+    swprintf(b, MAX_PATH * 2, L"%lsXENONOS\\%ls\\%ls", root, place, name);
+    swprintf(c, MAX_PATH * 2, L"%ls%ls", from_dir, name);
+    move_item(a, b, c);
+}
+
+static void tidy(const wchar_t *root) {
+    static const wchar_t *const places[] = {L"Programmes", L"Emulateurs", L"BIOS", L"Themes", L"Langues", L"Systeme",
+                                            L"Sauvegardes"};
+    wchar_t path[MAX_PATH * 2];
+    unsigned count = 0;
+    g_moved = g_left = 0;
+    swprintf(path, MAX_PATH * 2, L"%lsAPP", root);
+    int app = is_dir(path), saves = 0;
+    wchar_t (*top)[MAX_PATH] = names_in(root, &count);
+    for (unsigned i = 0; i < count; i++) {
+        swprintf(path, MAX_PATH * 2, L"%ls%ls", root, top[i]);
+        saves |= ends_with(top[i], L".SAV") && !is_dir(path);
+    }
+    if (!app && !saves) { free(top); return; }  /* Nothing of before. */
+    swprintf(path, MAX_PATH * 2, L"%lsXENONOS", root);
+    CreateDirectoryW(path, NULL);
+    for (size_t k = 0; k < sizeof places / sizeof *places; k++) {
+        swprintf(path, MAX_PATH * 2, L"%lsXENONOS\\%ls", root, places[k]);
+        CreateDirectoryW(path, NULL);
+    }
+    for (unsigned i = 0; i < count; i++) {      /* The saves of the top. */
+        swprintf(path, MAX_PATH * 2, L"%ls%ls", root, top[i]);
+        if (ends_with(top[i], L".SAV") && !is_dir(path)) move_named(root, L"", top[i], L"Sauvegardes");
+    }
+    free(top);
+    if (app) {
+        swprintf(path, MAX_PATH * 2, L"%lsAPP", root);
+        wchar_t (*list)[MAX_PATH] = names_in(path, &count);
+        for (unsigned i = 0; i < count; i++) {
+            const wchar_t *n = list[i];
+            swprintf(path, MAX_PATH * 2, L"%lsAPP\\%ls", root, n);
+            int folder = is_dir(path);
+            if (folder && !_wcsicmp(n, L"Emulator")) {
+                wchar_t to[MAX_PATH * 2];
+                swprintf(to, MAX_PATH * 2, L"%lsXENONOS\\Emulateurs", root);
+                move_item(path, to, L"APP\\Emulator");
+            } else if (folder && (!_wcsicmp(n, L"Themes") || !_wcsicmp(n, L"Langues"))) {
+                wchar_t to[MAX_PATH * 2], shown[MAX_PATH * 2];
+                swprintf(to, MAX_PATH * 2, L"%lsXENONOS\\%ls", root, !_wcsicmp(n, L"Themes") ? L"Themes" : L"Langues");
+                swprintf(shown, MAX_PATH * 2, L"APP\\%ls", n);
+                move_item(path, to, shown);
+            } else if (!folder && is_bios(n)) {
+                move_named(root, L"APP\\", n, L"BIOS");
+            } else if (!folder && (!_wcsicmp(n, L"INTERFACE.DAT") || !_wcsnicmp(n, L"DERNIERS.TXT", 12))) {
+                move_named(root, L"APP\\", n, L"Systeme");
+            } else if (!folder && ends_with(n, L".SAV")) {
+                move_named(root, L"APP\\", n, L"Sauvegardes");
+            } else {
+                move_named(root, L"APP\\", n, L"Programmes");
+            }
+        }
+        free(list);
+        swprintf(path, MAX_PATH * 2, L"%lsAPP", root);
+        RemoveDirectoryW(path);                 /* Only when it is empty. */
+    }
+    swprintf(path, MAX_PATH * 2, L"%lsXENONOS\\Emulateurs\\PS1", root);     /* A BIOS kept beside the emulator. */
+    wchar_t (*ps1)[MAX_PATH] = names_in(path, &count);
+    for (unsigned i = 0; i < count; i++)
+        if (is_bios(ps1[i])) move_named(root, L"XENONOS\\Emulateurs\\PS1\\", ps1[i], L"BIOS");
+    free(ps1);
+    say(T(T_TIDY), g_moved);
+}
+
 static int prepare(const options *o) {
     unsigned written = 0, uptodate = 0, kept = 0, failed = 0;
     uint8_t *done = calloc(g_count, 1);
@@ -538,6 +686,7 @@ static int prepare(const options *o) {
     swprintf(dest, MAX_PATH * 2, L"%lsxenon.elf", o->root);
     had = had || (exists(dest) && is_ours(dest));
     if (had) say(T(T_ALREADY));
+    tidy(o->root);                              /* V1.86.0: a key of before, into XENONOS. */
 
     /* Room first: everything that may be written. */
     if (o->checked) {
@@ -583,6 +732,8 @@ static int prepare(const options *o) {
         say(there && exists(dest) ? T(T_UPDATED) : T(T_WRITE), shown);
     }
 
+    swprintf(dest, MAX_PATH * 2, L"%lsXENONOS\\BIOS\\", o->root);     /* V1.86.0: where a console's BIOS goes. */
+    make_parents(dest);
     if (o->folders) {
         for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
             swprintf(dest, MAX_PATH * 2, L"%ls%ls\\", o->root, FOLDERS[i]);
@@ -613,7 +764,7 @@ static int prepare(const options *o) {
     sum(T(T_LEFT));
     swprintf(dest, MAX_PATH * 2, L"%lsBadUpdatePayload", o->root);
     sum(exists(dest) ? T(T_CHAIN_YES) : T(T_CHAIN_NO));
-    swprintf(dest, MAX_PATH * 2, L"%lsAPP\\Emulator\\PS1", o->root);
+    swprintf(dest, MAX_PATH * 2, L"%lsXENONOS\\BIOS", o->root);
     sum(any_file(dest, L".BIN", 0) ? T(T_BIOS_YES) : T(T_BIOS_NO));
     swprintf(dest, MAX_PATH * 2, L"%lsGames\\Emulator", o->root);
     sum(any_file(dest, NULL, 3) ? T(T_GAMES_YES) : T(T_GAMES_NO));
@@ -805,7 +956,7 @@ static void start(void) {
         if (MessageBoxW(g_window, text, T(T_TITLE), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
         wchar_t look[32];
         int holds = 0;
-        const wchar_t *marks[] = {L"BadUpdatePayload", L"xenon.elf", L"NOYAU.ELF", L"REGLAGES.SAV", L"WIFI.SAV",
+        const wchar_t *marks[] = {L"BadUpdatePayload", L"xenon.elf", L"NOYAU.ELF", L"XENONOS", L"REGLAGES.SAV", L"WIFI.SAV",
                                   L"CLES.SAV", L"NAND.SAV", L"NAS.SAV", L"Games"};
         for (size_t i = 0; i < sizeof marks / sizeof *marks; i++) {
             swprintf(look, 32, L"%ls%ls", root, marks[i]);

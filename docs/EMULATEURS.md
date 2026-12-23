@@ -9,7 +9,7 @@ demande au noyau que ses services publics (`include/xo_app.h`). Depuis la
 V1.82.1, leurs sources sont dans ce dépôt, dossier
 [`emulateurs/`](../emulateurs/LISEZMOI.md) (elles refont les programmes octet
 pour octet), et les programmes prêts sont dans l'archive USB de chaque
-version, rangés dans `APP\Emulator`. Avant, ils étaient publiés dans un
+version, rangés dans `XENONOS\Emulateurs`. Avant, ils étaient publiés dans un
 dépôt à part, XenonOS-Emulateurs. La Nintendo 64 n'est pas publiée (voir
 plus bas).
 
@@ -27,8 +27,8 @@ noms des jeux ne sont jamais écrits.
    jeux, par pages (LB, RB), avec une recherche (X), des favoris (Y), et le
    `logo.png` ou les images que la clé fournit ([JEUX.md](JEUX.md)).
 3. A sur un jeu : le noyau cherche l'émulateur de cette console, à côté des
-   jeux, puis dans `APP\Emulator\<dossier de la console>\`, puis dans
-   `APP\Emulator\`, puis dans `APP\`, puis à la racine de la clé. Il le lance
+   jeux, puis dans `XENONOS\Emulateurs\<dossier de la console>\`, puis dans
+   `XENONOS\Emulateurs\`, puis dans `XENONOS\Programmes\`, puis à la racine de la clé. Il le lance
    et lui donne le jeu comme document (`doc_name`, `doc_read`).
 4. En quittant, l'émulateur donne au noyau l'état de la machine et la mémoire
    de cartouche (`game_store`) ; le noyau les garde dans `Saves\` à côté des
@@ -106,7 +106,7 @@ qui a été vu sur la console est noté à part.
 
 ## NES : XNES
 
-- **Programme** : `APP\Emulator\NES\XNES.XOA`, version 1.3.
+- **Programme** : `XENONOS\Emulateurs\NES\XNES.XOA`, version 1.3.
 - **Origine** : un émulateur NES en C sous GPL-2.0, fourni par l'auteur du
   projet (version 0.1 puis 1.0 bêta ; son auteur d'origine n'est pas dit
   dans ses sources). Toutes les versions suivantes ont été faites pour
@@ -135,7 +135,7 @@ qui a été vu sur la console est noté à part.
 
 ## Super Nintendo : XSNES
 
-- **Programme** : `APP\Emulator\SNES\XSNES.XOA`, version 0.11 (sources :
+- **Programme** : `XENONOS\Emulateurs\SNES\XSNES.XOA`, version 0.11 (sources :
   [`emulateurs/snes`](../emulateurs/snes/LISEZMOI.md)).
 - **Origine** : un émulateur Super Nintendo en C sous GPL-2.0, fourni par
   l'auteur du projet (version 0.5), amélioré pour XenonOS de la 0.6 à la
@@ -174,7 +174,7 @@ qui a été vu sur la console est noté à part.
 
 ## Nintendo 64 : N64.XOA
 
-- **Programme** : `APP\Emulator\N64\N64.XOA` (version de travail
+- **Programme** : `XENONOS\Emulateurs\N64\N64.XOA` (version de travail
   `f6838f42` sur la clé de l'auteur).
 - **Origine** : mupen64-360, le portage pour la Xbox 360 sous libxenon du
   cœur Mupen64Plus. Il apporte le recompilateur PowerPC de Wii64 et le
@@ -235,7 +235,7 @@ qui a été vu sur la console est noté à part.
 
 ## Master System, Game Gear, SG-1000 : SMS.XOA
 
-- **Programme** : `APP\Emulator\Mastersystem\SMS.XOA`, avec `DEMO.SMS`, une
+- **Programme** : `XENONOS\Emulateurs\Mastersystem\SMS.XOA`, avec `DEMO.SMS`, une
   petite démo écrite pour XenonOS.
 - **Origine** : SMS Plus GX (version libretro).
   - Cœur : GPL-2.0 ou ultérieure.
@@ -263,7 +263,7 @@ qui a été vu sur la console est noté à part.
 
 ## Mega Drive : MD.XOA
 
-- **Programme** : `APP\Emulator\Megadrive\MD.XOA`, avec `DEMO.MD`, une
+- **Programme** : `XENONOS\Emulateurs\Megadrive\MD.XOA`, avec `DEMO.MD`, une
   petite démo écrite pour XenonOS (la croix déplace un carré, A/B/C et
   START jouent des notes).
 - **Origine** : le module Mega Drive de Mednafen 1.32.1, qui vient de
@@ -312,9 +312,9 @@ qui a été vu sur la console est noté à part.
 ## Game Boy, Game Boy Color : GB.XOA
 
 - **Programme** : un seul pour les deux consoles, `GB.XOA`, posé dans
-  `APP\Emulator\gb\` (avec `DEMO.GB`, une petite démo écrite pour XenonOS :
+  `XENONOS\Emulateurs\gb\` (avec `DEMO.GB`, une petite démo écrite pour XenonOS :
   la croix déplace un carré, le A de la Game Boy joue une note) et dans
-  `APP\Emulator\gbc\`.
+  `XENONOS\Emulateurs\gbc\`.
 - **Origine** : Gambatte de Sindre Aamås, dans sa version libretro.
   - Cœur : GPL-2.0 (la version 2 seule, écrite dans chaque fichier).
   - Les couleurs que la Game Boy Color donne aux jeux Game Boy : la liste de

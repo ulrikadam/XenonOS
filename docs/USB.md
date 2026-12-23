@@ -85,8 +85,10 @@ Gâchettes et sticks sont sur la ligne d'état. Une seule manette est suivie,
 la première trouvée ; pour le récepteur sans fil, la première des quatre
 places.
 
-Le noyau n'envoie rien à la manette : pas de voyants ni de vibrations. Une
-manette sans fil continuera donc probablement de clignoter.
+En M5, le noyau n'envoyait rien à la manette : pas de voyants ni de
+vibrations. Depuis la V1.14.0, chaque manette allume le voyant de son joueur
+(voir plus bas) ; depuis la V1.85.0, ses moteurs vibrent à la demande d'un
+programme (dernière section).
 
 ## État : la manette sans fil fonctionne avec M5.1
 
@@ -503,3 +505,47 @@ Sur la console (V1.46.0, le 10 décembre 2026) : rien de cassé en marche
 normale, aucune reprise déclenchée à tort ; elles n'ont pas eu à servir. Que
 la vraie clé et le vrai module reviennent après une seconde remise à zéro de
 leur prise n'est donc toujours pas connu.
+
+## V1.85.0 : les vibrations et les manettes d'autres marques
+
+Sur la demande de l'utilisateur (« Manettes d'abord », 23 décembre 2026).
+
+**Les vibrations.** Un programme fait vibrer la manette d'un joueur par le
+service `pad_rumble` (version 21 des services) : le moteur de gauche (le
+lourd) et celui de droite, de 0 à 255. Le noyau envoie la commande de
+libxenon (`usbctrl_set_rumble`) : `00 08 00 gauche droite 00 00 00` pour une
+manette filaire, `00 01 0F C0 00 gauche droite` suivi de zéros pour une
+manette sans fil. Si la manette n'a pas encore pris le message précédent, la
+demande est gardée et envoyée au tour suivant, même si la manette ne dit
+rien. Deux sécurités : les moteurs s'arrêtent seuls une seconde après la
+dernière demande, et toujours à la fin du programme. Le petit chargeur n'en
+contient rien (son empreinte `dce3d08f` est inchangée).
+
+**Les manettes d'autres marques** (`kernel/hidpad.c`). Une interface HID qui
+n'est ni un clavier ni une souris de démarrage (classe 03, protocole 00) :
+le noyau lit sa description (les 256 premiers octets au plus, où la manette
+est décrite d'abord) d'après la norme HID 1.11 et ses tables d'usages. Il y
+trouve les sticks (X, Y, et Z, Rz pour le second, ou bien Rx, Ry), la croix
+(« hat switch »), jusqu'à 16 boutons et les gâchettes. Chaque message devient
+l'état d'une manette Xbox 360 :
+
+- les boutons dans l'ordre de la plupart des manettes « DirectInput » et des
+  manettes PlayStation : 1 = X, 2 = A, 3 = B, 4 = Y, puis LB, RB, LT, RT,
+  Select (BACK), Start, les clics des sticks et le bouton central ;
+  Réglages › Émulateurs donne à chaque console ses propres touches ;
+- le haut du stick est positif, comme sur la manette Xbox ;
+- des gâchettes qui ne sont que des boutons (7 et 8) vont à fond quand on les
+  presse.
+
+Elle prend un numéro de joueur de 2 à 4, comme les autres manettes en plus de
+la première : le menu et le joueur 1 des programmes entendent toutes les
+manettes, elle sert donc aussi seule. Ses messages (jusqu'à 64 octets) vont
+dans la seconde moitié de sa voie, inutilisée par elle. La manette PlayStation
+3 (`054C:0268`) reçoit d'abord la demande qui la met en route
+(`SET_REPORT` F4 : `42 0C 00 00`). Trois manettes de ce genre au plus. Pas de
+vibrations pour elles pour l'instant. La manette Switch Pro, qui demande toute
+une poignée de main, n'est pas prise en charge.
+
+Essayé sur le PC (`tests/test_v1850.py`, `tests/test_menu.py`) avec le
+simulateur USB et une manette décrite d'après la norme ; *pas encore essayé
+sur la console*.

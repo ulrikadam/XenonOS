@@ -27,7 +27,8 @@ LABEL_BYTES = 24
 
 # The name each program gives itself (the user's names for three of them).
 LABELS = {"bonjour": "Bonjour", "chrono": "Chrono", "comete": "Comète", "cube3d": "Cube 3D", "garde": "Garde",
-          "lecteur": "Pulsar", "navigue": "Boussole", "puce": "Puce", "taches": "Tâches", "video": "Cinéma"}
+          "lecteur": "Pulsar", "navigue": "Boussole", "puce": "Puce", "taches": "Tâches", "video": "Cinéma",
+          "vibre": "Vibre", "maj": "Mise à jour"}
 
 
 # ---- shapes: each says how much of it covers (x, y), in a square of side 1 ----
@@ -169,8 +170,28 @@ def taches():
     return union(*rows)
 
 
+def vibre():
+    """V1.85.0: a pad between two waves: its motors."""
+    body = box(0.28, 0.36, 0.72, 0.62, 0.10)
+    grips = union(disc(0.32, 0.62, 0.10), disc(0.68, 0.62, 0.10))
+    pad = minus(union(body, grips), disc(0.38, 0.48, 0.045), disc(0.62, 0.48, 0.045))
+    waves = [ring(0.5, 0.5, r, 0.045, keep) for r in (0.36, 0.46)          # the angle in degrees
+             for keep in (lambda a: abs(a) < 32, lambda a: abs(a) > 148)]
+    return union(pad, *waves)
+
+
+def miseajour():
+    """V1.87.0: a circle that turns round, an arrow coming down into it: XenonOS made new."""
+    turn = ring(0.5, 0.5, 0.34, 0.07, lambda a: not (-125 < a < -55))      # Open at the top.
+    stem = box(0.45, 0.20, 0.55, 0.56, 0.02)
+    head = union(*[box(0.5 - w, 0.54 + 0.035 * k, 0.5 + w, 0.585 + 0.035 * k, 0.0)
+                   for k, w in enumerate((0.17, 0.13, 0.09, 0.05))])
+    return union(turn, stem, head)
+
+
 DRAWINGS = {"bonjour": bonjour, "chrono": chrono, "comete": comete, "cube3d": cube3d, "garde": garde,
-            "lecteur": pulsar, "navigue": boussole, "puce": puce, "taches": taches, "video": cinema}
+            "lecteur": pulsar, "navigue": boussole, "puce": puce, "taches": taches, "video": cinema,
+            "vibre": vibre, "maj": miseajour}
 
 
 def levels(shape, side):
