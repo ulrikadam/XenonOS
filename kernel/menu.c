@@ -46,6 +46,7 @@ enum {
     DO_SOUNDS, DO_BOOT_SOUND, DO_BAR, DO_FORGET_RECENTS, DO_WEATHER_PLACE, DO_WEATHER_UNIT,    /* V1.78.0 */
     DO_SYSTEM_FILES,                                    /* V1.86.0: the key's system files shown or not. */
     DO_UPDATE,                                          /* V1.87.0: XenonOS updated through the Internet. */
+    DO_RADIO,                                           /* V1.88.0: the radios of the web. */
     DO_CD_TITLES                                                                              /* V1.80.0 */
 };
 struct entry {
@@ -70,11 +71,13 @@ static const struct section sections[XO_MENU_SECTIONS] = {
     /* V1.26.0 (the user's "il faudra un nouvel onglet Jeux"): the games found in the key's folder Games. */
     {"JEUX", "Jeux", 1, {
         {"TOUS LES FICHIERS DE LA CLE", "Tous les fichiers", XO_ICON_FOLDER, DO_KEY}}},
-    {"MULTIMEDIA", "Multim\xe9" "dia", 6, {             /* M125: the hard disk's folders first. */
+    {"MULTIMEDIA", "Multim\xe9" "dia", 7, {             /* M125: the hard disk's folders first. */
         /* V1.28.0: each looked for on the hard disk and on the key (xo_menu_media_choice). */
         {"IMAGES DU DISQUE DUR ET DE LA CLE", "Images", XO_ICON_IMAGE, DO_HARD_IMAGES},
         {"MUSIQUE DU DISQUE DUR ET DE LA CLE", "Musique", XO_ICON_MUSIC, DO_HARD_MUSIC},
         {"VIDEOS DU DISQUE DUR ET DE LA CLE", "Vid\xe9os", XO_ICON_VIDEO, DO_HARD_VIDEOS},
+        /* V1.88.0 (the user's "dans l'onglet Multimédia il faut créer un lecteur de radio via le web"). */
+        {"RADIO PAR INTERNET", "Radio", XO_ICON_GLOBE, DO_RADIO},
         {"CD ET DVD", "CD et DVD", XO_ICON_DISC, DO_DISC},
         {"FICHIERS DE LA CLE USB", "Cl\xe9 USB", XO_ICON_USB, DO_KEY},
         {"LECTEUR RESEAU (NAS)", "Lecteur r\xe9seau", XO_ICON_NETWORK, DO_NAS}}},          /* V1.36.0. */
@@ -2214,6 +2217,8 @@ static u32 open_entry(const struct entry *e) {
         return XO_ACTION_DEVICE_IRQ;
     case DO_UPDATE:                                     /* V1.87.0: the caller starts MAJ.XOA. */
         return XO_ACTION_UPDATE;
+    case DO_RADIO:                                      /* V1.88.0: the caller starts RADIO.XOA. */
+        return XO_ACTION_RADIO;
     default:
         show(e->what == DO_PAD ? XO_MENU_PAD
              : e->what == DO_KEY ? XO_MENU_FILES

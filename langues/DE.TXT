@@ -445,6 +445,12 @@ Titres : MusicBrainz=Titel: MusicBrainz
 Disque PlayStation illisible.=PlayStation-Disc nicht lesbar.
 Absent de la clé : PS1.XOA=Nicht auf dem Stick: PS1.XOA
 Absent de la clé : MAJ.XOA=Nicht auf dem Stick: MAJ.XOA
+Absent de la clé : RADIO.XOA=Nicht auf dem Stick: RADIO.XOA
+Radio=Radio
+Station suivante=Nächster Sender
+Station précédente=Vorheriger Sender
+Avancer de 10 s=10 s vor
+Reculer de 10 s=10 s zurück
 Disque PlayStation=PlayStation-Disc
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Ein Spielstand dieses Spiels ist auf dem Stick gespeichert.

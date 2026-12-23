@@ -23,6 +23,10 @@
  * other; the guide button's orders (pause, next, previous, another sound
  * opened); behind the menu it goes on playing, draws nothing and reads no
  * pad, and draws everything again once in front.
+ *
+ * V1.88.0 (version 23 when the kernel has it): B sends it behind the menu,
+ * where the music goes on; the guide's panel then pauses, goes to the next or
+ * previous song, ten seconds further or back, or stops it.
  */
 #define XO_APP_NEEDS 12                  /* The document, the program's own sound, the guide's orders. */
 #define XO_APP_FLOAT 1                   /* stb_vorbis and minimp3 compute with it. */
@@ -1329,7 +1333,7 @@ static void ecran_fixe(const char *name) {
     /* The help, and faad2's notice for an AAC (the GPL's section 2c). */
     int x = cx, hy = px(AIDE_Y);
     x = aide_disque(x, hy, "A", BOUTON_A, "Pause");
-    x = aide_disque(x, hy, "B", BOUTON_B, "Retour");
+    x = aide_disque(x, hy, "B", BOUTON_B, kernel->version >= 23u ? "Menu" : "Retour");     /* V1.88.0. */
     x = aide_pilule(x, hy, 0, PICTO_LEFT, PICTO_RIGHT, "Morceau");
     x = aide_pilule(x, hy, "LB  RB", 0, 0, "10 s");
     x = aide_pilule(x, hy, "LT  RT", 0, 0, "1 min");
@@ -1582,10 +1586,17 @@ static u32 play(char *name, u32 room) {
             again = behind;
             behind = 0;
             pressed = pressed_now(&held);
-            if (pressed & XO_PAD_B) return 0;
+            /* V1.88.0 (the user's "il faut absolument garder la lecture active avec un appui sur B"): B goes
+             * back to the menu and the music goes on there (version 23); once it is over, or on an older
+             * kernel, B ends it as before. */
+            if (pressed & XO_PAD_B) {
+                if (state == ENDED || kernel->version < 23u || !kernel->program_behind()) return 0;
+                held = 0xffffffffu;
+                pressed = 0;
+            }
         }
         int jump = pressed & XO_PAD_LB ? -10 : pressed & XO_PAD_RB ? 10 : pressed & PAD_LT ? -60
-                 : pressed & PAD_RT ? 60 : 0;
+                 : pressed & PAD_RT ? 60 : order == XO_ORDER_FORWARD ? 10 : order == XO_ORDER_BACKWARD ? -10 : 0;
         int track = (pressed & XO_PAD_RIGHT) || order == XO_ORDER_NEXT ? 1
                   : (pressed & XO_PAD_LEFT) || order == XO_ORDER_PREVIOUS ? -1 : 0;
         if (((pressed & XO_PAD_A) || order == XO_ORDER_PAUSE) && state == ENDED) {

@@ -76,7 +76,7 @@ class ArcTests(FaceTests):
         self.use(ARC)
         # V1.76.0: one row, five cards of 200 by 128 across from 96, 22 between them; a section with more shows its
         # first five (the sixth is seen leaving the image: no card to click), and the cross goes along the one row.
-        for s, count in ((0, 5), (5, 8), (3, 6), (4, 4)):                       # V1.78.0: Réglages has eight.
+        for s, count in ((0, 5), (5, 8), (3, 7), (4, 4)):          # V1.88.0: Multimédia has seven.                       # V1.78.0: Réglages has eight.
             self.section(s)
             self.assertEqual(self.lib.xo_menu_entries(s), count)
             self.draw(70000 + s * 2000, 0, 0)

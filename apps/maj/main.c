@@ -134,6 +134,12 @@ static int text_after(const char *header, const char *name, char *out, size_t ro
     return 0;
 }
 
+/* V1.87.2: a fetch refused because Internet is closed; one that may still find its way once it is opened. */
+static int closed(const struct fetch *f) { return f->error && !strcmp(f->error, reseau_pourquoi(NET_FERME)); }
+static int waiting_for_the_way(const struct fetch *f) {
+    return closed(f) || (f->error && !strcmp(f->error, reseau_pourquoi(NET_PAS_DE_CHEMIN)));
+}
+
 /* `range`: only the first HEAD_BYTES. `row`: where the progress is written (0: not written). 1 when done. */
 static int fetch(const char *address, int range, struct fetch *f, u32 row) {
     static char header[HEADER_MOST];
@@ -273,7 +279,23 @@ static u32 run(const struct xo_api *api) {
     line(5, XO_COLOR_WHITE, "RECHERCHE DE LA DERNIERE VERSION...");
     f.out = head;
     f.room = HEAD_BYTES;
-    if (!fetch(PACKAGE_URL, 1, &f, 0)) {
+    if (!fetch(PACKAGE_URL, 1, &f, 0) && closed(&f) && xo->version >= 23u) {
+        /* V1.87.2 (the user's "pourquoi j'ai dû aller dans Réseau, État du réseau puis Start"): Internet opened
+         * from here, at the user's press; the kernel opens it only while A is held on a pad of the console. */
+        line(5, XO_COLOR_AMBER, "INTERNET EST FERME.");
+        line(7, XO_COLOR_WHITE, "A : OUVRIR INTERNET (POUR CETTE FOIS)     B : QUITTER");
+        if (wait_for(XO_PAD_A | XO_PAD_B) & XO_PAD_B) return 0;
+        if (!xo->net_ask_open()) {
+            line(5, XO_COLOR_RED, "XENONOS N'A PAS OUVERT INTERNET : OUVREZ-LE DANS REGLAGES, RESEAU, ETAT DU RESEAU.");
+        } else {
+            line(5, XO_COLOR_WHITE, "INTERNET OUVERT. RECHERCHE DE LA DERNIERE VERSION...");
+            line(7, XO_COLOR_WHITE, "");
+            u32 from = xo->uptime_ms();
+            while (!fetch(PACKAGE_URL, 1, &f, 0) && waiting_for_the_way(&f) && xo->uptime_ms() - from < 20000u)
+                xo->sleep_ms(1000);
+        }
+    }
+    if (f.error) {
         line(5, XO_COLOR_RED, f.error ? f.error : "ECHEC.");
         line(7, XO_COLOR_GREY, "B : QUITTER");
         wait_for(XO_PAD_B);

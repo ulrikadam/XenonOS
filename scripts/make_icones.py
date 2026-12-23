@@ -28,7 +28,7 @@ LABEL_BYTES = 24
 # The name each program gives itself (the user's names for three of them).
 LABELS = {"bonjour": "Bonjour", "chrono": "Chrono", "comete": "Comète", "cube3d": "Cube 3D", "garde": "Garde",
           "lecteur": "Pulsar", "navigue": "Boussole", "puce": "Puce", "taches": "Tâches", "video": "Cinéma",
-          "vibre": "Vibre", "maj": "Mise à jour"}
+          "vibre": "Vibre", "maj": "Mise à jour", "radio": "Radio"}
 
 
 # ---- shapes: each says how much of it covers (x, y), in a square of side 1 ----
@@ -189,9 +189,18 @@ def miseajour():
     return union(turn, stem, head)
 
 
+def radio():
+    """V1.88.0: a radio set: its body, its loudspeaker's grille, its dial, its aerial."""
+    body = box(0.14, 0.38, 0.86, 0.80, 0.07)
+    grille = union(*[box(0.22, 0.47 + 0.075 * k, 0.52, 0.50 + 0.075 * k, 0.012) for k in range(4)])
+    dial = ring(0.67, 0.59, 0.10, 0.045)
+    aerial = segment(0.30, 0.38, 0.70, 0.14, 0.045)
+    return union(minus(body, grille, disc(0.67, 0.59, 0.145)), dial, aerial, disc(0.70, 0.14, 0.04))
+
+
 DRAWINGS = {"bonjour": bonjour, "chrono": chrono, "comete": comete, "cube3d": cube3d, "garde": garde,
             "lecteur": pulsar, "navigue": boussole, "puce": puce, "taches": taches, "video": cinema,
-            "vibre": vibre, "maj": miseajour}
+            "vibre": vibre, "maj": miseajour, "radio": radio}
 
 
 def levels(shape, side):

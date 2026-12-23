@@ -659,12 +659,12 @@ class MenuTests(unittest.TestCase):
         self.press(RB)                                              # V1.26.0: past Jeux.
         self.assertEqual(self.lib.xo_menu_section(), 3)
         # V1.28.0 (the user's "il faudrait noter Disque dur, ou que ça scanne le hdd et les usb"): both places.
-        self.assertEqual([l[2:] for l in self.lines()[2:7]], ["IMAGES DU DISQUE DUR ET DE LA CLE",
+        self.assertEqual([l[2:] for l in self.lines()[2:8]], ["IMAGES DU DISQUE DUR ET DE LA CLE",
                                                               "MUSIQUE DU DISQUE DUR ET DE LA CLE",
-                                                              "VIDEOS DU DISQUE DUR ET DE LA CLE", "CD ET DVD",
-                                                              "FICHIERS DE LA CLE USB"])
-        labels = [self.lib.xo_menu_entry_label(3, i).decode("latin-1") for i in range(5)]
-        self.assertEqual(labels, ["Images", "Musique", "Vidéos", "CD et DVD", "Clé USB"])
+                                                              "VIDEOS DU DISQUE DUR ET DE LA CLE", "RADIO PAR INTERNET",
+                                                              "CD ET DVD", "FICHIERS DE LA CLE USB"])   # V1.88.0: the radio.
+        labels = [self.lib.xo_menu_entry_label(3, i).decode("latin-1") for i in range(6)]
+        self.assertEqual(labels, ["Images", "Musique", "Vidéos", "Radio", "CD et DVD", "Clé USB"])
         self.assertEqual([self.lib.xo_menu_entry_detail(3, i) for i in range(3)], ["Disque dur et cl\xe9".encode("latin-1")] * 3)
         self.assertEqual(self.press(A), MEDIA_PLACES)               # The caller looks on both.
         self.assertEqual(self.lib.xo_menu_media_kind(), 0)

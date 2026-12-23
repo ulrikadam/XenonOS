@@ -154,15 +154,15 @@ class ChipTests(FaceTests):
 
 
 class Panel(ctypes.Structure):                          # include/shell.h, struct xo_shell_panel
-    _fields_ = [("icon", ctypes.c_uint32), ("label", ctypes.c_char * 48), ("name", ctypes.c_char * 64), ("choices", ctypes.c_char_p * 6),
-                ("icons", ctypes.c_uint32 * 6), ("count", ctypes.c_uint32), ("chosen", ctypes.c_uint32), ("danger", ctypes.c_uint32)]
+    _fields_ = [("icon", ctypes.c_uint32), ("label", ctypes.c_char * 48), ("name", ctypes.c_char * 64), ("choices", ctypes.c_char_p * 8),
+                ("icons", ctypes.c_uint32 * 8), ("count", ctypes.c_uint32), ("chosen", ctypes.c_uint32), ("danger", ctypes.c_uint32)]
 
 
 @unittest.skipUnless(os.name == "nt", "native harness targets Windows x64")
 class GuideTests(FaceTests):
     def panel(self):
         names = [b"Reprendre", b"Accueil", b"Volume"]
-        p = Panel(1, b"Jeu ouvert", b"PS1", (ctypes.c_char_p * 6)(*names), (ctypes.c_uint32 * 6)(23, 0, 14), 3, 0, 3)
+        p = Panel(1, b"Jeu ouvert", b"PS1", (ctypes.c_char_p * 8)(*names), (ctypes.c_uint32 * 8)(23, 0, 14), 3, 0, 3)
         ctypes.memset(self.k.buf, 0, ctypes.sizeof(self.k.buf))
         self.lib.xo_shell_panel(self.k.canvas, ctypes.byref(self.status), ctypes.byref(p))
         pitch = self.k.c.pitch

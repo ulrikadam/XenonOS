@@ -445,6 +445,12 @@ Titres : MusicBrainz=Titujt: MusicBrainz
 Disque PlayStation illisible.=Disku PlayStation i palexueshëm.
 Absent de la clé : PS1.XOA=Mungon në memorien USB: PS1.XOA
 Absent de la clé : MAJ.XOA=Mungon në memorien USB: MAJ.XOA
+Absent de la clé : RADIO.XOA=Mungon në memorien USB: RADIO.XOA
+Radio=Radio
+Station suivante=Stacioni tjetër
+Station précédente=Stacioni i mëparshëm
+Avancer de 10 s=10 s përpara
+Reculer de 10 s=10 s prapa
 Disque PlayStation=Disk PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Një lojë e kësaj loje është ruajtur në memorien USB.

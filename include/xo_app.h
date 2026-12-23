@@ -16,7 +16,7 @@
 #define XO_APP_MAGIC 0x584f4150u        /* "XOAP" */
 #define XO_FILM_SHARP 0x80000000u       /* V1.26.1: film_show's shown width, not smoothed. */
 #define XO_FILM_NOW 0x40000000u         /* V1.82.7: film_show's shown width: no waiting (version 19). */
-#define XO_API_VERSION 22u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
+#define XO_API_VERSION 23u              /* 2 graphics, 3 sound, 4 pictures, 5 saves, 6 memory, 7 3D,
                                          * 8 all of them for programs without rights, 9 tasks,
                                          * 10 the other players' pads and the mouse, 11 the
                                          * document opened and sound made by the program, 12 the
@@ -98,7 +98,9 @@ enum {
     XO_REQUEST_PAD_RUMBLE,
     /* Version 22: the update package (its bytes); a part (where, its bytes, how many); its list checked (where
      * the version goes, its room, where the whole size goes); installed (where the files written go). */
-    XO_REQUEST_UPDATE_BEGIN, XO_REQUEST_UPDATE_PART, XO_REQUEST_UPDATE_CHECK, XO_REQUEST_UPDATE_INSTALL
+    XO_REQUEST_UPDATE_BEGIN, XO_REQUEST_UPDATE_PART, XO_REQUEST_UPDATE_CHECK, XO_REQUEST_UPDATE_INSTALL,
+    /* Version 23: Internet opened at the user's press (nothing); the program sent behind the menu (nothing). */
+    XO_REQUEST_NET_ASK_OPEN, XO_REQUEST_PROGRAM_BEHIND
 };
 /* Version 13 (V1.20.0): the processor's vector unit (VMX) for a program
  * without rights that needs version 13 or more: AltiVec's 32 registers
@@ -134,7 +136,8 @@ enum { XO_NET_NONE, XO_NET_FINDING, XO_NET_CONNECTING, XO_NET_OPEN, XO_NET_ENDED
  * behind the menu, and the last order the guide button gave it. */
 #define XO_ORDER_BEHIND 0x80000000u
 enum { XO_ORDER_NONE, XO_ORDER_PAUSE, XO_ORDER_NEXT, XO_ORDER_PREVIOUS, XO_ORDER_NEW,
-       XO_ORDER_QUIT };         /* Version 16: the user stops the game: keep its state (game_store), then end. */
+       XO_ORDER_QUIT,           /* Version 16: the user stops the game: keep its state (game_store), then end. */
+       XO_ORDER_FORWARD, XO_ORDER_BACKWARD };  /* Version 23: ten seconds further, ten seconds back. */
 /* Version 16: what game_store and game_fetch keep, and how much at most. */
 #define XO_GAME_STATE 0u
 #define XO_GAME_BATTERY 1u
@@ -483,6 +486,15 @@ struct xo_api {
     u32 (*update_part)(u32 offset, const void *data, u32 bytes);
     u32 (*update_check)(char *version, u32 capacity, u32 *total);
     u32 (*update_install)(u32 *files);
+    /* Version 23 (V1.87.2): Internet opened for this session, as État du réseau opens it, only while A is held
+     * on a pad of the console (the program asks right after the user's press; a press sent by the PC never
+     * opens it). 1 when Internet is open, 0 when refused. REGLAGES.SAV is not changed. */
+    u32 (*net_ask_open)(void);
+    /* Version 23 (V1.88.0, the user's "il faut absolument garder la lecture active avec un appui sur B"): the
+     * program goes behind the menu, as the guide's "Garder ouvert, revenir au menu" sends it, and goes on there
+     * (orders() then says XO_ORDER_BEHIND). 1 when it goes, 0 when it cannot (a program with all rights, or
+     * another one already waits): it stays in front. */
+    u32 (*program_behind)(void);
 };
 
 typedef u32 (*xo_app_main)(const struct xo_api *api);
@@ -635,6 +647,8 @@ XO_USER_UNUSED u32 xo_user_update_check(char *version, u32 capacity, u32 *total)
 XO_USER_UNUSED u32 xo_user_update_install(u32 *files) {
     return xo_request(XO_REQUEST_UPDATE_INSTALL, (u32)files, 0, 0, 0, 0, 0);
 }
+XO_USER_UNUSED u32 xo_user_net_ask_open(void) { return xo_request(XO_REQUEST_NET_ASK_OPEN, 0, 0, 0, 0, 0, 0); }
+XO_USER_UNUSED u32 xo_user_program_behind(void) { return xo_request(XO_REQUEST_PROGRAM_BEHIND, 0, 0, 0, 0, 0, 0); }
 #define XO_APP(function) \
     static struct xo_api xo_user_api = { \
         0, 0, 0, xo_user_clear, xo_user_locate, xo_user_color, xo_user_puts, xo_user_dec, xo_user_hex, \
@@ -649,7 +663,7 @@ XO_USER_UNUSED u32 xo_user_update_install(u32 *files) {
         xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch, \
         xo_user_doc_size_far, xo_user_doc_read_far, xo_user_chip_start, xo_user_chip_shader, xo_user_chip_run, \
         xo_user_chip_end, xo_user_pad_rumble, xo_user_update_begin, xo_user_update_part, xo_user_update_check, \
-        xo_user_update_install}; \
+        xo_user_update_install, xo_user_net_ask_open, xo_user_program_behind}; \
     /* Where the kernel starts the program: the table is completed, the \
      * program runs, and its result goes back with the last request. */ \
     static u32 xo_user_start(const struct xo_api *unused) { \

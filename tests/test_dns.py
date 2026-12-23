@@ -474,7 +474,14 @@ class FormTests(unittest.TestCase):
     def test_only_the_switch_opens_and_only_the_pad(self):
         main = (ROOT / "kernel/main.c").read_text(encoding="utf-8")
         # V1.29.0 (the user's "Ouvert, réglable"): from the pad, or at power-on when Réglages › Réseau says so.
-        self.assertEqual(main.count("xo_inet_open(&inet);"), 2)
+        # V1.87.2: and a program, only while A is held on a pad of the console, never at a press sent by the PC.
+        self.assertEqual(main.count("xo_inet_open(&inet);"), 3)
+        ask = main[main.index("static u32 api_net_ask_open(void) {"):]
+        ask = ask[:ask.index("\n}\n")]
+        refuse = ask.index("if (loop.remote_until || loop.near_until || !(held & XO_PAD_A)) {")
+        self.assertLess(refuse, ask.index("xo_inet_open(&inet);"))
+        self.assertLess(ask.index("return 0;"), ask.index("xo_inet_open(&inet);"))
+        self.assertNotIn("xo_menu_set_net_boot", ask)                      # Internet at power-on stays the user's.
         turn = main[main.index("static void net_time_turn(void) {"):]
         turn = turn[:turn.index("\n}\n")]
         marks = ["if (!net_time.boot_done && settings_read() && loop.wifi_auto_done) {", "if (!xo_menu_net_boot()) {",

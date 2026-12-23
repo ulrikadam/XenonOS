@@ -184,10 +184,10 @@ gammes en WAV, MP3, AAC, FLAC et Ogg, un texte et un petit film).
 1. Il faut une Xbox 360 qui sait déjà démarrer XeLL (par exemple
    ABadAvatar / BadUpdate → FreeMyXe → XeLL sur le tableau de bord 17559, ou
    une console modifiée par le matériel).
-2. Du fichier `XenonOS-v1.87.1-USB.zip` de la page des versions, copiez
+2. Du fichier `XenonOS-v1.88.0-USB.zip` de la page des versions, copiez
    `xenon.elf` et le dossier `APP` à la racine d'une clé USB en FAT32, avec
    les fichiers `.SAV` vides que votre clé n'a pas encore. N'écrasez jamais
-   un `.SAV` que vous avez déjà. Sous Windows, `XenonOS-Cle-v1.87.1.exe`, sur
+   un `.SAV` que vous avez déjà. Sous Windows, `XenonOS-Cle-v1.88.0.exe`, sur
    la même page, fait cette étape pour vous, et peut d'abord formater la clé
    en FAT32, après un avertissement
    ([docs/INSTALLATION.md](docs/INSTALLATION.md#le-plus-simple--loutil-pour-windows)).
@@ -281,7 +281,7 @@ services. Les services ont 20 versions :
 Le détail est dans [docs/PROGRAMMES.md](docs/PROGRAMMES.md) et
 [`include/xo_app.h`](include/xo_app.h).
 
-Le kit de développement (`XenonOS-SDK-v1.87.1.zip` sur la page des versions,
+Le kit de développement (`XenonOS-SDK-v1.88.0.zip` sur la page des versions,
 ou [`sdk/`](sdk/)) construit un programme sans construire XenonOS :
 - sous Windows, Linux ou macOS, avec Python 3.8 ou plus récent ;
 - il va chercher son compilateur (Zig 0.14.1) et vérifie son SHA-256 ;
@@ -443,6 +443,7 @@ Le détail, jalon par jalon : [docs/JALONS.md](docs/JALONS.md).
 | V1.82.0 et V1.82.1 | Tout un CD copié au nom de son album et de ses titres ; un vrai CD PlayStation lancé dans PS1.XOA ; un programme lit toujours ses fichiers sur sa clé ; **les émulateurs dans ce dépôt et dans l'archive USB** |
 | V1.82.2 à V1.84.0 | Le lecteur interrogé pour les CD PlayStation (un CD gravé se joue ; un original n'est pas vu par le lecteur de la console) et le disque lu d'avance ; **l'émulateur PlayStation à pleine vitesse** (son processeur traduit en code de la console, l'image montrée sans attendre l'écran), avec sa carte mémoire, sa partie gardée et ses films ; les premiers pas de la GameCube et de la Xbox |
 | V1.85.0 à V1.87.1 | De la place dans le noyau (`INTERFACE.DAT`), les vibrations des manettes et les manettes d'autres marques ; **des objets réels** sur les cartes et les tuiles de l'Arc, l'Arc thème de départ ; **la clé rangée dans un dossier `XENONOS`** (l'outil Windows range une ancienne clé) et les fichiers système cachés ; **la mise à jour par internet**, signée (Système › Mise à jour, [MISE-A-JOUR.md](docs/MISE-A-JOUR.md)) |
+| V1.88.0 | **La radio par internet** (Multimédia › Radio : votre liste et l'annuaire libre radio-browser.info, MP3 et AAC, [RADIO.md](docs/RADIO.md)) ; B dans Pulsar garde la musique derrière le menu, le bouton guide met en pause, change de morceau, avance et recule de 10 s |
 
 ## Comment il est fait
 

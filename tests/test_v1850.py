@@ -195,7 +195,7 @@ class RumbleTests(unittest.TestCase):
         self.assertIn("rumble_until[player] = loop.uptime_ms + RUMBLE_HOLD_MS;", api)
 
     def test_version_21(self):
-        self.assertIn("#define XO_API_VERSION 22u", self.APP)
+        self.assertIn("#define XO_API_VERSION 23u", self.APP)
         self.assertIn("    u32 (*pad_rumble)(u32 player, u32 big, u32 small);\n", self.APP)    # V1.87.0: more after.
         self.assertIn("xo_user_chip_end, xo_user_pad_rumble, ", self.APP)
         self.assertIn("XO_REQUEST_PAD_RUMBLE == CALL_PAD_RUMBLE", MAIN)

@@ -48,7 +48,8 @@ enum { XO_ACTION_NONE, XO_ACTION_FAULT, XO_ACTION_POWER_OFF, XO_ACTION_RUN, XO_A
        XO_ACTION_RESUME,                                   /* V1.54.0: the last game played, its card. */
        XO_ACTION_FORGET_RECENTS, XO_ACTION_WEATHER_PLACE,  /* V1.78.0: "Reprendre" forgotten; a place typed for the weather. */
        XO_ACTION_DISC_GAME,                                /* V1.82.0: the PlayStation disc in the drive, to play. */
-       XO_ACTION_UPDATE };                                 /* V1.87.0: Système › Mise à jour (MAJ.XOA). */
+       XO_ACTION_UPDATE,                                   /* V1.87.0: Système › Mise à jour (MAJ.XOA). */
+       XO_ACTION_RADIO };                                  /* V1.88.0: Multimédia › Radio (RADIO.XOA). */
 
 #define XO_MENU_ITEMS 13u               /* The launcher of M34 (kernel/launcher.c): its tiles. */
 /* M124: the main menu in sections (docs/INTERFACE.md), LB and RB between them. */

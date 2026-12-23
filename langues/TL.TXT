@@ -445,6 +445,12 @@ Titres : MusicBrainz=Mga pamagat: MusicBrainz
 Disque PlayStation illisible.=Hindi mabasa ang disc ng PlayStation.
 Absent de la clé : PS1.XOA=Wala sa USB drive: PS1.XOA
 Absent de la clé : MAJ.XOA=Wala sa USB drive: MAJ.XOA
+Absent de la clé : RADIO.XOA=Wala sa USB drive: RADIO.XOA
+Radio=Radyo
+Station suivante=Susunod na istasyon
+Station précédente=Nakaraang istasyon
+Avancer de 10 s=Sumulong ng 10 s
+Reculer de 10 s=Umatras ng 10 s
 Disque PlayStation=Disc ng PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=May naka-save na laro nito sa USB drive.

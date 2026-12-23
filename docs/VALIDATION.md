@@ -150,6 +150,52 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.88.0 (la radio par internet ; B garde la musique de Pulsar) : tests PC
+
+Sur les demandes de l'utilisateur du 23 décembre 2026 (« il faut absolument
+garder la lecture active avec un appui sur B, et c'est le bouton guide qui prend
+le relais pour play/pause/avance/retour », « dans l'onglet Multimédia il faut
+créer un lecteur de radio via le web », « annuaire plus la liste »).
+
+- **Multimédia › Radio** ouvre `RADIO.XOA` ([RADIO.md](RADIO.md)) : `RADIOS.TXT`,
+  l'annuaire radio-browser.info (France, Monde, Genres), MP3 et AAC, titres en
+  cours, http et https.
+- Services 23 : `program_behind` (le programme passe derrière le menu, comme
+  « Garder ouvert ») ; ordres `XO_ORDER_FORWARD` et `XO_ORDER_BACKWARD`.
+- Pulsar : B renvoie au menu et la musique continue ; le panneau du guide
+  propose aussi « Avancer de 10 s » et « Reculer de 10 s » (8 choix au plus).
+- La radio est un lecteur pour le panneau du guide (« Station suivante »), et
+  derrière le menu ses connexions sont servies. Ouvrir la radio arrête un son
+  qui jouait derrière, et inversement.
+- Comprend aussi la V1.87.2 ci-dessous (jamais publiée seule).
+- Le petit chargeur reste `dce3d08f`.
+
+Tests : 2 890 sur le PC, dont `tests/test_v1880.py` (13) ; la radio aussi sur
+le vrai internet (voir RADIO.md).
+
+**Console (23 décembre 2026, 17 h 34) : « ça fonctionne ».** Copiée sur la clé
+(noyau `14564966`), la radio joue, passe derrière le menu sur B (« PROGRAMME :
+PASSE DERRIERE LE MENU A SA DEMANDE ») et continue ; Pulsar garde sa musique
+sur B ; le guide commande les deux.
+
+## V1.87.2 (Mise à jour ouvre internet sur un appui) : tests PC
+
+Sur la question de l'utilisateur (« pourquoi j'ai dû aller dans Réseau, État
+du réseau puis Start pour ouvrir internet ? », 23 décembre 2026). Internet
+était fermé parce que le réglage « Internet au démarrage » était à « Non » sur
+la clé. Le noyau ne fait que suivre ce réglage.
+
+- Services 23 : `net_ask_open`. Un programme ouvre internet pour la séance,
+  comme État du réseau, seulement pendant que A est tenu sur une manette de la
+  console. Un appui envoyé par le PC, ou l'absence d'appui, est refusé et noté
+  au journal. « Internet au démarrage » ne change pas.
+- `MAJ.XOA` : quand internet est fermé, il affiche « A : OUVRIR INTERNET (POUR
+  CETTE FOIS) », puis il cherche la version. Il marche toujours sur un noyau de
+  version 22 (V1.87.0 et V1.87.1).
+- Le petit chargeur reste `dce3d08f`.
+
+Tests : 2 877 sur le PC. *Rien n'est encore essayé sur la console.*
+
 ## V1.87.1 (MAJ.XOA corrigé ; le premier paquet à installer par internet) : tests PC
 
 - `MAJ.XOA` `52c2d2a0` donne sa réserve de mémoire à la bibliothèque C
@@ -165,8 +211,13 @@ journal : l'utilisateur dit seulement que la NES va bien.
   `.SAV`, les jeux et les autres fichiers ne changent pas. Le même paquet abîmé
   d'un octet est refusé (code 5) sans rien écrire.
 
-Tests : 2 876 sur le PC, dont `tests/test_v1871.py` (5). *L'installation n'est
-pas encore essayée sur la console ; il faut d'abord publier la V1.87.1.*
+Tests : 2 876 sur le PC, dont `tests/test_v1871.py` (5).
+
+**Console (23 décembre 2026, 15 h 39) : première installation par internet
+réussie.** La V1.87.1, publiée sur GitHub, est installée sur une console en
+V1.87.0 : « VERSION PLUS RECENTE PROPOSEE, SIGNATURE BONNE », le paquet entier
+(12 679 229 octets) téléchargé en une minute environ, puis « FAITE, FICHIERS
+ECRITS 85, EN MS 59086 ». Le redémarrage sur le nouveau noyau reste à voir.
 
 ## V1.87.0 (la mise à jour par internet) : tests PC
 

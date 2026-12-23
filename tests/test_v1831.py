@@ -140,6 +140,7 @@ static void ahead_turn(void) {}
 static void g3d_let_go(void) {}
 static u32 game_keeps(u32 p) { (void)p; return 0; }
 static void film_let_go(void) {}
+static u32 behind_now(u32 program, u32 *leave) { (void)program; (void)leave; return 0; }   /* V1.88.0: B. */
 static void xo_smp_ask_stop(u32 p, u32 stop) { (void)p; (void)stop; }
 @ATTEND@
 int main(void) {

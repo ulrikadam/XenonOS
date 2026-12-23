@@ -445,6 +445,12 @@ Titres : MusicBrainz=Judul: MusicBrainz
 Disque PlayStation illisible.=Disk PlayStation tidak terbaca.
 Absent de la clé : PS1.XOA=Tidak ada di flashdisk: PS1.XOA
 Absent de la clé : MAJ.XOA=Tidak ada di flashdisk: MAJ.XOA
+Absent de la clé : RADIO.XOA=Tidak ada di flashdisk: RADIO.XOA
+Radio=Radio
+Station suivante=Stasiun berikutnya
+Station précédente=Stasiun sebelumnya
+Avancer de 10 s=Maju 10 detik
+Reculer de 10 s=Mundur 10 detik
 Disque PlayStation=Disk PlayStation
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Ada simpanan game ini di flashdisk.

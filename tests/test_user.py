@@ -116,7 +116,7 @@ class RequestTests(unittest.TestCase):
                                                                   "XO_REQUEST_CHIP_RUN", "XO_REQUEST_CHIP_END",
                                                                   "XO_REQUEST_PAD_RUMBLE", "XO_REQUEST_UPDATE_BEGIN",
                                                                   "XO_REQUEST_UPDATE_PART", "XO_REQUEST_UPDATE_CHECK",
-                                                                  "XO_REQUEST_UPDATE_INSTALL"])  # V1.49.0; V1.85.0; V1.87.0.
+                                                                  "XO_REQUEST_UPDATE_INSTALL", "XO_REQUEST_NET_ASK_OPEN", "XO_REQUEST_PROGRAM_BEHIND"])  # V1.49.0; V1.85.0; V1.87.0; V1.87.2.
 
     def test_what_the_kernel_answers_itself_and_what_is_unknown_never_pass(self):
         for number in (NUMBER["EXIT"], NUMBER["INFO"], NUMBER["MEMORY_TAKE"], NUMBER["MEMORY_GIVE"], 29, 63, 65,

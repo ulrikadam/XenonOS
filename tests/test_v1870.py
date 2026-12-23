@@ -251,7 +251,7 @@ class UpdateTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_services_of_version_22(self):
-        self.assertIn("#define XO_API_VERSION 22u", APP)
+        self.assertIn("#define XO_API_VERSION 23u", APP)
         for name in ("update_begin", "update_part", "update_check", "update_install"):
             self.assertIn("(*%s)(" % name, APP)
             self.assertIn("xo_user_%s" % name, APP)
@@ -281,7 +281,7 @@ class SourceTests(unittest.TestCase):
         self.assertIn('xo_app_locate(key, "MAJ.XOA", &program, &where)', MAIN)
 
     def test_version(self):
-        self.assertEqual(version_now(), "V1.87.1")
+        self.assertEqual(version_now(), "V1.88.0")
 
 
 if __name__ == "__main__":

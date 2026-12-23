@@ -74,6 +74,8 @@ static struct { u32 on, app, face; } ui = {1, 0, 0};
 static struct { u32 on, stale, chip; } g3d;     /* V1.49.0: chip. */
 static struct { u32 on, pending; } film;            /* V1.25.0: no film by the chip here (tests/test_v1250.py). */
 static void film_let_go(void) {}
+static u32 behind_asked;                        /* V1.88.0: B (behind_now is taken from kernel/main.c). */
+static u32 name_is(const char *a, const char *b) { (void)a; (void)b; return 0; }   /* V1.88.0: no RADIO.XOA here. */
 static void film_pending_show(void) {}             /* V1.82.8: a picture kept for the blank: not here. */
 static u32 film_pending_due(void) { return 1; }    /* V1.83.1: nor its blank. */
 static struct { u32 width, height, bytes; } video = {64, 32, 64 * 32 * 4};

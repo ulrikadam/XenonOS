@@ -445,6 +445,12 @@ Titres : MusicBrainz=Izenburuak: MusicBrainz
 Disque PlayStation illisible.=PlayStation diskoa ezin da irakurri.
 Absent de la clé : PS1.XOA=Ez dago USB memorian: PS1.XOA
 Absent de la clé : MAJ.XOA=Ez dago USB memorian: MAJ.XOA
+Absent de la clé : RADIO.XOA=Ez dago USB memorian: RADIO.XOA
+Radio=Irratia
+Station suivante=Hurrengo irratia
+Station précédente=Aurreko irratia
+Avancer de 10 s=Aurrera 10 s
+Reculer de 10 s=Atzera 10 s
 Disque PlayStation=PlayStation diskoa
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Joko honen partida bat USB memorian gordeta dago.

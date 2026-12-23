@@ -43,9 +43,20 @@ existe aussi en 1080p : [images/lecteur-1080.png](images/lecteur-1080.png).*
 | LB, RB | dix secondes en arrière, en avant |
 | LT, RT (V1.17.0) | une minute en arrière, en avant (gâchette enfoncée aux deux tiers) |
 | haut, bas | le volume, en dix crans |
-| B | retour aux fichiers, sur la même ligne |
+| B | retour aux fichiers, sur la même ligne ; **depuis V1.88.0, la musique continue derrière le menu** (une fois le morceau terminé, ou sur un noyau plus ancien, B ferme le lecteur comme avant) |
 | GUIDE | le panneau du noyau, avec les commandes du lecteur (ci-dessous) |
 | souris (V1.22.0) | gauche : pause, reprise ; droit : retour ; milieu : le morceau suivant ; molette : le volume |
+
+### B garde la musique (V1.88.0)
+
+Sur la demande de l'utilisateur (« il faut absolument garder la lecture active
+avec un appui sur B, et c'est le bouton guide qui prend le relais »), B renvoie
+aux fichiers et **la musique continue** (le service `program_behind` de la
+version 23). Dans le menu, le bouton guide ouvre le panneau : revenir au
+lecteur, pause ou reprise, morceau suivant, morceau précédent, **avancer de
+10 s, reculer de 10 s**, arrêter le lecteur. Ouvrir la radio ou un autre son
+arrête d'abord ce qui joue : un seul son à la fois. Essayé sur la console le
+23 décembre 2026 : « ça fonctionne ».
 
 ### Les morceaux du dossier (V1.17.0)
 

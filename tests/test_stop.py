@@ -83,6 +83,7 @@ static u32 game_keeps(u32 p) { (void)p; return 0; }      /* V1.32.0: no game her
 static void xo_netlog_line(const char *line) { (void)line; }
 static struct { u32 on, pending; } film;
 static void film_let_go(void) {}
+static u32 behind_now(u32 program, u32 *leave) { (void)program; (void)leave; return 0; }   /* V1.88.0: B. */
 static void xo_smp_ask_stop(u32 p, u32 stop) {
     if (p != PROGRAM) exit(7);
     if (stop && !asked_to_stop) { asked_to_stop = 1; asked_us = now_us; }

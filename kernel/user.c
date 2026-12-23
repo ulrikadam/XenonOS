@@ -100,6 +100,8 @@ u32 xo_user_check(u32 program, const u32 *request, u32 *values) {
     case XO_REQUEST_CHIP_END:
     case XO_REQUEST_PAD_RUMBLE:             /* V1.85.0: player, big, small: numbers only, bounded by the kernel */
     case XO_REQUEST_UPDATE_BEGIN:           /* V1.87.0: bytes, bounded by kernel/update.c */
+    case XO_REQUEST_NET_ASK_OPEN:           /* V1.87.2: nothing given; the kernel looks at the pads itself */
+    case XO_REQUEST_PROGRAM_BEHIND:         /* V1.88.0: nothing given */
         return 1;
     case XO_REQUEST_UPDATE_PART:            /* where, its bytes, how many */
         if (c > XO_UPDATE_PART_MOST) return 0;

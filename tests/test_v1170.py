@@ -589,6 +589,7 @@ def build_behind(name, change=None):
     start = main.index("enum {\n    CALL_CLEAR = 1")
     calls = main[start:main.index("};", start) + 2]
     media = re.search(r"static u32 media_program\(u32 program\) \{[^\n]*\}\n", main).group(0)
+    media = "static u32 radio_program(u32 program) { (void)program; return 0; }   /* V1.88.0: no radio here. */\n" + media
     start = main.index("/* The program that waits behind the menu, or XO_PROGRAMS. */")
     end = main.index("static void serve_media(void) {", start)
     kernel = media + main[start:end] + function(main, "static void serve_media(void) {")
@@ -777,16 +778,16 @@ class FormTests(unittest.TestCase):
         self.assertIn("state[i] = 0;", aside)
         self.assertIn("(media && call >= CALL_GFX_START && call <= CALL_GFX_END)", aside)   # its drawing let go,
         self.assertIn("(call == CALL_SOUND_PCM && other_in_front(program))", aside)  # its sound refused then.
-        self.assertIn("static u32 media_program(u32 program) { return program < XO_PROGRAMS && document.given "
-                      "&& document.program == program && !document.game; }", MAIN)      # V1.26.0: a game's emulator is no player.
+        self.assertIn("static u32 media_program(u32 program) { return program < XO_PROGRAMS && ((document.given && document.program == program "
+                      "&& !document.game) || radio_program(program)); }", MAIN)      # V1.26.0: a game's emulator is no player.
         panel = function(MAIN, "static u32 panel(struct xo_shell_panel *p, u32 helper) {")
         self.assertIn("serve_media();", panel)
         self.assertIn("serve_media();", function(MAIN, "static u32 picture_progress(void) {"))
-        self.assertIn("#define XO_SHELL_PANEL_CHOICES 6u", (ROOT / "include/shell.h").read_text(encoding="utf-8"))
+        self.assertIn("#define XO_SHELL_PANEL_CHOICES 8u", (ROOT / "include/shell.h").read_text(encoding="utf-8"))   # V1.88.0.
 
     def test_the_guides_choices(self):
         kept = function(MAIN, "static void kept_panel(void) {")
-        for text in ('"Revenir au lecteur"', '"Pause ou reprise"', 'media_next()', '"Arr\\xeater le lecteur"',
+        for text in ('"Revenir au lecteur"', '"Pause ou reprise"', 'media_next(program)', '"Arr\\xeater le lecteur"',
                      "panel_about(&p, program, 1);", "XO_ORDER_PAUSE + (chosen - 2u)"):
             self.assertIn(text, kept)
         front = function(MAIN, "static u32 program_panel(u32 program, u32 helper) {")

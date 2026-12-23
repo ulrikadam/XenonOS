@@ -31,7 +31,7 @@ ICON = {name: number for number, name in enumerate(ICONS)}
 
 class Panel(ctypes.Structure):
     _fields_ = [("icon", ctypes.c_uint32), ("label", ctypes.c_char * 48), ("name", ctypes.c_char * 64),
-                ("choices", ctypes.c_char_p * 6), ("icons", ctypes.c_uint32 * 6), ("count", ctypes.c_uint32),
+                ("choices", ctypes.c_char_p * 8), ("icons", ctypes.c_uint32 * 8), ("count", ctypes.c_uint32),
                 ("chosen", ctypes.c_uint32), ("danger", ctypes.c_uint32)]
 
 
@@ -168,7 +168,7 @@ class FormTests(unittest.TestCase):
     def test_what_each_panel_offers(self):
         front = function(MAIN, "static u32 program_panel(u32 program, u32 helper) {")
         for text in ('"Reprendre le lecteur" : "Reprendre le programme", XO_ICON_PLAY, PANEL_RESUME',
-                     '"Pause ou reprise", XO_ICON_PAUSE, PANEL_PAUSE', 'media_next(), XO_ICON_NEXT, PANEL_NEXT',
+                     '"Pause ou reprise", XO_ICON_PAUSE, PANEL_PAUSE', 'media_next(program), XO_ICON_NEXT, PANEL_NEXT',
                      'XO_ICON_PREVIOUS, PANEL_PREVIOUS', "XO_ICON_PROGRAMS, PANEL_SWITCH", "XO_ICON_HOME, PANEL_KEEP",
                      "p.danger = p.count;", "XO_ICON_POWER, PANEL_STOP", "panel_about(&p, program, 0);"):
             self.assertIn(text, front)
@@ -200,7 +200,7 @@ class FormTests(unittest.TestCase):
         build = (ROOT / "scripts/build.py").read_text(encoding="utf-8")
         for name in ("launcher.c", "skin.c", "launcher.h", "skin.h"):
             self.assertNotIn(name, build)
-        self.assertIn("#define XO_SHELL_PANEL_CHOICES 6u", (ROOT / "include/shell.h").read_text(encoding="utf-8"))
+        self.assertIn("#define XO_SHELL_PANEL_CHOICES 8u", (ROOT / "include/shell.h").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

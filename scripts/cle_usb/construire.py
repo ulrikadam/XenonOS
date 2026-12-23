@@ -28,7 +28,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 KERNEL, LOADER, APP, SAMPLE, SAVE, SAVE_OPT = range(6)
 # V1.86.0 (the user's "Dossier XENONOS"): the key's system in XENONOS, its saves in XENONOS/Sauvegardes, the
 # samples in the user's own folders (Audio, Video, Pictures).
-SAVES = {"COMETE.SAV", "REGLAGES.SAV", "WIFI.SAV", "CINEMA.SAV", "NAS.SAV"}
+SAVES = {"COMETE.SAV", "REGLAGES.SAV", "WIFI.SAV", "CINEMA.SAV", "NAS.SAV", "RADIO.SAV"}
+KEPT = {"XENONOS/Programmes/RADIOS.TXT"}       # V1.88.0: the user's own list of radios: written only when absent.
 SAVES_OPT = {"CLES.SAV", "NAND.SAV"}
 SAVES_FOLDER = "XENONOS/Sauvegardes/"
 SAMPLES = re.compile(r"^(Video/DEMO\.MP4|Audio/GAMME[0-9]*\.[A-Z0-9]+|Pictures/MIRE\.[A-Z]+)$")
@@ -44,7 +45,7 @@ def group_of(name):
         return KERNEL
     if name == "xenon-loader.elf":
         return LOADER
-    if name.startswith(SAVES_FOLDER) and name[len(SAVES_FOLDER):] in SAVES:
+    if (name.startswith(SAVES_FOLDER) and name[len(SAVES_FOLDER):] in SAVES) or name in KEPT:
         return SAVE
     if name.startswith(SAVES_FOLDER) and name[len(SAVES_FOLDER):] in SAVES_OPT:
         return SAVE_OPT

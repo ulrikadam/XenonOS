@@ -1,5 +1,9 @@
 # La mise à jour par internet (V1.87.0)
 
+> V1.88.0 : `XENONOS\Programmes\RADIOS.TXT` (la liste de radios de
+> l'utilisateur) n'est jamais dans le paquet : une mise à jour ne la remplace
+> pas. Sans elle, la radio part de ses stations de départ.
+
 Sur la demande de l'utilisateur (« avant de publier, je souhaite, par je ne
 sais quelle méthode, pouvoir mettre à jour XenonOS via internet », puis « oui,
 ce plan me convient », 23 décembre 2026).

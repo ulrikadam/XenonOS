@@ -445,6 +445,12 @@ Titres : MusicBrainz=Titlar: MusicBrainz
 Disque PlayStation illisible.=PlayStation-diskur ólæsilegur.
 Absent de la clé : PS1.XOA=Ekki á USB-lyklinum: PS1.XOA
 Absent de la clé : MAJ.XOA=Ekki á USB-lyklinum: MAJ.XOA
+Absent de la clé : RADIO.XOA=Ekki á USB-lyklinum: RADIO.XOA
+Radio=Útvarp
+Station suivante=Næsta stöð
+Station précédente=Fyrri stöð
+Avancer de 10 s=10 s áfram
+Reculer de 10 s=10 s til baka
 Disque PlayStation=PlayStation-diskur
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Leikur í gangi er geymdur á USB-lyklinum.

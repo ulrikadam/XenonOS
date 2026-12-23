@@ -531,6 +531,8 @@ static u32 api_update_begin(u32 bytes);                         /* V1.87.0. */
 static u32 api_update_part(u32 offset, const void *data, u32 bytes);
 static u32 api_update_check(char *version, u32 capacity, u32 *total);
 static u32 api_update_install(u32 *files);
+static u32 api_net_ask_open(void);                 /* V1.87.2. */
+static u32 api_program_behind(void);               /* V1.88.0. */
 /* V1.25.0: a film's picture shown by the chip for a program (film_show, further down). */
 static struct {
     u32 on, broken, images;
@@ -8323,6 +8325,40 @@ static u32 api_update_check(char *version, u32 capacity, u32 *total) {
     return seen;
 }
 
+/* V1.88.0 (the user's "il faut absolument garder la lecture active avec un appui sur B"): the program asks to go
+ * behind the menu; attend_program sends it there at its next turn, as the guide's "Garder ouvert" does. */
+static u32 behind_asked;                        /* The program + 1; 0: none. */
+static u32 keepable(u32 program);
+static u32 api_program_behind(void) {
+    if (serving >= XO_PROGRAMS || !keepable(serving) || opened[serving ^ 1u].state == OPEN_KEPT) return 0;
+    behind_asked = serving + 1u;
+    return 1;
+}
+
+/* V1.87.2 (the user's "pourquoi j'ai dû aller dans Réseau, État du réseau puis Start pour ouvrir internet"):
+ * a program opens Internet as État du réseau does, only while A is held on a pad of the console. The program
+ * asks right after the user's press (MAJ.XOA: "A : OUVRIR INTERNET"); a press sent by the PC, or no press,
+ * opens nothing. For this session only: "Internet au démarrage" stays as the user set it. */
+static u32 api_net_ask_open(void) {
+    if (inet.open) return 1;
+    u32 held = 0;
+    const struct xo_pad_state *real = xo_usb_pad();
+    if (real && real->connected) held |= real->buttons;
+    for (u32 n = 2; n <= 4u; ++n) {
+        const struct xo_pad_state *s = xo_usb_player(n);
+        if (s) held |= s->buttons;
+    }
+    if (loop.remote_until || loop.near_until || !(held & XO_PAD_A)) {
+        xo_netlog_line("INTERNET : OUVERTURE PAR UN PROGRAMME REFUSEE (PAS D'APPUI SUR A A LA MANETTE)");
+        return 0;
+    }
+    xo_inet_open(&inet);
+    inet_route = 0;
+    inet_note = 0;
+    xo_netlog_line("INTERNET : OUVERT PAR UN PROGRAMME, A LA MANETTE");
+    return 1;
+}
+
 static u32 api_update_install(u32 *files) {
     static const char *const why[] = {"FAITE", "PAQUET MAL FAIT", "SIGNATURE REFUSEE", "PAS PLUS RECENTE",
                                       "PAQUET INCOMPLET", "FICHIER ABIME", "ERREUR D'ECRITURE", "PAS DE MEMOIRE"};
@@ -8358,6 +8394,36 @@ static void update_open(void) {
         return;
     }
     launch_named("MAJ.XOA", "Mise \xe0 jour", 1);
+    run_program(key, &program, XO_DISK_KEY, where, 0);
+    launch_end();
+}
+
+/* V1.88.0 (the user's "dans l'onglet Multimédia il faut créer un lecteur de radio via le web"): Multimédia › Radio
+ * starts RADIO.XOA (XENONOS\Programmes), or brings it back when it plays behind the menu. A song playing behind
+ * is stopped first: one sound at a time. */
+static u32 radio_program(u32 program);
+static u32 media_program(u32 program);
+static void bring_back(u32 program);
+static void front(u32 program, u32 stop);
+static void radio_open(void) {
+    struct xo_fat_entry program;
+    u32 problem = 0, where = 0, waiting = waiting_program();
+    if (waiting < XO_PROGRAMS && radio_program(waiting)) {
+        bring_back(waiting);
+        front(waiting, 0);
+        return;
+    }
+    struct xo_fat *key = xo_disk_volume(&problem);
+    if (!key || xo_app_locate(key, "RADIO.XOA", &program, &where)) {
+        xo_netlog_line("RADIO : RADIO.XOA ABSENT DE LA CLE");
+        xo_shell_note("Absent de la cl\xe9 : RADIO.XOA", XO_ICON_ALERT, loop.uptime_ms);
+        return;
+    }
+    if (waiting < XO_PROGRAMS && media_program(waiting)) {
+        xo_netlog_line("RADIO : LE LECTEUR QUI JOUAIT DERRIERE LE MENU EST ARRETE");
+        front(waiting, 1);
+    }
+    launch_named("RADIO.XOA", "Radio", 1);
     run_program(key, &program, XO_DISK_KEY, where, 0);
     launch_end();
 }
@@ -8701,7 +8767,8 @@ static struct xo_api api = {
     api_net_open, api_net_state, api_net_send, api_net_receive, api_net_close, api_net_random, api_clock_utc,
     api_film_show_own, api_game_store_own, api_game_fetch_own, api_doc_size_far, api_doc_read_far,
     api_chip_start, api_chip_shader_own, api_chip_run_own, api_chip_end, api_pad_rumble,
-    api_update_begin, api_update_part, api_update_check, api_update_install      /* V1.87.0. */
+    api_update_begin, api_update_part, api_update_check, api_update_install,     /* V1.87.0. */
+    api_net_ask_open, api_program_behind                                        /* V1.87.2, V1.88.0. */
 };
 
 /* ---- a program on another processor thread (docs/COEURS.md) ----
@@ -8727,7 +8794,8 @@ enum {
     CALL_DOC_SIZE_FAR, CALL_DOC_READ_FAR,                                   /* V1.40.0. */
     CALL_CHIP_START, CALL_CHIP_SHADER, CALL_CHIP_RUN, CALL_CHIP_END,        /* V1.49.0. */
     CALL_PAD_RUMBLE,                                                        /* V1.85.0. */
-    CALL_UPDATE_BEGIN, CALL_UPDATE_PART, CALL_UPDATE_CHECK, CALL_UPDATE_INSTALL     /* V1.87.0. */
+    CALL_UPDATE_BEGIN, CALL_UPDATE_PART, CALL_UPDATE_CHECK, CALL_UPDATE_INSTALL,    /* V1.87.0. */
+    CALL_NET_ASK_OPEN, CALL_PROGRAM_BEHIND                                  /* V1.87.2, V1.88.0. */
 };
 
 /* Runs on the program's thread. No answer means "stop": the program is
@@ -8840,6 +8908,8 @@ static u32 remote_update_check(char *version, u32 capacity, u32 *total) {
     return relay(CALL_UPDATE_CHECK, (u32)version, capacity, (u32)total, 0, 0, 0);
 }
 static u32 remote_update_install(u32 *files) { return relay(CALL_UPDATE_INSTALL, (u32)files, 0, 0, 0, 0, 0); }
+static u32 remote_net_ask_open(void) { return relay(CALL_NET_ASK_OPEN, 0, 0, 0, 0, 0, 0); }
+static u32 remote_program_behind(void) { return relay(CALL_PROGRAM_BEHIND, 0, 0, 0, 0, 0, 0); }
 
 static struct xo_api remote_api = {
     XO_API_VERSION, 0, 0, remote_clear, remote_locate, remote_color, remote_puts,
@@ -8853,7 +8923,8 @@ static struct xo_api remote_api = {
     remote_net_open, remote_net_state, remote_net_send, remote_net_receive, remote_net_close, remote_net_random,
     remote_clock, remote_film_show, remote_game_store, remote_game_fetch, remote_doc_size_far, remote_doc_read_far,
     remote_chip_start, remote_chip_shader, remote_chip_run, remote_chip_end, remote_pad_rumble,
-    remote_update_begin, remote_update_part, remote_update_check, remote_update_install
+    remote_update_begin, remote_update_part, remote_update_check, remote_update_install, remote_net_ask_open,
+    remote_program_behind
 };
 
 /* Runs on thread 0: one request of the program, with the real service. */
@@ -8917,6 +8988,8 @@ static u32 serve(u32 call, const u32 *v) {
     case CALL_UPDATE_PART: return api_update_part(v[0], (const void *)v[1], v[2]);
     case CALL_UPDATE_CHECK: return api_update_check((char *)v[0], v[1], (u32 *)v[2]);
     case CALL_UPDATE_INSTALL: return api_update_install((u32 *)v[0]);
+    case CALL_NET_ASK_OPEN: return api_net_ask_open();                      /* V1.87.2. */
+    case CALL_PROGRAM_BEHIND: return api_program_behind();                  /* V1.88.0. */
     default: return 0;
     }
 }
@@ -8955,7 +9028,8 @@ _Static_assert(XO_REQUEST_CLEAR == CALL_CLEAR && XO_REQUEST_LOCATE == CALL_LOCAT
                && XO_REQUEST_CHIP_RUN == CALL_CHIP_RUN && XO_REQUEST_CHIP_END == CALL_CHIP_END
                && XO_REQUEST_PAD_RUMBLE == CALL_PAD_RUMBLE && XO_REQUEST_UPDATE_BEGIN == CALL_UPDATE_BEGIN
                && XO_REQUEST_UPDATE_PART == CALL_UPDATE_PART && XO_REQUEST_UPDATE_CHECK == CALL_UPDATE_CHECK
-               && XO_REQUEST_UPDATE_INSTALL == CALL_UPDATE_INSTALL,
+               && XO_REQUEST_UPDATE_INSTALL == CALL_UPDATE_INSTALL && XO_REQUEST_NET_ASK_OPEN == CALL_NET_ASK_OPEN
+               && XO_REQUEST_PROGRAM_BEHIND == CALL_PROGRAM_BEHIND,
                "requests of a program without rights");
 
 u32 xo_user_service(u32 *request) {
@@ -9436,10 +9510,21 @@ static void user_lost_measures(u32 program) {
 }
 
 /* What the panel of a program in front offers. */
-enum { PANEL_RESUME, PANEL_STOP, PANEL_KEEP, PANEL_SWITCH, PANEL_PAUSE, PANEL_NEXT, PANEL_PREVIOUS };
+/* From PANEL_PAUSE on, in the order of the program's orders (XO_ORDER_PAUSE + the distance): V1.88.0's ten
+ * seconds further and back after two places that are never chosen (another sound, a game stopped). */
+enum { PANEL_RESUME, PANEL_STOP, PANEL_KEEP, PANEL_SWITCH, PANEL_PAUSE, PANEL_NEXT, PANEL_PREVIOUS,
+       PANEL_NEW_UNUSED, PANEL_QUIT_UNUSED, PANEL_FORWARD, PANEL_BACKWARD };
+_Static_assert(XO_ORDER_PAUSE + (PANEL_FORWARD - PANEL_PAUSE) == XO_ORDER_FORWARD
+               && XO_ORDER_PAUSE + (PANEL_BACKWARD - PANEL_PAUSE) == XO_ORDER_BACKWARD, "the panel's orders");
 
 /* V1.17.0: the program holding the document (LECTEUR.XOA). */
-static u32 media_program(u32 program) { return program < XO_PROGRAMS && document.given && document.program == program && !document.game; }
+/* V1.88.0: RADIO.XOA, the radios of the web: a player too (the guide's orders), without a document. */
+static u32 radio_program(u32 program) {
+    return program < XO_PROGRAMS && opened[program].state != OPEN_NONE && name_is(opened[program].name, "RADIO.XOA");
+}
+static u32 media_program(u32 program) { return program < XO_PROGRAMS && ((document.given && document.program == program && !document.game) || radio_program(program)); }
+/* V1.88.0 (the user's "avance/retour"): ten seconds further or back, for a song (not a film, not a radio). */
+static u32 media_seeks(u32 program) { return media_program(program) && !radio_program(program) && !document.video; }
 
 /* V1.18.0: what the guide's panel says is open: the song and its place in
  * its folder, or the program (in front, or waiting behind the menu). */
@@ -9494,9 +9579,12 @@ static void g3d_let_go(void) {
 }
 
 /* V1.19.0: what the guide's panel calls going to another: a song's, or a film's (VIDEO.XOA). */
-static const char *media_next(void) { return document.video ? "Vid\xe9o suivante" : "Morceau suivant"; }
-static const char *media_previous(void) {
-    return document.video ? "Vid\xe9o pr\xe9" "c\xe9" "dente" : "Morceau pr\xe9" "c\xe9" "dent";
+static const char *media_next(u32 program) {
+    return radio_program(program) ? "Station suivante" : document.video ? "Vid\xe9o suivante" : "Morceau suivant";
+}
+static const char *media_previous(u32 program) {
+    return radio_program(program) ? "Station pr\xe9" "c\xe9" "dente"
+         : document.video ? "Vid\xe9o pr\xe9" "c\xe9" "dente" : "Morceau pr\xe9" "c\xe9" "dent";
 }
 
 /* V1.27.0 (the user's "la fenetre de fermeture d'une app ne me plait pas ils faudrais plustot une fenetre
@@ -9526,8 +9614,12 @@ static u32 program_panel(u32 program, u32 helper) {
     panel_choice(&p, means, media ? "Reprendre le lecteur" : "Reprendre le programme", XO_ICON_PLAY, PANEL_RESUME);
     if (media) {                                /* V1.17.0: the player's own orders. */
         panel_choice(&p, means, "Pause ou reprise", XO_ICON_PAUSE, PANEL_PAUSE);
-        panel_choice(&p, means, media_next(), XO_ICON_NEXT, PANEL_NEXT);
-        panel_choice(&p, means, media_previous(), XO_ICON_PREVIOUS, PANEL_PREVIOUS);
+        panel_choice(&p, means, media_next(program), XO_ICON_NEXT, PANEL_NEXT);
+        panel_choice(&p, means, media_previous(program), XO_ICON_PREVIOUS, PANEL_PREVIOUS);
+    }
+    if (media_seeks(program)) {                 /* V1.88.0. */
+        panel_choice(&p, means, "Avancer de 10 s", XO_ICON_NEXT, PANEL_FORWARD);
+        panel_choice(&p, means, "Reculer de 10 s", XO_ICON_PREVIOUS, PANEL_BACKWARD);
     }
     if (keepable(program) && opened[other].state == OPEN_KEPT)
         panel_choice(&p, means, "Passer \xe0 l'autre programme", XO_ICON_PROGRAMS, PANEL_SWITCH);
@@ -9576,6 +9668,18 @@ static void ahead_turn(void) {
     n = put(line, n, ", ENNUIS ");
     put_dec(line, n, c.troubles);
     xo_netlog_line(line);
+}
+
+/* V1.88.0: the program asked to go behind (B in Pulsar and the radio): it goes as "Garder ouvert" sends it. */
+static u32 behind_now(u32 program, u32 *leave) {
+    if (behind_asked != program + 1u) return 0;
+    behind_asked = 0;
+    if (loop.app_stop || !keepable(program) || opened[program ^ 1u].state == OPEN_KEPT) return 0;
+    g3d_let_go();
+    film_let_go();
+    xo_netlog_line("PROGRAMME : PASSE DERRIERE LE MENU A SA DEMANDE");
+    *leave = PANEL_KEEP;
+    return 1;
 }
 
 static u32 attend_program(u32 program, u32 helper, u32 *leave) {
@@ -9638,6 +9742,7 @@ static u32 attend_program(u32 program, u32 helper, u32 *leave) {
             }
         }
         guide_before = guide;
+        if (behind_now(program, leave)) return 0;       /* V1.88.0: it asked to go behind (B). */
         if (quit_asked && !loop.app_stop && loop.uptime_ms - quit_since >= 15000u) {
             xo_netlog_line("JEUX : LE JEU N'A PAS FINI SEUL EN 15 S : ARRETE");
             loop.app_stop = 1;
@@ -9922,6 +10027,7 @@ static void front(u32 program, u32 stop) {
         loop.app_running = 0;
         xenonos_mailbox.stage = 5;
         xo_menu_input(0);
+        if (radio_program(program)) return;     /* V1.88.0: the radio, opened from Multimédia, back to it. */
         xo_menu_files();
         xo_files_resume(opened[program].name, 0, XO_FILES_WAITING);
         return;
@@ -9960,6 +10066,12 @@ static u32 media_behind_may(u32 call) {
         || (call >= CALL_GFX_START && call <= CALL_GFX_END);
 }
 
+/* V1.88.0: the radio behind the menu goes on taking its station: its connections too. */
+static u32 radio_behind_may(u32 call) {
+    return call == CALL_NET_OPEN || call == CALL_NET_STATE || call == CALL_NET_SEND || call == CALL_NET_RECEIVE
+        || call == CALL_NET_CLOSE || call == CALL_NET_RANDOM || call == CALL_CLOCK;
+}
+
 /* Another program has the screen (its sound would mix with this one's). */
 static u32 other_in_front(u32 program) {
     for (u32 p = 0; p < XO_PROGRAMS; ++p)
@@ -9978,7 +10090,9 @@ static void serve_aside(u32 program) {
             xo_smp_answer(program, 0);
             continue;
         }
-        if (!xo_smp_asked(program, &call, values) || !(behind_may(call) || (media && media_behind_may(call)))) return;
+        if (!xo_smp_asked(program, &call, values)
+            || !(behind_may(call) || (media && media_behind_may(call)) || (radio_program(program) && radio_behind_may(call))))
+            return;
         if (call == CALL_SLEEP) {
             u32 ms = values[0] > 60000u ? 60000u : values[0];      /* As api_sleep_ms. */
             if (!behind_sleep[program].noted) {
@@ -10162,6 +10276,11 @@ static void open_media(void) {
     struct xo_fat *key = xo_disk_volume(&problem);
     struct xo_fat_entry player;
     u32 waiting = waiting_program();
+    if (file && !file->directory && waiting < XO_PROGRAMS && radio_program(waiting)) {
+        xo_netlog_line("LECTEUR : LA RADIO QUI JOUAIT DERRIERE LE MENU EST ARRETEE");   /* V1.88.0: one sound. */
+        front(waiting, 1);
+        waiting = waiting_program();
+    }
     if (file && !file->directory && document.given && waiting < XO_PROGRAMS && document.program == waiting) {
         if (document.video) {                   /* V1.19.0: VIDEO.XOA waits behind with its film. */
             xo_files_after_picture(XO_FILES_PLAYER_BUSY);
@@ -10269,6 +10388,11 @@ static void open_video(void) {
     struct xo_fat *key = xo_disk_volume(&problem);
     struct xo_fat_entry player;
     u32 waiting = waiting_program();
+    if (file && !file->directory && waiting < XO_PROGRAMS && radio_program(waiting)) {
+        xo_netlog_line("LECTEUR : LA RADIO QUI JOUAIT DERRIERE LE MENU EST ARRETEE");   /* V1.88.0: one sound. */
+        front(waiting, 1);
+        waiting = waiting_program();
+    }
     if (file && !file->directory && document.given && waiting < XO_PROGRAMS && document.program == waiting) {
         if (!document.video) {                  /* LECTEUR.XOA waits behind with its sound. */
             xo_files_after_picture(XO_FILES_PLAYER_BUSY);
@@ -10324,15 +10448,19 @@ static void kept_panel(void) {
     panel_choice(&p, means, media ? "Revenir au lecteur" : "Revenir au programme", XO_ICON_PLAY, 1u);
     if (media) {                                /* V1.17.0: the player's, while it plays behind. */
         panel_choice(&p, means, "Pause ou reprise", XO_ICON_PAUSE, 2u);
-        panel_choice(&p, means, media_next(), XO_ICON_NEXT, 3u);
-        panel_choice(&p, means, media_previous(), XO_ICON_PREVIOUS, 4u);
+        panel_choice(&p, means, media_next(program), XO_ICON_NEXT, 3u);
+        panel_choice(&p, means, media_previous(program), XO_ICON_PREVIOUS, 4u);
+    }
+    if (media_seeks(program)) {                 /* V1.88.0 (the user's "avance/retour"). */
+        panel_choice(&p, means, "Avancer de 10 s", XO_ICON_NEXT, 7u);           /* XO_ORDER_FORWARD's place. */
+        panel_choice(&p, means, "Reculer de 10 s", XO_ICON_PREVIOUS, 8u);
     }
     p.danger = p.count;
     panel_choice(&p, means, media ? "Arr\xeater le lecteur" : "Arr\xeater le programme", XO_ICON_POWER, media ? 5u : 2u);
     panel_about(&p, program, 1);
     /* One that ended meanwhile: straight to how it ended. */
     u32 chosen = xo_smp_done(opened[program].helper, &result) ? 1u : panel(&p, 0);
-    if (media && chosen >= 2u && chosen <= 4u) {
+    if (media && ((chosen >= 2u && chosen <= 4u) || chosen == 7u || chosen == 8u)) {
         opened[program].orders = XO_ORDER_PAUSE + (chosen - 2u);   /* It stays behind. */
         return;
     }
@@ -15093,6 +15221,9 @@ __attribute__((noreturn)) void kernel_main(u32 dtb, u32 entry, u32 pir) {
             publish();
         } else if (action == XO_ACTION_UPDATE) {
             update_open();                      /* V1.87.0. */
+            publish();
+        } else if (action == XO_ACTION_RADIO) {
+            radio_open();                       /* V1.88.0. */
             publish();
 #endif
         } else if (action == XO_ACTION_NAS_FORGET) {

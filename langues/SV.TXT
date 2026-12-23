@@ -445,6 +445,12 @@ Titres : MusicBrainz=Titlar: MusicBrainz
 Disque PlayStation illisible.=PlayStation-skivan kan inte läsas.
 Absent de la clé : PS1.XOA=Saknas på USB-minnet: PS1.XOA
 Absent de la clé : MAJ.XOA=Saknas på USB-minnet: MAJ.XOA
+Absent de la clé : RADIO.XOA=Saknas på USB-minnet: RADIO.XOA
+Radio=Radio
+Station suivante=Nästa station
+Station précédente=Föregående station
+Avancer de 10 s=10 s framåt
+Reculer de 10 s=10 s bakåt
 Disque PlayStation=PlayStation-skiva
 ; ---- V1.83.0 : la partie gardée d'un disque PlayStation ----
 Une partie de ce jeu est gardée sur la clé.=Ett påbörjat spel är sparat på USB-minnet.

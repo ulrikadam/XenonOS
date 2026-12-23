@@ -222,6 +222,7 @@ static u32 s_update_install(u32 *files) {
     if (files) *files = 0;
     return 1;
 }
+static u32 s_net_ask_open(void) { return 0; }    /* V1.87.2: no Internet in the simulator. */
 static u32 s_mouse(struct xo_app_mouse *s) {
     turn();
     refresh();
@@ -953,6 +954,7 @@ EXPORT u32 xo_sim_run(void) {
     table.update_part = s_update_part;
     table.update_check = s_update_check;
     table.update_install = s_update_install;
+    table.net_ask_open = s_net_ask_open;               /* V1.87.2. */
     table.mouse = s_mouse;
     table.doc_name = s_doc_name;
     table.doc_read = s_doc_read;

@@ -167,7 +167,9 @@ def from_zip(zip_path):
     with zipfile.ZipFile(zip_path) as z:
         files.append(("NOYAU.ELF", z.read("xenon.elf")))
         for member in sorted(z.namelist()):
-            if member.startswith("XENONOS/") and not member.endswith("/") and not member.upper().endswith(".SAV"):
+            # V1.88.0: RADIOS.TXT is the user's own list of radios: never replaced by an update.
+            if (member.startswith("XENONOS/") and not member.endswith("/") and not member.upper().endswith(".SAV")
+                    and member != "XENONOS/Programmes/RADIOS.TXT"):
                 files.append((member, z.read(member)))
     return version, files
 

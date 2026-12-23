@@ -278,8 +278,8 @@ class FormTests(unittest.TestCase):
             self.assertLess(body.index("if (document.game) document_forget();"), body.index("document.given"))
 
     def test_a_games_emulator_is_no_player(self):
-        self.assertIn("static u32 media_program(u32 program) { return program < XO_PROGRAMS && document.given "
-                      "&& document.program == program && !document.game; }", MAIN)
+        self.assertIn("static u32 media_program(u32 program) { return program < XO_PROGRAMS && ((document.given && document.program == program "
+                      "&& !document.game) || radio_program(program)); }", MAIN)
         self.assertIn("struct xo_fat *fs = name && where && !document.game ? document_volume() : 0;",
                       function(MAIN, "static u32 api_doc_next(int step, char *name, u32 capacity, u32 *where) {"))
 

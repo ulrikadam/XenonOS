@@ -94,6 +94,21 @@ class ProgramTests(unittest.TestCase):
         self.assertLess(run.index("video_heap("), run.index("fetch(PACKAGE_URL"))
         self.assertIn("MAJ.XOA : PAS ASSEZ DE MEMOIRE LIBRE.", run)
 
+    def test_maj_offers_to_open_internet(self):
+        """V1.87.2: Internet closed, MAJ.XOA offers A; it asks the kernel (version 23) right after the press,
+        and still runs on a kernel of version 22 (V1.87.0 and V1.87.1), which it updates."""
+        run = PROGRAM[PROGRAM.index("static u32 run("):]
+        self.assertIn("#define XO_APP_NEEDS 22", PROGRAM)
+        self.assertIn("closed(&f) && xo->version >= 23u", run)
+        self.assertIn("A : OUVRIR INTERNET (POUR CETTE FOIS)", run)
+        press = run.index("if (wait_for(XO_PAD_A | XO_PAD_B) & XO_PAD_B) return 0;\n        if (!xo->net_ask_open())")
+        self.assertLess(press, run.index("INTERNET OUVERT. RECHERCHE"))
+        app = (ROOT / "include/xo_app.h").read_text(encoding="utf-8")
+        self.assertIn("u32 (*net_ask_open)(void);\n", app)
+        self.assertIn("xo_user_update_install, xo_user_net_ask_open, xo_user_program_behind}; \\", app)
+        user = (ROOT / "kernel/user.c").read_text(encoding="utf-8")
+        self.assertIn("case XO_REQUEST_NET_ASK_OPEN:", user)
+
 
 if __name__ == "__main__":
     unittest.main()

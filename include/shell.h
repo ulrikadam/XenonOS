@@ -113,7 +113,7 @@ u32 xo_shell_hit(int x, int y, u32 *kind, u32 *index, u32 *chosen);
  * is open (a pictogram, a line above its name), one row a choice with its
  * pictogram (the chosen one in the accent's colours, the one that stops in
  * red), the buttons' help. Latin-1 texts, French as written. */
-#define XO_SHELL_PANEL_CHOICES 6u
+#define XO_SHELL_PANEL_CHOICES 8u          /* V1.88.0: 6 before; ten seconds further and back. */
 struct xo_shell_panel {
     u32 icon;                                   /* What is open: XO_ICON_MUSIC, XO_ICON_PROGRAMS. */
     char label[48];                             /* "En lecture \xb7 3 / 12", "Programme ouvert \xb7 fil 2". */

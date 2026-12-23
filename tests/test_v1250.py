@@ -296,7 +296,7 @@ class CheckTests(unittest.TestCase):
         team = (ROOT / "kernel/team.c").read_text(encoding="utf-8")
         may = function(team, "u32 xo_team_may(u32 program, u32 thread, u32 request) {")
         self.assertLess(may.index("    case XO_REQUEST_FILM_SHOW:"), may.index("        return 1;"))
-        self.assertIn("#define XO_API_VERSION 22u", HEADER)       # V1.49.0 (17 before).
+        self.assertIn("#define XO_API_VERSION 23u", HEADER)       # V1.49.0 (17 before).
         self.assertIn("xo_user_net_random, xo_user_clock, xo_user_film_show, xo_user_game_store, xo_user_game_fetch, \\", HEADER)
 
 
@@ -349,7 +349,7 @@ class FormTests(unittest.TestCase):
         attend = function(MAIN, "static u32 attend_program(u32 program, u32 helper, u32 *leave) {")
         self.assertIn("                g3d_let_go();                   /* V1.23.0: never behind with the chip. */" + NL
                       + "                film_let_go();", attend)
-        self.assertEqual(len(re.findall(r"\bfilm_let_go\(\);", MAIN)), 4)   # Stopped, and these three.
+        self.assertEqual(len(re.findall(r"\bfilm_let_go\(\);", MAIN)), 5)   # Stopped, these three, V1.88.0's B.
         go = function(MAIN, "static void film_let_go(void) {")
         for line in ("    if (!film.on) return;", "    xo_xe_scene_picture(0, 0, 0, 0, 0);", "    xo_xe_scene_end();",
                      "    xo_gfx_touch_all();"):
