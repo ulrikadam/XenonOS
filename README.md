@@ -184,10 +184,10 @@ WAV, MP3, AAC, FLAC and Ogg, a text and a short film).
 1. You need an Xbox 360 that can already start XeLL (for instance
    ABadAvatar / BadUpdate → FreeMyXe → XeLL on dashboard 17559, or a
    hardware-modded console).
-2. From `XenonOS-v1.87.0-USB.zip` on the Releases page, copy `xenon.elf` and
+2. From `XenonOS-v1.87.1-USB.zip` on the Releases page, copy `xenon.elf` and
    the `APP` folder to the root of a FAT32 USB key, with the blank `.SAV`
    files your key does not have yet. Never overwrite a `.SAV` you already
-   have. On Windows, `XenonOS-Cle-v1.87.0.exe` from the same page does this
+   have. On Windows, `XenonOS-Cle-v1.87.1.exe` from the same page does this
    step for you, and can format the key as FAT32 first, after a warning
    ([INSTALL.md](INSTALL.md#the-easiest-way-the-key-tool-for-windows)).
 3. For the PlayStation, put your own console's BIOS in
@@ -274,7 +274,7 @@ kernel. The services have 20 versions:
 Details in [docs/PROGRAMMES.md](docs/PROGRAMMES.md) and
 [`include/xo_app.h`](include/xo_app.h).
 
-The developer kit (`XenonOS-SDK-v1.87.0.zip` on the Releases page, or
+The developer kit (`XenonOS-SDK-v1.87.1.zip` on the Releases page, or
 [`sdk/`](sdk/)) builds a program without building XenonOS:
 - on Windows, Linux or macOS, with Python 3.8 or later;
 - it fetches its compiler (Zig 0.14.1) and checks its SHA-256;
@@ -427,7 +427,7 @@ Milestone by milestone: [docs/JALONS.md](docs/JALONS.md) (in French).
 | V1.81.0 | The small loader's screen and the switch-off animated |
 | V1.82.0 and V1.82.1 | A whole CD copied under its album's and tracks' names; a real PlayStation CD started in PS1.XOA; a program always reads its files from its own key; **the emulators in this repository and in the USB archive** |
 | V1.82.2 to V1.84.0 | The drive questioned for PlayStation CDs (a burned CD plays; an original is not seen by the console's drive) and the disc read ahead; **the PlayStation emulator at full speed** (its processor translated into the console's code, the picture shown without waiting for the screen), with its memory card, its saved state and its films; the first steps of the GameCube and the Xbox |
-| V1.85.0 to V1.87.0 | Room in the kernel (`INTERFACE.DAT`), the pads' motors and pads of other makers; **real objects** on the cards and the Arc's tiles, Arc as the theme to start with; **the key tidied into one `XENONOS` folder** (the Windows tool tidies an old key) and the system files hidden; **the update through the Internet**, signed (System › Mise à jour, [MISE-A-JOUR.md](docs/MISE-A-JOUR.md)) |
+| V1.85.0 to V1.87.1 | Room in the kernel (`INTERFACE.DAT`), the pads' motors and pads of other makers; **real objects** on the cards and the Arc's tiles, Arc as the theme to start with; **the key tidied into one `XENONOS` folder** (the Windows tool tidies an old key) and the system files hidden; **the update through the Internet**, signed (System › Mise à jour, [MISE-A-JOUR.md](docs/MISE-A-JOUR.md)) |
 
 ## How it is made
 

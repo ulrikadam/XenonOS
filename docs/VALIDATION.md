@@ -150,6 +150,24 @@ prochaine étape devra d'abord faire de la place dans le noyau.
 (d'où XSNES 0.9, à part). Les pages et la recherche ne laissent rien au
 journal : l'utilisateur dit seulement que la NES va bien.
 
+## V1.87.1 (MAJ.XOA corrigé ; le premier paquet à installer par internet) : tests PC
+
+- `MAJ.XOA` `52c2d2a0` donne sa réserve de mémoire à la bibliothèque C
+  (voir la V1.87.0 ci-dessous) ; essayé sur la console le 23 décembre 2026 :
+  « déjà à jour, signature bonne ».
+- Le numéro passe à V1.87.1 (noyau `871b7c2d`), pour que la console en V1.87.0
+  ait un paquet plus récent à installer. Le petit chargeur reste `dce3d08f`.
+- Essai sur le PC du vrai paquet signé `XenonOS-MAJ.xou` (V1.87.1, 85 fichiers,
+  12 679 229 octets) : le code d'installation du noyau, compilé avec le numéro
+  V1.87.0 et la clé publique du projet, le trouve plus récent dès ses 64
+  premiers Ko. Il l'installe sur une clé simulée : `NOYAU.ELF` devient
+  `871b7c2d`, l'ancien est gardé en `NOYAU-ANCIEN.ELF`, et `xenon.elf`, les
+  `.SAV`, les jeux et les autres fichiers ne changent pas. Le même paquet abîmé
+  d'un octet est refusé (code 5) sans rien écrire.
+
+Tests : 2 876 sur le PC, dont `tests/test_v1871.py` (5). *L'installation n'est
+pas encore essayée sur la console ; il faut d'abord publier la V1.87.1.*
+
 ## V1.87.0 (la mise à jour par internet) : tests PC
 
 Sur la demande de l'utilisateur (« pouvoir mettre à jour XenonOS via internet »,
@@ -169,7 +187,19 @@ puis « oui, ce plan me convient », 23 décembre 2026) ; le détail dans
 - `scripts/maj.py` fait la clé et le paquet signé d'une version.
 - Le petit chargeur reste `dce3d08f`.
 
-Tests : nouveaux dans `tests/test_v1870.py` (16). *Rien n'est encore essayé sur la console.*
+Tests : nouveaux dans `tests/test_v1870.py` (16). 
+
+**Console (23 décembre 2026).** Premier essai : « CACERT.PEM ne contient aucun
+certificat lisible ». `MAJ.XOA` ne donnait aucune réserve à `malloc`
+(`video_heap`), donc aucune autorité n'était gardée. Corrigé dans `MAJ.XOA`
+`52c2d2a0` (réserve de 8 Mo ; noyau `3fd1c60f` inchangé). `tests/test_v1871.py`
+refait l'erreur sur le PC (sans réserve, 0 certificat ; avec, plus de 100 sur le
+vrai `CACERT.PEM`). Second essai, après la copie : le journal dit
+« MISE A JOUR : PAQUET ATTENDU, OCTETS 65536 » puis
+« MISE A JOUR : DEJA A JOUR (SIGNATURE BONNE) ». La connexion https à GitHub,
+les 64 premiers Ko et la signature vérifiée par le noyau marchent. Pas encore
+essayé : une vraie installation (il faut une version plus récente publiée). Le
+zip USB v1.87.0 publié contient encore l'ancien `MAJ.XOA`.
 
 ## V1.86.0 (des objets réels à la place des pictogrammes des cartes) : tests PC
 

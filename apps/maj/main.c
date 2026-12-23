@@ -11,6 +11,7 @@
 #define XO_APP_NEEDS 22                         /* update_*: XenonOS V1.87.0 and later. */
 #include "xo_app.h"
 #include "../navigue/navigue.h"
+#include "../video/video.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -249,7 +250,23 @@ static u32 run(const struct xo_api *api) {
     u32 total = 0, files = 0;
     struct fetch f;
     xo = api;
+    /* V1.87.1: the C library's heap. Without it malloc found nothing and not one authority of CACERT.PEM was
+     * kept ("ne contient aucun certificat lisible", the console's first try, 23 December 2026). The kernel
+     * takes the program's memory back when it ends. */
+    void *heap = 0;
+    u32 megabytes = 0;
+    for (u32 mo = 8u; mo >= 2u && !heap; mo /= 2u) {
+        heap = xo->memory_take(mo << 20);
+        if (heap) megabytes = mo;
+    }
+    video_heap(heap, (size_t)megabytes << 20);
     xo->clear();
+    if (!heap) {
+        line(0, XO_COLOR_RED, "MAJ.XOA : PAS ASSEZ DE MEMOIRE LIBRE.");
+        line(2, XO_COLOR_GREY, "B : QUITTER");
+        wait_for(XO_PAD_B);
+        return 0;
+    }
     line(0, XO_COLOR_TITLE, "MISE A JOUR DE XENONOS");
     line(2, XO_COLOR_GREY, "LE PAQUET VIENT DE GITHUB ; XENONOS NE L'INSTALLE QUE S'IL EST SIGNE PAR LE PROJET.");
     line(3, XO_COLOR_GREY, "VOS SAUVEGARDES (.SAV), VOS JEUX ET VOS FICHIERS NE SONT JAMAIS TOUCHES.");

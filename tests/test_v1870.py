@@ -281,7 +281,7 @@ class SourceTests(unittest.TestCase):
         self.assertIn('xo_app_locate(key, "MAJ.XOA", &program, &where)', MAIN)
 
     def test_version(self):
-        self.assertEqual(version_now(), "V1.87.0")
+        self.assertEqual(version_now(), "V1.87.1")
 
 
 if __name__ == "__main__":
